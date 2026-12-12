@@ -26,6 +26,7 @@ const QUIT: usize = 3;
 thread_local! {
     static IN_TRAY: Cell<bool> = const { Cell::new(false) };
     static PAUSED: Cell<bool> = const { Cell::new(false) };
+    static SESSION_MODE: Cell<Option<bool>> = const { Cell::new(None) };
     static HID_NOTIFICATIONS: Cell<HDEVNOTIFY> = const { Cell::new(null_mut()) };
 }
 
@@ -55,14 +56,29 @@ pub fn paused() -> bool {
 }
 
 pub fn enabled() -> bool {
+    if let Some(enabled) = SESSION_MODE.get() {
+        return enabled;
+    }
     profile_path()
         .ok()
         .and_then(|path| std::fs::read_to_string(path.with_file_name(FILE)).ok())
         .is_some_and(|value| value.trim() == "1")
 }
 
-pub fn save(enabled: bool) -> Result<()> {
-    devices::put_file(FILE, if enabled { "1" } else { "0" })
+fn save(enabled: bool) -> Result<()> {
+    match devices::put_file(FILE, if enabled { "1" } else { "0" }) {
+        Ok(()) => {
+            SESSION_MODE.set(None);
+            Ok(())
+        }
+        Err(error) => {
+            SESSION_MODE.set(Some(enabled));
+            Err(format!(
+                "The tray preference changed for this session. Windows could not save it. {error}"
+            )
+            .into())
+        }
+    }
 }
 
 pub fn hide(window: HWND) -> bool {
@@ -76,7 +92,10 @@ pub fn hide(window: HWND) -> bool {
             ..Default::default()
         };
         unsafe {
-            data.hIcon = load_app_icon(GetModuleHandleW(std::ptr::null()), GetSystemMetrics(SM_CXSMICON));
+            data.hIcon = load_app_icon(
+                GetModuleHandleW(std::ptr::null()),
+                GetSystemMetrics(SM_CXSMICON),
+            );
         }
         let label = wide(crate::APP_NAME);
         data.szTip[..label.len()].copy_from_slice(&label);
@@ -173,6 +192,13 @@ pub fn schedule_refresh(window: HWND) {
 }
 
 pub fn mode_label() -> &'static str {
+    if let Some(enabled) = SESSION_MODE.get() {
+        return if enabled {
+            "Tray: On for this session"
+        } else {
+            "Tray: Off for this session"
+        };
+    }
     if enabled() {
         "Run in tray: On"
     } else {
@@ -182,25 +208,32 @@ pub fn mode_label() -> &'static str {
 
 pub fn command(window: HWND, id: usize, button: HWND) {
     let result = match id {
-        SETTINGS_ID => save(!enabled()).map(|()| {
+        SETTINGS_ID => {
+            let result = save(!enabled());
             unsafe { SetWindowTextW(button, wide(mode_label()).as_ptr()) };
-            String::new()
-        }),
-        BACKUP_ID => super::profile_backup::backup()
+            result.map(|()| String::new())
+        }
+        BACKUP_ID => super::save_editor_profile()
+            .and_then(|()| super::profile_backup::save())
             .map(|path| format!("Profile saved to {}.", path.display())),
         RESTORE_ID => {
             let answer = unsafe {
-                MessageBoxW(window, wide("Restore your last backup and close Redline? Reopen Redline to see the restored settings.").as_ptr(), wide("Restore profile").as_ptr(), MB_YESNO | MB_ICONQUESTION)
+                MessageBoxW(
+                    window,
+                    wide("Load your saved profile and replace the current editor settings?")
+                        .as_ptr(),
+                    wide("Load Profile").as_ptr(),
+                    MB_YESNO | MB_ICONQUESTION,
+                )
             };
             if answer != IDYES {
                 return;
             }
-            match super::profile_backup::restore() {
+            match super::profile_backup::load() {
                 Ok(()) => {
-                    unsafe {
-                        DestroyWindow(window);
-                    }
-                    return;
+                    SESSION_MODE.set(None);
+                    super::reload_editor(window);
+                    Ok("Profile loaded.".into())
                 }
                 Err(error) => Err(error),
             }
@@ -210,7 +243,11 @@ pub fn command(window: HWND, id: usize, button: HWND) {
     let (message, icon) = match result {
         Ok(message) if message.is_empty() => return,
         Ok(message) => (message, MB_ICONINFORMATION),
-        Err(error) => (error.to_string(), MB_ICONERROR),
+        Err(error) => {
+            let detail = error.to_string();
+            crate::settings::log("profile", &detail);
+            (detail, MB_ICONERROR)
+        }
     };
     unsafe {
         MessageBoxW(

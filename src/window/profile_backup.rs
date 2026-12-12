@@ -1,20 +1,15 @@
-use crate::{profile_path, Result};
+use crate::{
+    settings::{atomic_write, directory, PROFILE_FILES as FILES},
+    Result,
+};
 use std::{fs, io, path::Path};
 
-const FILES: [&str; 11] = [
-    "profile.txt",
-    "keyboard-0.txt",
-    "keyboard-1.txt",
-    "keyboard-2.txt",
-    "keyboard-3.txt",
-    "naga-dpi.txt",
-    "naga-profiles.txt",
-    "naga-buttons.txt",
-    "macro-sequences.txt",
-    "macros.txt",
-    "argb-confirmed.txt",
-];
-const MAGIC: &[u8] = b"RGBTOOL\x01";
+const LEGACY_MAGIC: &[u8] = b"RGBTOOL\x01";
+const LEGACY_FILE_COUNT: usize = 11;
+const LEGACY_V2_MAGIC: &[u8] = b"RGBTOOL\x02";
+const LEGACY_V2_FILE_COUNT: usize = 13;
+const MAGIC: &[u8] = b"RGBTOOL\x03";
+const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = 2 * 1024 * 1024;
 
 type Snapshot = Vec<Option<Vec<u8>>>;
@@ -45,12 +40,18 @@ fn encode(snapshot: &Snapshot) -> Vec<u8> {
     bytes
 }
 
-fn decode(mut bytes: &[u8]) -> Result<Snapshot> {
-    bytes = bytes
-        .strip_prefix(MAGIC)
-        .ok_or("Unrecognized Redline profile backup")?;
-    let mut result = Vec::with_capacity(FILES.len());
-    for _ in FILES {
+fn decode(bytes: &[u8]) -> Result<Snapshot> {
+    let (mut bytes, entries) = if let Some(rest) = bytes.strip_prefix(MAGIC) {
+        (rest, FILES.len())
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_MAGIC) {
+        (rest, LEGACY_FILE_COUNT)
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V2_MAGIC) {
+        (rest, LEGACY_V2_FILE_COUNT)
+    } else {
+        return Err("Unrecognized Redline profile".into());
+    };
+    let mut result = Vec::with_capacity(entries);
+    for _ in 0..entries {
         let size = u32::from_le_bytes(bytes.get(..4).ok_or("Incomplete backup")?.try_into()?);
         bytes = &bytes[4..];
         if size == u32::MAX {
@@ -71,21 +72,11 @@ fn decode(mut bytes: &[u8]) -> Result<Snapshot> {
     Ok(result)
 }
 
-fn replace(path: &Path, data: &[u8]) -> Result<()> {
-    let temporary = path.with_extension(format!("rgb-{}.tmp", std::process::id()));
-    fs::write(&temporary, data)?;
-    if let Err(error) = fs::rename(&temporary, path) {
-        let _ = fs::remove_file(temporary);
-        return Err(error.into());
-    }
-    Ok(())
-}
-
 fn write_snapshot(dir: &Path, snapshot: &Snapshot) -> Result<()> {
     for (name, data) in FILES.iter().zip(snapshot) {
         let path = dir.join(name);
         if let Some(data) = data {
-            replace(&path, data)?;
+            atomic_write(&path, data)?;
         } else if let Err(error) = fs::remove_file(&path) {
             if error.kind() != io::ErrorKind::NotFound {
                 return Err(error.into());
@@ -95,23 +86,34 @@ fn write_snapshot(dir: &Path, snapshot: &Snapshot) -> Result<()> {
     Ok(())
 }
 
-pub fn backup() -> Result<std::path::PathBuf> {
-    let path = profile_path()?.with_file_name("profile-backup.rgbtool");
-    let dir = path.parent().ok_or("Profile directory unavailable")?;
-    fs::create_dir_all(dir)?;
-    replace(&path, &encode(&capture(dir)?))?;
+pub fn save() -> Result<std::path::PathBuf> {
+    let dir = directory()?;
+    let path = dir.join(SAVED);
+    atomic_write(&path, &encode(&capture(dir)?))?;
     Ok(path)
 }
 
-pub fn restore() -> Result<()> {
-    let path = profile_path()?.with_file_name("profile-backup.rgbtool");
-    let dir = path.parent().ok_or("Profile directory unavailable")?;
+pub fn load() -> Result<()> {
+    let dir = directory()?;
+    let path = dir.join(SAVED);
+    let path = if path.exists() {
+        path
+    } else {
+        dir.join("profile-backup.rgbtool")
+    };
+    if !path.exists() {
+        return Err(format!(
+            "No saved profile exists in {}. Use Save Profile first.",
+            dir.display()
+        )
+        .into());
+    }
     if fs::metadata(&path)?.len() > (FILES.len() * (MAX_FILE + 4) + MAGIC.len()) as u64 {
         return Err("Backup is too large".into());
     }
-    let backup = decode(&fs::read(path.clone())?)?;
+    let backup = decode(&fs::read(&path)?)?;
     let current = capture(dir)?;
-    replace(
+    atomic_write(
         &path.with_file_name("before-restore.rgbtool"),
         &encode(&current),
     )?;
@@ -122,4 +124,28 @@ pub fn restore() -> Result<()> {
         };
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn current_profile_round_trips_all_settings() {
+        let mut entries = vec![None; FILES.len()];
+        entries[0] = Some(b"#FF0000".to_vec());
+        entries[11] = Some(b"1".to_vec());
+        assert_eq!(decode(&encode(&entries)).unwrap(), entries);
+    }
+
+    #[test]
+    fn legacy_profile_leaves_newer_settings_out_of_restore() {
+        let mut legacy = LEGACY_MAGIC.to_vec();
+        for _ in 0..LEGACY_FILE_COUNT {
+            legacy.extend(u32::MAX.to_le_bytes());
+        }
+        assert_eq!(decode(&legacy).unwrap().len(), LEGACY_FILE_COUNT);
+        legacy.push(0);
+        assert!(decode(&legacy).is_err());
+    }
 }

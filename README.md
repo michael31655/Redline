@@ -1,16 +1,22 @@
 # Redline
 
-A native Windows editor written in Rust. Open `target\release\Redline.exe`
-and enter a six-digit RGB hex color for each device or motherboard zone you
-want to change. Blank fields are skipped. Use **Save and apply** to store the
-profile and send the colors to the selected hardware.
+A native Windows editor written in Rust. Open `target\release\Redline.exe`.
+Choose a device page or **System > Lighting**, then enter hex colors or
+use the color picker. **Save and apply** sends the colors for that page.
+Blank fields are skipped.
 
 Check **Apply saved colors at Windows sign-in** before saving to enable the
 startup run. At sign-in the executable applies the saved profile once and
-exits unless **Run in tray** is enabled. Profiles and the latest startup
-report remain under `%LOCALAPPDATA%\RGB Tool` so existing settings carry
-over. If you enabled sign-in under the previous executable name, save once
-in Redline with the sign-in checkbox checked to update the registered path.
+exits unless **Run in tray** is enabled. Keep the executable at a stable
+path. A portable executable can register as a Windows startup app.
+
+Redline stores its settings in the Windows **Documents > Redline** folder.
+It carries earlier settings forward on first use. **Save Profile** stores
+a snapshot of the saved configuration and current lighting fields.
+**Load Profile** reloads the saved configuration in the editor. Device
+recovery files and Windows sign-in registration stay separate.
+Diagnostic events go to **Documents > Redline > Logs**. The log rotates
+at 256 KiB and keeps one previous file.
 
 Minimizing leaves the editor on the taskbar and asks Windows to trim its
 working set. The editor releases its USB handles after each scan or apply.
@@ -42,7 +48,9 @@ editor releases the UI and keeps lighting, hotkeys, and macros available.
   **Apply DPI-only** stores the selected physical buttons and the saved DPI
   stages directly in the Naga. The two buttons switch stages without
   emitting their old Windows inputs. Use **Restore** to recover the
-  original onboard settings. To change the stage list, save the new DPI
+  original verified onboard settings. Redline checks the mouse identity
+  before applying or restoring a memory profile, reads the changes back,
+  and attempts rollback if verification fails. To change the stage list, save the new DPI
   profiles and apply DPI-only again.
 
 - **Macros** starts empty. Add named macros with an ordered list of keyboard,
@@ -50,22 +58,20 @@ editor releases the UI and keeps lighting, hotkeys, and macros available.
   optional keyboard shortcut, or choose **Run saved macro** in **Mouse >
   Hot Keys** and enter its name. Enter a game executable name to scope a
   macro to that game while it is in the foreground.
-## Hardware found
-
-| Hardware | ID | Implementation |
-| --- | --- | --- |
-| ASUS ROG Strix B850-F Gaming WiFi | 0B05:19AF | Aura logo and three 5 V, 3-pin ADD_GEN2 headers |
-| Corsair K70 RGB MK.2 | 1B1C:1B49 | Per-key and uniform lighting over vendor HID |
-| Razer Naga Trinity | 1532:0067 | Static effect and X/Y DPI |
-| Razer Firefly V2 | 1532:0C04 | Static effect |
-| Corsair Commander ST / Core | 1B1C:0C32 | Inventory only |
-| Corsair Virtuoso SE | 1B1C:0A3D / 0A3E | Inventory only |
-| Three 8 GB Corsair Vengeance RGB DDR5 modules | CMG16GX5M2E6000Z36 | Inventory only |
-| Gigabyte GeForce RTX 5070 Ti | PCI subsystem 1458:4183 | Inventory only, exact RGB variant unverified |
+## System lighting and cooling
 
 The editor scans for the target HID interfaces and queries Aura for its available channels. A header shows Connected when the controller reports a Gen 2 device or you confirm a response using Check. Headers without confirmation show Unknown. Check sends a test color to one header and reapplies its saved color if available.
 For a solid color it sends a 120-pixel frame per selected header by default.
-Fans wired to the Corsair USB controller need their own driver.
+**System > Cooling** lists supported motherboard connector maps and
+detected Corsair USB units. Choose a fan preset, edit a custom curve,
+and save a local cooling plan. The chart previews the plan. Live RPM,
+temperature readings, and speed changes remain with firmware or
+vendor software.
+
+Redline can reapply lighting when Windows starts it, and on supported wake
+or reconnect events while it runs in the tray. Lighting during POST and
+after shutdown depends on firmware and device power. ASUS documents a
+[dark POST option for supported Aura boards](https://rog.asus.com/uk/support/faq/1050213/).
 
 ## Build and CLI
 
@@ -79,6 +85,8 @@ the executable. This fixed path also keeps any Windows sign-in entry valid.
 
 Use `& '.\target\release\Redline.exe' list` for HID diagnostics or
 `& '.\target\release\Redline.exe' --help` for the CLI.
+`check-storage` checks whether Redline can create and replace files in
+its Documents folder without sending device commands.
 
 ## Open-source references
 
@@ -99,5 +107,3 @@ Use `& '.\target\release\Redline.exe' list` for HID diagnostics or
   document the Commander device family.
 - [VirtuosoControl](https://github.com/AlejandroSocas/VirtuosoControl)
   documents wired and wireless Virtuoso headset lighting.
-- [ASUS board manual](https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/ROG_STRIX_B850-F_GAMING_WIFI/E24372_ROG_STRIX_B850-F_GAMING_WIFI_EM_WEB.pdf)
-  shows the physical header locations and pinout.

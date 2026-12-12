@@ -286,7 +286,12 @@ pub fn install_saved_macros(window: HWND) {
             .iter()
             .any(|entry| entry.hotkey.is_some() && !entry.game.is_empty()),
     );
-    ACTIVE.with(|active| active.borrow_mut().definitions = definitions);
+    ACTIVE.with(|active| {
+        let mut active = active.borrow_mut();
+        active.definitions = definitions;
+        active.pending = None;
+    });
+    unsafe { KillTimer(window, MACRO_TIMER) };
     game_changed(window);
 }
 

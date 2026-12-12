@@ -26,6 +26,7 @@ use windows_sys::Win32::{
 mod appearance;
 mod background;
 mod color_picker;
+mod cooling;
 mod fields;
 mod panels;
 mod profile_backup;
@@ -34,16 +35,22 @@ const KEYBOARD: usize = 103;
 const MOUSE: usize = 104;
 const MACROS: usize = 105;
 const LIGHTING: usize = 106;
+const MOUSEPAD: usize = 108;
+const COOLING: usize = 173;
+pub(super) const KEYBOARD_LIGHTING: usize = 174;
+pub(super) const MOUSE_LIGHTING: usize = 175;
+const SYSTEM_LIGHTING_TAB: usize = 176;
+const KEYBOARD_EDITOR_TAB: usize = 177;
+const MOUSE_EDITOR_TAB: usize = 178;
 const HEX_CONTROL: usize = 150;
 const CHECK_HEADER: usize = 160;
 const PICK_COLOR: usize = 180;
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const REFRESH: usize = 102;
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const TILE_ORIGINS: [(i32, i32); 7] = [
-    (247, 115), (610, 115), (247, 256), (610, 256),
-    (247, 439), (489, 439), (731, 439),
+    (247, 173), (247, 173), (247, 173), (247, 173),
+    (247, 389), (489, 389), (731, 389),
 ];
 const NAMES: [&str; 7] = [
     "ASUS motherboard logo",
@@ -107,10 +114,57 @@ struct Controls {
     feedback: HWND,
     counts: [u8; 3],
     confirmed_headers: u8,
+    groups: Vec<(HWND, Group)>,
+    title: HWND,
+    caption: HWND,
+    cooling: cooling::Controls,
+}
+
+#[derive(Clone, Copy)]
+enum Group {
+    RootTitle,
+    Lighting,
+    System,
+    SystemLighting,
+    KeyboardLighting,
+    MouseLighting,
+    Tile(usize),
+}
+
+impl Group {
+    fn visible(self, page: usize) -> bool {
+        match self {
+            Self::RootTitle => !is_editor_page(page),
+            Self::Lighting => !is_editor_page(page) && page != COOLING,
+            Self::System => matches!(page, LIGHTING | COOLING),
+            Self::SystemLighting => page == LIGHTING,
+            Self::KeyboardLighting => page == KEYBOARD_LIGHTING,
+            Self::MouseLighting => page == MOUSE_LIGHTING,
+            Self::Tile(index) => tile_visible(page, index),
+        }
+    }
+}
+
+fn tile_visible(page: usize, index: usize) -> bool {
+    matches!((page, index), (LIGHTING, 0 | 4..=6) | (KEYBOARD_LIGHTING, 1) | (MOUSE_LIGHTING, 2) | (MOUSEPAD, 3))
+}
+
+fn is_editor_page(page: usize) -> bool {
+    matches!(page, KEYBOARD | MOUSE | MACROS)
+}
+
+fn selected_navigation() -> usize {
+    match active_page() {
+        COOLING => LIGHTING,
+        KEYBOARD_LIGHTING => KEYBOARD,
+        MOUSE_LIGHTING => MOUSE,
+        page => page,
+    }
 }
 
 thread_local! {
     static HIDDEN_START: Cell<bool> = const { Cell::new(false) };
+    static STARTUP_RETRY: Cell<bool> = const { Cell::new(false) };
     static ACTIVE_PAGE: Cell<usize> = const { Cell::new(LIGHTING) };
     static CONTROLS: RefCell<Option<Controls>> = const { RefCell::new(None) };
 }
@@ -134,6 +188,10 @@ pub fn detach_private_console() {
 
 pub fn background_enabled() -> bool {
     background::enabled()
+}
+
+pub fn startup_retry(retry: bool) {
+    STARTUP_RETRY.set(retry);
 }
 
 pub fn run(hidden: bool) -> Result<()> {
@@ -168,7 +226,7 @@ pub fn run(hidden: bool) -> Result<()> {
             return Err(io::Error::last_os_error().into());
         }
         let window = CreateWindowExW(
-            0,
+            WS_EX_DLGMODALFRAME,
             class.as_ptr(),
             wide(super::APP_NAME).as_ptr(),
             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
@@ -185,12 +243,6 @@ pub fn run(hidden: bool) -> Result<()> {
             return Err(io::Error::last_os_error().into());
         }
         SendMessageW(window, WM_SETICON, ICON_BIG as usize, app_icon as isize);
-        SendMessageW(
-            window,
-            WM_SETICON,
-            ICON_SMALL as usize,
-            load_app_icon(instance, GetSystemMetrics(SM_CXSMICON)) as isize,
-        );
         appearance::title_bar(window);
         if !hidden || !background::hide(window) {
             background::show(window);
@@ -218,6 +270,7 @@ fn ensure_controls(window: HWND) {
     if CONTROLS.with(|stored| stored.borrow().is_none()) {
         let mut controls = Controls::new(window);
         controls.refresh();
+        controls.set_page(active_page());
         CONTROLS.with(|stored| stored.replace(Some(controls)));
     }
 }
@@ -231,10 +284,19 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             panels::install_saved_macros(window);
             panels::naga::initialize(window);
             background::watch_devices(window);
+            if STARTUP_RETRY.replace(false) {
+                background::schedule_refresh(window);
+            }
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING) => {
-            let page = w & 0xffff;
+        WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING | MOUSEPAD | COOLING | KEYBOARD_LIGHTING | MOUSE_LIGHTING
+            | SYSTEM_LIGHTING_TAB | KEYBOARD_EDITOR_TAB | MOUSE_EDITOR_TAB) => {
+            let page = match w & 0xffff {
+                SYSTEM_LIGHTING_TAB => LIGHTING,
+                KEYBOARD_EDITOR_TAB => KEYBOARD,
+                MOUSE_EDITOR_TAB => MOUSE,
+                page => page,
+            };
             if page == active_page() {
                 return 0;
             }
@@ -255,6 +317,14 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                     )
                 };
             }
+            0
+        }
+        WM_COMMAND if cooling::handles(w) => {
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() {
+                    controls.cooling.handle(w);
+                }
+            });
             0
         }
         WM_COMMAND if (CHECK_HEADER..CHECK_HEADER + 3).contains(&(w & 0xffff)) => {
@@ -315,7 +385,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             unsafe { KillTimer(window, w) };
             if background::enabled() {
                 if let Ok((profile, counts)) = load_profile() {
-                    let _ = super::apply_saved_lighting(profile, counts);
+                    let outcome = super::apply_saved_lighting(profile, counts);
+                    let report = outcome.as_ref().unwrap_or_else(|error| error);
+                    crate::settings::log("lighting-resume", report);
                 }
             }
             0
@@ -422,6 +494,28 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     }
 }
 
+fn save_editor_profile() -> Result<()> {
+    CONTROLS.with(|stored| {
+        let stored = stored.borrow();
+        if let Some(controls) = stored.as_ref() {
+            save_profile(controls.editor_colors(None)?, controls.counts)?;
+        }
+        Ok(())
+    })
+}
+
+fn reload_editor(window: HWND) {
+    let page = active_page();
+    release_controls(window);
+    panels::install_saved_macros(window);
+    panels::naga::reload(window);
+    ensure_controls(window);
+    let base = load_profile().ok().and_then(|(colors, _)| colors[1]).unwrap_or([225, 36, 49]);
+    if let Err(error) = show_page(window, page, base) {
+        crate::settings::log("open-page", &error.to_string());
+    }
+}
+
 fn release_controls(window: HWND) {
     panels::release_view();
     CONTROLS.with(|stored| stored.replace(None));
@@ -444,15 +538,18 @@ impl Controls {
         let (profile, counts) = saved.as_ref().copied().unwrap_or(([None; 7], [120; 3]));
         let mut colors = [null_mut(); 7];
         let mut availability = [null_mut(); 7];
-        appearance::title(control(
+        let mut groups = Vec::new();
+        let title = control(
             window,
             "STATIC",
-            "LIGHTING",
+            "SYSTEM",
             0,
             [247, 25, 430, 49],
             0,
-        ));
-        control(
+        );
+        appearance::title(title);
+        groups.push((title, Group::RootTitle));
+        let caption = control(
             window,
             "STATIC",
             "Enter a hex code or choose a color from the wheel.",
@@ -460,6 +557,7 @@ impl Controls {
             [251, 81, 638, 23],
             appearance::LABEL_MUTED,
         );
+        groups.push((caption, Group::RootTitle));
         control(
             window,
             "STATIC",
@@ -469,10 +567,11 @@ impl Controls {
             appearance::LABEL_SIDEBAR,
         );
         for (index, (title, id)) in [
-            ("Lighting", LIGHTING),
+            ("System", LIGHTING),
             ("Keyboard", KEYBOARD),
             ("Mouse", MOUSE),
             ("Macros", MACROS),
+            ("Mousepad", MOUSEPAD),
         ]
         .into_iter()
         .enumerate()
@@ -488,39 +587,49 @@ impl Controls {
         }
         for (index, (label, id)) in [
             (background::mode_label(), background::SETTINGS_ID),
-            ("Back up profile", background::BACKUP_ID),
-            ("Restore profile", background::RESTORE_ID),
+            ("Save Profile", background::BACKUP_ID),
+            ("Load Profile", background::RESTORE_ID),
         ].into_iter().enumerate() {
             control(window, "BUTTON", label, WS_TABSTOP, [17, 551 + index as i32 * 42, 181, 36], id);
         }
-        control(
+        groups.push((control(
             window,
             "BUTTON",
             "Refresh devices",
             WS_TABSTOP,
             [816, 44, 142, 37],
             REFRESH,
-        );
+        ), Group::Lighting));
 
-        control(
+        for (label, id, x, group) in [
+            ("Lighting", SYSTEM_LIGHTING_TAB, 247, Group::System),
+            ("Cooling", COOLING, 369, Group::System),
+            ("Per-key editor", KEYBOARD_EDITOR_TAB, 247, Group::KeyboardLighting),
+            ("DPI and hot keys", MOUSE_EDITOR_TAB, 247, Group::MouseLighting),
+        ] {
+            groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, 114, 36], id), group));
+        }
+
+        groups.push((control(
             window,
             "STATIC",
             "Motherboard headers",
             0,
-            [247, 399, 350, 30],
+            [247, 348, 350, 30],
             appearance::LABEL_SECTION,
-        );
+        ), Group::SystemLighting));
         for (index, name) in NAMES.into_iter().enumerate() {
             let tile = LightingTile::at(index);
-            control(
+            let group = Group::Tile(index);
+            groups.push((control(
                 window,
                 "STATIC",
                 name,
                 SS_ENDELLIPSIS | SS_NOPREFIX | SS_CENTERIMAGE,
                 tile.name,
                 appearance::LABEL_CARD_HEADING,
-            );
-            control(window, "STATIC", "Hex code", SS_CENTERIMAGE, tile.color_label(), appearance::LABEL_CARD_MUTED);
+            ), group));
+            groups.push((control(window, "STATIC", "Hex code", SS_CENTERIMAGE, tile.color_label(), appearance::LABEL_CARD_MUTED), group));
             colors[index] = control(
                 window,
                 "EDIT",
@@ -532,7 +641,8 @@ impl Controls {
             unsafe {
                 SendMessageW(colors[index], 0x00d3, 3, 4 | (4 << 16));
             }
-            control(window, "BUTTON", &format!("Choose color for {name}"), WS_TABSTOP, tile.preview, PICK_COLOR + index);
+            groups.push((colors[index], group));
+            groups.push((control(window, "BUTTON", &format!("Choose color for {name}"), WS_TABSTOP, tile.preview, PICK_COLOR + index), group));
             availability[index] = control(
                 window,
                 "STATIC",
@@ -541,15 +651,16 @@ impl Controls {
                 tile.status,
                 appearance::LABEL_STATUS,
             );
+            groups.push((availability[index], group));
             if let Some(bounds) = tile.check {
-                control(
+                groups.push((control(
                     window,
                     "BUTTON",
                     "Check",
                     WS_TABSTOP,
                     bounds,
                     CHECK_HEADER + index - 4,
-                );
+                ), group));
             }
         }
 
@@ -561,6 +672,7 @@ impl Controls {
             [247, 589, 706, 25],
             appearance::LABEL_MUTED,
         );
+        groups.push((summary, Group::SystemLighting));
         let startup = control(
             window,
             "BUTTON",
@@ -569,17 +681,18 @@ impl Controls {
             [251, 639, 481, 34],
             0,
         );
+        groups.push((startup, Group::Lighting));
         if startup_enabled() {
             unsafe { SendMessageW(startup, BM_SETCHECK, 1, 0) };
         }
-        control(
+        groups.push((control(
             window,
             "BUTTON",
             "Save and apply",
             WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
             [801, 635, 157, 42],
             APPLY,
-        );
+        ), Group::Lighting));
         let feedback = control(
             window,
             "STATIC",
@@ -588,6 +701,7 @@ impl Controls {
             [251, 682, 706, 35],
             appearance::LABEL_MUTED,
         );
+        groups.push((feedback, Group::Lighting));
         if let Err(error) = saved {
             if error.downcast_ref::<io::Error>().map(io::Error::kind)
                 != Some(io::ErrorKind::NotFound)
@@ -603,7 +717,27 @@ impl Controls {
             feedback,
             counts,
             confirmed_headers: load_header_confirmations(),
+            groups,
+            title,
+            caption,
+            cooling: cooling::Controls::new(window),
         }
+    }
+
+    fn set_page(&self, page: usize) {
+        for &(control, group) in &self.groups {
+            unsafe { ShowWindow(control, if group.visible(page) { SW_SHOWNA } else { SW_HIDE }) };
+        }
+        let (title, detail) = match page {
+            COOLING => ("COOLING", "Select a motherboard or USB cooling controller."),
+            KEYBOARD_LIGHTING => ("KEYBOARD LIGHTING", "Set a uniform color or use the per-key editor."),
+            MOUSE_LIGHTING => ("MOUSE LIGHTING", "Set the mouse lighting color."),
+            MOUSEPAD => ("MOUSEPAD", "Set the mousepad lighting color."),
+            _ => ("SYSTEM", "Set motherboard and addressable-header colors."),
+        };
+        set_text(self.title, title);
+        set_text(self.caption, detail);
+        self.cooling.show(page == COOLING);
     }
 
     fn refresh(&mut self) {
@@ -664,41 +798,60 @@ impl Controls {
         };
         set_text(self.summary, summary);
     }
+    fn editor_colors(&self, page: Option<usize>) -> Result<Profile> {
+        let mut profile = [None; 7];
+        for (index, field) in self.colors.into_iter().enumerate() {
+            if page.is_some_and(|page| !tile_visible(page, index)) {
+                continue;
+            }
+            let input = text(field);
+            if !input.is_empty() {
+                profile[index] = Some(parse_color(&input).map_err(|error| format!("{}: {error}", NAMES[index]))?);
+            }
+        }
+        Ok(profile)
+    }
+
     fn save_and_apply(&self) {
         let result = (|| -> Result<String> {
-            let mut profile: Profile = [None; 7];
-            for (index, field) in self.colors.into_iter().enumerate() {
-                if unsafe { GetWindowTextLengthW(field) } > 7 {
-                    return Err(format!("{}: use a six-digit hex color", NAMES[index]).into());
-                }
-                let mut buffer = [0; 8];
-                let length =
-                    unsafe { GetWindowTextW(field, buffer.as_mut_ptr(), buffer.len() as i32) };
-                if length > 0 {
-                    profile[index] = Some(
-                        parse_color(&String::from_utf16_lossy(&buffer[..length as usize]))
-                            .map_err(|error| format!("{}: {error}", NAMES[index]))?,
-                    );
+            let page = active_page();
+            let draft = self.editor_colors(Some(page))?;
+            let mut profile = load_profile().map(|(profile, _)| profile).unwrap_or([None; 7]);
+            for index in 0..profile.len() {
+                if tile_visible(page, index) {
+                    profile[index] = draft[index];
                 }
             }
             save_profile(profile, self.counts)?;
             let enabled = unsafe { SendMessageW(self.startup, BM_GETCHECK, 0, 0) } == 1;
-            startup(enabled)?;
-            Ok(match super::apply_saved(profile, self.counts) {
+            if enabled != startup_enabled() {
+                startup(enabled)?;
+            }
+            if page == KEYBOARD_LIGHTING && profile[1].is_some() {
+                crate::devices::put_file("keyboard-mode.txt", "solid")?;
+            }
+            let selected = std::array::from_fn(|index| if tile_visible(page, index) { profile[index] } else { None });
+            Ok(match super::apply(selected, self.counts) {
                 Ok(report) => format!("Saved. {}", report.replace('\n', "  |  ")),
                 Err(report) => format!("Saved. Check devices: {}", report.replace('\n', "  |  ")),
             })
         })();
         match result {
             Ok(message) => set_text(self.feedback, &message),
-            Err(error) => set_text(self.feedback, &error.to_string()),
+            Err(error) => {
+                let detail = error.to_string();
+                crate::settings::log("lighting-save", &detail);
+                set_text(self.feedback, &detail);
+            }
         }
     }
 }
 
 fn control(parent: HWND, class: &str, text: &str, style: u32, rect: [i32; 4], id: usize) -> HWND {
     let [x, y, width, height] = rect;
-    let style = if class == "BUTTON" && id != 0 && style & 0x0f != BS_AUTOCHECKBOX as u32 {
+    let style = if class == "STATIC" && style == 0 && (19..=28).contains(&height) {
+        SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX
+    } else if class == "BUTTON" && id != 0 && style & 0x0f != BS_AUTOCHECKBOX as u32 {
         (style & !0x0f) | BS_OWNERDRAW as u32
     } else if class == "COMBOBOX" {
         style | CBS_OWNERDRAWFIXED as u32 | CBS_HASSTRINGS as u32
@@ -740,12 +893,7 @@ fn set_text(control: HWND, text: &str) {
 }
 
 fn startup_enabled() -> bool {
-    use std::os::windows::process::CommandExt;
-    std::process::Command::new("reg.exe")
-        .creation_flags(0x08000000)
-        .args(["query", RUN_KEY, "/v", "RgbTool"])
-        .output()
-        .is_ok_and(|output| output.status.success())
+    crate::settings::startup_enabled()
 }
 
 fn paint_dashboard(window: HWND, dc: HDC) {
@@ -769,11 +917,21 @@ fn paint_dashboard(window: HWND, dc: HDC) {
     appearance::redline_mark(dc, 28, 35);
     appearance::block(dc, [20, 80, 175, 1], appearance::OUTLINE);
     appearance::block(dc, [20, 530, 175, 1], appearance::OUTLINE);
-    if active_page() != LIGHTING {
+    let page = active_page();
+    if page == COOLING {
+        CONTROLS.with(|stored| {
+            if let Ok(stored) = stored.try_borrow() {
+                if let Some(controls) = stored.as_ref() { controls.cooling.paint(dc); }
+            }
+        });
+        return;
+    }
+    if is_editor_page(page) {
         return;
     }
     appearance::block(dc, [247, 623, 713, 1], appearance::OUTLINE);
     for index in 0..TILE_ORIGINS.len() {
+        if !tile_visible(page, index) { continue; }
         let tile = LightingTile::at(index);
         let [x, y, _, _] = tile.card;
         appearance::card(dc, tile.card);
@@ -793,18 +951,14 @@ fn paint_dashboard(window: HWND, dc: HDC) {
 fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
     panels::show(window, page, base)?;
     ACTIVE_PAGE.set(page);
+    CONTROLS.with(|stored| {
+        if let Some(controls) = stored.borrow().as_ref() {
+            controls.set_page(page);
+        }
+    });
     unsafe {
-        let mut child = GetWindow(window, GW_CHILD);
-        while !child.is_null() {
-            let next = GetWindow(child, GW_HWNDNEXT);
-            let id = GetDlgCtrlID(child);
-            if (KEYBOARD as i32..=LIGHTING as i32).contains(&id)
-                || (background::SETTINGS_ID as i32..=background::RESTORE_ID as i32).contains(&id) {
-                InvalidateRect(child, null(), 1);
-            } else if id != panels::VIEWPORT_ID && id != appearance::LABEL_SIDEBAR as i32 {
-                ShowWindow(child, if page == LIGHTING { SW_SHOWNA } else { SW_HIDE });
-            }
-            child = next;
+        for id in [KEYBOARD, MOUSE, MACROS, LIGHTING, MOUSEPAD] {
+            InvalidateRect(GetDlgItem(window, id as i32), null(), 1);
         }
         let mut outer = Default::default();
         GetWindowRect(window, &mut outer);

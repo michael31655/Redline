@@ -224,6 +224,17 @@ pub fn initialize(root: HWND) {
     }
 }
 
+pub fn reload(root: HWND) {
+    INPUT_STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        state.bindings.clear();
+        state.pressed.clear();
+        state.profile = 0;
+        state.profiles = None;
+    });
+    initialize(root);
+}
+
 fn start_input(root: HWND) -> Result<()> {
     if INPUT_STATE.with(|state| state.borrow().listening) {
         return Ok(());
@@ -727,6 +738,7 @@ impl MousePage {
         );
         button(window, "DPI", [29, 112, 104, 31], DPI_TAB);
         button(window, "Hot Keys", [137, 112, 104, 31], BUTTONS_TAB);
+        button(window, "Lighting", [254, 112, 110, 31], super::super::MOUSE_LIGHTING);
         let config = profiles();
         let defaults = config
             .as_ref()
@@ -1331,6 +1343,12 @@ impl MousePage {
                 }
             }
             RESTORE_ONBOARD => {
+                if unsafe {
+                    MessageBoxW(self.window, wide("Restore the saved DPI stages and button assignments to this mouse?").as_ptr(),
+                        wide("Restore onboard settings").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2)
+                } != IDOK {
+                    return Ok(());
+                }
                 let result = devices::restore_naga_buttons();
                 set_text(
                     self.onboard_status,

@@ -7,6 +7,7 @@ type Profile = [Option<Color>; 7];
 const APP_NAME: &str = "Redline";
 
 mod devices;
+mod settings;
 
 #[cfg(windows)]
 mod window;
@@ -89,28 +90,20 @@ fn run() -> Result<()> {
         }
         Some("naga-onboard") if args.len() == 1 => devices::probe_naga_onboard()?,
         Some("disable-startup") if args.len() == 1 => startup(false)?,
+        Some("check-storage") if args.len() == 1 => {
+            println!("Redline can create and replace files in {}", settings::check_storage()?.display());
+        }
         Some("--startup") if args.len() == 1 => {
             #[cfg(windows)]
             window::detach_private_console();
-            thread::sleep(Duration::from_secs(3));
+            let outcome = load_profile().and_then(|(profile, counts)| apply_saved(profile, counts).map_err(|message| io::Error::other(message).into()));
+            settings::log("sign-in", &outcome.as_ref().map_or_else(|error| error.to_string(), String::clone));
             #[cfg(windows)]
             if window::background_enabled() {
-                if let Ok((profile, counts)) = load_profile() {
-                    let outcome = apply_saved(profile, counts);
-                    let log = match &outcome {
-                        Ok(message) | Err(message) => message,
-                    };
-                    let _ = std::fs::write(profile_path()?.with_file_name("last-startup.txt"), log);
-                }
+                window::startup_retry(outcome.is_err());
                 return window::run(true);
             }
-            let (profile, counts) = load_profile()?;
-            let outcome = apply_saved(profile, counts);
-            let log = match &outcome {
-                Ok(message) | Err(message) => message,
-            };
-            std::fs::write(profile_path()?.with_file_name("last-startup.txt"), log)?;
-            outcome.map_err(io::Error::other)?;
+            outcome?;
         }
         #[cfg(windows)]
         None => window::run(false)?,
@@ -125,6 +118,7 @@ fn print_help() {
     println!("redline apply RRGGBB [HEADER1,HEADER2,HEADER3]");
     println!("redline enable-startup RRGGBB [HEADER1,HEADER2,HEADER3]");
     println!("redline disable-startup");
+    println!("redline check-storage");
     println!("Each header takes its LED count (0 to skip, maximum 120).");
 }
 
@@ -157,37 +151,7 @@ fn parse_counts(text: &str) -> Result<[u8; 3]> {
 
 #[cfg(windows)]
 fn startup(enabled: bool) -> Result<()> {
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
-
-    let mut reg = Command::new("reg.exe");
-    reg.creation_flags(0x08000000);
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    let name = "RgbTool";
-    if enabled {
-        let exe = env::current_exe()?;
-        let value = format!("\"{}\" --startup", exe.display());
-        reg.args(["add", key, "/v", name, "/t", "REG_SZ", "/d", &value, "/f"]);
-    } else {
-        let exists = Command::new("reg.exe")
-            .creation_flags(0x08000000)
-            .args(["query", key, "/v", name])
-            .output()?
-            .status
-            .success();
-        if !exists {
-            return Ok(());
-        }
-        reg.args(["delete", key, "/v", name, "/f"]);
-    }
-    let output = reg.output()?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr)
-            .trim()
-            .to_owned()
-            .into());
-    }
-    Ok(())
+    Ok(settings::set_startup(enabled)?)
 }
 
 #[cfg(not(windows))]
@@ -354,21 +318,13 @@ fn apply_razer(device: &HidDevice, pid: u16, color: Color) -> Result<()> {
 }
 
 fn profile_path() -> Result<std::path::PathBuf> {
-    let root = env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is unavailable")?;
-    Ok(std::path::PathBuf::from(root)
-        .join("RGB Tool")
-        .join("profile.txt"))
+    Ok(settings::directory()?.join("profile.txt"))
 }
 
 fn save_profile(profile: Profile, counts: [u8; 3]) -> Result<()> {
-    let path = profile_path()?;
-    std::fs::create_dir_all(path.parent().expect("profile has a parent"))?;
     let mut lines = profile.map(format_color).to_vec();
     lines.push(format!("{},{},{}", counts[0], counts[1], counts[2]));
-    let temporary = path.with_file_name(format!("profile-{}.tmp", std::process::id()));
-    std::fs::write(&temporary, lines.join("\n"))?;
-    std::fs::rename(temporary, path)?;
-    Ok(())
+    settings::atomic_write(&profile_path()?, lines.join("\n").as_bytes())
 }
 
 fn load_profile() -> Result<(Profile, [u8; 3])> {
@@ -435,7 +391,12 @@ fn apply_saved_lighting(profile: Profile, counts: [u8; 3]) -> std::result::Resul
 }
 
 fn apply_saved_settings(mut profile: Profile, counts: [u8; 3], apply_dpi: bool) -> std::result::Result<String, String> {
-    let keyboard = optional_setting(devices::load_keys(0));
+    let keyboard_mode = profile_path().ok().and_then(|path| std::fs::read_to_string(path.with_file_name("keyboard-mode.txt")).ok());
+    let keyboard = if keyboard_mode.as_deref() == Some("solid") {
+        Ok(None)
+    } else {
+        optional_setting(devices::load_keys(0))
+    };
     if matches!(keyboard, Ok(Some(_))) {
         profile[1] = None;
     }

@@ -228,7 +228,7 @@ pub fn release_view() {
 
 pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
     let viewport = VIEWPORT.get();
-    if kind == super::LIGHTING {
+    if !super::is_editor_page(kind) {
         if !viewport.is_null() {
             unsafe { ShowWindow(viewport, SW_HIDE) };
         }
@@ -314,7 +314,7 @@ fn child(parent: HWND, class: &str, title: &str, id: i32, procedure: WNDPROC) ->
 }
 
 pub fn layout(owner: HWND, kind: usize, reset: bool) {
-    if kind == super::LIGHTING {
+    if !super::is_editor_page(kind) {
         return;
     }
     let viewport = VIEWPORT.get();
@@ -376,7 +376,7 @@ unsafe extern "system" fn viewport_proc(
 ) -> LRESULT {
     if message == WM_HSCROLL {
         let kind = super::active_page();
-        if kind == super::LIGHTING {
+        if !super::is_editor_page(kind) {
             return 0;
         }
         let mut info = SCROLLINFO {
@@ -503,6 +503,10 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             naga::sync_dpi_editor(window, w & 0xffff);
             0
         }
+        WM_COMMAND if matches!(w & 0xffff, super::KEYBOARD_LIGHTING | super::MOUSE_LIGHTING) => {
+            unsafe { PostMessageW(GetAncestor(window, GA_ROOT), WM_COMMAND, w & 0xffff, 0) };
+            0
+        }
         WM_COMMAND
             if matches!(w & 0xffff, FILL..=PICK_KEY_COLOR | KEY_BASE..=1143)
                 || naga::MOUSE_COMMANDS.contains(&(w & 0xffff))
@@ -578,6 +582,7 @@ fn selector(window: HWND, bounds: [i32; 4]) -> HWND {
 fn keyboard_page(window: HWND, base: Color) -> Panel {
     appearance::title(label(window, "KEYBOARD", [30, 25, 700, 48]));
     caption(window, "Corsair K70 RGB MK.2", [28, 73, 620, 21], appearance::LABEL_MUTED);
+    button(window, "Lighting", [470, 34, 110, 36], super::KEYBOARD_LIGHTING);
     caption(
         window,
         "Click or drag to select keys. Hold Ctrl to add to the selection.",
@@ -806,6 +811,7 @@ impl Keyboard {
                 let api = HidApi::new()?;
                 devices::write_keys(&devices::device(&api, 0x1b1c, 0x1b49)?, &self.colors)?;
                 devices::save_keys(0, &self.colors)?;
+                devices::put_file("keyboard-mode.txt", "keys")?;
                 return Ok("Per-key profile applied and saved for sign-in.".into());
             }
             RESTORE_HARDWARE => {

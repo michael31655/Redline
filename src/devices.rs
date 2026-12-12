@@ -17,12 +17,7 @@ pub fn device(api: &HidApi, vid: u16, pid: u16) -> Result<HidDevice> {
 }
 
 pub fn put_file(name: &str, text: &str) -> Result<()> {
-    let path = profile_path()?.with_file_name(name);
-    fs::create_dir_all(path.parent().ok_or("Settings directory unavailable")?)?;
-    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
-    fs::write(&temp, text)?;
-    fs::rename(temp, path)?;
-    Ok(())
+    crate::settings::atomic_write(&profile_path()?.with_file_name(name), text.as_bytes())
 }
 
 fn name(slot: u8) -> String {
@@ -392,6 +387,21 @@ fn naga_assignable(source: u8) -> bool {
 
 const NAGA_BACKUP: &str = "naga-onboard-backup.txt";
 
+fn naga_serial(mouse: &HidDevice) -> Result<String> {
+    mouse.get_serial_number_string()?
+        .filter(|serial| !serial.trim().is_empty() && !serial.contains(['\r', '\n']))
+        .ok_or_else(|| "Windows did not report a stable mouse serial. Onboard writes are unavailable for this connection.".into())
+}
+
+fn read_naga_backup(text: &str, serial: &str) -> Result<NagaOnboard> {
+    let (stored, encoded) = text.strip_prefix("NAGA2\n").and_then(|text| text.split_once('\n'))
+        .ok_or("This older recovery file cannot be tied to a specific mouse. Redline preserved it and did not write to the mouse.")?;
+    if stored != serial {
+        return Err("The onboard recovery file belongs to a different mouse".into());
+    }
+    NagaOnboard::deserialize(encoded)
+}
+
 pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Result<()> {
     if previous == next || !naga_assignable(previous) || !naga_assignable(next) {
         return Err("Choose two different physical buttons".into());
@@ -402,17 +412,18 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
     }
     let api = HidApi::new()?;
     let mouse = device(&api, 0x1532, 0x0067)?;
+    let serial = naga_serial(&mouse)?;
     let old = NagaOnboard::snapshot(&mouse, previous, next)?;
     let path = profile_path()?.with_file_name(NAGA_BACKUP);
     match fs::read_to_string(&path) {
         Ok(backup) => {
-            let stored = NagaOnboard::deserialize(&backup)?;
+            let stored = read_naga_backup(&backup, &serial)?;
             if [stored.bindings[0][1], stored.bindings[1][1]] != [previous, next] {
                 return Err("Restore the original buttons before choosing a different pair".into());
             }
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            put_file(NAGA_BACKUP, &old.serialize())?
+            put_file(NAGA_BACKUP, &format!("NAGA2\n{serial}\n{}", old.serialize()))?
         }
         Err(error) => return Err(error.into()),
     }
@@ -444,10 +455,16 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
 
 pub fn restore_naga_buttons() -> Result<()> {
     let path = profile_path()?.with_file_name(NAGA_BACKUP);
-    let original = NagaOnboard::deserialize(&fs::read_to_string(&path)?)?;
     let api = HidApi::new()?;
     let mouse = device(&api, 0x1532, 0x0067)?;
-    naga_write(&mouse, &original)?;
+    let original = read_naga_backup(&fs::read_to_string(&path)?, &naga_serial(&mouse)?)?;
+    let current = NagaOnboard::snapshot(&mouse, original.bindings[0][1], original.bindings[1][1])?;
+    if let Err(error) = naga_write(&mouse, &original) {
+        return match naga_write(&mouse, &current) {
+            Ok(()) => Err(format!("{error}. The prior settings were restored.").into()),
+            Err(rollback) => Err(format!("{error}. Rollback could not be verified: {rollback}. The recovery file is still available.").into()),
+        };
+    }
     fs::remove_file(path)?;
     Ok(())
 }

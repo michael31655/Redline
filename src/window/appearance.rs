@@ -218,9 +218,9 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let pressed = item.itemState & 1 != 0;
     let focus = item.itemState & 0x10 != 0;
     let label = super::text(item.hwndItem);
-    if (103..=106).contains(&id) {
+    if (103..=106).contains(&id) || id as usize == super::MOUSEPAD {
         block(item.hDC, [0, 0, width, height], SIDEBAR);
-        let selected = id as usize == super::active_page();
+        let selected = id as usize == super::selected_navigation();
         if selected || pressed || focus {
             beveled(
                 item.hDC,
@@ -310,11 +310,15 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
 }
 
 fn nav_icon(dc: HDC, id: u32, ink: u32) {
+    if id as usize == super::LIGHTING {
+        motherboard_icon(dc, ink);
+        return;
+    }
     let glyph = match id as usize {
         super::KEYBOARD => "\u{e92e}",
         super::MOUSE => "\u{e962}",
         super::MACROS => "\u{e945}",
-        super::LIGHTING => "\u{ea80}",
+        super::MOUSEPAD => "\u{e7f4}",
         _ => return,
     };
     let resources = resources();
@@ -345,6 +349,22 @@ fn nav_icon(dc: HDC, id: u32, ink: u32) {
         font as usize,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
     );
+}
+
+fn motherboard_icon(dc: HDC, ink: u32) {
+    unsafe {
+        let pen = CreatePen(PS_SOLID, 1, ink);
+        let old_pen = SelectObject(dc, pen);
+        let old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        RoundRect(dc, 12, 11, 33, 31, 4, 4);
+        Rectangle(dc, 16, 15, 24, 23);
+        SelectObject(dc, old_brush);
+        SelectObject(dc, old_pen);
+        DeleteObject(pen);
+    }
+    block(dc, [26, 15, 1, 9], ink);
+    block(dc, [29, 15, 1, 9], ink);
+    block(dc, [16, 26, 13, 1], ink);
 }
 pub const SIDEBAR: u32 = rgb(8, 8, 8);
 pub const SURFACE: u32 = rgb(13, 13, 13);
