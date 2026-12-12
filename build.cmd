@@ -16,7 +16,7 @@ set "PATH=C:\msys64\mingw64\bin;%rustBin%;%PATH%"
 set "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=%rustBin%\x86_64-w64-mingw32-gcc.exe"
 
 :build
-set "buildDir=%TEMP%\RedlineBuildCache"
+set "buildDir=%project%target\build-cache"
 set "releaseDir=%project%target\release"
 "%cargo%" %toolchain% build --release --locked --manifest-path "%project%Cargo.toml" --target-dir "%buildDir%"
 if errorlevel 1 exit /b 1

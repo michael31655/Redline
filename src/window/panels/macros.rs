@@ -856,6 +856,13 @@ impl MacroPage {
         Ok(step)
     }
 
+    pub fn save_draft(&self) -> Result<()> {
+        if !self.draft.borrow().is_empty() || !text(self.name).is_empty() {
+            self.edit(SAVE)?;
+        }
+        Ok(())
+    }
+
     pub fn handle(&self, id: usize) {
         if let Err(error) = self.edit(id) {
             set_text(self.status, &error.to_string());

@@ -10,30 +10,36 @@ startup run. At sign-in the executable applies the saved profile once and
 exits unless **Run in tray** is enabled. Keep the executable at a stable
 path. A portable executable can register as a Windows startup app.
 
-Redline stores its settings in the Windows **Documents > Redline** folder.
-It carries earlier settings forward on first use. **Save Profile** stores
-a snapshot of the saved configuration and current lighting fields.
-**Load Profile** reloads the saved configuration in the editor. Device
-recovery files and Windows sign-in registration stay separate.
-Diagnostic events go to **Documents > Redline > Logs**. The log rotates
-at 256 KiB and keeps one previous file.
+Redline stores settings under **Documents > Redline** and imports earlier
+settings on first use. If Windows blocks file creation or replacement,
+Redline uses `%LOCALAPPDATA%\Redline` for this account across launches.
+Run `Redline.exe check-storage` to see the active folder.
+
+**Save Profile** saves the current lighting fields, edited keyboard colors,
+DPI, identified assignments, macro sequences and the selected controller
+plan alongside previously saved settings in `Saved Profile.redline`.
+Redline reads the working settings at launch. **Load Profile** restores
+the snapshot and keeps a recovery copy of the previous settings.
+Windows sign-in registration, device recovery files and active control
+sessions are separate. The **Logs** subfolder holds a rotating diagnostic
+log and one previous file, each about 256 KiB.
 
 Minimizing leaves the editor on the taskbar and asks Windows to trim its
-working set. The editor releases its USB handles after each scan or apply.
+working set. Passive monitoring releases its USB handle after each sample.
 Closing the editor exits by default. With **Run in tray** enabled, closing the
 editor releases the UI and keeps lighting, hotkeys, and macros available.
 
 ## Keyboard, DPI and macros
 
-- Select **Keyboard** in the sidebar, click or drag to select the keys to change, then enter a hex color and select **Paint selection**. Hold Ctrl to extend the selection. The grid uses the K70 RGB MK.2 ANSI layout. Save and load up to
+- Select **Keyboard** in the sidebar, click or drag to select the keys to change, then enter a hex color and select **Paint selection**. Hold Ctrl to extend the selection. Save and load up to
   three local profiles. **Use profile** sends the current edits and saves
   them as the keyboard override for subsequent Redline runs. **Return to
   hardware playback** clears that per-key override and gives the keyboard
   back control of its presets. The main editor's hex field remains the
   fallback for uniform keyboard lighting.
-- The K70 MK.2 uses file-based onboard memory profiles. The available
-  legacy slot query timed out on the connected keyboard, so this build
-  leaves onboard file editing to Corsair iCUE Device Memory Mode.
+- Keyboard profiles are stored locally. Use the vendor's utility for
+  onboard keyboard memory.
+- **Mouse > Mousepad** controls mousepad lighting. **Mouse > Lighting** controls the mouse itself.
 - **Mouse > DPI** stores up to five DPI profiles (100–16000 DPI), with the same value on both axes.
   Choose the active profile and save. Leave a DPI field blank to skip a
   slot when cycling. The saved active profile can be reapplied at sign-in.
@@ -46,7 +52,7 @@ editor releases the UI and keeps lighting, hotkeys, and macros available.
   button input also reaches Windows, and firmware-only buttons that emit no
   Windows input cannot be assigned here.
   **Apply DPI-only** stores the selected physical buttons and the saved DPI
-  stages directly in the Naga. The two buttons switch stages without
+  stages directly in supported mouse memory. The two buttons switch stages without
   emitting their old Windows inputs. Use **Restore** to recover the
   original verified onboard settings. Redline checks the mouse identity
   before applying or restoring a memory profile, reads the changes back,
@@ -62,20 +68,37 @@ editor releases the UI and keeps lighting, hotkeys, and macros available.
 
 The editor scans for the target HID interfaces and queries Aura for its available channels. A header shows Connected when the controller reports a Gen 2 device or you confirm a response using Check. Headers without confirmation show Unknown. Check sends a test color to one header and reapplies its saved color if available.
 For a solid color it sends a 120-pixel frame per selected header by default.
-**System > Cooling** lists supported motherboard connector maps and
-detected Corsair USB units. Choose a fan preset, edit a custom curve,
-and save a local cooling plan. The chart previews the plan. Live RPM,
-temperature readings, and speed changes remain with firmware or
-vendor software.
+
+**System > Cooling** lists detected USB fan controllers. Select a fan,
+pump or coolant sensor to inspect up to a minute of readings. A dash
+means the reading is unavailable. Passive monitoring stops when the
+page closes.
+
+**Save plan** keeps the preset selections, fixed targets and curve locally.
+**Run fans** starts experimental software control on supported liquid
+coolers. Exit iCUE before taking control. The plan runs until you choose
+**Use firmware**, suspend Windows, or exit Redline. Control continues
+while Redline is in the tray.
+To use an edited plan, return control to firmware and run the new plan.
+The controller's software mode can affect lighting. Fan commands omit
+the pump channel. Hardware speed changes still need physical validation.
+
+Fixed RPM uses measured fan speeds to adjust duty. Fixed duty starts at
+30%. Zero RPM allows a stop at or below 30 °C coolant. All modes reach
+full duty by 45 °C. Invalid sensor readings or sustained fan stalls stop
+control and trigger an attempt to return to firmware.
 
 Redline can reapply lighting when Windows starts it, and on supported wake
-or reconnect events while it runs in the tray. Lighting during POST and
-after shutdown depends on firmware and device power. ASUS documents a
-[dark POST option for supported Aura boards](https://rog.asus.com/uk/support/faq/1050213/).
+or reconnect events while it runs in the tray. On supported Aura USB
+firmware, **Save logo to firmware** sends a static logo color to the
+controller's startup and shutdown settings. Verify the result after a
+full shutdown and power-on. ARGB headers use Windows sign-in lighting.
+Their behavior before sign-in and when powered off depends on the board
+and available power.
 
 ## Build and CLI
 
-Run `.\build.cmd --windows-gnu` on this PC. It uses the installed Rust GNU
+Run `.\build.cmd --windows-gnu` for a Windows GNU build. It uses the installed Rust GNU
 toolchain and MSYS2 MinGW binutils. With the Visual C++ build tools and
 Rust's MSVC toolchain, run `.\build.cmd`.
 
@@ -95,7 +118,7 @@ its Documents folder without sending device commands.
 
 - [Hypercolor](https://github.com/hyperb1iss/hypercolor) documents the ASUS
   Aura and Corsair CUE packet formats and HID interfaces in Rust.
-- [ckb-next](https://github.com/ckb-next/ckb-next) documents K70 key LED addresses and older Corsair onboard profile commands.
+- [ckb-next](https://github.com/ckb-next/ckb-next) documents keyboard lighting protocols.
 - [OpenRazer](https://github.com/openrazer/openrazer) documents the Razer
   static-effect commands and response format.
 - [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB) covers a broader
@@ -105,5 +128,5 @@ its Documents folder without sending device commands.
 - [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) and
   [liquidctl](https://github.com/liquidctl/liquidctl/blob/main/docs/developer/protocol/commander_core.md)
   document the Commander device family.
-- [VirtuosoControl](https://github.com/AlejandroSocas/VirtuosoControl)
-  documents wired and wireless Virtuoso headset lighting.
+- [FanControl.CorsairLink](https://github.com/EvanMulawski/FanControl.CorsairLink)
+  documents the software fan control protocol.

@@ -62,8 +62,8 @@ pub fn directory() -> Result<&'static Path> {
     if let Some(path) = DIRECTORY.get() {
         return Ok(path);
     }
-    let path = documents()?.join("Redline");
-    fs::create_dir_all(&path).map_err(|error| path_error("open settings folder", &path, error))?;
+    let preferred = documents().map(|path| path.join("Redline"));
+    let path = choose_location(preferred)?;
     let skipped = import_legacy(&path)?;
     let path = DIRECTORY.get_or_init(|| path);
     if skipped {
@@ -72,37 +72,82 @@ pub fn directory() -> Result<&'static Path> {
     Ok(path)
 }
 
+fn choose_location(preferred: Result<PathBuf>) -> Result<PathBuf> {
+    let fallback = env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("Redline"));
+    // Keep a single authoritative location across launches, including when
+    // Documents becomes available again after a redirected folder outage.
+    if let Some(local) = &fallback {
+        if local.join(".local-storage").try_exists()? {
+            return Ok(local.clone());
+        }
+    }
+    let result = match &preferred {
+        Ok(path) => probe_folder(path),
+        Err(error) => Err(io::Error::other(error.to_string()).into()),
+    };
+    match result {
+        Ok(()) => preferred,
+        Err(error) => {
+            let Some(local) = fallback else {
+                return Err(error);
+            };
+            probe_folder(&local).map_err(|fallback_error| {
+                io::Error::other(format!(
+                    "Documents: {error}\nLocal AppData: {fallback_error}"
+                ))
+            })?;
+            if let Ok(path) = preferred {
+                copy_settings(&path, &local, false)?;
+            }
+            atomic_write(&local.join(".local-storage"), b"1")?;
+            log_at(
+                &local,
+                "storage",
+                &format!("Using local settings because Documents failed. {error}"),
+            );
+            Ok(local)
+        }
+    }
+}
+
 fn import_legacy(path: &Path) -> Result<bool> {
     let mark = path.join(".settings-migrated");
     if mark.exists() {
         return Ok(false);
     }
+    let Some(root) = env::var_os("LOCALAPPDATA") else {
+        return Ok(false);
+    };
+    copy_settings(&PathBuf::from(root).join("RGB Tool"), path, true)
+}
+
+fn copy_settings(old: &Path, path: &Path, legacy: bool) -> Result<bool> {
     let mut skipped = false;
     let mut copied = false;
-    if let Some(old) = env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("RGB Tool"))
-    {
-        for &name in PROFILE_FILES
-            .iter()
-            .chain(&["naga-onboard-backup.txt", "profile-backup.rgbtool"])
-        {
-            let destination = path.join(name);
-            if destination.exists() {
+    for &name in PROFILE_FILES.iter().chain(&[
+        "naga-onboard-backup.txt",
+        "profile-backup.rgbtool",
+        "Saved Profile.redline",
+        "before-restore.rgbtool",
+    ]) {
+        let destination = path.join(name);
+        if destination.exists() {
+            continue;
+        }
+        let bytes = match fs::read(old.join(name)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) if !legacy => return Err(error.into()),
+            Err(_) => {
+                skipped = true;
                 continue;
             }
-            let bytes = match fs::read(old.join(name)) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(_) => {
-                    skipped = true;
-                    continue;
-                }
-            };
-            atomic_write(&destination, &bytes)?;
-            copied = true;
-        }
+        };
+        atomic_write(&destination, &bytes)?;
+        copied = true;
     }
-    if !skipped && copied {
-        atomic_write(&mark, b"1")?;
+    if legacy && !skipped && copied {
+        atomic_write(&path.join(".settings-migrated"), b"1")?;
     }
     Ok(skipped)
 }
@@ -119,7 +164,7 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     fs::create_dir_all(folder)
         .map_err(|error| path_error("open settings folder", folder, error))?;
     let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temporary = folder.join(format!(".redline-{}-{sequence}.tmp", std::process::id()));
+    let temporary = folder.join(format!("redline-{}-{sequence}.tmp", std::process::id()));
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -160,10 +205,10 @@ fn log_at(directory: &Path, event: &str, detail: &str) {
         return;
     }
     let path = folder.join("redline.log");
-    if fs::metadata(&path).is_ok_and(|meta| meta.len() >= 256 * 1024) {
-        if fs::rename(&path, folder.join("redline.previous.log")).is_err() {
-            return;
-        }
+    if fs::metadata(&path).is_ok_and(|meta| meta.len() >= 256 * 1024)
+        && fs::rename(&path, folder.join("redline.previous.log")).is_err()
+    {
+        return;
     }
     if let Ok(mut file) = fs::OpenOptions::new().append(true).create(true).open(path) {
         let time = SystemTime::now()
@@ -181,13 +226,18 @@ fn log_at(directory: &Path, event: &str, detail: &str) {
 
 pub fn check_storage() -> Result<PathBuf> {
     let directory = directory()?;
-    let test = directory.join(format!(".redline-write-check-{}.tmp", std::process::id()));
+    probe_folder(directory)?;
+    Ok(directory.to_path_buf())
+}
+
+fn probe_folder(directory: &Path) -> Result<()> {
+    let test = directory.join(format!("redline-write-check-{}.txt", std::process::id()));
     atomic_write(&test, b"new")?;
     let result = atomic_write(&test, b"replace");
     let cleanup = fs::remove_file(&test);
     result?;
     cleanup.map_err(|error| path_error("remove the storage test file", &test, error))?;
-    Ok(directory.to_path_buf())
+    Ok(())
 }
 
 #[cfg(windows)]

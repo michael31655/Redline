@@ -17,7 +17,7 @@ const DEVICES: [(u16, u16, &str); 7] = [
     (0x1b1c, 0x1b49, "Corsair K70 RGB MK.2"),
     (0x1532, 0x0067, "Razer Naga Trinity"),
     (0x1532, 0x0c04, "Razer Firefly V2"),
-    (0x1b1c, 0x0c32, "Corsair Commander ST (inventory only)"),
+    (0x1b1c, 0x0c32, "Corsair Commander ST"),
     (0x1b1c, 0x0a3d, "Corsair Virtuoso SE USB (inventory only)"),
     (
         0x1b1c,
@@ -250,7 +250,7 @@ fn apply_aura(device: &HidDevice, profile: Profile, counts: [u8; 3]) -> Result<(
             let commit = if offset + length == count { 0x80 } else { 0 };
             let mut packet = [0; 65];
             packet[..5].copy_from_slice(&[0xec, 0x40, channel | commit, offset, length]);
-            for led in packet[5..5 + usize::from(length) * 3].chunks_exact_mut(3) {
+            for led in packet[5..5 + usize::from(length) * 3].as_chunks_mut::<3>().0 {
                 led.copy_from_slice(&color);
             }
             write(device, &packet)?;
@@ -289,7 +289,9 @@ fn razer_exchange(
     device.send_feature_report(&request)?;
     thread::sleep(Duration::from_millis(20));
     let mut response = [0; 91];
-    if device.get_feature_report(&mut response)? < 9
+    let received = device.get_feature_report(&mut response)?;
+    if received < 9 + usize::from(response[6])
+        || (command & 0x80 != 0 && received < 9 + args.len())
         || response[1] != 2
         || response[7..9] != request[7..9]
     {
@@ -307,7 +309,7 @@ fn apply_razer(device: &HidDevice, pid: u16, color: Color) -> Result<()> {
         razer_send(device, 0x1f, 2, &[0, 0, 8, 0, 0, 0])?;
         let mut args = [0; 14];
         args[4] = 2;
-        for led in args[5..].chunks_exact_mut(3) {
+        for led in args[5..].as_chunks_mut::<3>().0 {
             led.copy_from_slice(&color);
         }
         razer_send(device, 0x1f, 3, &args)

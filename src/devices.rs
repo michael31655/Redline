@@ -103,11 +103,15 @@ pub fn read_dpi() -> Result<[u16; 2]> {
 }
 
 pub fn apply_dpi([x, y]: [u16; 2]) -> Result<()> {
+    if ![x,y].into_iter().all(|dpi| (MIN_DPI..=MAX_DPI).contains(&dpi)) {
+        return Err("DPI must be between 100 and 16000".into());
+    }
     let api = HidApi::new()?;
     let mouse = device(&api, 0x1532, 0x0067)?;
     let [xh, xl] = x.to_be_bytes();
     let [yh, yl] = y.to_be_bytes();
-    razer_exchange(&mouse, 0xff, 4, 5, &[1, xh, xl, yh, yl, 0, 0])?;
+    // Runtime changes, including hotkeys and sign-in, use volatile storage.
+    razer_exchange(&mouse, 0xff, 4, 5, &[0, xh, xl, yh, yl, 0, 0])?;
     if read_dpi()? != [x, y] {
         return Err("DPI did not match on readback".into());
     }
@@ -300,19 +304,24 @@ fn naga_set(mouse: &HidDevice, transaction: u8, class: u8, command: u8, args: &[
 }
 
 fn naga_write(mouse: &HidDevice, config: &NagaOnboard) -> Result<()> {
+    config.validate()?;
     let count = usize::from(config.stages[2]);
     let end = 3 + count * 7;
-    naga_set(mouse, 0x3f, 4, 6, &config.stages[..end - 1])?;
-    let actual = naga_stages(mouse)?;
-    if actual[1..end] != config.stages[1..end] {
-        return Err("Naga did not verify the written DPI stages".into());
+    if naga_stages(mouse)?[1..end] != config.stages[1..end] {
+        naga_set(mouse, 0x3f, 4, 6, &config.stages[..end - 1])?;
+        if naga_stages(mouse)?[1..end] != config.stages[1..end] {
+            return Err("Naga did not verify the written DPI stages".into());
+        }
     }
     for entry in &config.bindings {
+        let end = 5 + usize::from(entry[4]);
+        if naga_binding(mouse, entry[0], entry[1])?[..end] == entry[..end] {
+            continue;
+        }
         let mut result = Err("Naga did not verify a button mapping".into());
         for _ in 0..3 {
             result = naga_set(mouse, 0x1f, 2, 0x0c, entry).and_then(|_| {
                 let actual = naga_binding(mouse, entry[0], entry[1])?;
-                let end = 5 + usize::from(entry[4]);
                 if actual[..end] != entry[..end] {
                     return Err("Naga did not verify a button mapping".into());
                 }
@@ -329,7 +338,7 @@ fn naga_write(mouse: &HidDevice, config: &NagaOnboard) -> Result<()> {
 
 impl NagaOnboard {
     fn snapshot(mouse: &HidDevice, previous: u8, next: u8) -> Result<Self> {
-        Ok(Self {
+        let snapshot = Self {
             stages: naga_stages(mouse)?,
             bindings: [
                 naga_binding(mouse, 2, previous)?,
@@ -337,7 +346,9 @@ impl NagaOnboard {
                 naga_binding(mouse, 1, previous)?,
                 naga_binding(mouse, 1, next)?,
             ],
-        })
+        };
+        snapshot.validate()?;
+        Ok(snapshot)
     }
 
     fn serialize(&self) -> String {
@@ -355,13 +366,20 @@ impl NagaOnboard {
             return Err("Invalid Naga onboard backup".into());
         }
         let bytes: Vec<u8> = hex
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|byte| u8::from_str_radix(std::str::from_utf8(byte).unwrap(), 16))
             .collect::<std::result::Result<_, _>>()?;
         let stages: [u8; 38] = bytes[..38].try_into()?;
         let bindings = std::array::from_fn::<[u8; 10], 4, _>(|i| {
             bytes[38 + i * 10..48 + i * 10].try_into().unwrap()
         });
+        let result = Self { stages, bindings };
+        result.validate()?;
+        Ok(result)
+    }
+
+    fn validate(&self) -> Result<()> {
+        let Self { stages, bindings } = self;
         if stages[0] != 1
             || !(1..=5).contains(&stages[2])
             || !(1..=stages[2]).contains(&stages[1])
@@ -377,7 +395,15 @@ impl NagaOnboard {
         {
             return Err("Invalid Naga onboard backup".into());
         }
-        Ok(Self { stages, bindings })
+        for stage in stages[3..].as_chunks::<7>().0.iter().take(usize::from(stages[2])) {
+            for axis in [1,3] {
+                let dpi = u16::from_be_bytes([stage[axis], stage[axis+1]]);
+                if !(MIN_DPI..=MAX_DPI).contains(&dpi) {
+                    return Err("Mouse recovery data contains an invalid DPI".into());
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -423,7 +449,11 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
             }
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            put_file(NAGA_BACKUP, &format!("NAGA2\n{serial}\n{}", old.serialize()))?
+            let recovery = format!("NAGA2\n{serial}\n{}", old.serialize());
+            put_file(NAGA_BACKUP, &recovery)?;
+            if fs::read_to_string(&path)? != recovery {
+                return Err("Could not verify the mouse recovery file".into());
+            }
         }
         Err(error) => return Err(error.into()),
     }

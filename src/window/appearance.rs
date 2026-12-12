@@ -96,7 +96,7 @@ fn load_private_font(bytes: &[u8]) -> HANDLE {
             bytes.as_ptr().cast(),
             bytes.len() as u32,
             std::ptr::null(),
-            &mut face_count,
+            &raw mut face_count,
         )
     }
 }
@@ -136,26 +136,6 @@ pub fn data_font() -> usize {
 
 pub fn title(control: HWND) {
     unsafe { SendMessageW(control, WM_SETFONT, resources().title as usize, 1) };
-}
-
-pub fn redline_mark(dc: HDC, x: i32, y: i32) {
-    use windows_sys::Win32::Foundation::POINT;
-    let ink = rgb(238, 44, 59);
-    let shape = |path: [(i32, i32); 4]| path.map(|(px, py)| POINT { x: x + px, y: y + py });
-    let dial = shape([(1, 14), (3, 4), (10, 0), (16, 3)]);
-    let redline = shape([(20, 6), (22, 8), (23, 11), (23, 14)]);
-    let needle = [POINT { x: x + 11, y: y + 14 }, POINT { x: x + 18, y: y + 7 }];
-    let brush = LOGBRUSH { lbStyle: BS_SOLID, lbColor: ink, lbHatch: 0 };
-    unsafe {
-        let pen = ExtCreatePen((PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND) as u32, 2, &brush, 0, std::ptr::null());
-        let old = SelectObject(dc, pen);
-        PolyBezier(dc, dial.as_ptr(), dial.len() as u32);
-        PolyBezier(dc, redline.as_ptr(), redline.len() as u32);
-        Polyline(dc, needle.as_ptr(), needle.len() as i32);
-        SelectObject(dc, old);
-        DeleteObject(pen);
-    }
-    rounded(dc, rect([x + 9, y + 12, 5, 5]), ink, None, 5);
 }
 
 pub fn style(control: HWND, class: &str) {
@@ -218,7 +198,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let pressed = item.itemState & 1 != 0;
     let focus = item.itemState & 0x10 != 0;
     let label = super::text(item.hwndItem);
-    if (103..=106).contains(&id) || id as usize == super::MOUSEPAD {
+    if (103..=106).contains(&id) {
         block(item.hDC, [0, 0, width, height], SIDEBAR);
         let selected = id as usize == super::selected_navigation();
         if selected || pressed || focus {
@@ -252,7 +232,12 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         return;
     }
     let mouse_tab = (420..=421).contains(&id);
-    let selected_tab = mouse_tab && super::panels::active_mouse_tab() == id as usize;
+    let selected_tab = match id as usize {
+        super::SYSTEM_LIGHTING_TAB => super::active_page() == super::LIGHTING,
+        super::COOLING => super::active_page() == super::COOLING,
+        super::MOUSE_LIGHTING | super::MOUSEPAD => super::active_page() == id as usize,
+        _ => mouse_tab && super::active_page() == super::MOUSE && super::panels::active_mouse_tab() == id as usize,
+    };
     let tray_toggle = id as usize == super::background::SETTINGS_ID;
     let primary = matches!(id, 1 | 101 | 404 | 411 | 422 | 426 | 432);
     let hotspot = super::panels::naga::MAP_BUTTONS.contains(&(id as usize));
@@ -273,7 +258,6 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     {
         SIDEBAR
     } else if matches!(id as usize, super::panels::naga::OPEN_ASSIGNMENT | super::panels::naga::CLOSE_ASSIGNMENT)
-        || mouse_tab
         || hotspot
         || (401..=412).contains(&id)
         || (160..=162).contains(&id)
@@ -318,7 +302,6 @@ fn nav_icon(dc: HDC, id: u32, ink: u32) {
         super::KEYBOARD => "\u{e92e}",
         super::MOUSE => "\u{e962}",
         super::MACROS => "\u{e945}",
-        super::MOUSEPAD => "\u{e7f4}",
         _ => return,
     };
     let resources = resources();

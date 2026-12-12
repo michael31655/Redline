@@ -32,6 +32,12 @@ use windows_sys::Win32::{
 
 pub const DPI_TAB: usize = 420;
 pub const BUTTONS_TAB: usize = 421;
+pub const MOUSE_TABS: [(&str, usize, [i32; 4]); 4] = [
+    ("DPI", DPI_TAB, [29, 112, 104, 31]),
+    ("Hot Keys", BUTTONS_TAB, [141, 112, 104, 31]),
+    ("Lighting", super::super::MOUSE_LIGHTING, [253, 112, 110, 31]),
+    ("Mousepad", super::super::MOUSEPAD, [371, 112, 110, 31]),
+];
 const DPI_SAVE: usize = 422;
 const DPI_READ: usize = 423;
 const BUTTON_PICK: usize = 424;
@@ -736,9 +742,9 @@ impl MousePage {
             [28, 77, 600, 23],
             appearance::LABEL_MUTED,
         );
-        button(window, "DPI", [29, 112, 104, 31], DPI_TAB);
-        button(window, "Hot Keys", [137, 112, 104, 31], BUTTONS_TAB);
-        button(window, "Lighting", [254, 112, 110, 31], super::super::MOUSE_LIGHTING);
+        for (label, id, bounds) in MOUSE_TABS {
+            button(window, label, bounds, id);
+        }
         let config = profiles();
         let defaults = config
             .as_ref()
@@ -857,7 +863,7 @@ impl MousePage {
 
         let app_profile = combo_id(
             window,
-            [483, 108, 180, 166],
+            [500, 113, 164, 166],
             (1..=APP_PROFILES).map(|index| format!("App profile {index}")),
             APP_PROFILE,
         );
@@ -985,7 +991,6 @@ impl MousePage {
             ),
         ];
         let mut button_controls = vec![
-            caption(window, "App profile", [385, 111, 91, 23], appearance::LABEL_MUTED),
             app_profile, map_view,
             caption(window, "Button map", [42, 169, 200, 27], appearance::LABEL_CARD_HEADING),
             control(window, "BUTTON", "Detected inputs", WS_TABSTOP, [235, 201, 151, 30], OPEN_ASSIGNMENT),
@@ -1237,24 +1242,37 @@ impl MousePage {
         self.layout_map();
     }
 
+    fn draft_profiles(&self) -> Result<DpiProfiles> {
+        let mut profiles = DpiProfiles {
+            slots: [None; DPI_SLOTS],
+            active: choose(self.active, CB_GETCURSEL).unwrap_or(0),
+            startup: unsafe { SendMessageW(self.startup, BM_GETCHECK, 0, 0) } == 1,
+        };
+        for (slot, field) in profiles.slots.iter_mut().zip(self.fields) {
+            let value = text(field);
+            if !value.trim().is_empty() {
+                *slot = Some(devices::parse_dpi(&value)?);
+            }
+        }
+        profiles.current()?;
+        Ok(profiles)
+    }
+
+    pub fn save_draft(&self) -> Result<()> {
+        let profiles = self.draft_profiles()?;
+        if self.assignment_open && !self.buttons.learning.get() && self.buttons.chosen().is_some() {
+            self.buttons.save()?;
+        }
+        profiles.save()?;
+        INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(profiles));
+        Ok(())
+    }
+
     pub fn handle(&mut self, command: usize) -> Result<()> {
         match command {
             DPI_TAB => self.show_tab(false),
             BUTTONS_TAB => self.show_tab(true),
-            DPI_SAVE => {
-                let mut profiles = DpiProfiles {
-                    slots: [None; DPI_SLOTS],
-                    active: choose(self.active, CB_GETCURSEL).unwrap_or(0),
-                    startup: unsafe { SendMessageW(self.startup, BM_GETCHECK, 0, 0) } == 1,
-                };
-                for (index, field) in self.fields.into_iter().enumerate() {
-                    let value = text(field);
-                    if !value.trim().is_empty() {
-                        profiles.slots[index] = Some(devices::parse_dpi(&value)?);
-                    }
-                }
-                apply_profiles(profiles)?;
-            }
+            DPI_SAVE => apply_profiles(self.draft_profiles()?)?,
             DPI_READ => {
                 let [dpi, vertical] = devices::read_dpi()?;
                 let status = if dpi == vertical {
@@ -1375,13 +1393,6 @@ impl MousePage {
     }
 
     pub fn paint(&self, dc: HDC) {
-        appearance::rounded(
-            dc,
-            appearance::rect([25, 108, 220, 39]),
-            appearance::SURFACE,
-            Some(appearance::OUTLINE),
-            14,
-        );
         appearance::card(
             dc,
             if self.buttons_tab {

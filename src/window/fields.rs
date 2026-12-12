@@ -15,6 +15,23 @@ use windows_sys::Win32::{
 };
 
 pub fn install(control: HWND, class: &str, style: u32) {
+    if class == "EDIT" && style & ES_MULTILINE as u32 == 0 {
+        unsafe {
+            let dc = GetDC(control);
+            let font = SendMessageW(control, WM_GETFONT, 0, 0) as HFONT;
+            let old = SelectObject(dc, font);
+            let mut metrics = TEXTMETRICW::default();
+            GetTextMetricsW(dc, &mut metrics);
+            SelectObject(dc, old);
+            ReleaseDC(control, dc);
+            if metrics.tmHeight > 0 {
+                SetWindowSubclass(control, Some(edit_proc), 1, metrics.tmHeight as usize);
+                SetWindowPos(control, std::ptr::null_mut(), 0, 0, 0, 0,
+                    SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+        }
+        return;
+    }
     let combo = class == "COMBOBOX";
     let slider = class == "msctls_trackbar32";
     if !combo
@@ -34,6 +51,34 @@ pub fn install(control: HWND, class: &str, style: u32) {
             1,
             if slider { 2 } else { usize::from(combo) },
         );
+    }
+}
+
+// Center a native single-line edit's client area while preserving its caret,
+// selection, clipboard and IME behavior.
+unsafe extern "system" fn edit_proc(control: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, line: usize) -> LRESULT {
+    unsafe {
+        if message == WM_NCCALCSIZE && l != 0 {
+            // NCCALCSIZE_PARAMS starts with the same RECT used for wParam == 0.
+            let rect = &mut *(l as *mut RECT);
+            let inset = (rect.bottom - rect.top - line as i32).max(0) / 2;
+            rect.top += inset;
+            rect.bottom -= inset;
+            return 0;
+        }
+        if message == WM_NCPAINT {
+            let dc = GetWindowDC(control);
+            let mut rect = RECT::default();
+            GetWindowRect(control, &mut rect);
+            let height = rect.bottom - rect.top;
+            let width = rect.right - rect.left;
+            let inset = (height - line as i32).max(0) / 2;
+            appearance::block(dc, [0, 0, width, inset], appearance::FIELD);
+            appearance::block(dc, [0, height-inset, width, inset], appearance::FIELD);
+            ReleaseDC(control, dc);
+            return 0;
+        }
+        DefSubclassProc(control, message, w, l)
     }
 }
 
@@ -116,18 +161,19 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
             appearance::OUTLINE
         };
         appearance::beveled(dc, [0, 0, width, height], appearance::FIELD, edge, 6);
+        let arrow_slot = (height + 9).min(width);
         let choice = unsafe { SendMessageW(control, CB_GETCURSEL, 0, 0) };
         if let Ok(choice) = usize::try_from(choice) {
             appearance::draw_text(
                 dc,
-                [10, 0, (width - 42).max(0), height],
+                [10, 0, (width - arrow_slot - 13).max(0), height],
                 &combo_text(control, choice),
                 ink,
                 font,
                 align,
             );
         }
-        let x = width - 16;
+        let x = width - (arrow_slot + 1) / 2;
         let y = height / 2;
         let tilt = if expanded { -1 } else { 1 };
         stroke(
@@ -137,7 +183,7 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
                 (x, y + 2 * tilt),
                 (x + 4, y - 2 * tilt),
             ],
-            edge,
+            if focused || expanded { appearance::ACCENT } else { appearance::MUTED },
         );
     } else {
         let checked = unsafe { SendMessageW(control, BM_GETCHECK, 0, 0) } == BST_CHECKED as isize;

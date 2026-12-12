@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{
-        Controls::{SetScrollInfo, DRAWITEMSTRUCT},
+        Controls::{SetScrollInfo, ShowScrollBar, DRAWITEMSTRUCT},
         Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -188,6 +188,7 @@ struct DragSelection {
 
 struct Keyboard {
     colors: KeyColors,
+    edited: bool,
     keys: Vec<KeyButton>,
     selected: [bool; KEY_COUNT],
     counter: HWND,
@@ -197,8 +198,8 @@ struct Keyboard {
 }
 
 enum Page {
-    Keyboard(Keyboard),
-    Mouse(naga::MousePage),
+    Keyboard(Box<Keyboard>),
+    Mouse(Box<naga::MousePage>),
     Macros(macros::MacroPage),
 }
 
@@ -212,10 +213,16 @@ struct Panel {
 thread_local! {
     static PANELS: RefCell<Vec<Panel>> = const { RefCell::new(Vec::new()) };
     static VIEWPORT: Cell<HWND> = const { Cell::new(null_mut()) };
+    static PLACEMENT: Cell<(i32, i32, bool, bool)> = const { Cell::new((0, 0, false, false)) };
 }
 
 pub const VIEWPORT_ID: i32 = 107;
+const DASHBOARD_ID: i32 = 109;
+pub const SIDEBAR_WIDTH: i32 = 217;
 const CONTENT_WIDTHS: [i32; 3] = [1164, 710, 710];
+const CONTENT_HEIGHTS: [i32; 3] = [610, 725, 655];
+const DASHBOARD_WIDTH: i32 = 760;
+const DASHBOARD_HEIGHT: i32 = 725;
 
 pub fn release_view() {
     naga::clear_view();
@@ -226,17 +233,9 @@ pub fn release_view() {
     PANELS.with(|panels| panels.borrow_mut().shrink_to_fit());
 }
 
-pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
+fn viewport(owner: HWND) -> Result<HWND> {
     let viewport = VIEWPORT.get();
-    if !super::is_editor_page(kind) {
-        if !viewport.is_null() {
-            unsafe { ShowWindow(viewport, SW_HIDE) };
-        }
-        return Ok(());
-    }
-    let titles = ["K70 keyboard profiles", "Naga Trinity DPI", "Macros"];
-    let index = kind - KEYBOARD;
-    let viewport = if viewport.is_null() {
+    if viewport.is_null() {
         let window = child(
             owner,
             "RgbToolViewport",
@@ -245,10 +244,31 @@ pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
             Some(viewport_proc),
         )?;
         VIEWPORT.set(window);
-        window
+        Ok(window)
     } else {
-        viewport
-    };
+        Ok(viewport)
+    }
+}
+
+pub fn create_dashboard(owner: HWND) -> Result<HWND> {
+    let viewport = viewport(owner)?;
+    child(viewport, "RedlineDashboard", "", DASHBOARD_ID, Some(super::dashboard_proc))
+}
+
+pub fn select_mouse_tab(owner: HWND, tab: usize) {
+    if let Ok(viewport) = viewport(owner) {
+        unsafe { SendMessageW(GetDlgItem(viewport, MOUSE as i32), WM_COMMAND, tab, 0) };
+    }
+}
+
+pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
+    let viewport = viewport(owner)?;
+    if !super::is_editor_page(kind) {
+        unsafe { select_panel(viewport, DASHBOARD_ID) };
+        return Ok(());
+    }
+    let titles = ["K70 keyboard profiles", "Naga Trinity DPI", "Macros"];
+    let index = kind - KEYBOARD;
     let existing = unsafe { GetDlgItem(viewport, kind as i32) };
     let active = if existing.is_null() {
         let window = child(
@@ -269,14 +289,18 @@ pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
     } else {
         existing
     };
-    for id in KEYBOARD..=MACROS {
-        let window = unsafe { GetDlgItem(viewport, id as i32) };
+    unsafe { select_panel(viewport, GetDlgCtrlID(active)) };
+    Ok(())
+}
+
+unsafe fn select_panel(viewport: HWND, active: i32) {
+    for id in [KEYBOARD as i32, MOUSE as i32, MACROS as i32, DASHBOARD_ID] {
+        let window = unsafe { GetDlgItem(viewport, id) };
         if !window.is_null() {
-            unsafe { ShowWindow(window, if window == active { SW_SHOW } else { SW_HIDE }) };
+            unsafe { ShowWindow(window, if id == active { SW_SHOWNA } else { SW_HIDE }) };
         }
     }
     unsafe { ShowWindow(viewport, SW_SHOW) };
-    Ok(())
 }
 
 fn child(parent: HWND, class: &str, title: &str, id: i32, procedure: WNDPROC) -> Result<HWND> {
@@ -314,9 +338,6 @@ fn child(parent: HWND, class: &str, title: &str, id: i32, procedure: WNDPROC) ->
 }
 
 pub fn layout(owner: HWND, kind: usize, reset: bool) {
-    if !super::is_editor_page(kind) {
-        return;
-    }
     let viewport = VIEWPORT.get();
     if viewport.is_null() {
         return;
@@ -326,45 +347,126 @@ pub fn layout(owner: HWND, kind: usize, reset: bool) {
         if GetClientRect(owner, &mut bounds) == 0 {
             return;
         }
-        SetWindowPos(
-            viewport,
-            null_mut(),
-            217,
-            0,
-            (bounds.right - 217).max(0),
-            bounds.bottom,
-            SWP_NOACTIVATE | SWP_NOZORDER,
+        let width = (bounds.right - SIDEBAR_WIDTH).max(0);
+        let height = bounds.bottom.max(0);
+        let scroll_width = GetSystemMetrics(SM_CXVSCROLL);
+        let scroll_height = GetSystemMetrics(SM_CYHSCROLL);
+        let (content_width, content_height) = content_extent(kind, width, height, scroll_width);
+        if kind == super::COOLING {
+            super::resize_cooling(content_width);
+        }
+        let (horizontal, vertical) = scrollbars(
+            (width, height), (content_width, content_height), (scroll_width, scroll_height),
         );
-        let mut info = SCROLLINFO {
-            cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
-            fMask: SIF_RANGE | SIF_PAGE | if reset { SIF_POS } else { 0 },
-            nMax: CONTENT_WIDTHS[kind - KEYBOARD] - 1,
-            nPage: (bounds.right - 217).max(0) as u32,
-            ..Default::default()
-        };
-        SetScrollInfo(viewport, SB_HORZ, &info, 1);
-        info.fMask = SIF_POS;
-        GetScrollInfo(viewport, SB_HORZ, &mut info);
-        position_page(viewport, kind, info.nPos);
+        PLACEMENT.set((content_width, content_height, horizontal, vertical));
+        SetWindowPos(viewport, null_mut(), SIDEBAR_WIDTH, 0, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
+        for (bar, show, content, page) in [
+            (SB_HORZ, horizontal, content_width, width - if vertical { scroll_width } else { 0 }),
+            (SB_VERT, vertical, content_height, height - if horizontal { scroll_height } else { 0 }),
+        ] {
+            let info = SCROLLINFO {
+                cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+                fMask: SIF_RANGE | SIF_PAGE | if reset || !show { SIF_POS } else { 0 },
+                nMax: content - 1,
+                nPage: page.max(0) as u32,
+                ..Default::default()
+            };
+            SetScrollInfo(viewport, bar, &info, 1);
+            ShowScrollBar(viewport, bar, i32::from(show));
+        }
+        position_page(viewport, kind);
     }
 }
 
-unsafe fn position_page(viewport: HWND, kind: usize, horizontal: i32) {
+fn content_extent(kind: usize, width: i32, height: i32, scrollbar: i32) -> (i32, i32) {
+    if kind == super::COOLING {
+        let needs_vertical = super::cooling::height(width) > height;
+        let width = (width - if needs_vertical { scrollbar } else { 0 }).clamp(490, 1140);
+        (width, super::cooling::height(width))
+    } else if super::is_editor_page(kind) {
+        (CONTENT_WIDTHS[kind - KEYBOARD], CONTENT_HEIGHTS[kind - KEYBOARD])
+    } else {
+        (DASHBOARD_WIDTH, DASHBOARD_HEIGHT)
+    }
+}
+
+fn scrollbars(window: (i32, i32), content: (i32, i32), bars: (i32, i32)) -> (bool, bool) {
+    let x = content.0 > window.0;
+    let y = content.1 > window.1 - if x { bars.1 } else { 0 };
+    (x || (y && content.0 > window.0 - bars.0), y)
+}
+
+fn scroll_info(viewport: HWND, bar: i32, mask: u32) -> SCROLLINFO {
+    let mut info = SCROLLINFO { cbSize: std::mem::size_of::<SCROLLINFO>() as u32, fMask: mask, ..Default::default() };
+    unsafe { GetScrollInfo(viewport, bar, &mut info) };
+    info
+}
+
+unsafe fn position_page(viewport: HWND, kind: usize) {
     let mut bounds = RECT::default();
     unsafe {
         GetClientRect(viewport, &mut bounds);
-        let active = GetDlgItem(viewport, kind as i32);
+        let editor = super::is_editor_page(kind);
+        let active = GetDlgItem(viewport, if editor { kind as i32 } else { DASHBOARD_ID });
         if !active.is_null() {
+            let (width, height, scroll_x, scroll_y) = PLACEMENT.get();
+            let horizontal = if scroll_x { scroll_info(viewport, SB_HORZ, SIF_POS).nPos } else { 0 };
+            let vertical = if scroll_y { scroll_info(viewport, SB_VERT, SIF_POS).nPos } else { 0 };
+            let gutter = if editor { 0 } else { SIDEBAR_WIDTH };
+            let center = (bounds.right - width).max(0) / 2;
             SetWindowPos(
                 active,
                 null_mut(),
-                -horizontal,
-                0,
-                CONTENT_WIDTHS[kind - KEYBOARD].max(bounds.right),
-                bounds.bottom,
+                center - horizontal - gutter,
+                -vertical,
+                width + gutter,
+                height,
                 SWP_NOACTIVATE | SWP_NOZORDER,
             );
         }
+    }
+}
+
+pub fn reveal_focused_control() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+    let viewport = VIEWPORT.get();
+    if viewport.is_null() { return; }
+    let (_, _, scroll_x, scroll_y) = PLACEMENT.get();
+    if !scroll_x && !scroll_y { return; }
+    unsafe {
+        let focus = GetFocus();
+        if focus.is_null() || IsChild(viewport, focus) == 0 { return; }
+        let mut bounds = RECT::default();
+        let mut client = RECT::default();
+        GetWindowRect(focus, &mut bounds);
+        MapWindowPoints(null_mut(), viewport, (&mut bounds as *mut RECT).cast(), 2);
+        GetClientRect(viewport, &mut client);
+        for (show, bar, low, high, limit) in [
+            (scroll_x, SB_HORZ, bounds.left, bounds.right, client.right),
+            (scroll_y, SB_VERT, bounds.top, bounds.bottom, client.bottom),
+        ] {
+            if !show { continue; }
+            let movement = if low < 0 { low } else if high > limit { high - limit } else { 0 };
+            if movement != 0 {
+                let mut info = scroll_info(viewport, bar, SIF_POS);
+                info.nPos += movement;
+                SetScrollInfo(viewport, bar, &info, 1);
+            }
+        }
+        position_page(viewport, super::active_page());
+    }
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::scrollbars;
+
+    #[test]
+    fn each_scrollbar_leaves_room_for_the_other() {
+        assert_eq!(scrollbars((760, 780), (740, 725), (17, 17)), (false, false));
+        assert_eq!(scrollbars((750, 700), (740, 725), (17, 17)), (true, true));
+        assert_eq!(scrollbars((750, 740), (1164, 725), (17, 17)), (true, true));
+        assert_eq!(scrollbars((750, 740), (1164, 610), (17, 17)), (true, false));
     }
 }
 
@@ -374,18 +476,13 @@ unsafe extern "system" fn viewport_proc(
     w: WPARAM,
     l: LPARAM,
 ) -> LRESULT {
-    if message == WM_HSCROLL {
+    if (matches!(message, WM_HSCROLL | WM_VSCROLL) && l == 0) || message == WM_MOUSEWHEEL {
         let kind = super::active_page();
-        if !super::is_editor_page(kind) {
-            return 0;
-        }
-        let mut info = SCROLLINFO {
-            cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
-            fMask: SIF_ALL,
-            ..Default::default()
-        };
-        unsafe { GetScrollInfo(window, SB_HORZ, &mut info) };
-        let position = match (w & 0xffff) as i32 {
+        let bar = if message == WM_HSCROLL { SB_HORZ } else { SB_VERT };
+        let mut info = scroll_info(window, bar, SIF_ALL);
+        let position = if message == WM_MOUSEWHEEL {
+            info.nPos - i32::from((w >> 16) as i16) * 3 / 8
+        } else { match (w & 0xffff) as i32 {
             SB_LINELEFT => info.nPos - 40,
             SB_LINERIGHT => info.nPos + 40,
             SB_PAGELEFT => info.nPos - info.nPage as i32,
@@ -394,13 +491,12 @@ unsafe extern "system" fn viewport_proc(
             SB_LEFT => info.nMin,
             SB_RIGHT => info.nMax,
             _ => return 0,
-        };
+        } };
         info.fMask = SIF_POS;
         info.nPos = position;
         unsafe {
-            SetScrollInfo(window, SB_HORZ, &info, 1);
-            GetScrollInfo(window, SB_HORZ, &mut info);
-            position_page(window, kind, info.nPos);
+            SetScrollInfo(window, bar, &info, 1);
+            position_page(window, kind);
         }
         return 0;
     }
@@ -503,7 +599,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             naga::sync_dpi_editor(window, w & 0xffff);
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, super::KEYBOARD_LIGHTING | super::MOUSE_LIGHTING) => {
+        WM_COMMAND if matches!(w & 0xffff, super::KEYBOARD_LIGHTING | super::MOUSE_LIGHTING | super::MOUSEPAD) => {
             unsafe { PostMessageW(GetAncestor(window, GA_ROOT), WM_COMMAND, w & 0xffff, 0) };
             0
         }
@@ -670,15 +766,16 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
     Panel {
         window,
         status,
-        page: Page::Keyboard(Keyboard {
+        page: Page::Keyboard(Box::new(Keyboard {
             colors,
+            edited: false,
             keys,
             selected: [false; KEY_COUNT],
             counter,
             drag: None,
             paint,
             local,
-        }),
+        })),
     }
 }
 
@@ -724,7 +821,7 @@ fn mouse_page(window: HWND) -> Panel {
     Panel {
         window,
         status: null_mut(),
-        page: Page::Mouse(naga::MousePage::new(window)),
+        page: Page::Mouse(Box::new(naga::MousePage::new(window))),
     }
 }
 
@@ -743,6 +840,29 @@ fn selected(field: HWND) -> u8 {
     } else {
         1
     }
+}
+
+pub fn save_open_editors() -> Result<()> {
+    PANELS.with(|panels| {
+        let mut panels = panels.borrow_mut();
+        for panel in panels.iter() {
+            if let Page::Macros(page) = &panel.page {
+                page.save_draft()?;
+            }
+        }
+        for panel in panels.iter_mut() {
+            match &mut panel.page {
+                Page::Keyboard(page) if page.edited => {
+                    devices::save_keys(0, &page.colors)?;
+                    devices::put_file("keyboard-mode.txt", "keys")?;
+                    page.edited = false;
+                }
+                Page::Mouse(page) => page.save_draft()?,
+                _ => {}
+            }
+        }
+        Ok(())
+    })
 }
 
 impl Panel {
@@ -783,6 +903,7 @@ impl Keyboard {
                     return Err("Select one or more keys first.".into());
                 }
                 let color = parse_color(&text(self.paint))?;
+                self.edited = true;
                 for (entry, selected) in self.colors.iter_mut().zip(self.selected) {
                     if selected {
                         *entry = color;
@@ -797,10 +918,12 @@ impl Keyboard {
             }
             FILL => {
                 self.colors.fill(parse_color(&text(self.paint))?);
+                self.edited = true;
                 "All keys updated.".into()
             }
             LOCAL_LOAD => {
                 self.colors = devices::load_keys(selected(self.local))?;
+                self.edited = true;
                 "Loaded local profile.".into()
             }
             LOCAL_SAVE => {
@@ -812,10 +935,12 @@ impl Keyboard {
                 devices::write_keys(&devices::device(&api, 0x1b1c, 0x1b49)?, &self.colors)?;
                 devices::save_keys(0, &self.colors)?;
                 devices::put_file("keyboard-mode.txt", "keys")?;
+                self.edited = false;
                 return Ok("Per-key profile applied and saved for sign-in.".into());
             }
             RESTORE_HARDWARE => {
                 devices::hardware_playback()?;
+                self.edited = false;
                 return Ok(
                     "Hardware playback restored. Use the keyboard's profile key to switch slots."
                         .into(),
