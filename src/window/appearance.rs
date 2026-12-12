@@ -138,6 +138,26 @@ pub fn title(control: HWND) {
     unsafe { SendMessageW(control, WM_SETFONT, resources().title as usize, 1) };
 }
 
+pub fn redline_mark(dc: HDC, x: i32, y: i32) {
+    use windows_sys::Win32::Foundation::POINT;
+    let ink = rgb(238, 44, 59);
+    let shape = |path: [(i32, i32); 4]| path.map(|(px, py)| POINT { x: x + px, y: y + py });
+    let dial = shape([(1, 14), (3, 4), (10, 0), (16, 3)]);
+    let redline = shape([(20, 6), (22, 8), (23, 11), (23, 14)]);
+    let needle = [POINT { x: x + 11, y: y + 14 }, POINT { x: x + 18, y: y + 7 }];
+    let brush = LOGBRUSH { lbStyle: BS_SOLID, lbColor: ink, lbHatch: 0 };
+    unsafe {
+        let pen = ExtCreatePen((PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND) as u32, 2, &brush, 0, std::ptr::null());
+        let old = SelectObject(dc, pen);
+        PolyBezier(dc, dial.as_ptr(), dial.len() as u32);
+        PolyBezier(dc, redline.as_ptr(), redline.len() as u32);
+        Polyline(dc, needle.as_ptr(), needle.len() as i32);
+        SelectObject(dc, old);
+        DeleteObject(pen);
+    }
+    rounded(dc, rect([x + 9, y + 12, 5, 5]), ink, None, 5);
+}
+
 pub fn style(control: HWND, class: &str) {
     if matches!(class, "BUTTON" | "COMBOBOX" | "EDIT") {
         unsafe {

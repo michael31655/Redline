@@ -76,7 +76,7 @@ pub fn hide(window: HWND) -> bool {
             ..Default::default()
         };
         unsafe {
-            data.hIcon = load_app_icon(GetModuleHandleW(std::ptr::null()), 1, 16);
+            data.hIcon = load_app_icon(GetModuleHandleW(std::ptr::null()), GetSystemMetrics(SM_CXSMICON));
         }
         let label = wide(crate::APP_NAME);
         data.szTip[..label.len()].copy_from_slice(&label);

@@ -16,9 +16,7 @@ use windows_sys::Win32::{
     },
     System::{
         Console::{FreeConsole, GetConsoleProcessList},
-        LibraryLoader::{
-            FindResourceW, GetModuleHandleW, LoadResource, LockResource, SizeofResource,
-        },
+        LibraryLoader::GetModuleHandleW,
         SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX},
         Threading::{GetCurrentProcess, SetProcessWorkingSetSize},
     },
@@ -147,7 +145,7 @@ pub fn run(hidden: bool) -> Result<()> {
         };
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
         let instance = GetModuleHandleW(null());
-        let app_icon = load_app_icon(instance, 2, 32);
+        let app_icon = load_app_icon(instance, GetSystemMetrics(SM_CXICON));
         let class = wide("RgbToolSettings");
         let existing = FindWindowW(class.as_ptr(), null());
         if !existing.is_null() {
@@ -191,7 +189,7 @@ pub fn run(hidden: bool) -> Result<()> {
             window,
             WM_SETICON,
             ICON_SMALL as usize,
-            load_app_icon(instance, 1, 16) as isize,
+            load_app_icon(instance, GetSystemMetrics(SM_CXSMICON)) as isize,
         );
         appearance::title_bar(window);
         if !hidden || !background::hide(window) {
@@ -768,12 +766,7 @@ fn paint_dashboard(window: HWND, dc: HDC) {
         Some(appearance::rgb(72, 30, 35)),
         12,
     );
-    unsafe {
-        let icon = SendMessageW(window, WM_GETICON, ICON_SMALL as usize, 0) as HICON;
-        if !icon.is_null() {
-            DrawIconEx(dc, 30, 34, icon, 19, 19, 0, null_mut(), DI_NORMAL);
-        }
-    }
+    appearance::redline_mark(dc, 28, 35);
     appearance::block(dc, [20, 80, 175, 1], appearance::OUTLINE);
     appearance::block(dc, [20, 530, 175, 1], appearance::OUTLINE);
     if active_page() != LIGHTING {
@@ -915,28 +908,7 @@ fn check_header(window: HWND, index: usize, count: u8, confirmed: u8) -> Result<
 
 unsafe fn load_app_icon(
     instance: windows_sys::Win32::Foundation::HINSTANCE,
-    id: usize,
     size: i32,
 ) -> HICON {
-    unsafe {
-        let resource = FindResourceW(instance, id as *const u16, 3usize as *const u16);
-        if !resource.is_null() {
-            let data = LockResource(LoadResource(instance, resource));
-            if !data.is_null() {
-                let icon = CreateIconFromResourceEx(
-                    data.cast(),
-                    SizeofResource(instance, resource),
-                    1,
-                    0x0003_0000,
-                    size,
-                    size,
-                    0,
-                );
-                if !icon.is_null() {
-                    return icon;
-                }
-            }
-        }
-        LoadIconW(instance, 101usize as *const u16)
-    }
+    unsafe { LoadImageW(instance, 101usize as *const u16, IMAGE_ICON, size, size, LR_SHARED) as HICON }
 }
