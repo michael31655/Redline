@@ -1,0 +1,942 @@
+use super::{
+    aura_topology, format_color, lighting_interface, load_profile, parse_color, save_profile,
+    startup, Profile, Result, DEVICES,
+};
+use hidapi::HidApi;
+use std::{
+    cell::{Cell, RefCell},
+    io,
+    ptr::{null, null_mut},
+};
+use windows_sys::Win32::{
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{
+        GetMonitorInfoW, InvalidateRect, MonitorFromWindow, HDC, MONITORINFO,
+        MONITOR_DEFAULTTONEAREST,
+    },
+    System::{
+        Console::{FreeConsole, GetConsoleProcessList},
+        LibraryLoader::{
+            FindResourceW, GetModuleHandleW, LoadResource, LockResource, SizeofResource,
+        },
+        SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX},
+        Threading::{GetCurrentProcess, SetProcessWorkingSetSize},
+    },
+    UI::WindowsAndMessaging::*,
+};
+
+mod appearance;
+mod background;
+mod color_picker;
+mod fields;
+mod panels;
+mod profile_backup;
+
+const KEYBOARD: usize = 103;
+const MOUSE: usize = 104;
+const MACROS: usize = 105;
+const LIGHTING: usize = 106;
+const HEX_CONTROL: usize = 150;
+const CHECK_HEADER: usize = 160;
+const PICK_COLOR: usize = 180;
+const STATIC_OWNER_DRAW: u32 = 0x0d;
+const APPLY: usize = 101;
+const REFRESH: usize = 102;
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const TILE_ORIGINS: [(i32, i32); 7] = [
+    (247, 115), (610, 115), (247, 256), (610, 256),
+    (247, 439), (489, 439), (731, 439),
+];
+const NAMES: [&str; 7] = [
+    "ASUS motherboard logo",
+    "Corsair K70 RGB MK.2",
+    "Razer Naga Trinity",
+    "Razer Firefly V2",
+    "ARGB header 1",
+    "ARGB header 2",
+    "ARGB header 3",
+];
+
+struct LightingTile {
+    card: [i32; 4],
+    name: [i32; 4],
+    color: [i32; 4],
+    preview: [i32; 4],
+    status: [i32; 4],
+    check: Option<[i32; 4]>,
+}
+
+impl LightingTile {
+    fn at(index: usize) -> Self {
+        let (x, y) = TILE_ORIGINS[index];
+        if index < 4 {
+            Self {
+                card: [x, y, 349, 129],
+                name: [x + 59, y + 13, 273, 27],
+                color: [x + 20, y + 89, 118, 25],
+                preview: [x + 210, y + 44, 122, 69],
+                status: [x + 59, y + 41, 132, 27],
+                check: None,
+            }
+        } else {
+            Self {
+                card: [x, y, 229, 139],
+                name: [x + 15, y + 12, 139, 27],
+                color: [x + 19, y + 99, 78, 25],
+                preview: [x + 112, y + 57, 103, 67],
+                status: [x + 15, y + 42, 103, 28],
+                check: Some([x + 156, y + 12, 58, 29]),
+            }
+        }
+    }
+
+    fn color_frame(&self) -> [i32; 4] {
+        let [x, y, width, height] = self.color;
+        [x - 3, y - 4, width + 6, height + 8]
+    }
+
+    fn color_label(&self) -> [i32; 4] {
+        let [x, y, width, _] = self.color;
+        [x - 2, y - 22, width, 20]
+    }
+}
+
+struct Controls {
+    colors: [HWND; 7],
+    availability: [HWND; 7],
+    startup: HWND,
+    summary: HWND,
+    feedback: HWND,
+    counts: [u8; 3],
+    confirmed_headers: u8,
+}
+
+thread_local! {
+    static HIDDEN_START: Cell<bool> = const { Cell::new(false) };
+    static ACTIVE_PAGE: Cell<usize> = const { Cell::new(LIGHTING) };
+    static CONTROLS: RefCell<Option<Controls>> = const { RefCell::new(None) };
+}
+
+fn active_page() -> usize {
+    ACTIVE_PAGE.get()
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+pub fn detach_private_console() {
+    let mut processes = [0; 2];
+    unsafe {
+        if GetConsoleProcessList(processes.as_mut_ptr(), 2) == 1 {
+            FreeConsole();
+        }
+    }
+}
+
+pub fn background_enabled() -> bool {
+    background::enabled()
+}
+
+pub fn run(hidden: bool) -> Result<()> {
+    detach_private_console();
+    // All windows, controls, and message dispatch live on this thread.
+    unsafe {
+        use windows_sys::Win32::UI::HiDpi::{
+            SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED,
+        };
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
+        let instance = GetModuleHandleW(null());
+        let app_icon = load_app_icon(instance, 2, 32);
+        let class = wide("RgbToolSettings");
+        let existing = FindWindowW(class.as_ptr(), null());
+        if !existing.is_null() {
+            if !hidden {
+                PostMessageW(existing, background::REOPEN, 0, 0);
+            }
+            return Ok(());
+        }
+        HIDDEN_START.set(hidden);
+        let registration = WNDCLASSW {
+            lpfnWndProc: Some(window_proc),
+            hInstance: instance,
+            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+            hIcon: app_icon,
+            hbrBackground: appearance::background(),
+            lpszClassName: class.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&registration) == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let window = CreateWindowExW(
+            0,
+            class.as_ptr(),
+            wide(super::APP_NAME).as_ptr(),
+            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            1000,
+            762,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if window.is_null() {
+            return Err(io::Error::last_os_error().into());
+        }
+        SendMessageW(window, WM_SETICON, ICON_BIG as usize, app_icon as isize);
+        SendMessageW(
+            window,
+            WM_SETICON,
+            ICON_SMALL as usize,
+            load_app_icon(instance, 1, 16) as isize,
+        );
+        appearance::title_bar(window);
+        if !hidden || !background::hide(window) {
+            background::show(window);
+        }
+        let mut message = MSG::default();
+        loop {
+            match GetMessageW(&mut message, null_mut(), 0, 0) {
+                -1 => return Err(io::Error::last_os_error().into()),
+                0 => return Ok(()),
+                _ if {
+                    let picker = color_picker::dialog_window();
+                    color_picker::handle_key(picker, &message)
+                        || IsDialogMessageW(if picker.is_null() { window } else { picker }, &message) != 0
+                } => {}
+                _ => {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+        }
+    }
+}
+
+fn ensure_controls(window: HWND) {
+    if CONTROLS.with(|stored| stored.borrow().is_none()) {
+        let mut controls = Controls::new(window);
+        controls.refresh();
+        CONTROLS.with(|stored| stored.replace(Some(controls)));
+    }
+}
+
+unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match message {
+        WM_CREATE => {
+            if !HIDDEN_START.get() {
+                ensure_controls(window);
+            }
+            panels::install_saved_macros(window);
+            panels::naga::initialize(window);
+            background::watch_devices(window);
+            0
+        }
+        WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING) => {
+            let page = w & 0xffff;
+            if page == active_page() {
+                return 0;
+            }
+            let base = CONTROLS.with(|stored| {
+                stored
+                    .borrow()
+                    .as_ref()
+                    .and_then(|controls| parse_color(&text(controls.colors[1])).ok())
+                    .unwrap_or([225, 36, 49])
+            });
+            if let Err(error) = show_page(window, page, base) {
+                unsafe {
+                    MessageBoxW(
+                        window,
+                        wide(&error.to_string()).as_ptr(),
+                        wide(super::APP_NAME).as_ptr(),
+                        MB_OK | MB_ICONERROR,
+                    )
+                };
+            }
+            0
+        }
+        WM_COMMAND if (CHECK_HEADER..CHECK_HEADER + 3).contains(&(w & 0xffff)) => {
+            let index = (w & 0xffff) - CHECK_HEADER;
+            let settings = CONTROLS.with(|stored| {
+                stored
+                    .borrow()
+                    .as_ref()
+                    .map(|controls| (controls.counts[index], controls.confirmed_headers))
+            });
+            if let Some((count, confirmed)) = settings {
+                match check_header(window, index, count, confirmed) {
+                    Ok(Some(value)) => CONTROLS.with(|stored| {
+                        if let Some(controls) = stored.borrow_mut().as_mut() {
+                            controls.confirmed_headers = value;
+                            controls.refresh();
+                        }
+                    }),
+                    Ok(None) => {}
+                    Err(error) => unsafe {
+                        MessageBoxW(
+                            window,
+                            wide(&error.to_string()).as_ptr(),
+                            wide("Check ARGB header").as_ptr(),
+                            MB_OK | MB_ICONERROR,
+                        );
+                    },
+                }
+            }
+            0
+        }
+        background::REOPEN => {
+            background::show(window);
+            0
+        }
+        background::TRAY_CALLBACK => {
+            background::handle_icon(window, l as u32);
+            0
+        }
+        WM_CLOSE if background::enabled() => {
+            if background::hide(window) {
+                release_controls(window);
+                unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+            } else {
+                unsafe { DestroyWindow(window) };
+            }
+            0
+        }
+        WM_POWERBROADCAST if w == 0x12 => {
+            background::schedule_refresh(window);
+            1
+        }
+        WM_DEVICECHANGE if w == DBT_DEVICEARRIVAL as usize => {
+            background::schedule_refresh(window);
+            1
+        }
+        WM_TIMER if w == background::REFRESH_TIMER => {
+            unsafe { KillTimer(window, w) };
+            if background::enabled() {
+                if let Ok((profile, counts)) = load_profile() {
+                    let _ = super::apply_saved_lighting(profile, counts);
+                }
+            }
+            0
+        }
+        WM_COMMAND if (background::SETTINGS_ID..=background::RESTORE_ID).contains(&(w & 0xffff)) => {
+            background::command(window, w & 0xffff, l as HWND);
+            0
+        }
+        WM_INPUT => {
+            panels::naga::raw_input(window, l as _);
+            unsafe { DefWindowProcW(window, message, w, l) }
+        }
+        WM_INPUT_DEVICE_CHANGE => {
+            panels::naga::refresh_devices();
+            if w == 1 {
+                background::schedule_refresh(window);
+            }
+            0
+        }
+        WM_HOTKEY => {
+            if !background::paused() {
+                panels::queue_macro(window, w);
+            }
+            0
+        }
+        panels::GAME_CHANGED => {
+            panels::game_changed(window);
+            0
+        }
+        WM_TIMER if w == panels::MACRO_TIMER => {
+            panels::play_pending(window);
+            0
+        }
+        WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => {
+            appearance::paint(message, w, l as HWND)
+        }
+        WM_ERASEBKGND => {
+            paint_dashboard(window, w as HDC);
+            1
+        }
+        WM_DRAWITEM if l != 0 => {
+            let item = unsafe { &*(l as *const windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) };
+            if fields::draw_combo_item(item) {
+                return 1;
+            }
+            if item.CtlID as usize == appearance::LABEL_STATUS {
+                appearance::status(item);
+            } else if (PICK_COLOR..PICK_COLOR + 7).contains(&(item.CtlID as usize)) {
+                let index = item.CtlID as usize - PICK_COLOR;
+                let field = unsafe { GetDlgItem(window, (HEX_CONTROL + index) as i32) };
+                appearance::color_button(item, parse_color(&text(field)).ok());
+            } else {
+                appearance::draw_button(item);
+            }
+            1
+        }
+        WM_COMMAND
+            if (HEX_CONTROL..HEX_CONTROL + 7).contains(&(w & 0xffff))
+                && (w >> 16) == EN_CHANGE as usize =>
+        {
+            let row = (w & 0xffff) - HEX_CONTROL;
+            let swatch = unsafe { GetDlgItem(window, (PICK_COLOR + row) as i32) };
+            if !swatch.is_null() {
+                unsafe { InvalidateRect(swatch, null(), 0) };
+            }
+            0
+        }
+        WM_COMMAND if (PICK_COLOR..PICK_COLOR + 7).contains(&(w & 0xffff)) => {
+            let index = (w & 0xffff) - PICK_COLOR;
+            let field = unsafe { GetDlgItem(window, (HEX_CONTROL + index) as i32) };
+            color_picker::open(window, field, NAMES[index]);
+            0
+        }
+        WM_COMMAND if matches!(w & 0xffff, APPLY | REFRESH) => {
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow_mut().as_mut() {
+                    if w & 0xffff == APPLY {
+                        controls.save_and_apply();
+                    } else {
+                        controls.refresh();
+                    }
+                }
+            });
+            0
+        }
+        WM_SIZE if w == SIZE_MINIMIZED as usize => {
+            // Ask Windows to release the process's resident pages while the editor is minimized.
+            unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+            0
+        }
+        WM_SIZE => {
+            panels::layout(window, active_page(), false);
+            0
+        }
+        WM_DESTROY => {
+            panels::stop_watching_games(window);
+            background::remove(window);
+            CONTROLS.with(|stored| stored.replace(None));
+            panels::naga::clear_view();
+            unsafe { PostQuitMessage(0) };
+            0
+        }
+        _ => unsafe { DefWindowProcW(window, message, w, l) },
+    }
+}
+
+fn release_controls(window: HWND) {
+    panels::release_view();
+    CONTROLS.with(|stored| stored.replace(None));
+    ACTIVE_PAGE.set(LIGHTING);
+    unsafe {
+        loop {
+            let child = GetWindow(window, GW_CHILD);
+            if child.is_null() || DestroyWindow(child) == 0 {
+                break;
+            }
+        }
+        SetWindowPos(window, null_mut(), 0, 0, 1000, 762, SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+    appearance::release_editor_resources();
+}
+
+impl Controls {
+    fn new(window: HWND) -> Self {
+        let saved = load_profile();
+        let (profile, counts) = saved.as_ref().copied().unwrap_or(([None; 7], [120; 3]));
+        let mut colors = [null_mut(); 7];
+        let mut availability = [null_mut(); 7];
+        appearance::title(control(
+            window,
+            "STATIC",
+            "LIGHTING",
+            0,
+            [247, 25, 430, 49],
+            0,
+        ));
+        control(
+            window,
+            "STATIC",
+            "Enter a hex code or choose a color from the wheel.",
+            0,
+            [251, 81, 638, 23],
+            appearance::LABEL_MUTED,
+        );
+        control(
+            window,
+            "STATIC",
+            super::APP_NAME,
+            0,
+            [66, 34, 122, 26],
+            appearance::LABEL_SIDEBAR,
+        );
+        for (index, (title, id)) in [
+            ("Lighting", LIGHTING),
+            ("Keyboard", KEYBOARD),
+            ("Mouse", MOUSE),
+            ("Macros", MACROS),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            control(
+                window,
+                "BUTTON",
+                title,
+                WS_TABSTOP,
+                [17, 105 + 50 * index as i32, 181, 41],
+                id,
+            );
+        }
+        for (index, (label, id)) in [
+            (background::mode_label(), background::SETTINGS_ID),
+            ("Back up profile", background::BACKUP_ID),
+            ("Restore profile", background::RESTORE_ID),
+        ].into_iter().enumerate() {
+            control(window, "BUTTON", label, WS_TABSTOP, [17, 551 + index as i32 * 42, 181, 36], id);
+        }
+        control(
+            window,
+            "BUTTON",
+            "Refresh devices",
+            WS_TABSTOP,
+            [816, 44, 142, 37],
+            REFRESH,
+        );
+
+        control(
+            window,
+            "STATIC",
+            "Motherboard headers",
+            0,
+            [247, 399, 350, 30],
+            appearance::LABEL_SECTION,
+        );
+        for (index, name) in NAMES.into_iter().enumerate() {
+            let tile = LightingTile::at(index);
+            control(
+                window,
+                "STATIC",
+                name,
+                SS_ENDELLIPSIS | SS_NOPREFIX | SS_CENTERIMAGE,
+                tile.name,
+                appearance::LABEL_CARD_HEADING,
+            );
+            control(window, "STATIC", "Hex code", SS_CENTERIMAGE, tile.color_label(), appearance::LABEL_CARD_MUTED);
+            colors[index] = control(
+                window,
+                "EDIT",
+                &format_color(profile[index]),
+                WS_TABSTOP | ES_AUTOHSCROLL as u32,
+                tile.color,
+                HEX_CONTROL + index,
+            );
+            unsafe {
+                SendMessageW(colors[index], 0x00d3, 3, 4 | (4 << 16));
+            }
+            control(window, "BUTTON", &format!("Choose color for {name}"), WS_TABSTOP, tile.preview, PICK_COLOR + index);
+            availability[index] = control(
+                window,
+                "STATIC",
+                "",
+                STATIC_OWNER_DRAW,
+                tile.status,
+                appearance::LABEL_STATUS,
+            );
+            if let Some(bounds) = tile.check {
+                control(
+                    window,
+                    "BUTTON",
+                    "Check",
+                    WS_TABSTOP,
+                    bounds,
+                    CHECK_HEADER + index - 4,
+                );
+            }
+        }
+
+        let summary = control(
+            window,
+            "STATIC",
+            "",
+            0,
+            [247, 589, 706, 25],
+            appearance::LABEL_MUTED,
+        );
+        let startup = control(
+            window,
+            "BUTTON",
+            "Apply saved colors at Windows sign-in",
+            WS_TABSTOP | BS_AUTOCHECKBOX as u32,
+            [251, 639, 481, 34],
+            0,
+        );
+        if startup_enabled() {
+            unsafe { SendMessageW(startup, BM_SETCHECK, 1, 0) };
+        }
+        control(
+            window,
+            "BUTTON",
+            "Save and apply",
+            WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
+            [801, 635, 157, 42],
+            APPLY,
+        );
+        let feedback = control(
+            window,
+            "STATIC",
+            "",
+            0,
+            [251, 682, 706, 35],
+            appearance::LABEL_MUTED,
+        );
+        if let Err(error) = saved {
+            if error.downcast_ref::<io::Error>().map(io::Error::kind)
+                != Some(io::ErrorKind::NotFound)
+            {
+                set_text(feedback, &format!("Could not load saved settings: {error}"));
+            }
+        }
+        Self {
+            colors,
+            availability,
+            startup,
+            summary,
+            feedback,
+            counts,
+            confirmed_headers: load_header_confirmations(),
+        }
+    }
+
+    fn refresh(&mut self) {
+        let api = match HidApi::new() {
+            Ok(api) => api,
+            Err(error) => {
+                set_text(
+                    self.summary,
+                    &format!("Could not scan HID devices: {error}"),
+                );
+                return;
+            }
+        };
+        let mut header_count = 0;
+        let mut detected = [false; 3];
+        for (index, &(vid, pid, _)) in DEVICES[..4].iter().enumerate() {
+            let mut matches = api.device_list().filter(|device| {
+                device.vendor_id() == vid
+                    && device.product_id() == pid
+                    && lighting_interface(pid, device)
+            });
+            let status = match (matches.next(), matches.next()) {
+                (Some(info), None) => match info.open_device(&api) {
+                    Ok(device) => {
+                        if index == 0 {
+                            let topology = aura_topology(&device).ok();
+                            if let Some(topology) = topology {
+                                header_count = topology.headers;
+                                detected = topology.connected;
+                            } else {
+                                header_count = 3;
+                            }
+                        }
+                        "Ready"
+                    }
+                    Err(_) => "Unavailable",
+                },
+                (Some(_), Some(_)) => "Multiple matches",
+                _ => "Disconnected",
+            };
+            set_text(self.availability[index], status);
+        }
+        for (index, field) in self.availability[4..].iter().enumerate() {
+            let status = if index >= usize::from(header_count) {
+                "Unavailable"
+            } else if detected[index] || self.confirmed_headers & (1 << index) != 0 {
+                "Connected"
+            } else {
+                "Unknown"
+            };
+            set_text(*field, status);
+            unsafe { InvalidateRect(*field, null(), 1) };
+        }
+        let summary = if header_count > 0 {
+            "Connected means Aura detected a device or you confirmed it using Check."
+        } else {
+            "ASUS Aura lighting interface is unavailable."
+        };
+        set_text(self.summary, summary);
+    }
+    fn save_and_apply(&self) {
+        let result = (|| -> Result<String> {
+            let mut profile: Profile = [None; 7];
+            for (index, field) in self.colors.into_iter().enumerate() {
+                if unsafe { GetWindowTextLengthW(field) } > 7 {
+                    return Err(format!("{}: use a six-digit hex color", NAMES[index]).into());
+                }
+                let mut buffer = [0; 8];
+                let length =
+                    unsafe { GetWindowTextW(field, buffer.as_mut_ptr(), buffer.len() as i32) };
+                if length > 0 {
+                    profile[index] = Some(
+                        parse_color(&String::from_utf16_lossy(&buffer[..length as usize]))
+                            .map_err(|error| format!("{}: {error}", NAMES[index]))?,
+                    );
+                }
+            }
+            save_profile(profile, self.counts)?;
+            let enabled = unsafe { SendMessageW(self.startup, BM_GETCHECK, 0, 0) } == 1;
+            startup(enabled)?;
+            Ok(match super::apply_saved(profile, self.counts) {
+                Ok(report) => format!("Saved. {}", report.replace('\n', "  |  ")),
+                Err(report) => format!("Saved. Check devices: {}", report.replace('\n', "  |  ")),
+            })
+        })();
+        match result {
+            Ok(message) => set_text(self.feedback, &message),
+            Err(error) => set_text(self.feedback, &error.to_string()),
+        }
+    }
+}
+
+fn control(parent: HWND, class: &str, text: &str, style: u32, rect: [i32; 4], id: usize) -> HWND {
+    let [x, y, width, height] = rect;
+    let style = if class == "BUTTON" && id != 0 && style & 0x0f != BS_AUTOCHECKBOX as u32 {
+        (style & !0x0f) | BS_OWNERDRAW as u32
+    } else if class == "COMBOBOX" {
+        style | CBS_OWNERDRAWFIXED as u32 | CBS_HASSTRINGS as u32
+    } else {
+        style
+    };
+    unsafe {
+        let handle = CreateWindowExW(
+            0,
+            wide(class).as_ptr(),
+            wide(text).as_ptr(),
+            WS_CHILD | WS_VISIBLE | style,
+            x,
+            y,
+            width,
+            height,
+            parent,
+            id as _,
+            GetModuleHandleW(null()),
+            null(),
+        );
+        SendMessageW(handle, WM_SETFONT, appearance::font_for(class, id), 1);
+        appearance::style(handle, class);
+        fields::install(handle, class, style);
+        handle
+    }
+}
+
+fn text(control: HWND) -> String {
+    unsafe {
+        let mut buffer = vec![0; GetWindowTextLengthW(control) as usize + 1];
+        let length = GetWindowTextW(control, buffer.as_mut_ptr(), buffer.len() as i32);
+        String::from_utf16_lossy(&buffer[..length as usize])
+    }
+}
+
+fn set_text(control: HWND, text: &str) {
+    unsafe { SetWindowTextW(control, wide(text).as_ptr()) };
+}
+
+fn startup_enabled() -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("reg.exe")
+        .creation_flags(0x08000000)
+        .args(["query", RUN_KEY, "/v", "RgbTool"])
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+fn paint_dashboard(window: HWND, dc: HDC) {
+    let mut client = Default::default();
+    unsafe { GetClientRect(window, &mut client) };
+    appearance::block(
+        dc,
+        [0, 0, client.right, client.bottom],
+        appearance::BACKGROUND,
+    );
+    appearance::block(dc, [0, 0, 216, client.bottom], appearance::SIDEBAR);
+    appearance::block(dc, [216, 0, 1, client.bottom], appearance::OUTLINE);
+    appearance::block(dc, [217, 0, (client.right - 217).max(0), 2], appearance::rgb(99, 23, 32));
+    appearance::rounded(
+        dc,
+        appearance::rect([22, 26, 35, 35]),
+        appearance::rgb(31, 13, 15),
+        Some(appearance::rgb(72, 30, 35)),
+        12,
+    );
+    unsafe {
+        let icon = SendMessageW(window, WM_GETICON, ICON_SMALL as usize, 0) as HICON;
+        if !icon.is_null() {
+            DrawIconEx(dc, 30, 34, icon, 19, 19, 0, null_mut(), DI_NORMAL);
+        }
+    }
+    appearance::block(dc, [20, 80, 175, 1], appearance::OUTLINE);
+    appearance::block(dc, [20, 530, 175, 1], appearance::OUTLINE);
+    if active_page() != LIGHTING {
+        return;
+    }
+    appearance::block(dc, [247, 623, 713, 1], appearance::OUTLINE);
+    for index in 0..TILE_ORIGINS.len() {
+        let tile = LightingTile::at(index);
+        let [x, y, _, _] = tile.card;
+        appearance::card(dc, tile.card);
+        if index < 4 {
+            appearance::device_icon(dc, x + 15, y + 17, index);
+        }
+        appearance::rounded(
+            dc,
+            appearance::rect(tile.color_frame()),
+            appearance::FIELD,
+            Some(appearance::OUTLINE),
+            12,
+        );
+    }
+}
+
+fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
+    panels::show(window, page, base)?;
+    ACTIVE_PAGE.set(page);
+    unsafe {
+        let mut child = GetWindow(window, GW_CHILD);
+        while !child.is_null() {
+            let next = GetWindow(child, GW_HWNDNEXT);
+            let id = GetDlgCtrlID(child);
+            if (KEYBOARD as i32..=LIGHTING as i32).contains(&id)
+                || (background::SETTINGS_ID as i32..=background::RESTORE_ID as i32).contains(&id) {
+                InvalidateRect(child, null(), 1);
+            } else if id != panels::VIEWPORT_ID && id != appearance::LABEL_SIDEBAR as i32 {
+                ShowWindow(child, if page == LIGHTING { SW_SHOWNA } else { SW_HIDE });
+            }
+            child = next;
+        }
+        let mut outer = Default::default();
+        GetWindowRect(window, &mut outer);
+        let mut monitor = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let has_monitor = GetMonitorInfoW(
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+            &mut monitor,
+        ) != 0;
+        let desired_width = if page == KEYBOARD { 1390 } else { 1000 };
+        let (x, width) = if has_monitor {
+            let work = monitor.rcWork;
+            let width = desired_width.min(work.right - work.left);
+            (outer.left.clamp(work.left, work.right - width), width)
+        } else {
+            (outer.left, desired_width)
+        };
+        SetWindowPos(
+            window,
+            null_mut(),
+            x,
+            outer.top,
+            width,
+            outer.bottom - outer.top,
+            SWP_NOACTIVATE | SWP_NOZORDER,
+        );
+        panels::layout(window, page, true);
+        InvalidateRect(window, null(), 1);
+    }
+    Ok(())
+}
+
+const HEADER_CONFIRMATIONS: &str = "argb-confirmed.txt";
+
+fn load_header_confirmations() -> u8 {
+    super::profile_path()
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path.with_file_name(HEADER_CONFIRMATIONS)).ok())
+        .and_then(|text| text.trim().parse::<u8>().ok())
+        .unwrap_or_default()
+        & 7
+}
+
+fn check_header(window: HWND, index: usize, count: u8, confirmed: u8) -> Result<Option<u8>> {
+    let saved = load_profile()
+        .ok()
+        .and_then(|(profile, _)| profile[index + 4]);
+    let label = wide(&format!("Check ARGB header {}", index + 1));
+    let details = if saved.is_some() {
+        "Send a test color to this header? The saved color will be reapplied afterward."
+    } else {
+        "Send a test color to this header? Without a saved color, the test color stays until you change it."
+    };
+    if unsafe {
+        MessageBoxW(
+            window,
+            wide(details).as_ptr(),
+            label.as_ptr(),
+            MB_OKCANCEL | MB_ICONQUESTION,
+        )
+    } != IDOK
+    {
+        return Ok(None);
+    }
+    let api = HidApi::new()?;
+    let aura = super::devices::device(&api, 0x0b05, 0x19af)?;
+    if aura_topology(&aura).is_ok_and(|topology| index >= usize::from(topology.headers)) {
+        return Err("This header is unavailable.".into());
+    }
+    let mut profile = [None; 7];
+    let mut counts = [0; 3];
+    counts[index] = if count == 0 { 120 } else { count };
+    profile[index + 4] = Some(if saved == Some([0, 160, 255]) {
+        [255, 80, 0]
+    } else {
+        [0, 160, 255]
+    });
+    super::apply_aura(&aura, profile, counts)?;
+    let response = unsafe {
+        MessageBoxW(
+            window,
+            wide("Did any lights connected to this header change color?").as_ptr(),
+            label.as_ptr(),
+            MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2,
+        )
+    };
+    if let Some(color) = saved {
+        profile[index + 4] = Some(color);
+        super::apply_aura(&aura, profile, counts)?;
+    }
+    let value = match response {
+        IDYES => confirmed | (1 << index),
+        IDNO => confirmed & !(1 << index),
+        _ => return Ok(None),
+    };
+    super::devices::put_file(HEADER_CONFIRMATIONS, &value.to_string())?;
+    Ok(Some(value))
+}
+
+unsafe fn load_app_icon(
+    instance: windows_sys::Win32::Foundation::HINSTANCE,
+    id: usize,
+    size: i32,
+) -> HICON {
+    unsafe {
+        let resource = FindResourceW(instance, id as *const u16, 3usize as *const u16);
+        if !resource.is_null() {
+            let data = LockResource(LoadResource(instance, resource));
+            if !data.is_null() {
+                let icon = CreateIconFromResourceEx(
+                    data.cast(),
+                    SizeofResource(instance, resource),
+                    1,
+                    0x0003_0000,
+                    size,
+                    size,
+                    0,
+                );
+                if !icon.is_null() {
+                    return icon;
+                }
+            }
+        }
+        LoadIconW(instance, 101usize as *const u16)
+    }
+}

@@ -1,0 +1,287 @@
+use super::{appearance, text, HWND};
+use std::ptr::null;
+use windows_sys::Win32::{
+    Foundation::{LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::Gdi::*,
+    UI::{
+        Controls::{
+            BST_CHECKED, DRAWITEMSTRUCT, ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_SELECTED,
+            ODT_COMBOBOX, TBM_GETCHANNELRECT, TBM_GETTHUMBRECT, TBM_SETPOS,
+        },
+        Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled},
+        Shell::{DefSubclassProc, SetWindowSubclass},
+        WindowsAndMessaging::*,
+    },
+};
+
+pub fn install(control: HWND, class: &str, style: u32) {
+    let combo = class == "COMBOBOX";
+    let slider = class == "msctls_trackbar32";
+    if !combo
+        && !slider
+        && !(class == "BUTTON" && style & BS_TYPEMASK as u32 == BS_AUTOCHECKBOX as u32)
+    {
+        return;
+    }
+    unsafe {
+        if combo {
+            SendMessageW(control, CB_SETITEMHEIGHT, usize::MAX, 24);
+            SendMessageW(control, CB_SETITEMHEIGHT, 0, 31);
+        }
+        SetWindowSubclass(
+            control,
+            Some(field_proc),
+            1,
+            if slider { 2 } else { usize::from(combo) },
+        );
+    }
+}
+
+unsafe extern "system" fn field_proc(
+    control: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    kind: usize,
+) -> LRESULT {
+    match message {
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            let mut paint = PAINTSTRUCT::default();
+            let dc = unsafe { BeginPaint(control, &mut paint) };
+            draw_field(control, dc, kind);
+            unsafe { EndPaint(control, &paint) };
+            0
+        }
+        WM_PRINTCLIENT => {
+            draw_field(control, w as HDC, kind);
+            0
+        }
+        _ => {
+            let result = unsafe { DefSubclassProc(control, message, w, l) };
+            if matches!(
+                message,
+                WM_SETFOCUS
+                    | WM_KILLFOCUS
+                    | WM_ENABLE
+                    | WM_SETTEXT
+                    | WM_LBUTTONDOWN
+                    | WM_LBUTTONUP
+                    | WM_MOUSEWHEEL
+                    | WM_KEYDOWN
+                    | WM_KEYUP
+                    | WM_CHAR
+                    | WM_CAPTURECHANGED
+                    | CB_SHOWDROPDOWN
+                    | CB_SETCURSEL
+                    | CB_RESETCONTENT
+                    | BM_SETCHECK
+                    | BM_SETSTATE
+                    | BM_CLICK
+                    | TBM_SETPOS
+            ) || (kind == 2 && message == WM_MOUSEMOVE && w & 1 != 0)
+            {
+                unsafe { InvalidateRect(control, null(), 0) };
+            }
+            result
+        }
+    }
+}
+
+fn draw_field(control: HWND, dc: HDC, kind: usize) {
+    let mut bounds = RECT::default();
+    unsafe { GetClientRect(control, &mut bounds) };
+    let width = bounds.right;
+    let height = bounds.bottom;
+    let focused = unsafe { GetFocus() == control };
+    if kind == 2 {
+        draw_slider(control, dc, width, height, focused);
+        return;
+    }
+    let enabled = unsafe { IsWindowEnabled(control) != 0 };
+    let ink = if enabled {
+        appearance::TEXT
+    } else {
+        appearance::MUTED
+    };
+    let align = DT_VCENTER | DT_SINGLELINE;
+    let font = appearance::font();
+    appearance::block(dc, [0, 0, width, height], appearance::BACKGROUND);
+    if kind == 1 {
+        let expanded = unsafe { SendMessageW(control, CB_GETDROPPEDSTATE, 0, 0) != 0 };
+        let edge = if focused || expanded {
+            appearance::ACCENT
+        } else {
+            appearance::OUTLINE
+        };
+        appearance::beveled(dc, [0, 0, width, height], appearance::FIELD, edge, 6);
+        let choice = unsafe { SendMessageW(control, CB_GETCURSEL, 0, 0) };
+        if let Ok(choice) = usize::try_from(choice) {
+            appearance::draw_text(
+                dc,
+                [10, 0, (width - 42).max(0), height],
+                &combo_text(control, choice),
+                ink,
+                font,
+                align,
+            );
+        }
+        let x = width - 16;
+        let y = height / 2;
+        let tilt = if expanded { -1 } else { 1 };
+        stroke(
+            dc,
+            [
+                (x - 4, y - 2 * tilt),
+                (x, y + 2 * tilt),
+                (x + 4, y - 2 * tilt),
+            ],
+            edge,
+        );
+    } else {
+        let checked = unsafe { SendMessageW(control, BM_GETCHECK, 0, 0) } == BST_CHECKED as isize;
+        let y = (height - 18) / 2;
+        let fill = if checked {
+            appearance::rgb(203, 34, 49)
+        } else {
+            appearance::FIELD
+        };
+        let edge = if focused || checked {
+            appearance::ACCENT
+        } else {
+            appearance::MUTED
+        };
+        appearance::beveled(dc, [3, y, 18, 18], fill, edge, 4);
+        if checked {
+            stroke(
+                dc,
+                [(7, y + 9), (11, y + 13), (17, y + 5)],
+                appearance::TEXT,
+            );
+        }
+        appearance::draw_text(
+            dc,
+            [30, 0, (width - 31).max(0), height],
+            &text(control),
+            ink,
+            font,
+            align,
+        );
+    }
+}
+
+fn draw_slider(control: HWND, dc: HDC, width: i32, height: i32, focused: bool) {
+    let mut channel = RECT::default();
+    let mut thumb = RECT::default();
+    unsafe {
+        SendMessageW(
+            control,
+            TBM_GETCHANNELRECT,
+            0,
+            (&mut channel as *mut RECT) as isize,
+        );
+        SendMessageW(
+            control,
+            TBM_GETTHUMBRECT,
+            0,
+            (&mut thumb as *mut RECT) as isize,
+        );
+    }
+    let x = (thumb.left + thumb.right) / 2;
+    let y = height / 2;
+    appearance::block(dc, [0, 0, width, height], appearance::SURFACE);
+    appearance::block(
+        dc,
+        [channel.left, y - 1, channel.right - channel.left, 3],
+        appearance::OUTLINE,
+    );
+    appearance::block(
+        dc,
+        [channel.left, y - 1, (x - channel.left).max(0), 3],
+        appearance::ACCENT,
+    );
+    if focused {
+        appearance::rounded(
+            dc,
+            appearance::rect([x - 8, y - 8, 16, 16]),
+            appearance::rgb(62, 19, 25),
+            Some(appearance::ACCENT),
+            16,
+        );
+    }
+    appearance::rounded(
+        dc,
+        appearance::rect([x - 5, y - 5, 10, 10]),
+        appearance::ACCENT,
+        None,
+        10,
+    );
+}
+
+fn stroke(dc: HDC, points: [(i32, i32); 3], ink: u32) {
+    let path = points.map(|(x, y)| POINT { x, y });
+    unsafe {
+        let pen = CreatePen(PS_SOLID, 2, ink);
+        let previous = SelectObject(dc, pen);
+        Polyline(dc, path.as_ptr(), path.len() as i32);
+        SelectObject(dc, previous);
+        DeleteObject(pen);
+    }
+}
+
+fn combo_text(control: HWND, index: usize) -> String {
+    let len = unsafe { SendMessageW(control, CB_GETLBTEXTLEN, index, 0) };
+    let Ok(len) = usize::try_from(len) else {
+        return String::new();
+    };
+    let mut buffer = vec![0; len + 1];
+    let copied =
+        unsafe { SendMessageW(control, CB_GETLBTEXT, index, buffer.as_mut_ptr() as isize) };
+    if copied < 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buffer[..copied as usize])
+}
+
+pub fn draw_combo_item(item: &DRAWITEMSTRUCT) -> bool {
+    if item.CtlType != ODT_COMBOBOX {
+        return false;
+    }
+    if item.itemState & ODS_COMBOBOXEDIT != 0 {
+        return true;
+    }
+    let bounds = item.rcItem;
+    let width = bounds.right - bounds.left;
+    let height = bounds.bottom - bounds.top;
+    let selected = item.itemState & ODS_SELECTED != 0;
+    let fill = if selected {
+        appearance::rgb(61, 20, 26)
+    } else {
+        appearance::FIELD
+    };
+    appearance::block(item.hDC, [bounds.left, bounds.top, width, height], fill);
+    if selected {
+        appearance::block(
+            item.hDC,
+            [bounds.left, bounds.top + 3, 2, height - 6],
+            appearance::ACCENT,
+        );
+    }
+    if item.itemID != u32::MAX {
+        let ink = if item.itemState & ODS_DISABLED != 0 {
+            appearance::MUTED
+        } else {
+            appearance::TEXT
+        };
+        appearance::draw_text(
+            item.hDC,
+            [bounds.left + 10, bounds.top, (width - 19).max(0), height],
+            &combo_text(item.hwndItem, item.itemID as usize),
+            ink,
+            appearance::font(),
+            DT_SINGLELINE | DT_VCENTER,
+        );
+    }
+    true
+}

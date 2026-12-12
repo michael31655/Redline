@@ -1,0 +1,1524 @@
+use super::mouse_art::{self, TopView};
+use super::{appearance, button, caption, control, edit, label, macros, set_text, text, wide};
+use crate::{
+    devices::{self, DpiProfiles, DPI_SLOTS},
+    profile_path, Result,
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    mem::size_of,
+    ptr::{null, null_mut},
+    rc::Rc,
+};
+use windows_sys::Win32::{
+    Foundation::{HANDLE, HWND, POINT},
+    Graphics::Gdi::{
+        CreatePen, DeleteObject, InvalidateRect, Polyline, SelectObject, HDC, PS_SOLID,
+    },
+    UI::{
+        Controls::{
+            InitCommonControlsEx, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, TBM_SETLINESIZE,
+            TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGEMAX, TBM_SETRANGEMIN, TBS_NOTICKS,
+        },
+        Input::{
+            KeyboardAndMouse::{SendInput, INPUT},
+            *,
+        },
+        WindowsAndMessaging::*,
+    },
+};
+
+pub const DPI_TAB: usize = 420;
+pub const BUTTONS_TAB: usize = 421;
+const DPI_SAVE: usize = 422;
+const DPI_READ: usize = 423;
+const BUTTON_PICK: usize = 424;
+const BUTTON_LEARN: usize = 425;
+const BUTTON_SAVE: usize = 426;
+const DPI_ONLY: usize = 427;
+const RESTORE_ONBOARD: usize = 428;
+pub const MOUSE_COMMANDS: std::ops::RangeInclusive<usize> = DPI_TAB..=RESTORE_ONBOARD;
+pub const MAP_VIEW: usize = 460;
+pub const APP_PROFILE: usize = 461;
+pub const CLOSE_ASSIGNMENT: usize = 462;
+pub const OPEN_ASSIGNMENT: usize = 463;
+pub const MAP_BUTTON: usize = 470;
+pub const MAP_BUTTONS: std::ops::Range<usize> = MAP_BUTTON..MAP_BUTTON + 12;
+const BINDINGS_FILE: &str = "naga-buttons.txt";
+const KEY_INPUT: u32 = 1 << 31;
+const APP_PROFILES: usize = 4;
+const DPI_FIELD: usize = 490;
+const DPI_SLIDER: usize = 495;
+const TBM_GETPOS: u32 = WM_USER;
+pub const DPI_FIELDS: std::ops::Range<usize> = DPI_FIELD..DPI_FIELD + DPI_SLOTS;
+
+const TOP: [(&str, Option<u32>); 9] = [
+    ("Left click", Some(1)),
+    ("Right click", Some(2)),
+    ("Wheel click", Some(3)),
+    ("Scroll up", Some(6)),
+    ("Scroll down", Some(7)),
+    ("Tilt left", Some(8)),
+    ("Tilt right", Some(9)),
+    ("DPI up", None),
+    ("DPI down", None),
+];
+
+// Each callout has a side, a row, and a point on the rendered mouse.
+const CALLOUTS: [(bool, i32, i32, i32); TOP.len()] = [
+    (false, 0, 52, 51),
+    (true, 0, 123, 51),
+    (false, 1, 88, 61),
+    (true, 1, 88, 43),
+    (true, 3, 88, 79),
+    (false, 2, 78, 64),
+    (true, 2, 99, 64),
+    (false, 3, 88, 100),
+    (true, 4, 88, 119),
+];
+const MOUSE_TOP: i32 = 241;
+
+type Bindings = BTreeMap<u32, Action>;
+
+#[derive(Default)]
+struct BindingProfiles {
+    active: usize,
+    slots: [Bindings; APP_PROFILES],
+}
+
+impl BindingProfiles {
+    fn read() -> Result<Self> {
+        let path = profile_path()?.with_file_name(BINDINGS_FILE);
+        let content = match fs::read_to_string(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error.into()),
+        };
+        let mut profiles = Self::default();
+        for line in content.lines() {
+            if let Some(index) = line.strip_prefix("active\t") {
+                profiles.active = index
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|&index| index < APP_PROFILES)
+                    .unwrap_or(0);
+                continue;
+            }
+            let Some((first, rest)) = line.split_once('\t') else {
+                continue;
+            };
+            let (slot, key, action) = if let Some((key, action)) = rest.split_once('\t') {
+                let Some(slot) = first
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|&index| index < APP_PROFILES)
+                else {
+                    continue;
+                };
+                (slot, key, action)
+            } else {
+                (0, first, rest)
+            };
+            if let (Ok(key), Ok(Some(action))) = (key.parse(), Action::parse(action)) {
+                profiles.slots[slot].insert(key, action);
+            }
+        }
+        Ok(profiles)
+    }
+
+    fn save(&self) -> Result<()> {
+        use std::fmt::Write;
+        let mut file = format!("active\t{}\n", self.active);
+        for (slot, bindings) in self.slots.iter().enumerate() {
+            for (key, action) in bindings {
+                writeln!(file, "{slot}\t{key}\t{}", action.storage()).expect("writing to String");
+            }
+        }
+        devices::put_file(BINDINGS_FILE, &file)
+    }
+
+    fn activate(mut self) {
+        INPUT_STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            state.profile = self.active;
+            state.bindings = std::mem::take(&mut self.slots[self.active]);
+            let buttons: Vec<_> = state.bindings.keys().copied().collect();
+            state.buttons.extend(buttons);
+        });
+    }
+}
+
+#[derive(Clone)]
+enum Action {
+    Next,
+    Macro(String),
+    Previous,
+    Shortcut { text: String, events: Vec<INPUT> },
+}
+
+impl Action {
+    fn parse(text: &str) -> Result<Option<Self>> {
+        match text {
+            "" => Ok(None),
+            "next" => Ok(Some(Self::Next)),
+            "previous" => Ok(Some(Self::Previous)),
+            value if value.starts_with("macro:") && value.len() > 6 => {
+                Ok(Some(Self::Macro(value.to_owned())))
+            }
+            chord if chord.starts_with("keys:") => {
+                let events =
+                    macros::compile(chord)?.ok_or("Enter a shortcut, such as Ctrl+Shift+M")?;
+                Ok(Some(Self::Shortcut {
+                    text: chord.to_owned(),
+                    events,
+                }))
+            }
+            _ => Err("Invalid mouse button action".into()),
+        }
+    }
+
+    fn storage(&self) -> &str {
+        match self {
+            Self::Next => "next",
+            Self::Macro(name) => name,
+            Self::Previous => "previous",
+            Self::Shortcut { text, .. } => text,
+        }
+    }
+
+    fn display(&self) -> &str {
+        match self {
+            Self::Next => "Next DPI profile",
+            Self::Macro(name) => name.strip_prefix("macro:").unwrap_or(name),
+            Self::Previous => "Previous DPI profile",
+            Self::Shortcut { text, .. } => text.strip_prefix("keys:").unwrap_or(text),
+        }
+    }
+}
+
+#[derive(Default)]
+struct InputState {
+    listening: bool,
+    devices: Vec<HANDLE>,
+    buttons: BTreeSet<u32>,
+    pressed: BTreeSet<u32>,
+    bindings: BTreeMap<u32, Action>,
+    profile: usize,
+    profiles: Option<DpiProfiles>,
+}
+
+thread_local! {
+    static INPUT_STATE: RefCell<InputState> = RefCell::new(InputState::default());
+    static BUTTON_VIEW: RefCell<Option<ButtonView>> = const { RefCell::new(None) };
+    static DPI_VIEW: RefCell<Option<(HWND, HWND)>> = const { RefCell::new(None) };
+}
+
+pub fn initialize(root: HWND) {
+    if let Ok(profiles) = BindingProfiles::read() {
+        profiles.activate();
+    }
+    if INPUT_STATE.with(|state| !state.borrow().bindings.is_empty()) {
+        let _ = start_input(root);
+    }
+}
+
+fn start_input(root: HWND) -> Result<()> {
+    if INPUT_STATE.with(|state| state.borrow().listening) {
+        return Ok(());
+    }
+    let devices = [2, 6].map(|usage| RAWINPUTDEVICE {
+        usUsagePage: 1,
+        usUsage: usage,
+        dwFlags: RIDEV_INPUTSINK | RIDEV_DEVNOTIFY,
+        hwndTarget: root,
+    });
+    if unsafe {
+        RegisterRawInputDevices(
+            devices.as_ptr(),
+            devices.len() as u32,
+            size_of::<RAWINPUTDEVICE>() as u32,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error().into());
+    }
+    INPUT_STATE.with(|state| state.borrow_mut().listening = true);
+    refresh_devices();
+    Ok(())
+}
+
+fn is_naga(handle: HANDLE) -> bool {
+    let mut size = 0;
+    unsafe {
+        if GetRawInputDeviceInfoW(handle, RIDI_DEVICENAME, null_mut(), &mut size) == u32::MAX
+            || size == 0
+        {
+            return false;
+        }
+        let mut buffer = vec![0u16; size as usize];
+        let read = GetRawInputDeviceInfoW(
+            handle,
+            RIDI_DEVICENAME,
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        );
+        read != u32::MAX
+            && String::from_utf16_lossy(&buffer)
+                .to_ascii_uppercase()
+                .contains("VID_1532&PID_0067")
+    }
+}
+
+pub fn refresh_devices() {
+    let mut size = 0;
+    let entry_size = size_of::<RAWINPUTDEVICELIST>() as u32;
+    unsafe {
+        if GetRawInputDeviceList(null_mut(), &mut size, entry_size) == u32::MAX {
+            return;
+        }
+        let mut entries = vec![RAWINPUTDEVICELIST::default(); size as usize];
+        let read = GetRawInputDeviceList(entries.as_mut_ptr(), &mut size, entry_size);
+        if read == u32::MAX {
+            return;
+        }
+        INPUT_STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            state.pressed.clear();
+            state.devices.clear();
+            for entry in entries.iter().take(read as usize) {
+                if !matches!(entry.dwType, RIM_TYPEMOUSE | RIM_TYPEKEYBOARD)
+                    || !is_naga(entry.hDevice)
+                {
+                    continue;
+                }
+                state.devices.push(entry.hDevice);
+                if entry.dwType == RIM_TYPEMOUSE {
+                    let mut info = RID_DEVICE_INFO {
+                        cbSize: size_of::<RID_DEVICE_INFO>() as u32,
+                        ..Default::default()
+                    };
+                    let mut size = info.cbSize;
+                    if GetRawInputDeviceInfoW(
+                        entry.hDevice,
+                        RIDI_DEVICEINFO,
+                        (&mut info as *mut RID_DEVICE_INFO).cast(),
+                        &mut size,
+                    ) != u32::MAX
+                        && info.dwType == RIM_TYPEMOUSE
+                    {
+                        state
+                            .buttons
+                            .extend(1..=info.Anonymous.mouse.dwNumberOfButtons.min(5));
+                    }
+                }
+            }
+        });
+    }
+    BUTTON_VIEW.with(|view| {
+        if let Some(view) = view.borrow().as_ref() {
+            view.refresh(None);
+        }
+    });
+}
+
+pub fn raw_input(root: HWND, handle: HRAWINPUT) {
+    let header_size = size_of::<RAWINPUTHEADER>() as u32;
+    let mut header = RAWINPUTHEADER::default();
+    let mut size = header_size;
+    if unsafe {
+        GetRawInputData(
+            handle,
+            RID_HEADER,
+            (&mut header as *mut RAWINPUTHEADER).cast(),
+            &mut size,
+            header_size,
+        )
+    } != header_size
+        || !INPUT_STATE.with(|state| state.borrow().devices.contains(&header.hDevice))
+    {
+        return;
+    }
+    let mut input = RAWINPUT::default();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    if unsafe {
+        GetRawInputData(
+            handle,
+            RID_INPUT,
+            (&mut input as *mut RAWINPUT).cast(),
+            &mut size,
+            header_size,
+        )
+    } == u32::MAX
+    {
+        return;
+    }
+    match header.dwType {
+        RIM_TYPEMOUSE => {
+            let mouse = unsafe { input.data.mouse.Anonymous.Anonymous };
+            let flags = u32::from(mouse.usButtonFlags);
+            for index in 0..5 {
+                if flags & (1 << (index * 2)) != 0 {
+                    input_button(root, index + 1, true);
+                }
+                if flags & (2 << (index * 2)) != 0 {
+                    input_button(root, index + 1, false);
+                }
+            }
+            let delta = mouse.usButtonData as i16;
+            let wheel = match (flags & (RI_MOUSE_WHEEL | RI_MOUSE_HWHEEL), delta) {
+                (RI_MOUSE_WHEEL, 1..) => Some(6),
+                (RI_MOUSE_WHEEL, ..=-1) => Some(7),
+                (RI_MOUSE_HWHEEL, ..=-1) => Some(8),
+                (RI_MOUSE_HWHEEL, 1..) => Some(9),
+                _ => None,
+            };
+            if let Some(code) = wheel {
+                input_button(root, code, true);
+                input_button(root, code, false);
+            }
+        }
+        RIM_TYPEKEYBOARD => {
+            let key = unsafe { input.data.keyboard };
+            if !(1..255).contains(&key.VKey) {
+                return;
+            }
+            let code = KEY_INPUT
+                | (u32::from(key.Flags) & (RI_KEY_E0 | RI_KEY_E1)) << 24
+                | u32::from(key.MakeCode) << 8
+                | u32::from(key.VKey);
+            input_button(root, code, u32::from(key.Flags) & RI_KEY_BREAK == 0);
+        }
+        _ => {}
+    }
+}
+
+fn input_button(root: HWND, code: u32, pressed: bool) {
+    let (fresh, action) = INPUT_STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        if pressed {
+            if !state.pressed.insert(code) {
+                return (false, None);
+            }
+            (state.buttons.insert(code), None)
+        } else {
+            let was_pressed = state.pressed.remove(&code);
+            (
+                false,
+                was_pressed
+                    .then(|| state.bindings.get(&code).cloned())
+                    .flatten(),
+            )
+        }
+    });
+    let configuring = BUTTON_VIEW.with(|view| {
+        let view = view.borrow();
+        let Some(view) = view.as_ref() else {
+            return false;
+        };
+        let visible = unsafe { IsWindowVisible(view.map_view) } != 0;
+        if visible && pressed && view.learning.get() && (code != 1 || view.target.get().is_none()) {
+            view.learning.set(false);
+            if let Some(target) = view.target.get() {
+                view.identified.borrow_mut().insert(target, code);
+            }
+            view.refresh(Some(code));
+            set_text(
+                view.status,
+                &format!(
+                    "Detected {}. Choose an action and save it.",
+                    button_name(code)
+                ),
+            );
+        } else if visible && fresh {
+            view.refresh(None);
+        }
+        visible && unsafe { GetForegroundWindow() } == root
+    });
+    if configuring || super::super::background::paused() {
+        return;
+    }
+    if let Some(action) = action {
+        let result = match action {
+            Action::Next => shift_profile(true),
+            Action::Previous => shift_profile(false),
+            Action::Macro(name) => {
+                macros::trigger_named(root, name.strip_prefix("macro:").unwrap_or(&name))
+            }
+            Action::Shortcut { events, .. } => {
+                let sent = unsafe {
+                    SendInput(
+                        events.len() as u32,
+                        events.as_ptr(),
+                        size_of::<INPUT>() as i32,
+                    )
+                };
+                if sent == events.len() as u32 {
+                    Ok(())
+                } else {
+                    Err("Windows did not send the full shortcut".into())
+                }
+            }
+        };
+        if let Err(error) = result {
+            DPI_VIEW.with(|view| {
+                if let Some((_, status)) = *view.borrow() {
+                    set_text(status, &error.to_string());
+                }
+            });
+        }
+    }
+}
+
+fn button_name(code: u32) -> String {
+    let name = match code {
+        1 => "Left click",
+        2 => "Right click",
+        3 => "Wheel click",
+        4 => "Mouse button 4",
+        5 => "Mouse button 5",
+        6 => "Scroll up",
+        7 => "Scroll down",
+        8 => "Tilt left",
+        9 => "Tilt right",
+        _ => "",
+    };
+    if code & KEY_INPUT == 0 {
+        return if name.is_empty() {
+            format!("Mouse button {code}")
+        } else {
+            name.into()
+        };
+    }
+    let key = (code & 0xff) as u8;
+    let scan = (code >> 8) & 0xffff;
+    match key {
+        b'0'..=b'9' | b'A'..=b'Z' => format!("Side input {} (scan {scan:02X})", char::from(key)),
+        0x60..=0x69 => format!("Side input Numpad {} (scan {scan:02X})", key - 0x60),
+        _ => format!("Side input {key:02X} (scan {scan:02X})"),
+    }
+}
+
+fn profiles() -> Result<DpiProfiles> {
+    if let Some(profiles) = INPUT_STATE.with(|state| state.borrow().profiles) {
+        return Ok(profiles);
+    }
+    let profiles = match DpiProfiles::read()? {
+        Some(profiles) => profiles,
+        None => {
+            let legacy = devices::load_dpi().ok();
+            DpiProfiles::defaults(
+                legacy
+                    .or_else(|| devices::read_dpi().ok())
+                    .map_or(4500, |[dpi, _]| dpi),
+                legacy.is_some(),
+            )
+        }
+    };
+    INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(profiles));
+    Ok(profiles)
+}
+
+fn apply_profiles(profiles: DpiProfiles) -> Result<()> {
+    let dpi = profiles.current()?;
+    devices::apply_dpi([dpi; 2])?;
+    INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(profiles));
+    DPI_VIEW.with(|view| {
+        if let Some((picker, status)) = *view.borrow() {
+            unsafe { SendMessageW(picker, CB_SETCURSEL, profiles.active, 0) };
+            set_text(
+                status,
+                &format!("Active: Profile {}  |  {dpi} DPI", profiles.active + 1),
+            );
+        }
+    });
+    profiles.save()
+}
+
+fn shift_profile(forward: bool) -> Result<()> {
+    let current = profiles()?;
+    let next = current.shifted(forward);
+    if next.active == current.active {
+        return Err("Configure at least two DPI profiles first".into());
+    }
+    apply_profiles(next)
+}
+
+fn choose(field: HWND, message: u32) -> Option<usize> {
+    usize::try_from(unsafe { SendMessageW(field, message, 0, 0) }).ok()
+}
+
+fn combo(window: HWND, bounds: [i32; 4], options: impl IntoIterator<Item = String>) -> HWND {
+    combo_id(window, bounds, options, 0)
+}
+
+fn combo_id(
+    window: HWND,
+    bounds: [i32; 4],
+    options: impl IntoIterator<Item = String>,
+    id: usize,
+) -> HWND {
+    let field = control(
+        window,
+        "COMBOBOX",
+        "",
+        WS_TABSTOP | CBS_DROPDOWNLIST as u32,
+        bounds,
+        id,
+    );
+    for option in options {
+        unsafe { SendMessageW(field, CB_ADDSTRING, 0, wide(&option).as_ptr() as isize) };
+    }
+    unsafe { SendMessageW(field, CB_SETCURSEL, 0, 0) };
+    field
+}
+
+#[derive(Clone)]
+struct ButtonView {
+    pick: HWND,
+    action: HWND,
+    shortcut: HWND,
+    status: HWND,
+    learning: Rc<Cell<bool>>,
+    target: Rc<Cell<Option<(usize, usize)>>>,
+    identified: Rc<RefCell<BTreeMap<(usize, usize), u32>>>,
+    input_name: HWND,
+    map_view: HWND,
+}
+
+impl ButtonView {
+    fn select_code(&self, code: u32) {
+        INPUT_STATE.with(|state| state.borrow_mut().buttons.insert(code));
+        self.refresh(Some(code));
+    }
+
+    fn chosen(&self) -> Option<u32> {
+        let index = choose(self.pick, LB_GETCURSEL)?;
+        INPUT_STATE.with(|state| state.borrow().buttons.iter().nth(index).copied())
+    }
+
+    fn refresh(&self, select: Option<u32>) {
+        let previous = select.or_else(|| {
+            let position = choose(self.pick, LB_GETCURSEL)?;
+            let key = unsafe { SendMessageW(self.pick, LB_GETITEMDATA, position, 0) };
+            u32::try_from(key).ok()
+        });
+        unsafe {
+            SendMessageW(self.pick, LB_RESETCONTENT, 0, 0);
+        }
+        INPUT_STATE.with(|state| {
+            let state = state.borrow();
+            for &button in &state.buttons {
+                let mut name = button_name(button);
+                if let Some(action) = state.bindings.get(&button) {
+                    name.push_str("  |  ");
+                    name.push_str(action.display());
+                }
+                unsafe {
+                    let index =
+                        SendMessageW(self.pick, LB_ADDSTRING, 0, wide(&name).as_ptr() as isize);
+                    if index >= 0 {
+                        SendMessageW(self.pick, LB_SETITEMDATA, index as usize, button as isize);
+                        if Some(button) == previous || (previous.is_none() && index == 0) {
+                            SendMessageW(self.pick, LB_SETCURSEL, index as usize, 0);
+                        }
+                    }
+                }
+            }
+        });
+        self.show_binding();
+    }
+
+    fn show_binding(&self) {
+        let selected = self.chosen();
+        set_text(
+            self.input_name,
+            &selected.map_or_else(|| "Select a mouse control".into(), button_name),
+        );
+        let action = selected.and_then(|button| {
+            INPUT_STATE.with(|state| state.borrow().bindings.get(&button).cloned())
+        });
+        let (index, shortcut) = match action {
+            None => (0, String::new()),
+            Some(Action::Previous) => (1, String::new()),
+            Some(Action::Next) => (2, String::new()),
+            Some(Action::Macro(name)) => {
+                (4, name.strip_prefix("macro:").unwrap_or(&name).to_owned())
+            }
+            Some(Action::Shortcut { text, .. }) => {
+                (3, text.strip_prefix("keys:").unwrap_or(&text).to_owned())
+            }
+        };
+        unsafe { SendMessageW(self.action, CB_SETCURSEL, index, 0) };
+        set_text(self.shortcut, &shortcut);
+    }
+
+    fn save(&self) -> Result<()> {
+        if self.learning.get()
+            || self
+                .target
+                .get()
+                .is_some_and(|(view, index)| view == 0 && index >= 7)
+        {
+            return Err("Select an identified input before saving an assignment".into());
+        }
+        let button = self
+            .chosen()
+            .ok_or("Select a detected mouse button first")?;
+        let action = match choose(self.action, CB_GETCURSEL).unwrap_or(0) {
+            0 => None,
+            1 => Some(Action::Previous),
+            2 => Some(Action::Next),
+            4 => {
+                let name = text(self.shortcut);
+                let name = name.trim();
+                if !macros::contains_macro(name) {
+                    return Err("Enter the name of a saved macro".into());
+                }
+                Action::parse(&format!("macro:{name}"))?
+            }
+            _ => Action::parse(&format!("keys:{}", text(self.shortcut).trim()))?,
+        };
+        let mut profiles = BindingProfiles::read()?;
+        profiles.active = INPUT_STATE.with(|state| state.borrow().profile);
+        let entries = &mut profiles.slots[profiles.active];
+        if let Some(action) = action {
+            entries.insert(button, action);
+        } else {
+            entries.remove(&button);
+        }
+        profiles.save()?;
+        profiles.activate();
+        self.refresh(Some(button));
+        set_text(self.status, "Assignment saved.");
+        Ok(())
+    }
+}
+
+pub struct MousePage {
+    window: HWND,
+    dpi_controls: Vec<HWND>,
+    button_controls: Vec<HWND>,
+    assignment_controls: Vec<HWND>,
+    assignment_open: bool,
+    mouse_art: TopView,
+    fields: [HWND; DPI_SLOTS],
+    active: HWND,
+    startup: HWND,
+    status: HWND,
+    buttons_tab: bool,
+    buttons: ButtonView,
+    onboard: [HWND; 2],
+    onboard_status: HWND,
+    app_profile: HWND,
+    map_view: HWND,
+    hotspots: [HWND; 12],
+}
+
+impl MousePage {
+    pub fn new(window: HWND) -> Self {
+        appearance::title(label(window, "MOUSE", [30, 25, 600, 48]));
+        caption(
+            window,
+            "Razer Naga Trinity",
+            [28, 77, 600, 23],
+            appearance::LABEL_MUTED,
+        );
+        button(window, "DPI", [29, 112, 104, 31], DPI_TAB);
+        button(window, "Hot Keys", [137, 112, 104, 31], BUTTONS_TAB);
+        let config = profiles();
+        let defaults = config
+            .as_ref()
+            .copied()
+            .unwrap_or_else(|_| DpiProfiles::defaults(4500, false));
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+                dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+                dwICC: ICC_BAR_CLASSES,
+            });
+        }
+        let mut dpi_controls = vec![
+            caption(
+                window,
+                "Profile",
+                [45, 174, 170, 24],
+                appearance::LABEL_CARD_MUTED,
+            ),
+            caption(
+                window,
+                "DPI",
+                [164, 174, 190, 24],
+                appearance::LABEL_CARD_MUTED,
+            ),
+        ];
+        let fields = std::array::from_fn(|index| {
+            let y = 208 + index as i32 * 43;
+            dpi_controls.push(caption(
+                window,
+                &format!("Profile {}", index + 1),
+                [45, y + 4, 150, 25],
+                appearance::LABEL_CARD,
+            ));
+            let value = defaults.slots[index].map_or_else(String::new, |dpi| dpi.to_string());
+            let field = control(
+                window,
+                "EDIT",
+                &value,
+                WS_TABSTOP | ES_NUMBER as u32 | ES_AUTOHSCROLL as u32,
+                [165, y + 3, 102, 24],
+                DPI_FIELD + index,
+            );
+            let slider = control(
+                window,
+                "msctls_trackbar32",
+                &format!("Profile {} DPI", index + 1),
+                WS_TABSTOP | TBS_NOTICKS,
+                [290, y, 344, 30],
+                DPI_SLIDER + index,
+            );
+            unsafe {
+                SendMessageW(slider, TBM_SETRANGEMIN, 0, devices::MIN_DPI as isize);
+                SendMessageW(slider, TBM_SETRANGEMAX, 0, devices::MAX_DPI as isize);
+                SendMessageW(slider, TBM_SETLINESIZE, 0, 50);
+                SendMessageW(slider, TBM_SETPAGESIZE, 0, 500);
+                SendMessageW(
+                    slider,
+                    TBM_SETPOS,
+                    1,
+                    defaults.slots[index].unwrap_or(devices::MIN_DPI) as isize,
+                );
+            }
+            dpi_controls.push(field);
+            dpi_controls.push(slider);
+            field
+        });
+        let active = combo(
+            window,
+            [157, 449, 126, 170],
+            (1..=DPI_SLOTS).map(|index| format!("Profile {index}")),
+        );
+        let startup = control(
+            window,
+            "BUTTON",
+            "Reapply at Windows sign-in",
+            WS_TABSTOP | BS_AUTOCHECKBOX as u32,
+            [321, 446, 297, 29],
+            0,
+        );
+        unsafe {
+            SendMessageW(active, CB_SETCURSEL, defaults.active, 0);
+            SendMessageW(startup, BM_SETCHECK, usize::from(defaults.startup), 0);
+        }
+        dpi_controls.extend([
+            label(window, "Active profile", [28, 451, 125, 26]),
+            active,
+            startup,
+            control(
+                window,
+                "BUTTON",
+                "Read current DPI",
+                WS_TABSTOP,
+                [28, 500, 165, 36],
+                DPI_READ,
+            ),
+            control(
+                window,
+                "BUTTON",
+                "Save and apply",
+                WS_TABSTOP,
+                [509, 500, 157, 36],
+                DPI_SAVE,
+            ),
+        ]);
+        let status = caption(
+            window,
+            "Leave a DPI field blank to skip that profile when cycling.",
+            [28, 552, 638, 53],
+            appearance::LABEL_MUTED,
+        );
+        if let Err(error) = config {
+            set_text(status, &error.to_string());
+        }
+        dpi_controls.push(status);
+        DPI_VIEW.with(|view| view.replace(Some((active, status))));
+
+        let app_profile = combo_id(
+            window,
+            [483, 108, 180, 166],
+            (1..=APP_PROFILES).map(|index| format!("App profile {index}")),
+            APP_PROFILE,
+        );
+        unsafe {
+            SendMessageW(
+                app_profile,
+                CB_SETCURSEL,
+                INPUT_STATE.with(|state| state.borrow().profile),
+                0,
+            )
+        };
+        let map_view = combo_id(
+            window,
+            [42, 202, 181, 167],
+            [
+                "Top controls",
+                "2-button side plate",
+                "7-button side plate",
+                "12-button side plate",
+            ]
+            .map(String::from),
+            MAP_VIEW,
+        );
+        let hotspots = std::array::from_fn(|index| {
+            control(
+                window,
+                "BUTTON",
+                "",
+                WS_TABSTOP,
+                [43, 250, 102, 30],
+                MAP_BUTTON + index,
+            )
+        });
+        let pick = control(
+            window,
+            "LISTBOX",
+            "",
+            WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32,
+            [412, 250, 232, 65],
+            BUTTON_PICK,
+        );
+        let input_name = caption(
+            window,
+            "",
+            [412, 207, 234, 26],
+            appearance::LABEL_CARD_MUTED,
+        );
+        let action = combo(
+            window,
+            [412, 347, 232, 160],
+            [
+                "Default action",
+                "Previous DPI profile",
+                "Next DPI profile",
+                "Keyboard shortcut",
+                "Run saved macro",
+            ]
+            .map(String::from),
+        );
+        let shortcut = edit(window, "", [417, 409, 222, 24]);
+        let button_status = caption(
+            window,
+            "Select a control on the map or use Identify.",
+            [28, 510, 638, 30],
+            appearance::LABEL_MUTED,
+        );
+        let physical = physical_buttons();
+        let onboard = [[28, 578, 184, 270], [225, 578, 184, 270]].map(|bounds| {
+            combo(
+                window,
+                bounds,
+                physical.iter().map(|(_, name)| name.clone()),
+            )
+        });
+        unsafe {
+            SendMessageW(onboard[1], CB_SETCURSEL, 1, 0);
+        }
+        let onboard_status = caption(window, "", [28, 622, 638, 46], appearance::LABEL_MUTED);
+        let assignment_controls = vec![
+            caption(
+                window,
+                "Assignment",
+                [423, 172, 157, 27],
+                appearance::LABEL_CARD_HEADING,
+            ),
+            control(
+                window,
+                "BUTTON",
+                "Close",
+                WS_TABSTOP,
+                [588, 171, 62, 27],
+                CLOSE_ASSIGNMENT,
+            ),
+            input_name,
+            pick,
+            caption(
+                window,
+                "Action",
+                [412, 322, 225, 23],
+                appearance::LABEL_CARD_MUTED,
+            ),
+            action,
+            caption(
+                window,
+                "Shortcut or saved macro name",
+                [412, 382, 233, 22],
+                appearance::LABEL_CARD_MUTED,
+            ),
+            shortcut,
+            control(
+                window,
+                "BUTTON",
+                "Identify",
+                WS_TABSTOP,
+                [412, 450, 88, 35],
+                BUTTON_LEARN,
+            ),
+            control(
+                window,
+                "BUTTON",
+                "Save assignment",
+                WS_TABSTOP,
+                [510, 450, 134, 35],
+                BUTTON_SAVE,
+            ),
+        ];
+        let mut button_controls = vec![
+            caption(window, "App profile", [385, 111, 91, 23], appearance::LABEL_MUTED),
+            app_profile, map_view,
+            caption(window, "Button map", [42, 169, 200, 27], appearance::LABEL_CARD_HEADING),
+            control(window, "BUTTON", "Detected inputs", WS_TABSTOP, [235, 201, 151, 30], OPEN_ASSIGNMENT),
+            button_status,
+            caption(window, "DPI-only buttons", [28, 547, 187, 22], appearance::LABEL_MUTED),
+            caption(window, "Previous / Next", [225, 547, 184, 22], appearance::LABEL_MUTED),
+            onboard[0], onboard[1], onboard_status,
+            control(window, "BUTTON", "Apply DPI-only", WS_TABSTOP, [422, 574, 126, 36], DPI_ONLY),
+            control(window, "BUTTON", "Restore", WS_TABSTOP, [559, 574, 105, 36], RESTORE_ONBOARD),
+            caption(window, "Assignments run while Redline is open or in the tray. Original button input also passes through.",
+                [28, 670, 638, 36], appearance::LABEL_MUTED),
+        ];
+        button_controls.extend(hotspots);
+        let buttons = ButtonView {
+            pick,
+            action,
+            shortcut,
+            status: button_status,
+            learning: Default::default(),
+            target: Default::default(),
+            identified: Default::default(),
+            input_name,
+            map_view,
+        };
+        BUTTON_VIEW.with(|view| view.replace(Some(buttons.clone())));
+        let mut page = Self {
+            window,
+            dpi_controls,
+            button_controls,
+            assignment_controls,
+            assignment_open: false,
+            mouse_art: TopView::default(),
+            fields,
+            active,
+            startup,
+            status,
+            buttons_tab: false,
+            buttons,
+            onboard,
+            onboard_status,
+            app_profile,
+            map_view,
+            hotspots,
+        };
+        page.show_tab(false);
+        page
+    }
+
+    fn show_tab(&mut self, buttons: bool) {
+        self.buttons_tab = buttons;
+        self.assignment_open = false;
+        self.buttons.learning.set(false);
+        self.buttons.target.set(None);
+        for (controls, visible) in [
+            (&self.dpi_controls, !buttons),
+            (&self.button_controls, buttons),
+        ] {
+            for &control in controls {
+                unsafe { ShowWindow(control, if visible { SW_SHOWNA } else { SW_HIDE }) };
+            }
+        }
+        if buttons {
+            if let Err(error) = start_input(unsafe { GetAncestor(self.window, GA_ROOT) }) {
+                set_text(self.buttons.status, &error.to_string());
+            }
+            self.buttons.refresh(None);
+        }
+        self.layout_map();
+        unsafe {
+            InvalidateRect(self.window, null(), 1);
+        }
+    }
+
+    fn layout_map(&self) {
+        let view = choose(self.map_view, CB_GETCURSEL).unwrap_or(0);
+        let count = [TOP.len(), 2, 7, 12][view];
+        for &control in &self.assignment_controls {
+            unsafe {
+                ShowWindow(
+                    control,
+                    if self.buttons_tab && self.assignment_open {
+                        SW_SHOWNA
+                    } else {
+                        SW_HIDE
+                    },
+                )
+            };
+        }
+        for (index, &button) in self.hotspots.iter().enumerate() {
+            let visible = index < count && self.buttons_tab;
+            if visible {
+                let title = if view == 0 {
+                    TOP[index].0.to_owned()
+                } else {
+                    (index + 1).to_string()
+                };
+                set_text(button, &title);
+                let [x, y, width, height] = if view == 0 {
+                    self.callout_bounds(index)
+                } else {
+                    self.side_button_bounds(view, index)
+                };
+                unsafe {
+                    SetWindowPos(
+                        button,
+                        null_mut(),
+                        x,
+                        y,
+                        width,
+                        height,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    )
+                };
+            }
+            unsafe {
+                ShowWindow(button, if visible { SW_SHOWNA } else { SW_HIDE });
+            }
+        }
+        unsafe { InvalidateRect(self.window, null(), 1) };
+    }
+
+    fn map_center(&self) -> i32 {
+        if self.assignment_open {
+            213
+        } else {
+            345
+        }
+    }
+
+    fn photo_bounds(&self) -> [i32; 4] {
+        let width = if self.assignment_open { 146 } else { 168 };
+        [
+            self.map_center() - width / 2,
+            MOUSE_TOP,
+            width,
+            width * 3 / 2,
+        ]
+    }
+
+    fn callout_bounds(&self, index: usize) -> [i32; 4] {
+        let (right, row, _, _) = CALLOUTS[index];
+        let x = match (self.assignment_open, right) {
+            (false, false) => 86,
+            (false, true) => 494,
+            (true, false) => 42,
+            (true, true) => 278,
+        };
+        [x, 246 + 46 * row, 109, 30]
+    }
+
+    fn anchor(&self, index: usize) -> POINT {
+        let [x, y, width, height] = self.photo_bounds();
+        let (_, _, px, py) = CALLOUTS[index];
+        POINT {
+            x: x + px * width / mouse_art::WIDTH,
+            y: y + py * height / mouse_art::HEIGHT,
+        }
+    }
+
+    fn side_button_bounds(&self, view: usize, index: usize) -> [i32; 4] {
+        let center = self.map_center();
+        match view {
+            1 => [center - 78 + 85 * index as i32, 331, 70, 43],
+            2 => {
+                let turn = index as f32 * std::f32::consts::TAU / 7.0;
+                [
+                    center - 24 + (turn.sin() * 93.0) as i32,
+                    346 - (turn.cos() * 73.0) as i32,
+                    48,
+                    39,
+                ]
+            }
+            _ => [
+                center - 111 + 79 * (index % 3) as i32,
+                258 + 50 * (index / 3) as i32,
+                64,
+                39,
+            ],
+        }
+    }
+
+    pub fn pick_picture(&mut self, point: POINT) -> bool {
+        if !self.buttons_tab || choose(self.map_view, CB_GETCURSEL) != Some(0) {
+            return false;
+        }
+        let [x, y, w, h] = self.photo_bounds();
+        if !(x..x + w).contains(&point.x) || !(y..y + h).contains(&point.y) {
+            return false;
+        }
+        let nearest = (0..TOP.len())
+            .map(|index| {
+                let anchor = self.anchor(index);
+                let distance = (point.x - anchor.x).pow(2) + (point.y - anchor.y).pow(2);
+                (distance, index)
+            })
+            .min();
+        if let Some((_, index)) = nearest.filter(|(distance, _)| *distance <= 16 * 16) {
+            self.map_button(index);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn map_button(&mut self, index: usize) {
+        self.assignment_open = true;
+        let view = choose(self.map_view, CB_GETCURSEL).unwrap_or(0);
+        let target = (view, index);
+        self.buttons.target.set(Some(target));
+        self.buttons.learning.set(false);
+        let known = match view {
+            0 => TOP.get(index).and_then(|(_, code)| *code),
+            1 => (index < 2).then_some(4 + index as u32),
+            _ => self.buttons.identified.borrow().get(&target).copied(),
+        };
+        if let Some(code) = known {
+            self.buttons.select_code(code);
+            set_text(
+                self.buttons.status,
+                "Choose an action, then save the assignment.",
+            );
+        } else if view == 0 {
+            unsafe { SendMessageW(self.buttons.pick, LB_SETCURSEL, usize::MAX, 0) };
+            self.buttons.show_binding();
+            set_text(
+                self.buttons.input_name,
+                TOP.get(index).map_or("DPI control", |entry| entry.0),
+            );
+            set_text(
+                self.buttons.status,
+                "Use Onboard DPI buttons below for this control.",
+            );
+        } else {
+            unsafe { SendMessageW(self.buttons.pick, LB_SETCURSEL, usize::MAX, 0) };
+            self.buttons.show_binding();
+            set_text(
+                self.buttons.input_name,
+                &format!("Side button {}", index + 1),
+            );
+            self.buttons.learning.set(true);
+            set_text(
+                self.buttons.status,
+                &format!(
+                    "Press side button {} once to identify its input.",
+                    index + 1
+                ),
+            );
+        }
+        self.layout_map();
+    }
+
+    pub fn handle(&mut self, command: usize) -> Result<()> {
+        match command {
+            DPI_TAB => self.show_tab(false),
+            BUTTONS_TAB => self.show_tab(true),
+            DPI_SAVE => {
+                let mut profiles = DpiProfiles {
+                    slots: [None; DPI_SLOTS],
+                    active: choose(self.active, CB_GETCURSEL).unwrap_or(0),
+                    startup: unsafe { SendMessageW(self.startup, BM_GETCHECK, 0, 0) } == 1,
+                };
+                for (index, field) in self.fields.into_iter().enumerate() {
+                    let value = text(field);
+                    if !value.trim().is_empty() {
+                        profiles.slots[index] = Some(devices::parse_dpi(&value)?);
+                    }
+                }
+                apply_profiles(profiles)?;
+            }
+            DPI_READ => {
+                let [dpi, vertical] = devices::read_dpi()?;
+                let status = if dpi == vertical {
+                    format!("Current mouse DPI: {dpi}")
+                } else {
+                    format!("Current DPI: {dpi}. Apply a profile to synchronize both axes.")
+                };
+                set_text(self.status, &status);
+            }
+            APP_PROFILE => {
+                let active = choose(self.app_profile, CB_GETCURSEL)
+                    .filter(|slot| *slot < APP_PROFILES)
+                    .ok_or("Select an app profile")?;
+                let mut profiles = BindingProfiles::read()?;
+                profiles.active = active;
+                if let Err(error) = profiles.save() {
+                    let previous = INPUT_STATE.with(|state| state.borrow().profile);
+                    unsafe { SendMessageW(self.app_profile, CB_SETCURSEL, previous, 0) };
+                    return Err(error);
+                }
+                profiles.activate();
+                self.buttons.refresh(None);
+                set_text(
+                    self.buttons.status,
+                    &format!("App profile {} is active.", active + 1),
+                );
+            }
+            MAP_VIEW => {
+                self.assignment_open = false;
+                self.buttons.target.set(None);
+                self.buttons.learning.set(false);
+                self.layout_map();
+            }
+            id if MAP_BUTTONS.contains(&id) => self.map_button(id - MAP_BUTTON),
+            CLOSE_ASSIGNMENT => {
+                self.assignment_open = false;
+                self.buttons.target.set(None);
+                self.buttons.learning.set(false);
+                self.layout_map();
+            }
+            OPEN_ASSIGNMENT => {
+                self.assignment_open = true;
+                self.buttons.target.set(None);
+                self.buttons.learning.set(false);
+                self.buttons.refresh(None);
+                self.layout_map();
+            }
+            BUTTON_PICK => {
+                self.buttons.target.set(None);
+                self.buttons.learning.set(false);
+                self.buttons.show_binding();
+            }
+            BUTTON_LEARN => {
+                self.buttons.target.set(None);
+                self.buttons.learning.set(true);
+                set_text(
+                    self.buttons.status,
+                    "Press the Naga button you want to identify.",
+                );
+            }
+            BUTTON_SAVE => self.buttons.save()?,
+            DPI_ONLY => {
+                let choices = physical_buttons();
+                let sources = self.onboard.map(|control| {
+                    choose(control, CB_GETCURSEL)
+                        .and_then(|index| choices.get(index))
+                        .map(|entry| entry.0)
+                });
+                let [Some(previous), Some(next)] = sources else {
+                    return Err("Select the previous and next buttons".into());
+                };
+                if unsafe {
+                    MessageBoxW(self.window,
+                    wide("Replace these two mouse buttons with onboard DPI switching and save the active DPI profiles to the mouse?").as_ptr(),
+                    wide("Apply DPI-only buttons").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2)
+                } == IDOK
+                {
+                    let result = devices::set_naga_dpi_only(previous, next, profiles()?);
+                    set_text(
+                        self.onboard_status,
+                        &result.map_or_else(
+                            |error| error.to_string(),
+                            |_| "Naga verified both DPI-only buttons.".into(),
+                        ),
+                    );
+                }
+            }
+            RESTORE_ONBOARD => {
+                let result = devices::restore_naga_buttons();
+                set_text(
+                    self.onboard_status,
+                    &result.map_or_else(
+                        |error| error.to_string(),
+                        |_| "Original onboard settings restored.".into(),
+                    ),
+                );
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn report(&self, error: &str) {
+        set_text(
+            if self.buttons_tab {
+                self.buttons.status
+            } else {
+                self.status
+            },
+            error,
+        );
+    }
+
+    pub fn paint(&self, dc: HDC) {
+        appearance::rounded(
+            dc,
+            appearance::rect([25, 108, 220, 39]),
+            appearance::SURFACE,
+            Some(appearance::OUTLINE),
+            14,
+        );
+        appearance::card(
+            dc,
+            if self.buttons_tab {
+                [25, 159, if self.assignment_open { 373 } else { 639 }, 340]
+            } else {
+                [25, 159, 639, 274]
+            },
+        );
+        let field = |bounds| {
+            appearance::rounded(
+                dc,
+                appearance::rect(bounds),
+                appearance::FIELD,
+                Some(appearance::OUTLINE),
+                10,
+            )
+        };
+        if self.buttons_tab {
+            if self.assignment_open {
+                appearance::card(dc, [406, 159, 262, 340]);
+                appearance::block(dc, [420, 201, 231, 1], appearance::OUTLINE);
+                field([412, 404, 232, 33]);
+            }
+            if choose(self.map_view, CB_GETCURSEL) == Some(0) {
+                self.mouse_art.draw(dc, self.photo_bounds());
+                let active = self
+                    .buttons
+                    .target
+                    .get()
+                    .filter(|&(view, _)| view == 0)
+                    .map(|(_, index)| index);
+                for index in (0..TOP.len())
+                    .filter(|&index| Some(index) != active)
+                    .chain(active)
+                {
+                    self.draw_callout(dc, index, Some(index) == active);
+                }
+            } else {
+                appearance::beveled(
+                    dc,
+                    [self.map_center() - 141, 247, 282, 229],
+                    appearance::rgb(15, 15, 16),
+                    appearance::OUTLINE,
+                    18,
+                );
+            }
+        } else {
+            appearance::block(dc, [45, 201, 590, 1], appearance::OUTLINE);
+            for index in 0..DPI_SLOTS as i32 {
+                let y = 208 + index * 43;
+                field([160, y, 112, 30]);
+            }
+        }
+    }
+
+    fn draw_callout(&self, dc: HDC, index: usize, active: bool) {
+        let (right, _, _, _) = CALLOUTS[index];
+        let [x, y, width, height] = self.callout_bounds(index);
+        let end_x = if right { x - 5 } else { x + width + 5 };
+        let end_y = y + height / 2;
+        let anchor = self.anchor(index);
+        let elbow_x = anchor.x + (end_x - anchor.x) * 2 / 3;
+        let color = if active {
+            appearance::ACCENT
+        } else {
+            appearance::rgb(116, 111, 116)
+        };
+        let path = [
+            anchor,
+            POINT {
+                x: elbow_x,
+                y: end_y,
+            },
+            POINT { x: end_x, y: end_y },
+        ];
+        unsafe {
+            let pen = CreatePen(PS_SOLID, if active { 2 } else { 1 }, color);
+            let old = SelectObject(dc, pen);
+            Polyline(dc, path.as_ptr(), path.len() as i32);
+            SelectObject(dc, old);
+            DeleteObject(pen);
+        }
+        appearance::rounded(
+            dc,
+            appearance::rect([anchor.x - 3, anchor.y - 3, 7, 7]),
+            color,
+            Some(appearance::SURFACE),
+            7,
+        );
+    }
+}
+
+pub(crate) fn active_tab() -> usize {
+    BUTTON_VIEW.with(|view| {
+        if view
+            .borrow()
+            .as_ref()
+            .is_some_and(|view| unsafe { IsWindowVisible(view.map_view) } != 0)
+        {
+            BUTTONS_TAB
+        } else {
+            DPI_TAB
+        }
+    })
+}
+
+pub(crate) fn active_hotspot(id: usize) -> bool {
+    MAP_BUTTONS.contains(&id)
+        && BUTTON_VIEW.with(|view| {
+            view.try_borrow()
+                .ok()
+                .and_then(|view| view.as_ref().and_then(|view| view.target.get()))
+                .is_some_and(|(_, index)| index == id - MAP_BUTTON)
+        })
+}
+
+pub fn sync_dpi_editor(window: HWND, id: usize) {
+    let field = unsafe { GetDlgItem(window, id as i32) };
+    let slider = unsafe { GetDlgItem(window, (DPI_SLIDER + id - DPI_FIELD) as i32) };
+    if !slider.is_null() {
+        let input = text(field);
+        if let Some(value) = devices::parse_dpi(&input)
+            .ok()
+            .or_else(|| input.is_empty().then_some(devices::MIN_DPI))
+        {
+            unsafe { SendMessageW(slider, TBM_SETPOS, 1, value as isize) };
+        }
+    }
+}
+
+pub fn slide_dpi(window: HWND, slider: HWND) {
+    let id = unsafe { GetDlgCtrlID(slider) } as usize;
+    if (DPI_SLIDER..DPI_SLIDER + DPI_SLOTS).contains(&id) {
+        let field = unsafe { GetDlgItem(window, (DPI_FIELD + id - DPI_SLIDER) as i32) };
+        let value = unsafe { SendMessageW(slider, TBM_GETPOS, 0, 0) };
+        set_text(field, &value.to_string());
+    }
+}
+
+pub fn clear_view() {
+    BUTTON_VIEW.with(|view| view.replace(None));
+    DPI_VIEW.with(|view| view.replace(None));
+}
+
+fn physical_buttons() -> Vec<(u8, String)> {
+    let mut buttons = vec![
+        (0x0c, "DPI down".into()),
+        (0x0b, "DPI up".into()),
+        (3, "Wheel click".into()),
+        (4, "Mouse button 4".into()),
+        (5, "Mouse button 5".into()),
+        (0x34, "Wheel tilt left".into()),
+        (0x35, "Wheel tilt right".into()),
+    ];
+    buttons.extend((0..12).map(|index| (0x40 + index, format!("12-button plate: {}", index + 1))));
+    buttons.extend((0..7).map(|index| (0x50 + index, format!("7-button plate: {}", index + 1))));
+    buttons
+}

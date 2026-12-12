@@ -1,0 +1,29 @@
+@echo off
+setlocal
+set "project=%~dp0"
+set "cargo=%USERPROFILE%\.cargo\bin\cargo.exe"
+if not exist "%cargo%" set "cargo=cargo"
+set "toolchain="
+
+if /i not "%~1"=="--windows-gnu" goto build
+set "toolchain=+stable-x86_64-pc-windows-gnu"
+set "rustBin=%USERPROFILE%\.rustup\toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained"
+if not exist "%rustBin%\x86_64-w64-mingw32-gcc.exe" (
+    echo Rust's stable Windows GNU toolchain is required.
+    exit /b 1
+)
+set "PATH=C:\msys64\mingw64\bin;%rustBin%;%PATH%"
+set "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=%rustBin%\x86_64-w64-mingw32-gcc.exe"
+
+:build
+set "buildDir=%TEMP%\RedlineBuildCache"
+set "releaseDir=%project%target\release"
+"%cargo%" %toolchain% build --release --locked --manifest-path "%project%Cargo.toml" --target-dir "%buildDir%"
+if errorlevel 1 exit /b 1
+if not exist "%releaseDir%" mkdir "%releaseDir%"
+move /y "%buildDir%\release\redline.exe" "%releaseDir%\Redline.exe" >nul
+if errorlevel 1 (
+    echo Could not publish Redline. Close the editor and run this command again.
+    exit /b 1
+)
+echo "%releaseDir%\Redline.exe"
