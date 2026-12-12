@@ -15,20 +15,14 @@ use windows_sys::Win32::{
 };
 
 pub fn install(control: HWND, class: &str, style: u32) {
+    if class == "LISTBOX" {
+        unsafe { SetWindowSubclass(control, Some(list_proc), 1, 0) };
+        return;
+    }
     if class == "EDIT" && style & ES_MULTILINE as u32 == 0 {
         unsafe {
-            let dc = GetDC(control);
             let font = SendMessageW(control, WM_GETFONT, 0, 0) as HFONT;
-            let old = SelectObject(dc, font);
-            let mut metrics = TEXTMETRICW::default();
-            GetTextMetricsW(dc, &mut metrics);
-            SelectObject(dc, old);
-            ReleaseDC(control, dc);
-            if metrics.tmHeight > 0 {
-                SetWindowSubclass(control, Some(edit_proc), 1, metrics.tmHeight as usize);
-                SetWindowPos(control, std::ptr::null_mut(), 0, 0, 0, 0,
-                    SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-            }
+            center_edit(control, font);
         }
         return;
     }
@@ -54,10 +48,50 @@ pub fn install(control: HWND, class: &str, style: u32) {
     }
 }
 
+unsafe extern "system" fn list_proc(control: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, wheel: usize) -> LRESULT {
+    if message == WM_MOUSEWHEEL {
+        unsafe {
+            let delta = wheel as i32 + i32::from((w >> 16) as i16);
+            SetWindowSubclass(control, Some(list_proc), 1, (delta % 120) as usize);
+            let current = SendMessageW(control, LB_GETTOPINDEX, 0, 0);
+            let count = SendMessageW(control, LB_GETCOUNT, 0, 0);
+            let row = SendMessageW(control, LB_GETITEMHEIGHT, 0, 0).max(1);
+            let mut bounds = RECT::default();
+            GetClientRect(control, &mut bounds);
+            let visible = (bounds.bottom as isize / row).max(1);
+            let next = (current - 3 * (delta / 120) as isize).clamp(0, (count - visible).max(0));
+            SendMessageW(control, LB_SETTOPINDEX, next as usize, 0);
+        }
+        return 0;
+    }
+    unsafe { DefSubclassProc(control, message, w, l) }
+}
+
+unsafe fn center_edit(control: HWND, font: HFONT) {
+    unsafe {
+        let dc = GetDC(control);
+        let old = SelectObject(dc, font);
+        let mut metrics = TEXTMETRICW::default();
+        GetTextMetricsW(dc, &mut metrics);
+        SelectObject(dc, old);
+        ReleaseDC(control, dc);
+        if metrics.tmHeight > 0 {
+            SetWindowSubclass(control, Some(edit_proc), 1, metrics.tmHeight as usize);
+            SetWindowPos(control, std::ptr::null_mut(), 0, 0, 0, 0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
+}
+
 // Center a native single-line edit's client area while preserving its caret,
 // selection, clipboard and IME behavior.
 unsafe extern "system" fn edit_proc(control: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, line: usize) -> LRESULT {
     unsafe {
+        if message == WM_SETFONT {
+            let result = DefSubclassProc(control, message, w, l);
+            center_edit(control, w as HFONT);
+            return result;
+        }
         if message == WM_NCCALCSIZE && l != 0 {
             // NCCALCSIZE_PARAMS starts with the same RECT used for wParam == 0.
             let rect = &mut *(l as *mut RECT);
@@ -151,8 +185,11 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
         appearance::MUTED
     };
     let align = DT_VCENTER | DT_SINGLELINE;
-    let font = appearance::font();
-    appearance::block(dc, [0, 0, width, height], appearance::BACKGROUND);
+    let font = unsafe { SendMessageW(control, WM_GETFONT, 0, 0) as usize };
+    let settings_check = matches!(unsafe { GetDlgCtrlID(control) } as usize,
+        super::background::CLOSE_TO_TRAY | super::STARTUP_PREVIEW);
+    appearance::block(dc, [0, 0, width, height],
+        if settings_check { appearance::SURFACE } else { appearance::BACKGROUND });
     if kind == 1 {
         let expanded = unsafe { SendMessageW(control, CB_GETDROPPEDSTATE, 0, 0) != 0 };
         let edge = if focused || expanded {
@@ -325,7 +362,7 @@ pub fn draw_combo_item(item: &DRAWITEMSTRUCT) -> bool {
             [bounds.left + 10, bounds.top, (width - 19).max(0), height],
             &combo_text(item.hwndItem, item.itemID as usize),
             ink,
-            appearance::font(),
+            unsafe { SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as usize },
             DT_SINGLELINE | DT_VCENTER,
         );
     }

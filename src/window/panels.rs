@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::{
-        Controls::{SetScrollInfo, ShowScrollBar, DRAWITEMSTRUCT},
+        Controls::DRAWITEMSTRUCT,
         Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -23,6 +23,7 @@ use windows_sys::Win32::{
 
 mod macros;
 mod mouse_art;
+pub(super) mod scale;
 pub(crate) mod naga;
 pub use macros::{game_changed, install_saved_macros, play_pending, queue_macro, stop_watching_games, GAME_CHANGED, MACRO_TIMER};
 pub(super) use naga::active_tab as active_mouse_tab;
@@ -37,11 +38,12 @@ const PAINT_SELECTION: usize = 411;
 const PICK_KEY_COLOR: usize = 412;
 const KEYBOARD_DOWN: u32 = WM_APP + 1;
 const KEY_GRID: RECT = RECT {
-    left: 24,
-    top: 151,
-    right: 1140,
-    bottom: 423,
+    left: 18,
+    top: 166,
+    right: 1146,
+    bottom: 439,
 };
+const KEYBOARD_DESIGN_WIDTH: i32 = 1164;
 
 // NXP LED addresses for the K70 RGB MK.2 ANSI layout.
 const ROWS: &[&[(&str, usize)]] = &[
@@ -176,6 +178,7 @@ const ROWS: &[&[(&str, usize)]] = &[
 struct KeyButton {
     window: HWND,
     slot: usize,
+    original: RECT,
     bounds: RECT,
 }
 
@@ -187,6 +190,7 @@ struct DragSelection {
 }
 
 struct Keyboard {
+    window: HWND,
     colors: KeyColors,
     edited: bool,
     keys: Vec<KeyButton>,
@@ -195,6 +199,42 @@ struct Keyboard {
     drag: Option<DragSelection>,
     paint: HWND,
     local: HWND,
+    layout: KeyboardLayout,
+    help: HWND,
+    title: HWND,
+    subtitle: HWND,
+    local_label: HWND,
+    onboard_label: HWND,
+    onboard_hint: HWND,
+    status: HWND,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct KeyboardLayout {
+    width: i32,
+    grid_height: i32,
+}
+
+impl KeyboardLayout {
+    fn new(width: i32, height: i32) -> Self {
+        let ideal = (width * 273 / KEYBOARD_DESIGN_WIDTH).clamp(220, 310);
+        Self { width, grid_height: ideal.min((height - KEY_GRID.top - 184).max(0)) }
+    }
+
+    fn grid(self) -> RECT {
+        RECT { right: self.width - 18, bottom: KEY_GRID.top + self.grid_height, ..KEY_GRID }
+    }
+
+    fn height(self) -> i32 {
+        self.grid().bottom + 184
+    }
+
+    fn key(self, source: RECT) -> RECT {
+        let grid = self.grid();
+        let x = |x| grid.left + (x - KEY_GRID.left) * (grid.right - grid.left) / (KEY_GRID.right - KEY_GRID.left);
+        let y = |y| grid.top + (y - KEY_GRID.top) * self.grid_height / (KEY_GRID.bottom - KEY_GRID.top);
+        RECT { left: x(source.left), right: x(source.right), top: y(source.top), bottom: y(source.bottom) }
+    }
 }
 
 enum Page {
@@ -213,16 +253,19 @@ struct Panel {
 thread_local! {
     static PANELS: RefCell<Vec<Panel>> = const { RefCell::new(Vec::new()) };
     static VIEWPORT: Cell<HWND> = const { Cell::new(null_mut()) };
-    static PLACEMENT: Cell<(i32, i32, bool, bool)> = const { Cell::new((0, 0, false, false)) };
 }
 
 pub const VIEWPORT_ID: i32 = 107;
 const DASHBOARD_ID: i32 = 109;
 pub const SIDEBAR_WIDTH: i32 = 217;
-const CONTENT_WIDTHS: [i32; 3] = [1164, 710, 710];
-const CONTENT_HEIGHTS: [i32; 3] = [610, 725, 655];
+const CONTENT_WIDTHS: [i32; 2] = [710, 710];
+const CONTENT_HEIGHTS: [i32; 2] = [725, 655];
 const DASHBOARD_WIDTH: i32 = 760;
 const DASHBOARD_HEIGHT: i32 = 725;
+
+pub fn sidebar_width(client_width: i32) -> i32 {
+    (72 + (client_width - 790).max(0) / 2).min(SIDEBAR_WIDTH)
+}
 
 pub fn release_view() {
     naga::clear_view();
@@ -284,6 +327,9 @@ pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
             MACROS => macro_page(window),
             _ => unreachable!(),
         };
+        if kind != KEYBOARD {
+            scale::capture_children(window);
+        }
         PANELS.with(|panels| panels.borrow_mut().push(panel));
         window
     } else {
@@ -337,7 +383,7 @@ fn child(parent: HWND, class: &str, title: &str, id: i32, procedure: WNDPROC) ->
     }
 }
 
-pub fn layout(owner: HWND, kind: usize, reset: bool) {
+pub fn layout(owner: HWND, kind: usize) {
     let viewport = VIEWPORT.get();
     if viewport.is_null() {
         return;
@@ -347,164 +393,95 @@ pub fn layout(owner: HWND, kind: usize, reset: bool) {
         if GetClientRect(owner, &mut bounds) == 0 {
             return;
         }
-        let width = (bounds.right - SIDEBAR_WIDTH).max(0);
-        let height = bounds.bottom.max(0);
-        let scroll_width = GetSystemMetrics(SM_CXVSCROLL);
-        let scroll_height = GetSystemMetrics(SM_CYHSCROLL);
-        let (content_width, content_height) = content_extent(kind, width, height, scroll_width);
-        if kind == super::COOLING {
-            super::resize_cooling(content_width);
+        let sidebar = sidebar_width(bounds.right);
+        let available = (bounds.right - sidebar, bounds.bottom);
+        if available.0 <= 0 || available.1 <= 0 {
+            return;
         }
-        let (horizontal, vertical) = scrollbars(
-            (width, height), (content_width, content_height), (scroll_width, scroll_height),
-        );
-        PLACEMENT.set((content_width, content_height, horizontal, vertical));
-        SetWindowPos(viewport, null_mut(), SIDEBAR_WIDTH, 0, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
-        for (bar, show, content, page) in [
-            (SB_HORZ, horizontal, content_width, width - if vertical { scroll_width } else { 0 }),
-            (SB_VERT, vertical, content_height, height - if horizontal { scroll_height } else { 0 }),
-        ] {
-            let info = SCROLLINFO {
-                cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
-                fMask: SIF_RANGE | SIF_PAGE | if reset || !show { SIF_POS } else { 0 },
-                nMax: content - 1,
-                nPage: page.max(0) as u32,
-                ..Default::default()
-            };
-            SetScrollInfo(viewport, bar, &info, 1);
-            ShowScrollBar(viewport, bar, i32::from(show));
-        }
-        position_page(viewport, kind);
-    }
-}
+        SetWindowPos(viewport, null_mut(), sidebar, 0, available.0, available.1,
+            SWP_NOACTIVATE | SWP_NOZORDER);
 
-fn content_extent(kind: usize, width: i32, height: i32, scrollbar: i32) -> (i32, i32) {
-    if kind == super::COOLING {
-        let needs_vertical = super::cooling::height(width) > height;
-        let width = (width - if needs_vertical { scrollbar } else { 0 }).clamp(490, 1140);
-        (width, super::cooling::height(width))
-    } else if super::is_editor_page(kind) {
-        (CONTENT_WIDTHS[kind - KEYBOARD], CONTENT_HEIGHTS[kind - KEYBOARD])
-    } else {
-        (DASHBOARD_WIDTH, DASHBOARD_HEIGHT)
-    }
-}
-
-fn scrollbars(window: (i32, i32), content: (i32, i32), bars: (i32, i32)) -> (bool, bool) {
-    let x = content.0 > window.0;
-    let y = content.1 > window.1 - if x { bars.1 } else { 0 };
-    (x || (y && content.0 > window.0 - bars.0), y)
-}
-
-fn scroll_info(viewport: HWND, bar: i32, mask: u32) -> SCROLLINFO {
-    let mut info = SCROLLINFO { cbSize: std::mem::size_of::<SCROLLINFO>() as u32, fMask: mask, ..Default::default() };
-    unsafe { GetScrollInfo(viewport, bar, &mut info) };
-    info
-}
-
-unsafe fn position_page(viewport: HWND, kind: usize) {
-    let mut bounds = RECT::default();
-    unsafe {
-        GetClientRect(viewport, &mut bounds);
         let editor = super::is_editor_page(kind);
         let active = GetDlgItem(viewport, if editor { kind as i32 } else { DASHBOARD_ID });
-        if !active.is_null() {
-            let (width, height, scroll_x, scroll_y) = PLACEMENT.get();
-            let horizontal = if scroll_x { scroll_info(viewport, SB_HORZ, SIF_POS).nPos } else { 0 };
-            let vertical = if scroll_y { scroll_info(viewport, SB_VERT, SIF_POS).nPos } else { 0 };
-            let gutter = if editor { 0 } else { SIDEBAR_WIDTH };
-            let center = (bounds.right - width).max(0) / 2;
-            SetWindowPos(
-                active,
-                null_mut(),
-                center - horizontal - gutter,
-                -vertical,
-                width + gutter,
-                height,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            );
+        if active.is_null() {
+            return;
+        }
+        let gutter = if editor { 0 } else { SIDEBAR_WIDTH };
+        let (width, height, percent) = page_extent(kind, available);
+        SetWindowPos(active, null_mut(), (available.0 - width) / 2 - gutter, 0, width + gutter, height,
+            SWP_NOACTIVATE | SWP_NOZORDER);
+
+        if kind == KEYBOARD {
+            with_keyboard(active, |keyboard| keyboard.resize(KeyboardLayout::new(width, height)));
+        } else {
+            scale::layout(active, percent, gutter);
+            if kind == MOUSE {
+                PANELS.with(|panels| {
+                    if let Some(Panel { page: Page::Mouse(mouse), .. }) =
+                        panels.borrow().iter().find(|child| child.window == active)
+                    {
+                        mouse.layout_map();
+                    }
+                });
+            }
         }
     }
 }
 
-pub fn reveal_focused_control() {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus;
-    let viewport = VIEWPORT.get();
-    if viewport.is_null() { return; }
-    let (_, _, scroll_x, scroll_y) = PLACEMENT.get();
-    if !scroll_x && !scroll_y { return; }
-    unsafe {
-        let focus = GetFocus();
-        if focus.is_null() || IsChild(viewport, focus) == 0 { return; }
-        let mut bounds = RECT::default();
-        let mut client = RECT::default();
-        GetWindowRect(focus, &mut bounds);
-        MapWindowPoints(null_mut(), viewport, (&mut bounds as *mut RECT).cast(), 2);
-        GetClientRect(viewport, &mut client);
-        for (show, bar, low, high, limit) in [
-            (scroll_x, SB_HORZ, bounds.left, bounds.right, client.right),
-            (scroll_y, SB_VERT, bounds.top, bounds.bottom, client.bottom),
-        ] {
-            if !show { continue; }
-            let movement = if low < 0 { low } else if high > limit { high - limit } else { 0 };
-            if movement != 0 {
-                let mut info = scroll_info(viewport, bar, SIF_POS);
-                info.nPos += movement;
-                SetScrollInfo(viewport, bar, &info, 1);
-            }
+fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32) {
+    let (base_width, base_height) = match kind {
+        KEYBOARD => {
+            let layout = KeyboardLayout::new(width.min(1368), height);
+            return (layout.width, layout.height(), 100);
         }
-        position_page(viewport, super::active_page());
-    }
+        super::COOLING => (super::cooling::DESIGN_WIDTH, super::cooling::DESIGN_HEIGHT),
+        super::background::SETTINGS_ID => (DASHBOARD_WIDTH, 529),
+        MOUSE | MACROS => (CONTENT_WIDTHS[kind - MOUSE], CONTENT_HEIGHTS[kind - MOUSE]),
+        _ => (DASHBOARD_WIDTH, DASHBOARD_HEIGHT),
+    };
+    let percent = (width * 100 / base_width).min(height * 100 / base_height).clamp(1, 118);
+    ((base_width * percent + 99) / 100, (base_height * percent + 99) / 100, percent)
 }
 
 #[cfg(test)]
 mod resize_tests {
-    use super::scrollbars;
+    use super::*;
 
     #[test]
-    fn each_scrollbar_leaves_room_for_the_other() {
-        assert_eq!(scrollbars((760, 780), (740, 725), (17, 17)), (false, false));
-        assert_eq!(scrollbars((750, 700), (740, 725), (17, 17)), (true, true));
-        assert_eq!(scrollbars((750, 740), (1164, 725), (17, 17)), (true, true));
-        assert_eq!(scrollbars((750, 740), (1164, 610), (17, 17)), (true, false));
+    fn every_page_fits_in_tall_wide_and_compact_windows() {
+        for (client_width, client_height) in [(704, 510), (1008, 550), (1204, 772), (1904, 510), (704, 900)] {
+            let viewport = client_width - sidebar_width(client_width);
+            for page in [KEYBOARD, MOUSE, MACROS, super::super::LIGHTING, super::super::MOUSEPAD,
+                super::super::KEYBOARD_LIGHTING, super::super::MOUSE_LIGHTING, super::super::COOLING,
+                super::super::background::SETTINGS_ID] {
+                let (width, height, _) = page_extent(page, (viewport, client_height));
+                assert!(width <= viewport, "page {page} needs {width}px of {viewport}px");
+                assert!(height <= client_height, "page {page} needs {height}px of {client_height}px");
+            }
+        }
+    }
+
+    #[test]
+    fn keyboard_scaling_keeps_the_number_pad_inside_the_grid() {
+        for (width, height) in [(632, 510), (814, 760), (1250, 800)] {
+            let layout = KeyboardLayout::new(width, height);
+            let grid = layout.grid();
+            let last_key = layout.key(RECT { left: 1087, right: 1132, top: 172, bottom: 204 });
+            assert!(last_key.right < grid.right);
+            assert!(last_key.right - last_key.left >= 22);
+            assert!(last_key.bottom <= grid.bottom);
+            assert!(last_key.bottom - last_key.top >= 17);
+        }
     }
 }
 
-unsafe extern "system" fn viewport_proc(
-    window: HWND,
-    message: u32,
-    w: WPARAM,
-    l: LPARAM,
-) -> LRESULT {
-    if (matches!(message, WM_HSCROLL | WM_VSCROLL) && l == 0) || message == WM_MOUSEWHEEL {
-        let kind = super::active_page();
-        let bar = if message == WM_HSCROLL { SB_HORZ } else { SB_VERT };
-        let mut info = scroll_info(window, bar, SIF_ALL);
-        let position = if message == WM_MOUSEWHEEL {
-            info.nPos - i32::from((w >> 16) as i16) * 3 / 8
-        } else { match (w & 0xffff) as i32 {
-            SB_LINELEFT => info.nPos - 40,
-            SB_LINERIGHT => info.nPos + 40,
-            SB_PAGELEFT => info.nPos - info.nPage as i32,
-            SB_PAGERIGHT => info.nPos + info.nPage as i32,
-            SB_THUMBPOSITION | SB_THUMBTRACK => info.nTrackPos,
-            SB_LEFT => info.nMin,
-            SB_RIGHT => info.nMax,
-            _ => return 0,
-        } };
-        info.fMask = SIF_POS;
-        info.nPos = position;
-        unsafe {
-            SetScrollInfo(window, bar, &info, 1);
-            position_page(window, kind);
-        }
-        return 0;
-    }
+unsafe extern "system" fn viewport_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if message == WM_NCDESTROY {
         VIEWPORT.set(null_mut());
     }
     unsafe { DefWindowProcW(window, message, w, l) }
 }
+
 unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
@@ -545,7 +522,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
                 stored.try_borrow_mut().ok().and_then(|mut panels| {
                     panels.iter_mut().find(|panel| panel.window == window).map(|panel| {
                         if let Page::Mouse(page) = &mut panel.page {
-                            page.pick_picture(origin)
+                            page.pick_picture(scale::logical_point(window, origin))
                         } else {
                             false
                         }
@@ -554,18 +531,20 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             }) {
                 return 0;
             }
-            if contains(KEY_GRID, origin) {
-                let started = with_keyboard(window, |keyboard| {
+            let mut started = false;
+            with_keyboard(window, |keyboard| {
+                if contains(keyboard.layout.grid(), origin) {
                     keyboard.drag = Some(DragSelection {
                         origin,
                         original: keyboard.selected,
                         additive: w & 8 != 0,
                         moved: false,
                     });
-                });
-                if started {
-                    unsafe { SetCapture(window) };
+                    started = true;
                 }
+            });
+            if started {
+                unsafe { SetCapture(window) };
             }
             unsafe { DefWindowProcW(window, message, w, l) }
         }
@@ -632,6 +611,10 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             PANELS.with(|stored| stored.borrow_mut().retain(|panel| panel.window != window));
             0
         }
+        WM_NCDESTROY => {
+            scale::forget(window);
+            unsafe { DefWindowProcW(window, message, w, l) }
+        }
         _ => unsafe { DefWindowProcW(window, message, w, l) },
     }
 }
@@ -676,14 +659,15 @@ fn selector(window: HWND, bounds: [i32; 4]) -> HWND {
 }
 
 fn keyboard_page(window: HWND, base: Color) -> Panel {
-    appearance::title(label(window, "KEYBOARD", [30, 25, 700, 48]));
-    caption(window, "Corsair K70 RGB MK.2", [28, 73, 620, 21], appearance::LABEL_MUTED);
-    button(window, "Lighting", [470, 34, 110, 36], super::KEYBOARD_LIGHTING);
-    caption(
+    let title = label(window, "KEYBOARD", [30, 25, 280, 48]);
+    appearance::title(title);
+    let subtitle = caption(window, "Corsair K70 RGB MK.2", [28, 73, 280, 21], appearance::LABEL_MUTED);
+    button(window, "Lighting", [318, 33, 108, 35], super::KEYBOARD_LIGHTING);
+    let help = caption(
         window,
-        "Click or drag to select keys. Hold Ctrl to add to the selection.",
-        [36, 113, 438, 24],
-        appearance::LABEL_CARD_MUTED,
+        "Drag to select keys. Ctrl adds to the selection.",
+        [30, 100, 315, 23],
+        appearance::LABEL_MUTED,
     );
     let paint = edit(window, &format_color(Some(base)), [488, 109, 96, 24]);
     unsafe { SendMessageW(paint, WM_SETFONT, appearance::data_font(), 1) };
@@ -706,7 +690,8 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
         let mut x = 24;
         for (column, &(name, led)) in layout.iter().enumerate() {
             let (next, width, height) = key_bounds(row, column, name, x);
-            let y = 151 + row as i32 * 39;
+            let y = 172 + row as i32 * 37;
+            let height = height - if height == 73 { 4 } else { 2 };
             let key = control(
                 window,
                 "BUTTON",
@@ -716,20 +701,17 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
                 KEY_BASE + led,
             );
             unsafe { SetWindowSubclass(key, Some(key_mouse), 1, window as usize) };
-            keys.push(KeyButton {
-                window: key,
-                slot: led,
-                bounds: RECT {
+            let bounds = RECT {
                     left: next,
                     top: y,
                     right: next + width,
                     bottom: y + height,
-                },
-            });
+            };
+            keys.push(KeyButton { window: key, slot: led, original: bounds, bounds });
             x = next + width + 4;
         }
     }
-    caption(
+    let local_label = caption(
         window,
         "Local profiles",
         [35, 462, 119, 24],
@@ -739,7 +721,7 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
     button(window, "Load", [283, 453, 90, 35], LOCAL_LOAD);
     button(window, "Save", [385, 453, 90, 35], LOCAL_SAVE);
     button(window, "Use profile", [486, 453, 140, 35], PREVIEW);
-    caption(
+    let onboard_label = caption(
         window,
         "Onboard presets",
         [35, 520, 129, 24],
@@ -747,11 +729,11 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
     );
     button(
         window,
-        "Return to hardware playback",
+        "Use onboard lighting",
         [165, 512, 235, 35],
         RESTORE_HARDWARE,
     );
-    caption(
+    let onboard_hint = caption(
         window,
         "Use iCUE Device Memory Mode to edit the keyboard's stored slots.",
         [420, 522, 649, 23],
@@ -767,6 +749,7 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
         window,
         status,
         page: Page::Keyboard(Box::new(Keyboard {
+            window,
             colors,
             edited: false,
             keys,
@@ -775,6 +758,14 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
             drag: None,
             paint,
             local,
+            layout: KeyboardLayout::new(0, 0),
+            help,
+            title,
+            subtitle,
+            local_label,
+            onboard_label,
+            onboard_hint,
+            status,
         })),
     }
 }
@@ -977,18 +968,44 @@ fn draw_key(item: &DRAWITEMSTRUCT, color: Color, selected: bool) {
     if color != [0; 3] {
         appearance::rounded(
             item.hDC,
-            appearance::rect([7, height - 6, width - 14, 2]),
+            appearance::rect([4, height - 5, width - 8, 2]),
             accent,
             None,
             3,
         );
     }
+    let name = text(item.hwndItem);
+    let label = if name == "Menu" && width < 42 {
+        "≡"
+    } else if width < 34 {
+        match name.as_str() {
+            "Profile" => "Pr",
+            "Light" => "Lt",
+            "Lock" => "Lk",
+            "PrtSc" => "PS",
+            "ScrLk" => "SL",
+            "Pause" => "P",
+            "PgUp" => "PU",
+            "PgDn" => "PD",
+            "Home" => "Hm",
+            "Left" => "←",
+            "Right" => "→",
+            "Up" => "↑",
+            "Down" => "↓",
+            "Num" => "NL",
+            "NEnt" => "↵",
+            "LCtrl" | "RCtrl" => "Ctl",
+            "LWin" | "RWin" => "Win",
+            "LAlt" | "RAlt" => "Alt",
+            _ => &name,
+        }
+    } else { &name };
     appearance::draw_text(
         item.hDC,
-        [0, 0, width, height - 3],
-        &text(item.hwndItem),
+        [1, 0, width - 2, height - 3],
+        label,
         appearance::rgb(243, 243, 243),
-        appearance::font_for("STATIC", appearance::LABEL_MUTED),
+        appearance::key_font(width),
         DT_CENTER | DT_SINGLELINE | DT_VCENTER,
     );
     if item.itemState & 0x10 != 0 {
@@ -1047,6 +1064,49 @@ fn contains(rect: RECT, point: POINT) -> bool {
 }
 
 impl Keyboard {
+    fn resize(&mut self, layout: KeyboardLayout) {
+        if self.layout == layout { return; }
+        self.layout = layout;
+        let grid_bottom = layout.grid().bottom;
+        let place = |hwnd: HWND, [x, y, width, height]: [i32; 4]| unsafe {
+            SetWindowPos(hwnd, null_mut(), x, y, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
+        };
+        let button = |id| unsafe { GetDlgItem(self.window, id as i32) };
+        place(self.title, [30, 25, 280, 48]);
+        place(self.subtitle, [28, 73, layout.width - 56, 21]);
+        place(button(super::KEYBOARD_LIGHTING), [layout.width - 126, 34, 108, 35]);
+        place(self.help, [27, 95, layout.width - 148, 22]);
+        place(self.counter, [layout.width - 118, 95, 100, 22]);
+        for (hwnd, x, width) in [
+            (self.paint, 27, 80),
+            (button(PICK_KEY_COLOR), 116, 110),
+            (button(PAINT_SELECTION), 235, 142),
+            (button(FILL), 386, 120),
+        ] {
+            place(hwnd, [x, if hwnd == self.paint { 127 } else { 121 }, width, if hwnd == self.paint { 24 } else { 34 }]);
+        }
+        for key in &mut self.keys {
+            let b = layout.key(key.original);
+            key.bounds = b;
+            place(key.window, [b.left, b.top, b.right - b.left, b.bottom - b.top]);
+        }
+        let row = grid_bottom + 22;
+        for (hwnd, x, y, w, h) in [
+            (self.local_label, 28, row + 5, 104, 24),
+            (self.local, 137, row + 2, 105, 140),
+            (button(LOCAL_LOAD), 251, row, 63, 32),
+            (button(LOCAL_SAVE), 322, row, 63, 32),
+            (button(PREVIEW), 393, row, 113, 32),
+            (self.onboard_label, 28, row + 50, 137, 24),
+            (button(RESTORE_HARDWARE), 172, row + 46, 181, 32),
+            (self.onboard_hint, 28, row + 85, layout.width - 58, 23),
+        ] {
+            place(hwnd, [x, y, w, h]);
+        }
+        place(self.status, [27, row + 117, layout.width - 54, 35]);
+        unsafe { InvalidateRect(self.window, null(), 1) };
+    }
+
     fn select(&mut self, selected: [bool; KEY_COUNT]) {
         for key in &self.keys {
             if self.selected[key.slot] != selected[key.slot] {
@@ -1111,28 +1171,15 @@ fn paint_panel(window: HWND, dc: HDC) {
         [0, 0, client.right, client.bottom],
         appearance::BACKGROUND,
     );
-    let field = |bounds| {
-        appearance::rounded(
-            dc,
-            appearance::rect(bounds),
-            appearance::FIELD,
-            Some(appearance::OUTLINE),
-            10,
-        )
-    };
     match text(window).as_str() {
         "K70 keyboard profiles" => {
-            appearance::card(dc, [18, 101, 1128, 41]);
-            appearance::rounded(
-                dc,
-                appearance::rect([18, 145, 1128, 284]),
-                appearance::rgb(12, 12, 12),
-                Some(appearance::OUTLINE),
-                18,
-            );
-            appearance::card(dc, [18, 440, 1128, 120]);
-            appearance::block(dc, [35, 501, 1090, 1], appearance::OUTLINE);
-            field([483, 104, 106, 35]);
+            let layout = KeyboardLayout::new(client.right, client.bottom);
+            let grid = layout.grid();
+            appearance::rounded(dc, grid, appearance::rgb(12, 12, 12), Some(appearance::OUTLINE), 14);
+            appearance::card(dc, [18, grid.bottom + 12, client.right - 36, 126]);
+            appearance::block(dc, [28, grid.bottom + 60, client.right - 56, 1], appearance::OUTLINE);
+            appearance::rounded(dc, appearance::rect([23, 123, 88, 32]),
+                appearance::FIELD, Some(appearance::OUTLINE), 8);
         }
         "Naga Trinity DPI" => {
             PANELS.with(|stored| {
@@ -1142,12 +1189,12 @@ fn paint_panel(window: HWND, dc: HDC) {
                         ..
                     }) = stored.iter().find(|panel| panel.window == window)
                     {
-                        page.paint(dc);
+                        scale::paint(window, dc, 0, || page.paint(dc));
                     }
                 }
             });
         }
-        "Macros" => macros::paint(dc),
+        "Macros" => scale::paint(window, dc, 0, || macros::paint(dc)),
         _ => {}
     }
 }

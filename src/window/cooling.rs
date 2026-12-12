@@ -1,5 +1,9 @@
 mod sensors;
-use super::{appearance, control, set_text, text, wide, HWND};
+use super::{
+    appearance, control,
+    panels::{scale, SIDEBAR_WIDTH},
+    set_text, text, wide, HWND,
+};
 use hidapi::HidApi;
 use sensors::drive;
 use std::{
@@ -10,6 +14,15 @@ use std::{
 use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
 pub const TIMER: usize = 944;
+pub const DESIGN_WIDTH: i32 = 800;
+pub const DESIGN_HEIGHT: i32 = CHART_TOP + 316;
+const CARD_TOP: i32 = 233;
+const CARD_HEIGHT: i32 = 82;
+const CARD_GAP: i32 = 10;
+const CHART_TOP: i32 = CARD_TOP + 2 * CARD_HEIGHT + CARD_GAP + 14;
+const CHART_HEIGHT: i32 = 252;
+const FIELD_X: i32 = 425;
+const RIGHT: i32 = SIDEBAR_WIDTH + DESIGN_WIDTH - 25;
 const VIEW: usize = 513;
 const RUN: usize = 514;
 const OPTIONS: usize = 550;
@@ -215,7 +228,6 @@ pub struct Controls {
     plans: RefCell<BTreeMap<String, Plan>>,
     key: RefCell<Option<String>>,
     has_hub: Cell<bool>,
-    width: Cell<i32>,
 }
 
 impl Controls {
@@ -354,7 +366,7 @@ impl Controls {
         planner.extend(presets);
         planner.extend(points);
         planner.extend(fixed);
-        Self {
+        let controls = Self {
             window,
             widgets: vec![selector, scan, detail],
             selector,
@@ -383,8 +395,9 @@ impl Controls {
             plans: RefCell::new(BTreeMap::new()),
             key: RefCell::new(None),
             has_hub: Cell::new(false),
-            width: Cell::new(0),
-        }
+        };
+        controls.layout();
+        controls
     }
 
     pub fn show(&self, visible: bool) {
@@ -479,84 +492,52 @@ impl Controls {
             unsafe { InvalidateRect(card, std::ptr::null(), 0) };
         }
         if !self.preview.get() {
-            unsafe { InvalidateRect(self.window, &appearance::rect(self.graph_bounds()), 1) };
+            let area = scale::rect(
+                self.window,
+                SIDEBAR_WIDTH,
+                appearance::rect(self.graph_bounds()),
+            );
+            unsafe { InvalidateRect(self.window, &area, 1) };
         }
     }
 
-    pub fn resize(&self, width: i32) {
-        if self.width.replace(width) == width {
-            return;
-        }
-        let right = right_edge(width);
-        let chart = chart_top(width);
+    fn layout(&self) {
         for (item, bounds) in [
-            (self.selector, [247, 172, right - 395, 190]),
-            (self.scan, [right - 132, 169, 132, 35]),
-            (self.detail, [247, 207, right - 247, 38]),
-            (self.chart_title, [424, chart + 13, right - 575, 26]),
-            (self.view, [right - 139, chart + 10, 125, 32]),
-            (self.save, [right - 255, chart + 306, 112, 36]),
-            (self.run, [right - 133, chart + 306, 133, 36]),
-            (self.message, [247, chart + 304, right - 512, 42]),
+            (self.selector, [247, 168, RIGHT - 395, 190]),
+            (self.scan, [RIGHT - 132, 165, 132, 35]),
+            (self.detail, [247, 205, RIGHT - 247, 26]),
+            (self.chart_title, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
+            (self.view, [RIGHT - 139, CHART_TOP + 7, 125, 32]),
+            (self.save, [RIGHT - 255, CHART_TOP + 266, 112, 36]),
+            (self.run, [RIGHT - 133, CHART_TOP + 266, 133, 36]),
+            (self.message, [247, CHART_TOP + 264, RIGHT - 512, 42]),
         ] {
             position(item, bounds);
         }
         for index in 0..8 {
-            let [x, y, card_width, card_height] = fan_bounds(width, index);
-            let compact = width < 660;
-            let selector_width = if compact {
-                card_width - 18
+            let [x, y, width, height] = fan_bounds(index);
+            let sensor_height = if index < 6 {
+                position(self.presets[index], [x + 8, y + 48, width - 16, 265]);
+                44
             } else {
-                (card_width / 2).max(158)
+                height - 6
             };
-            let mut sensor = [x + 3, y + 3, card_width - 6, card_height - 6];
-            if index < 6 {
-                if compact {
-                    sensor[3] -= 35;
-                } else {
-                    sensor[2] -= selector_width + 10;
-                }
-                position(
-                    self.presets[index],
-                    [
-                        x + card_width - selector_width - 9,
-                        y + if compact { 64 } else { 20 },
-                        selector_width,
-                        265,
-                    ],
-                );
-            }
-            position(self.channels[index], sensor);
+            position(
+                self.channels[index],
+                [x + 3, y + 3, width - 6, sensor_height],
+            );
             position(
                 self.options[index],
-                [257, chart + 42 + index as i32 * 31, 136, 28],
+                [257, CHART_TOP + 40 + index as i32 * 25, 136, 24],
             );
         }
-        self.layout_inputs();
-        unsafe { InvalidateRect(self.window, std::ptr::null(), 1) };
-    }
-
-    fn layout_inputs(&self) {
-        let width = self.width.get();
-        let chart = chart_top(width);
-        let compact = width < 795;
-        let top = chart + if compact { 166 } else { 64 };
-        let x = 424;
-        position(self.edit_title, [x, top, 166, 22]);
-        position(self.units, [x, top + 23, 176, 22]);
+        position(self.edit_title, [FIELD_X, CHART_TOP + 55, 166, 22]);
+        position(self.units, [FIELD_X, CHART_TOP + 78, 176, 22]);
         for (index, &point) in self.points.iter().enumerate() {
-            let (col, row) = if compact {
-                (index / 2, index % 2)
-            } else {
-                (index % 2, index / 2)
-            };
-            position(
-                point,
-                [x + 75 * col as i32, top + 50 + 32 * row as i32, 58, 24],
-            );
+            position(point, input_bounds(index));
         }
-        for &field in &self.fixed {
-            position(field, [x, top + 50, 94, 24]);
+        for (index, &field) in self.fixed.iter().enumerate() {
+            position(field, input_bounds(self.points.len() + index));
         }
     }
 
@@ -858,19 +839,27 @@ impl Controls {
     }
 
     fn graph_bounds(&self) -> [i32; 4] {
-        let width = self.width.get();
         let inputs = self.preview.get()
             && matches!(self.selected_preset(), CUSTOM | FIXED_PERCENT | FIXED_RPM);
-        let x = if inputs && width >= 795 { 615 } else { 425 };
-        let height = if inputs && width < 795 { 105 } else { 222 };
-        [x, chart_top(width) + 55, right_edge(width) - x - 17, height]
+        let x = if inputs { 615 } else { FIELD_X };
+        [x, CHART_TOP + 48, RIGHT - x - 17, 186]
     }
 
     pub fn draw_button(&self, item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
+        scale::paint(self.window, item.hDC, 0, || self.paint_button(item));
+    }
+
+    fn paint_button(&self, item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         let dc = item.hDC;
         let id = item.CtlID as usize;
-        let width = item.rcItem.right;
-        let height = item.rcItem.bottom;
+        let size = scale::logical_point(
+            self.window,
+            POINT {
+                x: item.rcItem.right,
+                y: item.rcItem.bottom,
+            },
+        );
+        let (width, height) = (size.x, size.y);
         let focused = item.itemState & 0x11 != 0;
         if id >= OPTIONS {
             let index = id - OPTIONS;
@@ -905,39 +894,30 @@ impl Controls {
         appearance::block(dc, [0, 0, width, height], fill);
         label(
             dc,
-            [10, 2, width - 16, 21],
+            [9, 1, width - 16, 20],
             &channel_name(channel),
             appearance::TEXT,
             false,
         );
         label(
             dc,
-            [10, 22, width - 16, 24],
+            [9, 19, width - 16, 24],
             &measurement(channel, current),
             ink,
             true,
         );
-        if channel >= 6 && width > 285 {
-            label(
+        if channel >= 6 {
+            draw_history(
                 dc,
-                [width - 115, 0, 105, 44],
-                "Sensor only",
-                appearance::MUTED,
+                [9, 48, width - 18, height - 54],
+                &history,
+                channel,
                 false,
             );
         }
-        draw_history(
-            dc,
-            [9, 47, width - 18, height - 50],
-            &history,
-            channel,
-            false,
-        );
     }
 
     pub fn paint(&self, dc: HDC) {
-        let width = self.width.get().max(490);
-        let right = right_edge(width);
         if !self.has_hub.get() {
             return;
         }
@@ -947,11 +927,11 @@ impl Controls {
             } else {
                 appearance::OUTLINE
             };
-            appearance::beveled(dc, fan_bounds(width, index), appearance::FIELD, edge, 5);
+            appearance::beveled(dc, fan_bounds(index), appearance::FIELD, edge, 5);
         }
-        let chart = chart_top(width);
-        appearance::card(dc, [247, chart, 156, 295]);
-        appearance::card(dc, [411, chart, right - 411, 295]);
+        let chart = CHART_TOP;
+        appearance::card(dc, [247, chart, 156, CHART_HEIGHT]);
+        appearance::card(dc, [411, chart, RIGHT - 411, CHART_HEIGHT]);
         let channel = self.selected.get();
         if channel < 6 {
             label(
@@ -982,7 +962,7 @@ impl Controls {
             .into_iter()
             .enumerate()
             {
-                let top = chart + 53 + row as i32 * 71;
+                let top = chart + 48 + row as i32 * 58;
                 label(dc, [263, top, 130, 20], title, appearance::MUTED, false);
                 label(
                     dc,
@@ -1039,21 +1019,11 @@ impl Controls {
             );
             return;
         }
-        for &field in self.points.iter().chain(&self.fixed) {
-            unsafe {
-                if GetWindowLongW(field, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
-                    continue;
-                }
-                let mut rect = Default::default();
-                GetWindowRect(field, &mut rect);
-                MapWindowPoints(
-                    std::ptr::null_mut(),
-                    self.window,
-                    (&mut rect as *mut windows_sys::Win32::Foundation::RECT).cast(),
-                    2,
-                );
-                InflateRect(&mut rect, 3, 2);
-                appearance::rounded(dc, rect, appearance::FIELD, Some(appearance::OUTLINE), 6);
+        for (index, &field) in self.points.iter().chain(&self.fixed).enumerate() {
+            if unsafe { GetWindowLongW(field, GWL_STYLE) as u32 & WS_VISIBLE } != 0 {
+                let [x, y, w, h] = input_bounds(index);
+                let outline = appearance::rect([x - 3, y - 2, w + 6, h + 4]);
+                appearance::rounded(dc, outline, appearance::FIELD, Some(appearance::OUTLINE), 6);
             }
         }
         let Ok(plan) = self.current_plan() else {
@@ -1258,28 +1228,27 @@ fn draw_history(
     }
 }
 
-fn right_edge(width: i32) -> i32 {
-    super::panels::SIDEBAR_WIDTH + width - 25
-}
-
-fn fan_bounds(width: i32, index: usize) -> [i32; 4] {
-    let card = (right_edge(width) - 247 - 12) / 2;
-    let height = if width < 660 { 102 } else { 72 };
+fn fan_bounds(index: usize) -> [i32; 4] {
+    let width = (RIGHT - 247 - CARD_GAP * 3) / 4;
     [
-        247 + index as i32 / 4 * (card + 12),
-        245 + index as i32 % 4 * (height + 8),
-        card,
-        height,
+        247 + index as i32 % 4 * (width + CARD_GAP),
+        CARD_TOP + index as i32 / 4 * (CARD_HEIGHT + CARD_GAP),
+        width,
+        CARD_HEIGHT,
     ]
 }
 
-fn chart_top(width: i32) -> i32 {
-    let [_, y, _, height] = fan_bounds(width, 3);
-    y + height + 14
-}
-
-pub fn height(width: i32) -> i32 {
-    chart_top(width) + 360
+fn input_bounds(index: usize) -> [i32; 4] {
+    if index < 6 {
+        [
+            FIELD_X + 75 * (index % 2) as i32,
+            CHART_TOP + 105 + 32 * (index / 2) as i32,
+            58,
+            24,
+        ]
+    } else {
+        [FIELD_X, CHART_TOP + 105, 94, 24]
+    }
 }
 
 pub fn owns_button(id: usize) -> bool {
@@ -1336,14 +1305,12 @@ mod tests {
     }
 
     #[test]
-    fn cooling_cards_reflow_and_keep_a_wide_dropdown() {
-        let wide = fan_bounds(760, 2);
-        let narrow = fan_bounds(490, 2);
-        assert_eq!(wide[1], fan_bounds(760, 6)[1]);
-        assert!(wide[0] < fan_bounds(760, 6)[0]);
-        assert_eq!(fan_bounds(760, 3)[1], fan_bounds(760, 7)[1]);
-        assert!(narrow[1] > fan_bounds(490, 0)[1]);
-        assert!(narrow[2] - 20 >= 180);
-        assert!(height(490) > height(760));
+    fn cooling_cards_fit_above_the_chart() {
+        for index in 0..8 {
+            let [x, y, width, height] = fan_bounds(index);
+            assert!(width >= 160);
+            assert!(x + width <= RIGHT);
+            assert!(y + height < CHART_TOP);
+        }
     }
 }

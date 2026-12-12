@@ -7,7 +7,8 @@ Blank fields are skipped.
 
 Check **Apply saved colors at Windows sign-in** before saving to enable the
 startup run. At sign-in the executable applies the saved profile once and
-exits unless **Run in tray** is enabled. Keep the executable at a stable
+exits unless **Close to Tray** is enabled on the **Settings** page. Open it
+using the bottom-left gear. Keep the executable at a stable
 path. A portable executable can register as a Windows startup app.
 
 Redline stores settings under **Documents > Redline** and imports earlier
@@ -15,19 +16,21 @@ settings on first use. If Windows blocks file creation or replacement,
 Redline uses `%LOCALAPPDATA%\Redline` for this account across launches.
 Run `Redline.exe check-storage` to see the active folder.
 
-**Save Profile** saves the current lighting fields, edited keyboard colors,
+**Save Profile** in Settings saves the current lighting fields, edited keyboard colors,
 DPI, identified assignments, macro sequences and the selected controller
 plan alongside previously saved settings in `Saved Profile.redline`.
 Redline reads the working settings at launch. **Load Profile** restores
 the snapshot and keeps a recovery copy of the previous settings.
+The **Launch at startup** checkbox on this page is a UI preview.
 Windows sign-in registration, device recovery files and active control
 sessions are separate. The **Logs** subfolder holds a rotating diagnostic
 log and one previous file, each about 256 KiB.
 
 Minimizing leaves the editor on the taskbar and asks Windows to trim its
 working set. Passive monitoring releases its USB handle after each sample.
-Closing the editor exits by default. With **Run in tray** enabled, closing the
+Closing the editor exits by default. With **Close to Tray** enabled, closing the
 editor releases the UI and keeps lighting, hotkeys, and macros available.
+Pages fit the window as it resizes. Long lists use the mouse wheel or arrow keys.
 
 ## Keyboard, DPI and macros
 

@@ -35,6 +35,8 @@ struct EditorResources {
     data: HFONT,
     fluent: HFONT,
     symbol: HFONT,
+    key_small: HFONT,
+    key_medium: HFONT,
 }
 
 fn resources() -> EditorResources {
@@ -58,6 +60,8 @@ fn resources() -> EditorResources {
         data: make_font_face(15, 500, "Consolas"),
         fluent: make_font_face(19, 400, "Segoe Fluent Icons"),
         symbol: make_font_face(16, 400, "Segoe MDL2 Assets"),
+        key_small: make_font_face(10, 500, "Bahnschrift SemiCondensed"),
+        key_medium: make_font_face(12, 500, "Bahnschrift SemiCondensed"),
     };
     EDITOR_RESOURCES.set(Some(resources));
     resources
@@ -79,6 +83,8 @@ pub fn release_editor_resources() {
         resources.data,
         resources.fluent,
         resources.symbol,
+        resources.key_small,
+        resources.key_medium,
     ] {
         unsafe { DeleteObject(handle) };
     }
@@ -132,6 +138,14 @@ pub fn font() -> usize {
 
 pub fn data_font() -> usize {
     resources().data as usize
+}
+
+pub fn key_font(width: i32) -> usize {
+    (match width {
+        ..=25 => resources().key_small,
+        26..=38 => resources().key_medium,
+        _ => resources().small,
+    }) as usize
 }
 
 pub fn title(control: HWND) {
@@ -220,15 +234,16 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
             rounded(item.hDC, rect([0, 12, 3, 17]), ACCENT, None, 3);
         }
         let ink = if selected { ACCENT } else { MUTED };
-        nav_icon(item.hDC, id, ink);
-        draw_text(
+        let compact = width < 64;
+        nav_icon(item.hDC, id, ink, if compact { (width - 44) / 2 } else { 0 });
+        if !compact { draw_text(
             item.hDC,
             [42, 0, width - 47, height],
             &label,
             if selected { TEXT } else { ink },
             resources().section as usize,
             DT_SINGLELINE | DT_VCENTER,
-        );
+        ); }
         return;
     }
     let mouse_tab = (420..=421).contains(&id);
@@ -238,7 +253,15 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         super::MOUSE_LIGHTING | super::MOUSEPAD => super::active_page() == id as usize,
         _ => mouse_tab && super::active_page() == super::MOUSE && super::panels::active_mouse_tab() == id as usize,
     };
-    let tray_toggle = id as usize == super::background::SETTINGS_ID;
+    if id as usize == super::background::SETTINGS_ID {
+        let selected = super::active_page() == super::background::SETTINGS_ID;
+        block(item.hDC, [0, 0, width, height], SIDEBAR);
+        beveled(item.hDC, [0, 0, width, height], if selected { rgb(39, 15, 17) } else if pressed { FIELD } else { SURFACE },
+            if focus || pressed || selected { ACCENT } else { OUTLINE }, 8);
+        draw_text(item.hDC, [0, 0, width, height], "\u{e713}", if pressed || selected { ACCENT } else { TEXT },
+            resources().symbol as usize, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        return;
+    }
     let primary = matches!(id, 1 | 101 | 404 | 411 | 422 | 426 | 432);
     let hotspot = super::panels::naga::MAP_BUTTONS.contains(&(id as usize));
     let active_hotspot = super::panels::naga::active_hotspot(id as usize);
@@ -246,18 +269,14 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         (true, false) => rgb(200, 30, 43),
         (true, true) => rgb(157, 17, 28),
         (false, false)
-            if selected_tab || active_hotspot || (tray_toggle && label.ends_with("On")) =>
+            if selected_tab || active_hotspot =>
         {
             rgb(52, 19, 22)
         }
         (false, false) => rgb(23, 23, 23),
         (false, true) => rgb(45, 45, 45),
     };
-    let behind = if (super::background::SETTINGS_ID..=super::background::RESTORE_ID)
-        .contains(&(id as usize))
-    {
-        SIDEBAR
-    } else if matches!(id as usize, super::panels::naga::OPEN_ASSIGNMENT | super::panels::naga::CLOSE_ASSIGNMENT)
+    let behind = if matches!(id as usize, super::panels::naga::OPEN_ASSIGNMENT | super::panels::naga::CLOSE_ASSIGNMENT)
         || hotspot
         || (401..=412).contains(&id)
         || (160..=162).contains(&id)
@@ -288,14 +307,14 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         } else {
             TEXT
         },
-        font(),
+        unsafe { SendMessageW(item.hwndItem, super::WM_GETFONT, 0, 0) as usize },
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
     );
 }
 
-fn nav_icon(dc: HDC, id: u32, ink: u32) {
+fn nav_icon(dc: HDC, id: u32, ink: u32, offset: i32) {
     if id as usize == super::LIGHTING {
-        motherboard_icon(dc, ink);
+        motherboard_icon(dc, ink, offset);
         return;
     }
     let glyph = match id as usize {
@@ -326,7 +345,7 @@ fn nav_icon(dc: HDC, id: u32, ink: u32) {
     };
     draw_text(
         dc,
-        [10, 0, 24, 41],
+        [10 + offset, 0, 24, 41],
         glyph,
         ink,
         font as usize,
@@ -334,20 +353,20 @@ fn nav_icon(dc: HDC, id: u32, ink: u32) {
     );
 }
 
-fn motherboard_icon(dc: HDC, ink: u32) {
+fn motherboard_icon(dc: HDC, ink: u32, x: i32) {
     unsafe {
         let pen = CreatePen(PS_SOLID, 1, ink);
         let old_pen = SelectObject(dc, pen);
         let old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        RoundRect(dc, 12, 11, 33, 31, 4, 4);
-        Rectangle(dc, 16, 15, 24, 23);
+        RoundRect(dc, x + 12, 11, x + 33, 31, 4, 4);
+        Rectangle(dc, x + 16, 15, x + 24, 23);
         SelectObject(dc, old_brush);
         SelectObject(dc, old_pen);
         DeleteObject(pen);
     }
-    block(dc, [26, 15, 1, 9], ink);
-    block(dc, [29, 15, 1, 9], ink);
-    block(dc, [16, 26, 13, 1], ink);
+    block(dc, [x + 26, 15, 1, 9], ink);
+    block(dc, [x + 29, 15, 1, 9], ink);
+    block(dc, [x + 16, 26, 13, 1], ink);
 }
 pub const SIDEBAR: u32 = rgb(8, 8, 8);
 pub const SURFACE: u32 = rgb(13, 13, 13);
@@ -562,7 +581,7 @@ pub fn color_button(
     let height = bounds.bottom - bounds.top;
     let focused = item.itemState & 0x10 != 0;
     let pressed = item.itemState & 1 != 0;
-    let font = font_for("STATIC", LABEL_CARD_MUTED);
+    let font = unsafe { SendMessageW(item.hwndItem, super::WM_GETFONT, 0, 0) as usize };
     let caption = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
     block(dc, [0, 0, width, height], SURFACE);
     rounded(
@@ -603,16 +622,18 @@ pub fn status(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         "Unknown" => 84,
         "Connected" | "Unavailable" => 96,
         _ => 129,
-    };
+    }.min(bounds.right - bounds.left);
+    let height = (bounds.bottom - bounds.top - 4).min(23);
+    let font = unsafe { SendMessageW(item.hwndItem, super::WM_GETFONT, 0, 0) as usize };
     unsafe { FillRect(item.hDC, &bounds, resources().card) };
-    rounded(item.hDC, rect([0, 3, width, 23]), fill, None, 12);
-    rounded(item.hDC, rect([9, 12, 5, 5]), ink, None, 5);
+    rounded(item.hDC, rect([0, 2, width, height]), fill, None, 12);
+    rounded(item.hDC, rect([8, 2 + (height - 5) / 2, 5, 5]), ink, None, 5);
     draw_text(
         item.hDC,
-        [19, 3, width - 22, 23],
+        [17, 2, width - 19, height],
         &text,
         ink,
-        font_for("STATIC", LABEL_STATUS),
+        font,
         DT_SINGLELINE | DT_VCENTER,
     );
 }

@@ -653,7 +653,7 @@ impl MacroPage {
             window,
             "LISTBOX",
             "",
-            WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32,
+            WS_TABSTOP | LBS_NOTIFY as u32,
             [43, 162, 195, 310],
             PICK,
         );
@@ -688,7 +688,7 @@ impl MacroPage {
             window,
             "LISTBOX",
             "",
-            WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32,
+            WS_TABSTOP | LBS_NOTIFY as u32,
             [265, 293, 377, 136],
             PICK_STEP,
         );

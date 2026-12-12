@@ -901,7 +901,7 @@ impl MousePage {
             window,
             "LISTBOX",
             "",
-            WS_TABSTOP | WS_VSCROLL | LBS_NOTIFY as u32,
+            WS_TABSTOP | LBS_NOTIFY as u32,
             [412, 250, 232, 65],
             BUTTON_PICK,
         );
@@ -1064,7 +1064,7 @@ impl MousePage {
         }
     }
 
-    fn layout_map(&self) {
+    pub(super) fn layout_map(&self) {
         let view = choose(self.map_view, CB_GETCURSEL).unwrap_or(0);
         let count = [TOP.len(), 2, 7, 12][view];
         for &control in &self.assignment_controls {
@@ -1088,11 +1088,12 @@ impl MousePage {
                     (index + 1).to_string()
                 };
                 set_text(button, &title);
-                let [x, y, width, height] = if view == 0 {
+                let bounds = if view == 0 {
                     self.callout_bounds(index)
                 } else {
                     self.side_button_bounds(view, index)
                 };
+                let [x, y, width, height] = super::scale::bounds(self.window, bounds);
                 unsafe {
                     SetWindowPos(
                         button,
@@ -1490,7 +1491,7 @@ pub(crate) fn active_tab() -> usize {
         if view
             .borrow()
             .as_ref()
-            .is_some_and(|view| unsafe { IsWindowVisible(view.map_view) } != 0)
+            .is_some_and(|view| unsafe { GetWindowLongW(view.map_view, GWL_STYLE) as u32 & WS_VISIBLE != 0 })
         {
             BUTTONS_TAB
         } else {

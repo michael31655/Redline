@@ -16,8 +16,9 @@ pub const TRAY_CALLBACK: u32 = WM_APP + 8;
 pub const REOPEN: u32 = WM_APP + 9;
 pub const REFRESH_TIMER: usize = 0x5247;
 pub const SETTINGS_ID: usize = 170;
-pub const BACKUP_ID: usize = 171;
-pub const RESTORE_ID: usize = 172;
+pub const CLOSE_TO_TRAY: usize = 188;
+pub const SAVE_PROFILE: usize = 189;
+pub const LOAD_PROFILE: usize = 190;
 const FILE: &str = "background-mode.txt";
 const OPEN: usize = 1;
 const PAUSE: usize = 2;
@@ -191,32 +192,13 @@ pub fn schedule_refresh(window: HWND) {
     }
 }
 
-pub fn mode_label() -> &'static str {
-    if let Some(enabled) = SESSION_MODE.get() {
-        return if enabled {
-            "Tray: On for this session"
-        } else {
-            "Tray: Off for this session"
-        };
-    }
-    if enabled() {
-        "Run in tray: On"
-    } else {
-        "Run in tray: Off"
-    }
-}
-
-pub fn command(window: HWND, id: usize, button: HWND) {
-    let result = match id {
-        SETTINGS_ID => {
-            let result = save(!enabled());
-            unsafe { SetWindowTextW(button, wide(mode_label()).as_ptr()) };
-            result.map(|()| String::new())
-        }
-        BACKUP_ID => super::save_editor_profile()
+pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
+    let result = match selected {
+        CLOSE_TO_TRAY => save(!enabled()).map(|()| String::new()),
+        SAVE_PROFILE => super::save_editor_profile()
             .and_then(|()| super::profile_backup::save())
             .map(|path| format!("Profile saved to {}.", path.display())),
-        RESTORE_ID => {
+        LOAD_PROFILE => {
             let answer = unsafe {
                 MessageBoxW(
                     window,
@@ -227,7 +209,7 @@ pub fn command(window: HWND, id: usize, button: HWND) {
                 )
             };
             if answer != IDYES {
-                return;
+                return None;
             }
             match super::profile_backup::load() {
                 Ok(()) => {
@@ -238,23 +220,11 @@ pub fn command(window: HWND, id: usize, button: HWND) {
                 Err(error) => Err(error),
             }
         }
-        _ => return,
+        _ => return None,
     };
-    let (message, icon) = match result {
-        Ok(message) if message.is_empty() => return,
-        Ok(message) => (message, MB_ICONINFORMATION),
-        Err(error) => {
-            let detail = error.to_string();
-            crate::settings::log("profile", &detail);
-            (detail, MB_ICONERROR)
-        }
-    };
-    unsafe {
-        MessageBoxW(
-            window,
-            wide(&message).as_ptr(),
-            wide(crate::APP_NAME).as_ptr(),
-            MB_OK | icon,
-        );
-    }
+    Some(result.unwrap_or_else(|error| {
+        let detail = error.to_string();
+        crate::settings::log("profile", &detail);
+        detail
+    }))
 }
