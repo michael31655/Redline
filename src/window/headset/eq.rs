@@ -5,9 +5,10 @@ use crate::{
     Result,
 };
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read, Write},
     os::windows::ffi::{OsStrExt, OsStringExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{
@@ -31,6 +32,8 @@ pub const PRESETS: [(&str, [i8; 10]); 4] = [
 ];
 
 const DLL: &[u8] = include_bytes!(env!("REDLINE_EQ_DLL"));
+const APO_INTERFACE: &str = "{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}";
+const AUDIO_ENDPOINTS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio";
 const DEFAULT_MODE: &str = "{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}";
 const COMMUNICATIONS_MODE: &str = "{98951333-B9CD-48B1-A0A3-FF40682D73F7}";
 pub const BOOST_FILE: &str = "headset-mic-boost.txt";
@@ -109,7 +112,7 @@ impl Profile {
     }
 }
 
-pub fn apply(profile: Profile) -> Result<&'static str> {
+pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
     profile.save()?;
     super::super::profile_backup::save_section(super::super::profile_backup::Section::HeadsetEq)?;
     SharedCurve::publish(Effect::Playback, profile.signal())?;
@@ -118,7 +121,8 @@ pub fn apply(profile: Profile) -> Result<&'static str> {
     }
     let guid = audio::endpoint_guid(false).map_err(|error| format!("EQ saved. {error}"))?;
     if !linked(Effect::Playback, &guid)? {
-        return Ok("EQ saved. Use Enable Windows EQ once to connect this headset output.");
+        request_binding(owner, Effect::Playback).map_err(|error| format!("EQ saved. {error}"))?;
+        return Ok("EQ saved. Approve Windows access for this headset output.");
     }
     Ok("EQ saved and sent to the Virtuoso SE playback effect.")
 }
@@ -139,7 +143,7 @@ pub fn read_boost() -> Result<u8> {
     }
 }
 
-pub fn apply_boost(value: u8) -> Result<&'static str> {
+pub fn apply_boost(value: u8, owner: HWND) -> Result<&'static str> {
     let value = parse_boost(&value.to_string())?;
     crate::devices::put_file(BOOST_FILE, &value.to_string())?;
     super::super::profile_backup::save_section(
@@ -153,25 +157,16 @@ pub fn apply_boost(value: u8) -> Result<&'static str> {
     if linked(Effect::Capture, &guid)? {
         Ok("Audio settings saved. Mic boost sent to the capture effect.")
     } else {
-        Ok("Audio settings saved. Enable mic boost once to activate it.")
+        request_binding(owner, Effect::Capture).map_err(|error| format!("Mic boost saved. {error}"))?;
+        Ok("Mic boost saved. Approve Windows access for this microphone.")
     }
 }
 
-pub fn request_install(root: HWND, effect: Effect) -> Result<&'static str> {
-    let (capture, setting, arg) = match effect {
-        Effect::Playback => (
-            false,
-            Profile::read()?.signal(),
-            windows_sys::core::w!("--install-headset-eq"),
-        ),
-        Effect::Capture => (
-            true,
-            u64::from(read_boost()?),
-            windows_sys::core::w!("--install-headset-boost"),
-        ),
+fn request_binding(root: HWND, effect: Effect) -> Result<()> {
+    let arg = match effect {
+        Effect::Playback => windows_sys::core::w!("--install-headset-eq"),
+        Effect::Capture => windows_sys::core::w!("--install-headset-boost"),
     };
-    audio::endpoint_guid(capture)?;
-    SharedCurve::publish(effect, setting)?;
     let exe: Vec<_> = std::env::current_exe()?
         .as_os_str()
         .encode_wide()
@@ -188,20 +183,17 @@ pub fn request_install(root: HWND, effect: Effect) -> Result<&'static str> {
         )
     };
     if status as usize <= 32 {
-        return Err("Windows did not start Redline’s audio effect setup.".into());
+        return Err("Windows did not grant access to connect the headset effect.".into());
     }
-    Ok("Redline’s Windows audio setup is open.")
+    Ok(())
+}
+
+fn direction(effect: Effect) -> &'static str {
+    if matches!(effect, Effect::Capture) { "Capture" } else { "Render" }
 }
 
 fn endpoint_key(effect: Effect, guid: &str) -> String {
-    let direction = if matches!(effect, Effect::Capture) {
-        "Capture"
-    } else {
-        "Render"
-    };
-    format!(
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\{direction}\{guid}\FxProperties"
-    )
+    format!(r"{AUDIO_ENDPOINTS}\{}\{guid}\FxProperties", direction(effect))
 }
 
 fn linked(effect: Effect, guid: &str) -> Result<bool> {
@@ -211,24 +203,99 @@ fn linked(effect: Effect, guid: &str) -> Result<bool> {
     Ok(owned_slot(&key, effect)?.is_some())
 }
 
+fn com_key(effect: Effect) -> String {
+    format!(r"SOFTWARE\Classes\CLSID\{}\InprocServer32", effect.clsid())
+}
+
+fn engine_key(effect: Effect) -> String {
+    format!(r"SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\{}", effect.clsid())
+}
+
+fn portable_library(effect: Effect) -> &'static str {
+    match effect {
+        Effect::Playback => "RedlineHeadsetEq.dll",
+        Effect::Capture => "RedlineMicBoost.dll",
+    }
+}
+
+fn check_registration(effect: Effect, directory: &Path, source: Option<&[u8]>) -> Result<()> {
+    let com = Key::open(&com_key(effect), KEY_QUERY_VALUE)?
+        .ok_or("Windows COM registration is missing.")?;
+    let engine = Key::open(&engine_key(effect), KEY_QUERY_VALUE)?
+        .ok_or("Windows audio effect registration is missing.")?;
+    if !com.text("ThreadingModel")?.is_some_and(|value| value.eq_ignore_ascii_case("Both"))
+        || !engine.text("APOInterface0")?.is_some_and(|value| value.eq_ignore_ascii_case(APO_INTERFACE))
+        || engine.text("FriendlyName")?.as_deref() != Some(effect.name())
+    {
+        return Err("Windows audio effect registration is incomplete.".into());
+    }
+    let registered = com.text("")?.ok_or("Windows did not register an audio library.")?;
+    let library = [
+        directory.join("Components").join("RedlineAudio.dll"),
+        directory.join(portable_library(effect)),
+    ]
+    .into_iter()
+    .find(|path| registered.eq_ignore_ascii_case(&path.to_string_lossy()))
+    .ok_or("Windows audio effect points outside Redline's installed files.")?;
+    check_install_path(&library)?;
+    if let Some(source) = source {
+        let mut bytes = Vec::with_capacity(source.len());
+        fs::File::open(library)?.take(source.len() as u64 + 1).read_to_end(&mut bytes)?;
+        if bytes != source {
+            return Err("The registered audio library does not match this Redline build.".into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_headset_audio() -> Result<()> {
+    let directory = install_directory()?.join("Redline");
+    let mut passed = true;
+    for effect in [Effect::Playback, Effect::Capture] {
+        let checked = check_registration(effect, &directory, Some(DLL)).and_then(|()| {
+            match audio::connected_endpoint_guid(matches!(effect, Effect::Capture))? {
+                Some(guid) if linked(effect, &guid)? => Ok("Registered and linked to the active headset endpoint."),
+                Some(_) => Err("Registered, but the active headset endpoint is not linked.".into()),
+                None => Ok("Registered. No active headset endpoint detected."),
+            }
+        });
+        match checked {
+            Ok(status) => println!("{}: {status}", effect.name()),
+            Err(error) => {
+                println!("{}: {error}", effect.name());
+                passed = false;
+            }
+        }
+    }
+    if passed {
+        Ok(())
+    } else {
+        Err("One or more headset audio checks failed.".into())
+    }
+}
+
 fn install(effect: Effect) -> Result<()> {
     // Resolve the target again after elevation. No arbitrary DLL path, endpoint
     // GUID, profile value, or registry key is accepted on the command line.
     let capture = matches!(effect, Effect::Capture);
-    let clsid = effect.clsid();
     let guid = audio::endpoint_guid(capture)?;
     let path = endpoint_key(effect, &guid);
     if let Some(key) = Key::open(&path, KEY_QUERY_VALUE)? {
         choose_slot(&key, effect)?;
     }
     let folder = install_directory()?.join("Redline");
+    let installed = folder.join("Components").join("RedlineAudio.dll");
+    if installed.try_exists()? {
+        check_install_path(&folder)?;
+        check_install_path(&folder.join("Components"))?;
+        check_install_path(&installed)?;
+        check_registration(effect, &folder, None)
+            .map_err(|error| format!("{error} Repair Redline from Windows Installed apps."))?;
+        return bind_endpoint(effect, &path);
+    }
     fs::create_dir_all(&folder)?;
     check_install_path(&folder)?;
-    let dll = folder.join(if capture {
-        "RedlineMicBoost.dll"
-    } else {
-        "RedlineHeadsetEq.dll"
-    });
+    let dll = folder.join(portable_library(effect));
     if dll.try_exists()? {
         check_install_path(&dll)?;
         if fs::read(&dll)? != DLL {
@@ -240,16 +307,14 @@ fn install(effect: Effect) -> Result<()> {
         crate::settings::atomic_write(&dll, DLL)?;
     }
 
-    let com = Key::create(&format!(r"SOFTWARE\Classes\CLSID\{clsid}\InprocServer32"))?;
+    let com = Key::create(&com_key(effect))?;
     com.set_text("", &dll.to_string_lossy())?;
     com.set_text("ThreadingModel", "Both")?;
 
-    let engine = Key::create(&format!(
-        r"SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\{clsid}"
-    ))?;
+    let engine = Key::create(&engine_key(effect))?;
     engine.set_text("FriendlyName", effect.name())?;
     engine.set_text("Copyright", "Redline")?;
-    engine.set_text("APOInterface0", "{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}")?;
+    engine.set_text("APOInterface0", APO_INTERFACE)?;
     for (key, value) in [
         ("MajorVersion", 1),
         ("MinorVersion", 0),
@@ -264,11 +329,15 @@ fn install(effect: Effect) -> Result<()> {
         engine.set(key, REG_DWORD, &value.to_le_bytes())?;
     }
 
-    let key = Key::create(&path)?;
+    bind_endpoint(effect, &path)
+}
+
+fn bind_endpoint(effect: Effect, path: &str) -> Result<()> {
+    let key = Key::create(path)?;
     let slot = choose_slot(&key, effect)?;
     let add_modes = !key.exists(slot.modes)?;
     if add_modes {
-        let modes = if capture {
+        let modes = if matches!(effect, Effect::Capture) {
             &[DEFAULT_MODE, COMMUNICATIONS_MODE][..]
         } else {
             &[DEFAULT_MODE]
@@ -281,11 +350,103 @@ fn install(effect: Effect) -> Result<()> {
             .collect();
         key.set(slot.modes, REG_MULTI_SZ, &mode)?;
     }
-    if let Err(error) = key.set_text(slot.binding, clsid) {
+    if let Err(error) = key.set_text(slot.binding, effect.clsid()) {
         if add_modes {
             let _ = key.delete(slot.modes);
         }
         return Err(error);
+    }
+    Ok(())
+}
+
+pub(crate) fn export_component(path: &Path) -> Result<()> {
+    Ok(fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(DLL)?)
+}
+
+pub(crate) fn attach_installed_audio() -> Result<()> {
+    if super::device::Device::open().is_err() {
+        return Ok(());
+    }
+    let directory = install_directory()?.join("Redline");
+    let mut first_error = None;
+    for effect in [Effect::Playback, Effect::Capture] {
+        let result = check_registration(effect, &directory, Some(DLL))
+            .and_then(|()| audio::connected_endpoint_guid(matches!(effect, Effect::Capture)))
+            .and_then(|guid| match guid {
+                Some(guid) => bind_endpoint(effect, &endpoint_key(effect, &guid)),
+                None => Ok(()),
+            });
+        if let Err(error) = result {
+            eprintln!("{}: {error}", effect.name());
+            first_error.get_or_insert(error);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+pub(crate) fn detach_installed_audio() -> Result<()> {
+    let mut bindings = Vec::new();
+    for effect in [Effect::Playback, Effect::Capture] {
+        let root = format!(r"{AUDIO_ENDPOINTS}\{}", direction(effect));
+        let Some(key) = Key::open(&root, KEY_ENUMERATE_SUB_KEYS)? else {
+            continue;
+        };
+        for guid in key.subkeys()? {
+            if !audio::is_guid(&guid) {
+                continue;
+            }
+            let path = endpoint_key(effect, &guid);
+            let Some(endpoint) = Key::open(&path, KEY_QUERY_VALUE)? else {
+                continue;
+            };
+            let names: Vec<_> = PLAYBACK_SLOTS
+                .iter()
+                .filter_map(|slot| {
+                    match endpoint.text(slot.binding) {
+                        Ok(Some(value)) if value.eq_ignore_ascii_case(effect.clsid()) => Some(Ok(slot.binding)),
+                        Ok(_) => None,
+                        Err(error) => Some(Err(error)),
+                    }
+                })
+                .collect::<Result<_>>()?;
+            if !names.is_empty() {
+                let endpoint = Key::open(&path, KEY_QUERY_VALUE | KEY_SET_VALUE)?
+                    .ok_or("Windows removed a headset endpoint during cleanup.")?;
+                bindings.push((endpoint, effect, names));
+            }
+        }
+    }
+    let mut removed = Vec::new();
+    for (endpoint, effect, names) in &bindings {
+        for &name in names {
+            let change = endpoint.text(name).and_then(|value| {
+                if value.is_some_and(|value| value.eq_ignore_ascii_case(effect.clsid())) {
+                    endpoint.delete(name)?;
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            });
+            match change {
+                Ok(true) => removed.push((endpoint, name, effect.clsid())),
+                Ok(false) => (),
+                Err(error) => {
+                    for (key, name, clsid) in removed {
+                        if let Err(restore) = restore_binding(key, name, clsid) {
+                            eprintln!("Could not restore the effect binding: {restore}");
+                        }
+                    }
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn restore_binding(key: &Key, name: &str, clsid: &str) -> Result<()> {
+    if !key.exists(name)? {
+        key.set_text(name, clsid)?;
     }
     Ok(())
 }
@@ -405,6 +566,25 @@ impl Key {
             )
         })?;
         Ok(Self(key))
+    }
+
+    fn subkeys(&self) -> Result<Vec<String>> {
+        let mut keys = Vec::new();
+        let mut index = 0;
+        loop {
+            let mut name = [0u16; 256];
+            let mut length = name.len() as u32;
+            let code = unsafe {
+                RegEnumKeyExW(self.0, index, name.as_mut_ptr(), &mut length,
+                    null(), null_mut(), null_mut(), null_mut())
+            };
+            if code == windows_sys::Win32::Foundation::ERROR_NO_MORE_ITEMS {
+                return Ok(keys);
+            }
+            check(code)?;
+            keys.push(String::from_utf16_lossy(&name[..length as usize]));
+            index += 1;
+        }
     }
 
     fn exists(&self, name: &str) -> Result<bool> {

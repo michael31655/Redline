@@ -1,0 +1,33 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?foreach Effect in Playback;Capture ?>
+    <?if $(Effect) = Playback ?>
+      <?define ClassId = "{D4C85F81-DA92-4E13-93AD-3C06F86A91B5}" ?>
+      <?define EffectName = "Redline Headset EQ" ?>
+    <?else ?>
+      <?define ClassId = "{E4A6C11D-B153-4768-B76C-103661643FC5}" ?>
+      <?define EffectName = "Redline Mic Boost" ?>
+    <?endif ?>
+    <Component Id="AudioRegistration$(Effect)" Directory="ComponentsFolder">
+      <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\$(ClassId)\InprocServer32">
+        <RegistryValue Type="string" Value="[#AudioLibrary]" KeyPath="yes" />
+        <RegistryValue Name="ThreadingModel" Type="string" Value="Both" />
+      </RegistryKey>
+      <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\$(ClassId)">
+        <RegistryValue Name="FriendlyName" Type="string" Value="$(EffectName)" />
+        <RegistryValue Name="Copyright" Type="string" Value="Redline" />
+        <RegistryValue Name="APOInterface0" Type="string" Value="{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}" />
+        <RegistryValue Name="MajorVersion" Type="integer" Value="1" />
+        <RegistryValue Name="MinorVersion" Type="integer" Value="0" />
+        <RegistryValue Name="Flags" Type="integer" Value="15" />
+        <RegistryValue Name="MinInputConnections" Type="integer" Value="1" />
+        <RegistryValue Name="MaxInputConnections" Type="integer" Value="1" />
+        <RegistryValue Name="MinOutputConnections" Type="integer" Value="1" />
+        <RegistryValue Name="MaxOutputConnections" Type="integer" Value="1" />
+        <RegistryValue Name="MaxInstances" Type="integer" Value="-1" />
+        <RegistryValue Name="NumAPOInterfaces" Type="integer" Value="1" />
+      </RegistryKey>
+    </Component>
+    <?undef ClassId ?>
+    <?undef EffectName ?>
+  <?endforeach?>
+</Include>

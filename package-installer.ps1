@@ -37,11 +37,22 @@ function Invoke-Wix {
 $msi = Join-Path $build 'Redline.msi'
 $setup = Join-Path $output 'Redline-Setup.exe'
 $stagedSetup = Join-Path $build 'Redline-Setup.exe'
-Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
-    -d "RedlineVersion=$version" -d "RedlineExe=$release" `
-    -d "SmbusModule=$($pawnIo.Module)" -d "SmbusSource=$($pawnIo.Source)" `
-    -d ("PawnIoNotice=" + (Join-Path $PSScriptRoot 'PAWNIO-NOTICE.md')) `
-    -out $msi (Join-Path $PSScriptRoot 'installer/redline.wxs')
+$audio = Join-Path $build ('RedlineAudio-' + [guid]::NewGuid() + '.dll')
+try {
+    & $release --export-audio-component $audio
+    if ($LASTEXITCODE -ne 0) {
+        throw "Redline could not export its audio component (exit code $LASTEXITCODE)."
+    }
+    Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
+        -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "RedlineAudio=$audio" `
+        -d "SmbusModule=$($pawnIo.Module)" -d "SmbusSource=$($pawnIo.Source)" `
+        -d ("PawnIoNotice=" + (Join-Path $PSScriptRoot 'PAWNIO-NOTICE.md')) `
+        -out $msi (Join-Path $PSScriptRoot 'installer/redline.wxs')
+} finally {
+    if (Test-Path -LiteralPath $audio -PathType Leaf) {
+        Remove-Item -LiteralPath $audio
+    }
+}
 Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'bundle') `
     -ext $BootstrapperExtension -ext $UtilExtension `
     -d "RedlineVersion=$version" -d "PawnIoSetup=$($pawnIo.Installer)" `

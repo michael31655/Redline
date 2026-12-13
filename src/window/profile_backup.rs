@@ -19,7 +19,9 @@ const LEGACY_V5_MAGIC: &[u8] = b"RGBTOOL\x05";
 const LEGACY_V5_FILE_COUNT: usize = 18;
 const LEGACY_V6_MAGIC: &[u8] = b"RGBTOOL\x06";
 const LEGACY_V6_FILE_COUNT: usize = 19;
-const MAGIC: &[u8] = b"RGBTOOL\x07";
+const LEGACY_V7_MAGIC: &[u8] = b"RGBTOOL\x07";
+const LEGACY_V7_FILE_COUNT: usize = 22;
+const MAGIC: &[u8] = b"RGBTOOL\x08";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = 2 * 1024 * 1024;
 
@@ -77,6 +79,8 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
         (rest, LEGACY_V5_FILE_COUNT)
     } else if let Some(rest) = bytes.strip_prefix(LEGACY_V6_MAGIC) {
         (rest, LEGACY_V6_FILE_COUNT)
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V7_MAGIC) {
+        (rest, LEGACY_V7_FILE_COUNT)
     } else {
         return Err("Unrecognized Redline profile".into());
     };
@@ -237,6 +241,7 @@ impl Section {
     // Indices in PROFILE_FILES are also the on-disk ordering of legacy backups.
     fn files(self) -> &'static [usize] {
         match self {
+            System => &[22],
             Keyboard => &[1, 2, 3, 4, 12],
             Dpi => &[5, 6],
             HotKeys => &[7],
@@ -293,6 +298,7 @@ fn validate_setting(index: usize, file: &str) -> Result<()> {
         15 => super::game_profiles::validate(file)?,
         16 if !file.is_empty() => { crate::parse_color(file)?; }
         17 => super::headset::validate(file)?,
+        22 => { crate::parse_color(file.trim())?; }
         18 => { super::headset::eq::Profile::parse(file)?; }
         19 => { super::headset::eq::parse_boost(file)?; }
         20 | 21 => { super::led_pages::parse_colors(file, index == 20)?; }
@@ -336,10 +342,15 @@ impl Preset {
         let section = *SECTIONS
             .get(*id as usize)
             .ok_or("Unknown preset category")?;
-        let fields = read_entries(
-            payload,
-            section.colors().len() + usize::from(section == System) + section.files().len(),
-        )?;
+        let count = section.colors().len() + usize::from(section == System) + section.files().len();
+        let fields = read_entries(payload, count).or_else(|error| {
+            if section == System {
+                // Earlier System presets only include the runtime color and header settings.
+                read_entries(payload, count - 1)
+            } else {
+                Err(error)
+            }
+        })?;
         Ok(Self { section, fields })
     }
 
@@ -581,6 +592,24 @@ mod tests {
         assert_eq!(current[1], shared[1]);
         assert_eq!(current[12], shared[12]);
         assert_eq!(current[8], before[8]);
+    }
+
+    #[test]
+    fn system_presets_keep_runtime_and_firmware_colors_independent() {
+        let mut shared = vec![None; FILES.len()];
+        let red = Some([255, 0, 0]);
+        shared[0] = Some(crate::encode_lighting([red; 7], [30; 3]).into_bytes());
+        shared[22] = Some(b"#0000FF".to_vec());
+        let preset = export(System, &shared).unwrap();
+        let mut current = vec![None; FILES.len()];
+        Preset::parse(&preset).unwrap().merge(&mut current).unwrap();
+        assert_eq!(lighting(&current).unwrap().0[0], red);
+        assert_eq!(current[22], shared[22]);
+
+        let legacy = &preset[..preset.len() - 4 - b"#0000FF".len()];
+        current[22] = Some(b"#00FF00".to_vec());
+        Preset::parse(legacy).unwrap().merge(&mut current).unwrap();
+        assert_eq!(current[22], Some(b"#00FF00".to_vec()));
     }
 
     #[test]

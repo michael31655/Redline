@@ -2,6 +2,8 @@
 
 A native Windows editor written in Rust. Install with `Redline-Setup.exe` and
 open Redline from Start. For portable use, open `target\release\Redline.exe`.
+Setup installs the supported RAM driver and registers Redline’s headset audio
+effects in the same installation.
 Choose a device page or **System > Mobo Lighting**, then select **Choose color**.
 The picker accepts hex and RGB and previews changes on supported devices.
 **Save and apply** keeps the colors for that page across launches.
@@ -54,8 +56,11 @@ active cooling session to firmware.
 - Keyboard edits are stored locally. The physical Profile key selects the existing onboard slots.
 - **Mouse > Mousepad** controls mousepad lighting. **Mouse > Lighting** controls the mouse itself.
 - **Mouse > DPI** stores up to five DPI profiles (100–16000 DPI), with the same value on both axes.
-  Choose the active profile and save. Leave a DPI field blank to skip a
-  slot when cycling. The saved active profile can be reapplied at sign-in.
+  Set **Profile count** to show one to five profiles and limit previous and next
+  hotkeys to those profiles. Redline keeps the hidden values for later. Leave a
+  visible DPI field blank to skip that slot when cycling. **Save and apply**
+  updates any verified DPI-only pair already saved to the mouse. The active
+  profile can be reapplied at sign-in.
 - **Mouse > Hot Keys** has a clickable map and four Redline app profiles.
   Select a button on the map, or use **Detected inputs** and **Identify** to
   find the Windows input a side button emits. Assign
@@ -70,7 +75,7 @@ active cooling session to firmware.
   original verified onboard settings. Redline checks the mouse identity
   before applying or restoring a memory profile, reads the changes back,
   and attempts rollback if verification fails. To change the stage list, save the new DPI
-  profiles and apply DPI-only again.
+  profiles under **Mouse > DPI**.
 - For supported wheel and side buttons, select the physical button on the map,
   identify its input if prompted, choose an action, and click **Replace input**.
   This installs a verified onboard trigger in place of the original input and
@@ -105,17 +110,17 @@ with charge level and shows the exact percentage on hover. The gauge
 preference is included in **Save Profile**.
 
 **Headset > Audio** changes playback and microphone volume and mute on
-the Virtuoso SE Windows endpoints. **Enable mic boost** registers a separate
-capture effect for the headset microphone. **Save and apply** saves an optional
+the Virtuoso SE Windows endpoints. **Save and apply** saves an optional
 boost from 0 to +18 dB. The capture effect amplifies the signal Windows receives
 and keeps silent buffers silent. The physical mute button remains under headset
 firmware control. **Headset > EQ** has ten adjustable
-playback bands and a bypass switch. **Enable Windows EQ** registers
-Redline’s bundled audio effect with the connected Virtuoso SE playback
-endpoint. Windows may ask for administrator approval. Choose a preset or
+playback bands and a bypass switch. Setup registers both effects and tries to
+connect them to the available Virtuoso SE endpoints. If a headset is connected
+later or changes between wireless and USB, **Save and apply** connects its new
+endpoint when you first use the effect. Windows may ask for administrator
+approval for that connection. Choose a preset or
 adjust the bands, then select **Save and apply**. Redline saves the curve under
 Documents > Redline and shares its active values with Windows Audio.
-Wireless and USB playback endpoints require their own one-time registration.
 **Save Profile** includes a shareable Headset EQ preset. After loading a
 preset, select **Save and apply**.
 
@@ -178,13 +183,14 @@ Fixed RPM uses measured fan speeds to adjust duty. Fixed duty starts at
 full duty by 45 °C. Invalid sensor readings or sustained fan stalls stop
 control and trigger an attempt to return to firmware.
 
-Redline can reapply lighting when Windows starts it, and on supported wake
-or reconnect events while it runs in the tray. On supported Aura USB
-firmware, **Set boot color** sends a static logo color to the
-controller's startup and shutdown settings. Verify the result after a
-full shutdown and power-on. ARGB headers use Windows sign-in lighting.
-Their behavior before sign-in and when powered off depends on the board
-and available power.
+**While Redline is running** controls the motherboard logo during normal
+use. **Startup & shutdown** has a separate color for the firmware-controlled
+logo before Redline starts and after the PC shuts down. Select **Save firmware
+color** to send it to a supported Aura controller. The effect after shutdown
+requires standby power. Verify it after a full shutdown and power-on. ARGB
+header colors still use Windows sign-in lighting. System presets carry both
+colors. Loading a preset fills the firmware swatch and leaves the hardware
+setting in place until you select **Save firmware color**.
 
 ## Build and CLI
 
@@ -211,6 +217,11 @@ Use `& '.\target\release\Redline.exe' list` for HID diagnostics or
 `& '.\target\release\Redline.exe' --help` for the CLI.
 `check-storage` checks whether Redline can create and replace files in
 its Documents folder without sending device commands.
+`check-headset-audio` verifies the installed audio library, both Windows audio
+effect registrations, and links to the active headset endpoints.
+
+See the [official test checklist](PROJECT_HANDOFF.md#official-test-checklist)
+for the release-candidate checks.
 
 ## Open-source references
 

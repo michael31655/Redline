@@ -172,6 +172,7 @@ const DPI_PROFILE_FILE: &str = "naga-profiles.txt";
 #[derive(Clone, Copy)]
 pub struct DpiProfiles {
     pub slots: [Option<u16>; DPI_SLOTS],
+    pub count: usize,
     pub active: usize,
     pub startup: bool,
 }
@@ -186,6 +187,7 @@ impl DpiProfiles {
         slots[active] = Some(current);
         Self {
             slots,
+            count: DPI_SLOTS,
             active,
             startup,
         }
@@ -202,7 +204,7 @@ impl DpiProfiles {
     }
 
     pub fn parse(file: &str) -> Result<Self> {
-        let mut lines = file.split('\n');
+        let mut lines = file.split('\n').map(|line| line.trim_end_matches('\r'));
         let active: usize = lines.next().ok_or("Missing active DPI profile")?.parse()?;
         let startup = match lines.next() {
             Some("1") => true,
@@ -219,8 +221,14 @@ impl DpiProfiles {
                 *slot = Some(parse_dpi(dpi)?);
             }
         }
+        let count = match lines.find_map(|line| line.strip_prefix("count=")) {
+            Some(count) => count.parse().ok().filter(|count| (1..=DPI_SLOTS).contains(count))
+                .ok_or("DPI profile count must be between 1 and 5")?,
+            None => DPI_SLOTS,
+        };
         let profiles = Self {
             slots,
+            count,
             active,
             startup,
         };
@@ -229,7 +237,7 @@ impl DpiProfiles {
     }
 
     pub fn current(&self) -> Result<u16> {
-        self.slots
+        self.enabled_slots()
             .get(self.active)
             .copied()
             .flatten()
@@ -238,18 +246,28 @@ impl DpiProfiles {
 
     pub fn save(&self) -> Result<()> {
         self.current()?;
+        put_file(DPI_PROFILE_FILE, &self.encode())
+    }
+
+    fn encode(&self) -> String {
         let mut lines = vec![self.active.to_string(), u8::from(self.startup).to_string()];
         lines.extend(
             self.slots
                 .map(|slot| slot.map_or_else(String::new, |dpi| dpi.to_string())),
         );
-        put_file(DPI_PROFILE_FILE, &lines.join("\n"))
+        lines.push(format!("count={}", self.count));
+        lines.join("\n")
+    }
+
+    fn enabled_slots(&self) -> &[Option<u16>] {
+        self.slots.get(..self.count).unwrap_or(&[])
     }
 
     pub fn shifted(mut self, forward: bool) -> Self {
-        let step = if forward { 1 } else { DPI_SLOTS - 1 };
-        for distance in 1..DPI_SLOTS {
-            let candidate = (self.active + step * distance) % DPI_SLOTS;
+        let count = self.enabled_slots().len();
+        for distance in 1..count {
+            let step = if forward { distance } else { count - distance };
+            let candidate = (self.active + step) % count;
             if self.slots[candidate].is_some() {
                 self.active = candidate;
                 break;
@@ -267,6 +285,7 @@ mod tests {
     fn dpi_cycle_wraps_and_skips_unconfigured_slots() {
         let start = DpiProfiles {
             slots: [Some(800), None, Some(1800), None, Some(4500)],
+            count: 5,
             active: 0,
             startup: false,
         };
@@ -277,6 +296,20 @@ mod tests {
         assert_eq!(last.shifted(true).active, start.active);
         assert_eq!(start.shifted(false).active, last.active);
         assert_eq!(last.shifted(false).active, next.active);
+    }
+
+    #[test]
+    fn dpi_count_round_trips_without_erasing_hidden_slots() {
+        let old = DpiProfiles::parse("0\r\n0\r\n800\r\n1800\r\n4500\r\n9000\r\n16000").unwrap();
+        assert_eq!(old.count, 5);
+        for count in 1..=5 {
+            let reduced = DpiProfiles { count, ..old };
+            let restored = DpiProfiles::parse(&reduced.encode()).unwrap();
+            assert_eq!(restored.count, count);
+            assert_eq!(restored.slots, old.slots);
+            assert_eq!(restored.shifted(false).active, count - 1);
+            assert_eq!(restored.shifted(false).shifted(true).active, 0);
+        }
     }
 }
 
@@ -334,15 +367,20 @@ fn naga_set(mouse: &HidDevice, transaction: u8, class: u8, command: u8, args: &[
 
 fn naga_write(mouse: &HidDevice, config: &NagaOnboard) -> Result<()> {
     config.validate()?;
-    let count = usize::from(config.stages[2]);
+    write_naga_stages(mouse, &config.stages)?;
+    write_naga_bindings(mouse, &config.bindings)
+}
+
+fn write_naga_stages(mouse: &HidDevice, stages: &[u8; 38]) -> Result<()> {
+    let count = usize::from(stages[2]);
     let end = 3 + count * 7;
-    if naga_stages(mouse)?[1..end] != config.stages[1..end] {
-        naga_set(mouse, 0x3f, 4, 6, &config.stages[..end - 1])?;
-        if naga_stages(mouse)?[1..end] != config.stages[1..end] {
+    if naga_stages(mouse)?[1..end] != stages[1..end] {
+        naga_set(mouse, 0x3f, 4, 6, &stages[..end - 1])?;
+        if naga_stages(mouse)?[1..end] != stages[1..end] {
             return Err("Naga did not verify the written DPI stages".into());
         }
     }
-    write_naga_bindings(mouse, &config.bindings)
+    Ok(())
 }
 
 fn write_naga_bindings(mouse: &HidDevice, bindings: &[[u8; 10]]) -> Result<()> {
@@ -654,7 +692,7 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
         return Err("Restore the replacement buttons before choosing this onboard DPI pair.".into());
     }
     profiles.current()?;
-    if profiles.slots.iter().flatten().count() < 2 {
+    if profiles.enabled_slots().iter().flatten().count() < 2 {
         return Err("Save at least two DPI profiles first".into());
     }
     let api = HidApi::new()?;
@@ -679,19 +717,7 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
         Err(error) => return Err(error.into()),
     }
     let mut config = old;
-    config.stages = [0; 38];
-    config.stages[0] = 1;
-    for (index, dpi) in profiles.slots.iter().enumerate() {
-        let Some(dpi) = dpi else { continue };
-        let stage = config.stages[2] + 1;
-        config.stages[2] = stage;
-        if index == profiles.active {
-            config.stages[1] = stage;
-        }
-        let start = 3 + usize::from(stage - 1) * 7;
-        let [hi, lo] = dpi.to_be_bytes();
-        config.stages[start..start + 5].copy_from_slice(&[stage, hi, lo, hi, lo]);
-    }
+    config.stages = naga_dpi_stages(profiles)?;
     for (index, binding) in config.bindings.iter_mut().enumerate() {
         binding[3..].copy_from_slice(&[6, 1, if index % 2 == 0 { 2 } else { 1 }, 0, 0, 0, 0]);
     }
@@ -700,6 +726,40 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
             Ok(()) => Err(format!("{error}. The prior onboard settings were restored.").into()),
             Err(restore) => Err(format!("{error}. Automatic restore failed: {restore}. The original backup is still available.").into()),
         };
+    }
+    Ok(())
+}
+
+fn naga_dpi_stages(profiles: DpiProfiles) -> Result<[u8; 38]> {
+    profiles.current()?;
+    let mut stages = [0; 38];
+    stages[0] = 1;
+    for (index, dpi) in profiles.enabled_slots().iter().enumerate() {
+        let Some(dpi) = dpi else { continue };
+        let stage = stages[2] + 1;
+        stages[2] = stage;
+        if index == profiles.active {
+            stages[1] = stage;
+        }
+        let start = 3 + usize::from(stage - 1) * 7;
+        let [hi, lo] = dpi.to_be_bytes();
+        stages[start..start + 5].copy_from_slice(&[stage, hi, lo, hi, lo]);
+    }
+    Ok(stages)
+}
+
+#[cfg(windows)]
+pub fn update_naga_dpi_stages(profiles: DpiProfiles) -> Result<()> {
+    let Some(mouse) = onboard_dpi_device()? else {
+        return Err("The onboard DPI buttons changed. Reapply the DPI-only pair to update them.".into());
+    };
+    let previous = naga_stages(&mouse)?;
+    let requested = naga_dpi_stages(profiles)?;
+    if let Err(error) = write_naga_stages(&mouse, &requested) {
+        write_naga_stages(&mouse, &previous).map_err(|restore| {
+            format!("{error}. The prior DPI stages could not be restored: {restore}")
+        })?;
+        return Err(error);
     }
     Ok(())
 }

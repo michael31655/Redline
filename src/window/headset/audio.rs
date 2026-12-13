@@ -261,12 +261,21 @@ fn activate(entry: &Com) -> Result<Com> {
 }
 
 pub(super) fn endpoint_guid(capture: bool) -> Result<String> {
+    connected_endpoint_guid(capture)?.ok_or_else(|| {
+        if capture {
+            "Connect the Virtuoso SE microphone first."
+        } else {
+            "Connect the Virtuoso SE playback device first."
+        }
+        .into()
+    })
+}
+
+pub(super) fn connected_endpoint_guid(capture: bool) -> Result<Option<String>> {
     let _apartment = Apartment::enter()?;
-    let entry = endpoint(capture)?.ok_or(if capture {
-        "Connect the Virtuoso SE microphone first."
-    } else {
-        "Connect the Virtuoso SE playback device first."
-    })?;
+    let Some(entry) = endpoint(capture)? else {
+        return Ok(None);
+    };
     let mut id = null_mut();
     check(unsafe { (entry.table::<Endpoint>().id)(entry.0, &mut id) })?;
     if id.is_null() {
@@ -286,7 +295,7 @@ pub(super) fn endpoint_guid(capture: bool) -> Result<String> {
     if !is_guid(guid) {
         return Err("Windows returned an invalid headset endpoint GUID.".into());
     }
-    Ok(guid.to_ascii_lowercase())
+    Ok(Some(guid.to_ascii_lowercase()))
 }
 
 pub(super) fn is_guid(value: &str) -> bool {

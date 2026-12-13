@@ -1,6 +1,10 @@
 mod audio;
 mod device;
 pub(super) mod eq;
+pub(crate) use eq::{
+    attach_installed_audio, check_headset_audio, detach_installed_audio,
+    export_component as export_audio_component,
+};
 
 use super::{appearance, control, set_text, text, wide, HWND};
 use crate::Result;
@@ -34,8 +38,6 @@ pub const LIGHTING: usize = 581;
 pub const EQ: usize = 640;
 const EQ_ON: usize = 641;
 const APPLY_EQ: usize = 642;
-const EQ_SETUP: usize = 643;
-const BOOST_SETUP: usize = 648;
 const BOOST_SLIDER: usize = 649;
 const EQ_PRESET: usize = 644;
 const EQ_BAND: usize = 650;
@@ -92,12 +94,12 @@ fn device_page(page: usize) -> bool {
 pub fn owns_command(id: usize) -> bool {
     matches!(
         id,
-        SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | APPLY_EQ | EQ_SETUP | BOOST_SETUP
+        SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | APPLY_EQ
     ) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
 pub fn button_on_card(id: usize) -> bool {
-    matches!(id, EQ_SETUP | BOOST_SETUP) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
+    (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
 pub fn eq_preset_selected(id: usize) -> bool {
@@ -171,7 +173,7 @@ fn collect() -> Report {
     report
 }
 
-fn run(request: Request) -> Result<Reply> {
+fn run(request: Request, owner: HWND) -> Result<Reply> {
     match request {
         Request::Read => Ok(Reply::State(collect())),
         Request::Battery => Ok(Reply::Battery(
@@ -193,10 +195,10 @@ fn run(request: Request) -> Result<Reply> {
                 }
             }
             let mut report = collect();
-            report.note = eq::apply_boost(boost)?.into();
+            report.note = eq::apply_boost(boost, owner)?.into();
             Ok(Reply::State(report))
         }
-        Request::Eq(profile) => Ok(Reply::Eq(eq::apply(profile)?)),
+        Request::Eq(profile) => Ok(Reply::Eq(eq::apply(profile, owner)?)),
     }
 }
 
@@ -211,7 +213,7 @@ fn request(root: HWND, action: Request) -> Result<()> {
         std::thread::Builder::new()
             .name("redline-headset".into())
             .spawn(move || {
-                let reply = run(action).unwrap_or_else(|error| Reply::Error(error.to_string()));
+                let reply = run(action, owner as HWND).unwrap_or_else(|error| Reply::Error(error.to_string()));
                 if send.send(reply).is_ok() {
                     unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
                 }
@@ -741,14 +743,6 @@ impl Controls {
             BOOST_SLIDER,
         );
         let boost_value = label(&mut add, AUDIO, "0 dB", [872, 386, 64, 24]);
-        add(
-            AUDIO,
-            "BUTTON",
-            "Enable mic boost",
-            WS_TABSTOP,
-            [640, 431, 162, 34],
-            BOOST_SETUP,
-        );
         unsafe {
             SendMessageW(boost, TBM_SETRANGEMAX, 0, 6);
             SendMessageW(
@@ -833,14 +827,6 @@ impl Controls {
             );
         }
         label(&mut add, EQ, "Frequencies in Hz", [269, 460, 230, 24]);
-        add(
-            EQ,
-            "BUTTON",
-            "Enable Windows EQ",
-            WS_TABSTOP,
-            [269, 507, 194, 34],
-            EQ_SETUP,
-        );
         add(
             EQ,
             "BUTTON",
@@ -1071,15 +1057,6 @@ impl Controls {
     fn perform(&self, root: HWND, id: usize) -> Result<()> {
         let action = match id {
             APPLY_EQ => Request::Eq(self.draft_eq()),
-            EQ_SETUP | BOOST_SETUP => {
-                let effect = if id == EQ_SETUP {
-                    crate::eq_shared::Effect::Playback
-                } else {
-                    crate::eq_shared::Effect::Capture
-                };
-                let note = eq::request_install(root, effect)?;
-                return Ok(self.feedback(note));
-            }
             id if (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id) => {
                 self.load_eq(eq::Profile {
                     enabled: true,

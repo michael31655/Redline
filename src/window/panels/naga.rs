@@ -15,7 +15,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HANDLE, HWND, POINT},
     Graphics::Gdi::{
-        CreatePen, DeleteObject, Polyline, SelectObject, HDC, PS_SOLID,
+        CreatePen, DeleteObject, InvalidateRect, Polyline, SelectObject, HDC, PS_SOLID,
     },
     UI::{
         Controls::{
@@ -58,6 +58,7 @@ const KEY_INPUT: u32 = 1 << 31;
 pub const APP_PROFILES: usize = 4;
 const DPI_FIELD: usize = 490;
 const DPI_SLIDER: usize = 495;
+pub const DPI_COUNT: usize = 500;
 const TBM_GETPOS: u32 = WM_USER;
 pub const DPI_FIELDS: std::ops::Range<usize> = DPI_FIELD..DPI_FIELD + DPI_SLOTS;
 
@@ -682,7 +683,9 @@ fn apply_profiles(profiles: DpiProfiles) -> Result<()> {
     INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(profiles));
     DPI_VIEW.with(|view| {
         if let Some((picker, status)) = *view.borrow() {
-            unsafe { SendMessageW(picker, CB_SETCURSEL, profiles.active, 0) };
+            if choose(picker, CB_GETCOUNT).is_some_and(|count| profiles.active < count) {
+                unsafe { SendMessageW(picker, CB_SETCURSEL, profiles.active, 0) };
+            }
             set_text(
                 status,
                 &format!("Active: Profile {}  |  {dpi} DPI", profiles.active + 1),
@@ -921,7 +924,8 @@ pub struct MousePage {
     assignment_controls: Vec<HWND>,
     assignment_open: bool,
     mouse_art: TopView,
-    fields: [HWND; DPI_SLOTS],
+    dpi_rows: [[HWND; 3]; DPI_SLOTS],
+    count: HWND,
     active: HWND,
     startup: HWND,
     status: HWND,
@@ -971,14 +975,14 @@ impl MousePage {
                 appearance::LABEL_CARD_MUTED,
             ),
         ];
-        let fields = std::array::from_fn(|index| {
+        let dpi_rows = std::array::from_fn(|index| {
             let y = 208 + index as i32 * 43;
-            dpi_controls.push(caption(
+            let name = caption(
                 window,
                 &format!("Profile {}", index + 1),
                 [45, y + 4, 108, 25],
                 appearance::LABEL_CARD,
-            ));
+            );
             let value = defaults.slots[index].map_or_else(String::new, |dpi| dpi.to_string());
             let field = control(
                 window,
@@ -1008,14 +1012,14 @@ impl MousePage {
                     defaults.slots[index].unwrap_or(devices::MIN_DPI) as isize,
                 );
             }
-            dpi_controls.push(field);
-            dpi_controls.push(slider);
-            field
+            [name, field, slider]
         });
+        let count = combo_id(window, [535, 167, 100, 170],
+            (1..=DPI_SLOTS).map(|count| count.to_string()), DPI_COUNT);
         let active = combo(
             window,
             [157, 449, 150, 170],
-            (1..=DPI_SLOTS).map(|index| format!("Profile {index}")),
+            std::iter::empty::<String>(),
         );
         let startup = control(
             window,
@@ -1026,10 +1030,12 @@ impl MousePage {
             0,
         );
         unsafe {
-            SendMessageW(active, CB_SETCURSEL, defaults.active, 0);
+            SendMessageW(count, CB_SETCURSEL, defaults.count - 1, 0);
             SendMessageW(startup, BM_SETCHECK, usize::from(defaults.startup), 0);
         }
         dpi_controls.extend([
+            caption(window, "Profile count", [405, 174, 123, 24], appearance::LABEL_CARD_MUTED),
+            count,
             label(window, "Active profile", [28, 451, 125, 26]),
             active,
             startup,
@@ -1037,7 +1043,7 @@ impl MousePage {
         ]);
         let status = caption(
             window,
-            "Leave a DPI field blank to skip that profile when cycling.",
+            "",
             [28, 503, 638, 53],
             appearance::LABEL_MUTED,
         );
@@ -1206,7 +1212,8 @@ impl MousePage {
             assignment_controls,
             assignment_open: false,
             mouse_art: TopView::default(),
-            fields,
+            dpi_rows,
+            count,
             active,
             startup,
             status,
@@ -1218,6 +1225,7 @@ impl MousePage {
             map_view,
             hotspots,
         };
+        page.update_dpi_count(defaults.active);
         page.show_tab(false);
         page
     }
@@ -1241,7 +1249,40 @@ impl MousePage {
             }
             self.buttons.refresh(None);
         }
+        self.show_dpi_rows();
         self.layout_map();
+    }
+
+    fn profile_count(&self) -> usize {
+        choose(self.count, CB_GETCURSEL).map_or(DPI_SLOTS, |index| index + 1)
+    }
+
+    fn show_dpi_rows(&self) {
+        for (index, row) in self.dpi_rows.iter().enumerate() {
+            let flag = if !self.buttons_tab && index < self.profile_count() { SW_SHOWNA } else { SW_HIDE };
+            for &widget in row {
+                unsafe { ShowWindow(widget, flag) };
+            }
+        }
+    }
+
+    fn update_dpi_count(&self, active: usize) {
+        let count = self.profile_count();
+        let configured = |index: usize| devices::parse_dpi(&text(self.dpi_rows[index][1])).is_ok();
+        let active = if active < count && configured(active) {
+            active
+        } else {
+            (0..count).find(|&index| configured(index)).unwrap_or(0)
+        };
+        unsafe {
+            SendMessageW(self.active, CB_RESETCONTENT, 0, 0);
+            for index in 1..=count {
+                SendMessageW(self.active, CB_ADDSTRING, 0, wide(&format!("Profile {index}")).as_ptr() as isize);
+            }
+            SendMessageW(self.active, CB_SETCURSEL, active, 0);
+        }
+        self.show_dpi_rows();
+        unsafe { InvalidateRect(self.window, std::ptr::null(), 0) };
     }
 
     pub(super) fn map_positions(&self) -> Vec<(HWND, [i32; 4])> {
@@ -1439,15 +1480,23 @@ impl MousePage {
     }
 
     fn draft_profiles(&self) -> Result<DpiProfiles> {
+        let count = self.profile_count();
         let mut profiles = DpiProfiles {
-            slots: [None; DPI_SLOTS],
+            slots: profiles().map_or([None; DPI_SLOTS], |stored| stored.slots),
+            count,
             active: choose(self.active, CB_GETCURSEL).unwrap_or(0),
             startup: unsafe { SendMessageW(self.startup, BM_GETCHECK, 0, 0) } == 1,
         };
-        for (slot, field) in profiles.slots.iter_mut().zip(self.fields) {
+        for (index, (slot, &[_, field, _])) in profiles.slots.iter_mut().zip(&self.dpi_rows).enumerate() {
             let value = text(field);
-            if !value.trim().is_empty() {
-                *slot = Some(devices::parse_dpi(&value)?);
+            if value.trim().is_empty() {
+                *slot = None;
+            } else {
+                match devices::parse_dpi(&value) {
+                    Ok(dpi) => *slot = Some(dpi),
+                    Err(error) if index < count => return Err(error),
+                    Err(_) => (),
+                }
             }
         }
         profiles.current()?;
@@ -1477,11 +1526,21 @@ impl MousePage {
         match command {
             DPI_TAB => self.show_tab(false),
             BUTTONS_TAB => self.show_tab(true),
+            DPI_COUNT => self.update_dpi_count(choose(self.active, CB_GETCURSEL).unwrap_or(0)),
             SAVE_DPI_SETTINGS => {
                 let profiles = self.draft_profiles()?;
                 self.save_dpi_settings(profiles)?;
                 super::super::profile_backup::save_section(super::super::profile_backup::Section::Dpi)?;
-                match apply_profiles(profiles) {
+                let onboard = if devices::has_onboard_dpi_backup() {
+                    let owner = unsafe { GetAncestor(self.window, GA_ROOT) };
+                    super::super::dpi_toast::stop_monitor();
+                    let result = devices::update_naga_dpi_stages(profiles);
+                    super::super::dpi_toast::start_monitor(owner);
+                    result
+                } else {
+                    Ok(())
+                };
+                match onboard.and_then(|_| apply_profiles(profiles)) {
                     Ok(()) => self.report(&format!("DPI saved and applied · {} DPI", profiles.current()?)),
                     Err(error) => self.report(&format!("DPI saved. Apply failed: {error}")),
                 }
@@ -1661,7 +1720,7 @@ impl MousePage {
             }
         } else {
             appearance::block(dc, [45, 201, 590, 1], appearance::OUTLINE);
-            for index in 0..DPI_SLOTS as i32 {
+            for index in 0..self.profile_count() as i32 {
                 let y = 208 + index * 43;
                 field([160, y, 112, 30]);
             }
@@ -1770,4 +1829,30 @@ fn physical_buttons() -> Vec<(u8, String)> {
     buttons.extend((0..12).map(|index| (0x40 + index, format!("12-button plate: {}", index + 1))));
     buttons.extend((0..7).map(|index| (0x50 + index, format!("7-button plate: {}", index + 1))));
     buttons
+}
+
+#[cfg(test)]
+#[test]
+fn dpi_editor_shows_only_the_selected_number_of_profiles() {
+    INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(DpiProfiles::defaults(4500, false)));
+    unsafe {
+        let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
+            WS_POPUP, 0, 0, 700, 720, null_mut(), null_mut(), null_mut(), null_mut());
+        assert!(!root.is_null());
+        let page = MousePage::new(root);
+        for count in [3, 1, 4, 2, 5] {
+            SendMessageW(page.count, CB_SETCURSEL, count - 1, 0);
+            page.update_dpi_count(4);
+            let visible = page.dpi_rows.iter().filter(|row| {
+                GetWindowLongW(row[1], GWL_STYLE) as u32 & WS_VISIBLE != 0
+            }).count();
+            assert_eq!(visible, count);
+            assert_eq!(choose(page.active, CB_GETCOUNT), Some(count));
+            let draft = page.draft_profiles().unwrap();
+            assert!(draft.active < count);
+            assert_eq!(draft.slots[4], Some(16000));
+        }
+        DestroyWindow(root);
+        clear_view();
+    }
 }

@@ -1,12 +1,18 @@
 use super::{wide, HWND};
 use crate::{
     aura_argb_first, aura_topology_unlocked, devices, format_color, lock_aura_reports, write,
+    settings::AURA_FIRMWARE_COLOR,
     Color, Result,
 };
 use hidapi::HidApi;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-pub fn save_logo(window: HWND, color: Color) -> Result<()> {
+pub fn saved_color() -> Option<Color> {
+    let path = crate::profile_path().ok()?.with_file_name(AURA_FIRMWARE_COLOR);
+    crate::parse_color(std::fs::read_to_string(path).ok()?.trim()).ok()
+}
+
+pub fn save_logo(window: HWND, color: Color) -> Result<bool> {
     let api = HidApi::new()?;
     let device = devices::device(&api, 0x0b05, 0x19af)?;
     let packets = {
@@ -18,7 +24,7 @@ pub fn save_logo(window: HWND, color: Color) -> Result<()> {
         logo_packets(topology.logo_effect(true), topology.onboard, color)?
     };
     let message = format!(
-        "Store {} as the motherboard logo’s static startup and shutdown effect?\n\nThis changes the Aura controller’s saved logo effect. ARGB header colors are applied separately at Windows sign-in.",
+        "Store {} as the motherboard logo color during startup and after shutdown?\n\nThe logo can light up after shutdown only while the board supplies standby power.",
         format_color(Some(color)),
     );
     let title = wide("Firmware lighting");
@@ -31,7 +37,7 @@ pub fn save_logo(window: HWND, color: Color) -> Result<()> {
         )
     } != IDYES
     {
-        return Ok(());
+        return Ok(false);
     }
     {
         let _reports = lock_aura_reports()?;
@@ -43,16 +49,12 @@ pub fn save_logo(window: HWND, color: Color) -> Result<()> {
         "aura-firmware",
         "Static logo effect sent to the Aura controller.",
     );
-    unsafe {
-        MessageBoxW(
-            window,
-            wide("Firmware effect sent. Check the logo after a full shutdown and power-on.")
-                .as_ptr(),
-            title.as_ptr(),
-            MB_OK | MB_ICONINFORMATION,
-        )
-    };
-    Ok(())
+    devices::put_file(AURA_FIRMWARE_COLOR, &format_color(Some(color)))
+        .map_err(|error| format!("Firmware color sent. Its local copy could not be saved. {error}"))?;
+    if let Err(error) = super::profile_backup::save_section(super::profile_backup::Section::System) {
+        crate::settings::log("aura-firmware", &format!("Could not save the System preset: {error}"));
+    }
+    Ok(true)
 }
 
 // Effect RGB packs onboard LEDs into a 16-bit mask. Shutdown uses the

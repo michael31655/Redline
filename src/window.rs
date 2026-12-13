@@ -30,7 +30,10 @@ mod fields;
 mod game_profiles;
 mod headset;
 mod led_pages;
-pub(crate) use headset::{check_receiver, install_headset_boost, install_headset_eq};
+pub(crate) use headset::{
+    attach_installed_audio, check_headset_audio, check_receiver, detach_installed_audio,
+    export_audio_component, install_headset_boost, install_headset_eq,
+};
 pub(crate) use led_pages::check_ram_driver;
 mod panels;
 mod profile_backup;
@@ -66,6 +69,9 @@ const KEYBOARD_EDITOR_TAB: usize = 177;
 const HEX_CONTROL: usize = 150;
 const PICK_COLOR: usize = 180;
 const SAVE_LOGO_EFFECT: usize = 187;
+const PICK_LOGO_EFFECT: usize = 188;
+const LOGO_EFFECT_COLOR: usize = 189;
+const FIRMWARE_CARD: [i32; 4] = [612, 173, 348, 151];
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const RESIZE_TIMER: usize = 945;
@@ -93,7 +99,14 @@ struct LightingTile {
 impl LightingTile {
     fn at(index: usize) -> Self {
         let (x, y) = TILE_ORIGINS[index];
-        if index < 4 {
+        if index == 0 {
+            Self {
+                card: [x, y, 350, 151],
+                name: [x + 59, y + 13, 260, 27],
+                preview: [x + 177, y + 47, 153, 65],
+                status: [x + 19, y + 66, 143, 26],
+            }
+        } else if index < 4 {
             Self {
                 card: [x, y, 713, 129],
                 name: [x + 59, y + 13, 252, 27],
@@ -416,12 +429,36 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_COMMAND if w & 0xffff == SAVE_LOGO_EFFECT => {
-            let field = unsafe { GetDlgItem(GetParent(l as HWND), HEX_CONTROL as i32) };
-            let result = parse_color(&text(field)).and_then(|color| aura_firmware::save_logo(window, color));
-            if let Err(error) = result {
-                crate::settings::log("aura-firmware", &error.to_string());
-                unsafe { MessageBoxW(window, wide(&error.to_string()).as_ptr(), wide("Firmware lighting").as_ptr(), MB_OK | MB_ICONERROR) };
-            }
+            let field = unsafe { GetDlgItem(GetParent(l as HWND), LOGO_EFFECT_COLOR as i32) };
+            let result = parse_color(&text(field))
+                .map_err(|_| "Choose a startup and shutdown color first.".into())
+                .and_then(|color| aura_firmware::save_logo(window, color));
+            CONTROLS.with_borrow(|stored| {
+                if let Some(controls) = stored.as_ref() {
+                    match result {
+                        Ok(true) => {
+                            if let Ok(color) = parse_color(&text(controls.colors[0])) {
+                                preview_tile(0, color, controls.counts);
+                            }
+                            set_text(controls.feedback, "Firmware color sent. Check the logo after a full shutdown.");
+                        }
+                        Ok(false) => (),
+                        Err(error) => {
+                            crate::settings::log("aura-firmware", &error.to_string());
+                            set_text(controls.feedback, &error.to_string());
+                        }
+                    }
+                }
+            });
+            0
+        }
+        WM_COMMAND if w & 0xffff == PICK_LOGO_EFFECT => {
+            let swatch = l as HWND;
+            let field = unsafe { GetDlgItem(GetParent(swatch), LOGO_EFFECT_COLOR as i32) };
+            color_picker::open(window, field, "Startup & shutdown color", color_picker::Callbacks {
+                preview: Box::new(|_| {}),
+                finish: Box::new(move |_| unsafe { InvalidateRect(swatch, null(), 0); }),
+            });
             0
         }
         background::REOPEN => {
@@ -587,6 +624,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 });
             } else if item.CtlID as usize == appearance::LABEL_STATUS {
                 appearance::status(item);
+            } else if item.CtlID as usize == PICK_LOGO_EFFECT {
+                let field = unsafe { GetDlgItem(GetParent(item.hwndItem), LOGO_EFFECT_COLOR as i32) };
+                appearance::color_button(item, parse_color(&text(field)).ok());
             } else if (PICK_COLOR..PICK_COLOR + 7).contains(&(item.CtlID as usize)) {
                 let index = item.CtlID as usize - PICK_COLOR;
                 let field = unsafe { GetDlgItem(GetParent(item.hwndItem), (HEX_CONTROL + index) as i32) };
@@ -840,20 +880,31 @@ impl Controls {
         for (label, id, [x, y, width, height]) in panels::naga::MOUSE_TABS {
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x + panels::SIDEBAR_WIDTH, y, width, height], id), Group::MouseLighting));
         }
+        let firmware_color = control(window, "EDIT", &format_color(aura_firmware::saved_color()), 0,
+            [0, 0, 0, 0], LOGO_EFFECT_COLOR);
+        unsafe { ShowWindow(firmware_color, SW_HIDE) };
+        groups.push((control(window, "STATIC", "Startup & shutdown", 0,
+            [629, 186, 310, 27], appearance::LABEL_CARD_HEADING), Group::SystemLighting));
+        groups.push((control(window, "STATIC", "Logo only • requires standby power when off", 0,
+            [629, 296, 313, 22], appearance::LABEL_CARD_MUTED), Group::SystemLighting));
+        groups.push((control(window, "STATIC", "Motherboard logo during normal use", 0,
+            [266, 296, 306, 22], appearance::LABEL_CARD_MUTED), Group::SystemLighting));
+        groups.push((control(window, "BUTTON", "Choose startup and shutdown color", WS_TABSTOP,
+            [629, 220, 142, 65], PICK_LOGO_EFFECT), Group::SystemLighting));
         groups.push((control(
             window,
             "BUTTON",
-            "Set boot color",
+            "Save firmware color",
             WS_TABSTOP,
-            [800, 221, 145, 38],
+            [784, 234, 159, 38],
             SAVE_LOGO_EFFECT,
         ), Group::SystemLighting));
         groups.push((control(
             window,
             "STATIC",
-            "Motherboard headers",
+            "ARGB headers while Redline is running",
             0,
-            [247, 348, 350, 30],
+            [247, 348, 460, 30],
             appearance::LABEL_SECTION,
         ), Group::SystemLighting));
         SETTINGS_TIPS.set(appearance::hover_tips(window, &tooltips));
@@ -863,7 +914,7 @@ impl Controls {
             groups.push((control(
                 window,
                 "STATIC",
-                name,
+                if index == 0 { "While Redline is running" } else { name },
                 SS_ENDELLIPSIS | SS_NOPREFIX | SS_CENTERIMAGE,
                 tile.name,
                 appearance::LABEL_CARD_HEADING,
@@ -961,7 +1012,7 @@ impl Controls {
             headset::AUDIO => ("HEADSET", "Corsair Virtuoso SE"),
             headset::LIGHTING => ("HEADSET", "Corsair Virtuoso SE"),
             headset::EQ => ("HEADSET", "Corsair Virtuoso SE"),
-            _ => ("MOBO LIGHTING", "Set motherboard and addressable-header colors."),
+            _ => ("MOBO LIGHTING", "Choose separate colors for normal use and firmware lighting."),
         };
         set_text(self.title, title);
         set_text(self.caption, detail);
@@ -1225,6 +1276,9 @@ fn paint_dashboard(dc: HDC) {
         return;
     }
     appearance::block(dc, [247, 623, 713, 1], appearance::OUTLINE);
+    if page == LIGHTING {
+        appearance::card(dc, FIRMWARE_CARD);
+    }
     for index in 0..TILE_ORIGINS.len() {
         if !tile_visible(page, index) { continue; }
         let tile = LightingTile::at(index);

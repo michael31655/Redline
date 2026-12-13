@@ -49,7 +49,17 @@ fn run() -> Result<()> {
         #[cfg(windows)]
         Some("--install-headset-boost") if args.len() == 1 => return window::install_headset_boost(),
         #[cfg(windows)]
+        Some("--export-audio-component") if args.len() == 2 => {
+            return window::export_audio_component(std::path::Path::new(&args[1]));
+        }
+        #[cfg(windows)]
+        Some("--attach-installed-audio") if args.len() == 1 => return window::attach_installed_audio(),
+        #[cfg(windows)]
+        Some("--detach-installed-audio") if args.len() == 1 => return window::detach_installed_audio(),
+        #[cfg(windows)]
         Some("check-receiver") if args.len() == 1 => return window::check_receiver(),
+        #[cfg(windows)]
+        Some("check-headset-audio") if args.len() == 1 => return window::check_headset_audio(),
         #[cfg(windows)]
         Some("check-ram-driver") if args.len() == 1 => return window::check_ram_driver(),
         Some("list") if args.len() == 1 => {
@@ -135,6 +145,7 @@ fn print_help() {
     #[cfg(windows)]
     {
         println!("redline check-receiver");
+        println!("redline check-headset-audio");
         println!("redline check-ram-driver");
     }
     println!("Each header takes its LED count (0 to skip, maximum 120).");

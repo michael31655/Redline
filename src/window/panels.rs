@@ -60,6 +60,8 @@ const KEY_GRID: RECT = RECT {
     bottom: 439,
 };
 const KEYBOARD_DESIGN_WIDTH: i32 = 1164;
+const KEYBOARD_CARD_MARGIN: i32 = 8;
+const KEYBOARD_FOOTER_HEIGHT: i32 = 164;
 
 // NXP LED addresses for the K70 RGB MK.2 ANSI layout.
 const ROWS: &[&[(&str, usize)]] = &[
@@ -235,23 +237,28 @@ struct KeyboardLayout {
 
 impl KeyboardLayout {
     fn new(width: i32, height: i32) -> Self {
-        let ideal = (width * 273 / KEYBOARD_DESIGN_WIDTH).clamp(220, 310);
-        Self { width, grid_height: ideal.min((height - KEY_GRID.top - 184).max(0)) }
+        let ideal = (width * 273 / KEYBOARD_DESIGN_WIDTH).clamp(220, 310) + 16;
+        Self { width, grid_height: ideal.min((height - KEY_GRID.top - KEYBOARD_FOOTER_HEIGHT).max(0)) }
     }
 
     fn grid(self) -> RECT {
-        RECT { right: self.width - 18, bottom: KEY_GRID.top + self.grid_height, ..KEY_GRID }
+        RECT {
+            left: KEYBOARD_CARD_MARGIN,
+            right: self.width - KEYBOARD_CARD_MARGIN,
+            bottom: KEY_GRID.top + self.grid_height,
+            ..KEY_GRID
+        }
     }
 
     fn height(self) -> i32 {
-        self.grid().bottom + 184
+        self.grid().bottom + KEYBOARD_FOOTER_HEIGHT
     }
 
     fn key(self, source: RECT) -> RECT {
         let grid = self.grid();
         // Leave a clickable gutter inside the grid at every window size.
-        let horizontal = 11;
-        let vertical = 8;
+        let horizontal = 28;
+        let vertical = 18;
         let width = (grid.right - grid.left - 2 * horizontal).max(0);
         let height = (self.grid_height - 2 * vertical).max(0);
         let x = |x| grid.left + horizontal + (x - KEY_GRID.left) * width / (KEY_GRID.right - KEY_GRID.left);
@@ -537,9 +544,9 @@ mod resize_tests {
             let layout = KeyboardLayout::new(width, height);
             let grid = layout.grid();
             let last_key = layout.key(RECT { left: 1087, right: 1132, top: 172, bottom: 204 });
-            assert!(last_key.right <= grid.right - 11);
+            assert!(last_key.right <= grid.right - 28);
             assert!(last_key.right - last_key.left >= 22);
-            assert!(last_key.bottom <= grid.bottom - 8);
+            assert!(last_key.bottom <= grid.bottom - 18);
             assert!(last_key.bottom - last_key.top >= 17);
         }
     }
@@ -662,8 +669,8 @@ mod resize_tests {
                     assert_eq!(keyboard.selection_count(), 1);
                     assert!(keyboard.selected[0x7d]);
                 });
-                let start = 4;
-                assert!(local.left > start && local.top > start);
+                let start = 16;
+                assert!(local.left >= 28 && local.top >= 18);
                 let end = encode_point((third.left + third.right) / 2, (third.top + third.bottom) / 2);
                 SendMessageW(grid, WM_LBUTTONDOWN, 1, encode_point(start, start));
                 SendMessageW(panel, WM_MOUSEMOVE, 1, end);
@@ -784,7 +791,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
                 || naga::MOUSE_COMMANDS.contains(&(w & 0xffff))
                 || naga::MAP_BUTTONS.contains(&(w & 0xffff))
                 || matches!(w & 0xffff, naga::OPEN_ASSIGNMENT | naga::CLOSE_ASSIGNMENT)
-                || (matches!(w & 0xffff, naga::MAP_VIEW | naga::APP_PROFILE)
+                || (matches!(w & 0xffff, naga::MAP_VIEW | naga::APP_PROFILE | naga::DPI_COUNT)
                     && w >> 16 == CBN_SELCHANGE as usize)
                 || macros::COMMANDS.contains(&(w & 0xffff)) =>
         {
@@ -1466,7 +1473,7 @@ impl Keyboard {
                 grid.bottom - grid.top,
             ],
         );
-        let row = grid_bottom + 22;
+        let row = grid_bottom + 14;
         for (hwnd, x, y, w, h) in [
             (self.local_label, 28, row + 5, 104, 24),
             (self.local, 137, row + 2, 105, 140),
@@ -1478,10 +1485,10 @@ impl Keyboard {
         ] {
             place(hwnd, [x, y, w, h]);
         }
-        place(self.status, [27, row + 117, layout.width - 205, 39]);
+        place(self.status, [27, row + 109, layout.width - 205, 39]);
         place(
             button(SAVE_KEY_SETTINGS),
-            [layout.width - 164, row + 117, 146, 35],
+            [layout.width - 164, row + 109, 146, 35],
         );
         let mut key_moves = Vec::with_capacity(self.keys.len());
         for key in &mut self.keys {
@@ -1577,8 +1584,8 @@ fn paint_panel(window: HWND, dc: HDC) {
         "K70 keyboard profiles" => {
             let layout = KeyboardLayout::new(client.right, client.bottom);
             let grid = layout.grid();
-            appearance::card(dc, [18, grid.bottom + 12, client.right - 36, 126]);
-            appearance::block(dc, [28, grid.bottom + 60, client.right - 56, 1], appearance::OUTLINE);
+            appearance::card(dc, [18, grid.bottom + 7, client.right - 36, 123]);
+            appearance::block(dc, [28, grid.bottom + 52, client.right - 56, 1], appearance::OUTLINE);
             appearance::rounded(dc, appearance::rect([23, 123, 88, 32]),
                 appearance::FIELD, Some(appearance::OUTLINE), 8);
         }

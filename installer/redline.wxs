@@ -13,6 +13,9 @@
           </File>
         </Component>
         <Directory Id="ComponentsFolder" Name="Components">
+          <Component Id="AudioLibraryComponent">
+            <File Id="AudioLibrary" Source="$(RedlineAudio)" Name="RedlineAudio.dll" />
+          </Component>
           <Component Id="SmbusModule">
             <File Source="$(SmbusModule)" />
           </Component>
@@ -27,10 +30,23 @@
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
     <Feature Id="Redline" Title="Redline">
+      <?include audio-registration.wxi ?>
       <ComponentRef Id="RedlineApp" />
+      <ComponentRef Id="AudioLibraryComponent" />
       <ComponentRef Id="SmbusModule" />
       <ComponentRef Id="SmbusSource" />
       <ComponentRef Id="PawnIoNotice" />
     </Feature>
+    <!-- Bind only after files and registration are ready. Setup can still
+         finish when the headset is absent or a vendor has taken the slots. -->
+    <CustomAction Id="AttachAudio" FileRef="RedlineExe" ExeCommand="--attach-installed-audio"
+                  Execute="commit" Impersonate="no" Return="ignore" />
+    <CustomAction Id="DetachAudio" FileRef="RedlineExe" ExeCommand="--detach-installed-audio"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="AttachAudio" Before="InstallFinalize" Condition="NOT Installed OR REINSTALL" />
+      <Custom Action="DetachAudio" Before="RemoveRegistryValues"
+              Condition='(REMOVE ~= "ALL") AND NOT UPGRADINGPRODUCTCODE' />
+    </InstallExecuteSequence>
   </Package>
 </Wix>

@@ -89,7 +89,7 @@ fn verified_module() -> Result<Vec<u8>> {
         .join("Redline")
         .join("Components")
         .join(MODULE_FILE);
-    read_module(&installed)?.ok_or("Get the Redline test bundle with the signed RAM driver.".into())
+    read_module(&installed)?.ok_or("The signed SMBus module is missing. Repair Redline Setup or extract the full portable bundle.".into())
 }
 
 fn open_driver() -> Result<Handle> {
@@ -109,7 +109,7 @@ fn open_driver() -> Result<Handle> {
         return Err(if error.kind() == io::ErrorKind::PermissionDenied {
             "Windows denied access to the SMBus driver. Use an elevated Redline session during validation.".into()
         } else if error.kind() == io::ErrorKind::NotFound {
-            "The signed PawnIO driver is unavailable. Run the official PawnIO setup from the test bundle.".into()
+            "Windows could not open PawnIO. Check that Redline Setup finished and complete any requested restart.".into()
         } else {
             format!("Unable to open the signed PawnIO driver ({error}).").into()
         });
