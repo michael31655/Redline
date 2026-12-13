@@ -2,8 +2,8 @@
 mod eq_dsp;
 mod eq_shared;
 
-use eq_dsp::{Curve, Processor, MAX_CHANNELS};
-use eq_shared::{SharedCurve, CLSID_VALUE};
+use eq_dsp::{Curve, MicGain, Processor, MAX_CHANNELS};
+use eq_shared::{Effect, SharedCurve, CAPTURE_CLSID_VALUE, CLSID_VALUE};
 use std::{
     cell::UnsafeCell,
     ffi::c_void,
@@ -42,6 +42,7 @@ const fn guid(value: u128) -> Guid {
 }
 
 const CLSID: Guid = guid(CLSID_VALUE);
+const CAPTURE_CLSID: Guid = guid(CAPTURE_CLSID_VALUE);
 const UNKNOWN: Guid = guid(0x00000000_0000_0000_c000_000000000046);
 const FACTORY: Guid = guid(0x00000001_0000_0000_c000_000000000046);
 const PROCESSOR: Guid = guid(0xfd7f2b29_24d0_4b5c_b177_592c39f9ca10);
@@ -79,7 +80,20 @@ static FACTORY_TABLE: ClassFactory = ClassFactory {
     create: factory_create,
     lock: factory_lock,
 };
-static FACTORY_INSTANCE: &ClassFactory = &FACTORY_TABLE;
+#[repr(C)]
+struct FactoryInstance {
+    table: &'static ClassFactory,
+    effect: Effect,
+}
+
+static EQ_FACTORY: FactoryInstance = FactoryInstance {
+    table: &FACTORY_TABLE,
+    effect: Effect::Playback,
+};
+static CAPTURE_FACTORY: FactoryInstance = FactoryInstance {
+    table: &FACTORY_TABLE,
+    effect: Effect::Capture,
+};
 
 unsafe extern "system" fn factory_query(this: Raw, iid: *const Guid, out: *mut Raw) -> Hr {
     if iid.is_null() || out.is_null() {
@@ -112,7 +126,7 @@ unsafe extern "system" fn factory_lock(this: Raw, lock: i32) -> Hr {
 }
 
 unsafe extern "system" fn factory_create(
-    _: Raw,
+    this: Raw,
     outer: Raw,
     iid: *const Guid,
     out: *mut Raw,
@@ -124,6 +138,7 @@ unsafe extern "system" fn factory_create(
     if !outer.is_null() {
         return NO_AGGREGATION;
     }
+    let effect = (*this.cast::<FactoryInstance>()).effect;
     let mut object = Box::new(Object {
         primary: Interface {
             table: (&ENGINE_TABLE as *const Engine).cast(),
@@ -138,7 +153,8 @@ unsafe extern "system" fn factory_create(
             owner: null_mut(),
         },
         references: AtomicU32::new(1),
-        input_channels: AtomicU32::new(2),
+        input_channels: AtomicU32::new(if matches!(effect, Effect::Capture) { 1 } else { 2 }),
+        effect,
         runtime: UnsafeCell::new(None),
     });
     let owner = &mut *object as *mut Object;
@@ -162,14 +178,12 @@ pub unsafe extern "system" fn DllGetClassObject(
         return E_POINTER;
     }
     *out = null_mut();
-    if *class != CLSID {
-        return CLASS_NOT_AVAILABLE;
-    }
-    factory_query(
-        std::ptr::addr_of!(FACTORY_INSTANCE).cast_mut().cast(),
-        iid,
-        out,
-    )
+    let factory = match *class {
+        CLSID => &EQ_FACTORY,
+        CAPTURE_CLSID => &CAPTURE_FACTORY,
+        _ => return CLASS_NOT_AVAILABLE,
+    };
+    factory_query(std::ptr::from_ref(factory).cast_mut().cast(), iid, out)
 }
 
 #[no_mangle]
@@ -189,15 +203,44 @@ struct Object {
     realtime: Interface,
     references: AtomicU32,
     input_channels: AtomicU32,
+    effect: Effect,
     // Windows serializes the format/lock lifecycle against the real-time call.
     runtime: UnsafeCell<Option<Box<Runtime>>>,
 }
 
 struct Runtime {
-    processor: Processor,
+    processor: Processing,
     shared: Option<SharedCurve>,
     channels: usize,
     max_frames: u32,
+}
+
+enum Processing {
+    Playback(Box<Processor>),
+    Capture(MicGain),
+}
+
+impl Processing {
+    fn reset(&mut self) {
+        match self {
+            Self::Playback(processor) => processor.reset(),
+            Self::Capture(gain) => gain.reset(),
+        }
+    }
+
+    fn apply(&mut self, samples: &mut [f32], channels: usize, setting: Option<u64>) {
+        match self {
+            Self::Playback(processor) => {
+                if let Some(setting) = setting {
+                    processor.set_curve(Curve::unpack(setting));
+                }
+                if !processor.is_bypassed() {
+                    processor.process(samples);
+                }
+            }
+            Self::Capture(gain) => gain.process(samples, channels, setting),
+        }
+    }
 }
 
 unsafe fn object(this: Raw) -> *mut Object {
@@ -295,7 +338,7 @@ unsafe extern "system" fn latency(_: Raw, value: *mut i64) -> Hr {
     OK
 }
 
-unsafe extern "system" fn registration(_: Raw, out: *mut *mut Registration) -> Hr {
+unsafe extern "system" fn registration(this: Raw, out: *mut *mut Registration) -> Hr {
     if out.is_null() {
         return E_POINTER;
     }
@@ -304,8 +347,12 @@ unsafe extern "system" fn registration(_: Raw, out: *mut *mut Registration) -> H
     if slot.is_null() {
         return E_OUTOFMEMORY;
     }
+    let effect = (*object(this)).effect;
     let mut props = Registration {
-        clsid: CLSID,
+        clsid: match effect {
+            Effect::Playback => CLSID,
+            Effect::Capture => CAPTURE_CLSID,
+        },
         flags: APO_FLAGS,
         name: [0; 256],
         copyright: [0; 256],
@@ -319,11 +366,7 @@ unsafe extern "system" fn registration(_: Raw, out: *mut *mut Registration) -> H
         interface_count: 1,
         interfaces: [PROCESSOR],
     };
-    for (slot, ch) in props
-        .name
-        .iter_mut()
-        .zip("Redline Headset EQ".encode_utf16())
-    {
+    for (slot, ch) in props.name.iter_mut().zip(effect.name().encode_utf16()) {
         *slot = ch
     }
     slot.write(props);
@@ -455,13 +498,20 @@ unsafe extern "system" fn lock(
     if state.is_some() {
         return ALREADY_LOCKED;
     }
-    let shared = SharedCurve::reader().ok();
-    let profile = shared
-        .as_ref()
-        .map_or_else(Curve::default, |map| Curve::unpack(map.read()));
+    let effect = (*object(this)).effect;
+    let shared = SharedCurve::reader(effect).ok();
+    let setting = shared.as_ref().map_or(0, SharedCurve::read);
     let channels = format.channels as usize;
-    let Some(processor) = Processor::new(f64::from(format.rate), channels, profile) else {
-        return FORMAT_UNSUPPORTED;
+    let processor = match effect {
+        Effect::Playback => {
+            let Some(processor) =
+                Processor::new(f64::from(format.rate), channels, Curve::unpack(setting))
+            else {
+                return FORMAT_UNSUPPORTED;
+            };
+            Processing::Playback(Box::new(processor))
+        }
+        Effect::Capture => Processing::Capture(MicGain::new(format.rate, setting)),
     };
     *state = Some(Box::new(Runtime {
         processor,
@@ -556,12 +606,9 @@ unsafe extern "system" fn process(
     if pointer != output {
         copy(pointer, output, count)
     }
-    if let Some(shared) = &runtime.shared {
-        runtime.processor.set_curve(Curve::unpack(shared.read()));
-    }
-    if !runtime.processor.is_bypassed() {
-        runtime
-            .processor
-            .process(std::slice::from_raw_parts_mut(output, count));
-    }
+    runtime.processor.apply(
+        std::slice::from_raw_parts_mut(output, count),
+        runtime.channels,
+        runtime.shared.as_ref().map(SharedCurve::read),
+    );
 }

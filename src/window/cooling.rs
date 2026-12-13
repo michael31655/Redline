@@ -6,6 +6,8 @@ use super::{
 };
 use hidapi::HidApi;
 use sensors::drive;
+pub use sensors::PumpLighting;
+pub use sensors::drive::{pump_hardware, pump_result, set_pump_frame};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
@@ -221,6 +223,23 @@ fn detect() -> Vec<Source> {
         }
     }
     sources
+}
+
+pub fn detect_pump_lighting() -> std::result::Result<PumpLighting, &'static str> {
+    let mut controllers = detect().into_iter().filter_map(|source| source.controller).filter(|controller| controller.pump);
+    let controller = controllers.next().ok_or("No supported cooler detected.")?;
+    if controllers.next().is_some() {
+        return Err("Multiple coolers are connected. Pump lighting needs a controller selection.");
+    }
+    controller.pump_lighting()
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "queries the local cooler without switching modes or writing lighting"]
+fn read_connected_pump_lighting() -> crate::Result<()> {
+    println!("Pump topology: {:?}", detect_pump_lighting()?);
+    Ok(())
 }
 
 pub struct Controls {

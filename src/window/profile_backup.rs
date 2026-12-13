@@ -17,7 +17,9 @@ const LEGACY_V4_MAGIC: &[u8] = b"RGBTOOL\x04";
 const LEGACY_V4_FILE_COUNT: usize = 17;
 const LEGACY_V5_MAGIC: &[u8] = b"RGBTOOL\x05";
 const LEGACY_V5_FILE_COUNT: usize = 18;
-const MAGIC: &[u8] = b"RGBTOOL\x06";
+const LEGACY_V6_MAGIC: &[u8] = b"RGBTOOL\x06";
+const LEGACY_V6_FILE_COUNT: usize = 19;
+const MAGIC: &[u8] = b"RGBTOOL\x07";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = 2 * 1024 * 1024;
 
@@ -73,6 +75,8 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
         (rest, LEGACY_V4_FILE_COUNT)
     } else if let Some(rest) = bytes.strip_prefix(LEGACY_V5_MAGIC) {
         (rest, LEGACY_V5_FILE_COUNT)
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V6_MAGIC) {
+        (rest, LEGACY_V6_FILE_COUNT)
     } else {
         return Err("Unrecognized Redline profile".into());
     };
@@ -171,9 +175,12 @@ pub enum Section {
     CoolerLighting = 11,
     Headset = 12,
     HeadsetEq = 13,
+    HeadsetBoost = 14,
+    RamLighting = 15,
+    PumpLighting = 16,
 }
 use Section::*;
-const SECTIONS: [Section; 14] = [
+const SECTIONS: [Section; 17] = [
     System,
     Keyboard,
     MouseLight,
@@ -188,6 +195,9 @@ const SECTIONS: [Section; 14] = [
     CoolerLighting,
     Headset,
     HeadsetEq,
+    HeadsetBoost,
+    RamLighting,
+    PumpLighting,
 ];
 
 impl Section {
@@ -207,6 +217,9 @@ impl Section {
             CoolerLighting => "Cooler lighting",
             Headset => "Headset preferences",
             HeadsetEq => "Headset EQ",
+            HeadsetBoost => "Headset mic boost",
+            RamLighting => "RAM lighting",
+            PumpLighting => "Pump lighting",
         }
     }
     fn filename(self) -> &'static str {
@@ -235,6 +248,9 @@ impl Section {
             CoolerLighting => &[16],
             Headset => &[17],
             HeadsetEq => &[18],
+            HeadsetBoost => &[19],
+            RamLighting => &[20],
+            PumpLighting => &[21],
             _ => &[],
         }
     }
@@ -278,6 +294,8 @@ fn validate_setting(index: usize, file: &str) -> Result<()> {
         16 if !file.is_empty() => { crate::parse_color(file)?; }
         17 => super::headset::validate(file)?,
         18 => { super::headset::eq::Profile::parse(file)?; }
+        19 => { super::headset::eq::parse_boost(file)?; }
+        20 | 21 => { super::led_pages::parse_colors(file, index == 20)?; }
         _ => {}
     }
     Ok(())

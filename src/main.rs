@@ -46,6 +46,8 @@ fn run() -> Result<()> {
     match args.first().map(String::as_str) {
         #[cfg(windows)]
         Some("--install-headset-eq") if args.len() == 1 => return window::install_headset_eq(),
+        #[cfg(windows)]
+        Some("--install-headset-boost") if args.len() == 1 => return window::install_headset_boost(),
         Some("list") if args.len() == 1 => {
             let api = HidApi::new()?;
             for info in api.device_list() {

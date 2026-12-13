@@ -1,5 +1,5 @@
 use crate::Result;
-use hidapi::{HidApi, HidDevice};
+use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::time::{Duration, Instant};
 
 const CORSAIR: u16 = 0x1b1c;
@@ -14,6 +14,9 @@ const SLEEP: u8 = 0x0d;
 const SLEEP_MS: u8 = 0x0e;
 const BATTERY: u8 = 0x0f;
 const CHARGE: u8 = 0x10;
+const DEVICE_VENDOR: u8 = 0x11;
+const DEVICE_PRODUCT: u8 = 0x12;
+const FIRMWARE: u8 = 0x13;
 pub const MAX_SLEEP_MINUTES: u32 = 90;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +46,57 @@ pub(super) struct Status {
     pub sleep: Option<(bool, u32)>,
 }
 
+#[derive(Default)]
+pub(super) struct ReceiverStatus {
+    pub receiver: bool,
+    pub wired_headset: bool,
+    pub receiver_verified: bool,
+    pub headset_verified: bool,
+}
+
+fn interfaces(api: &HidApi, pid: u16) -> impl Iterator<Item = &DeviceInfo> {
+    api.device_list().filter(move |info| {
+        info.vendor_id() == CORSAIR
+            && info.product_id() == pid
+            && info.interface_number() == 3
+            && info.usage_page() == 0xff42
+            && info.usage() == 1
+    })
+}
+
+// Read identities only. Existing resources can include link keys and are not
+// accessed by the Device page or included in diagnostic output.
+pub(super) fn receiver_status() -> Result<ReceiverStatus> {
+    let api = HidApi::new()?;
+    let mut result = ReceiverStatus::default();
+    for (index, pid) in VIRTUOSO.into_iter().enumerate() {
+        let mut devices = interfaces(&api, pid);
+        let Some(info) = devices.next() else { continue };
+        let unique = devices.next().is_none();
+        let verified = unique
+            && info.open_device(&api).ok().is_some_and(|hid| {
+                let device = Device {
+                    hid,
+                    wireless: index == 1,
+                    level: 0,
+                };
+                device.get(RECEIVER, DEVICE_VENDOR).ok() == Some(u32::from(CORSAIR))
+                    && device.get(RECEIVER, DEVICE_PRODUCT).ok() == Some(u32::from(pid))
+                    && device
+                        .get(RECEIVER, FIRMWARE)
+                        .is_ok_and(|version| version != 0)
+            });
+        if index == 0 {
+            result.wired_headset = true;
+            result.headset_verified = verified;
+        } else {
+            result.receiver = true;
+            result.receiver_verified = verified;
+        }
+    }
+    Ok(result)
+}
+
 pub(super) struct Device {
     hid: HidDevice,
     wireless: bool,
@@ -50,19 +104,29 @@ pub(super) struct Device {
 }
 
 impl Device {
+    pub fn wireless(&self) -> bool {
+        self.wireless
+    }
+
+    fn headset_target(&self) -> u8 {
+        if self.wireless {
+            HEADSET
+        } else {
+            RECEIVER
+        }
+    }
+
+    fn get_headset(&self, property: u8) -> Result<u32> {
+        self.get(self.headset_target(), property)
+    }
+
     pub fn open() -> Result<Self> {
         // Bragi framing and the Virtuoso SE's interface are documented by
         // https://github.com/Sapd/HeadsetControl/pull/570 .
         let api = HidApi::new()?;
         let mut problem = None;
         for (index, pid) in VIRTUOSO.into_iter().enumerate() {
-            let mut candidates = api.device_list().filter(|info| {
-                info.vendor_id() == CORSAIR
-                    && info.product_id() == pid
-                    && info.interface_number() == 3
-                    && info.usage_page() == 0xff42
-                    && info.usage() == 1
-            });
+            let mut candidates = interfaces(&api, pid);
             let Some(info) = candidates.next() else {
                 continue;
             };
@@ -75,7 +139,7 @@ impl Device {
                     wireless: index == 1,
                     level: 0,
                 };
-                device.level = device.get(HEADSET, BATTERY)?;
+                device.level = device.get_headset(BATTERY)?;
                 valid_battery(device.level)
                     .ok_or("The headset returned an invalid battery level.")?;
                 Ok(device)
@@ -91,7 +155,7 @@ impl Device {
     pub fn battery(&self) -> Battery {
         Battery {
             percent: self.level / 10,
-            charging: self.get(HEADSET, CHARGE).ok() == Some(1),
+            charging: self.get_headset(CHARGE).ok() == Some(1),
             wireless: self.wireless,
         }
     }
@@ -104,13 +168,13 @@ impl Device {
             .flatten()
             .and_then(polling_hz);
         let brightness = self
-            .get(HEADSET, BRIGHTNESS)
+            .get_headset(BRIGHTNESS)
             .ok()
             .filter(|value| *value <= 1000)
             .map(|value| (value + 5) / 10);
         let sleep = (|| -> Option<_> {
-            let enabled = self.get(HEADSET, SLEEP).ok()?;
-            let timeout = self.get(HEADSET, SLEEP_MS).ok()?;
+            let enabled = self.get_headset(SLEEP).ok()?;
+            let timeout = self.get_headset(SLEEP_MS).ok()?;
             let minutes = timeout.div_ceil(60_000);
             (enabled <= 1 && minutes <= MAX_SLEEP_MINUTES)
                 .then_some((enabled != 0, if minutes == 0 { 30 } else { minutes }))
@@ -144,7 +208,7 @@ impl Device {
         let changes = changes
             .into_iter()
             .map(|(property, value)| {
-                let prior = self.get(HEADSET, property)?;
+                let prior = self.get_headset(property)?;
                 Ok((property, prior, value))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -155,16 +219,14 @@ impl Device {
         if changes.is_empty() {
             return Ok(());
         }
-        if self.get(HEADSET, MODE)? != 1 {
+        if self.get_headset(MODE)? != 1 {
             return Err("Headset firmware control is unavailable. Close any app controlling the headset and retry.".into());
         }
         for (index, &(property, _, value)) in changes.iter().enumerate() {
             if let Err(error) = self.write_verified(property, value) {
                 let mut restored = true;
                 for &(property, prior, _) in changes[..=index].iter().rev() {
-                    restored &= self
-                        .get(HEADSET, property)
-                        .is_ok_and(|value| value == prior)
+                    restored &= self.get_headset(property).is_ok_and(|value| value == prior)
                         || self.write_verified(property, prior).is_ok();
                 }
                 return Err(if restored {
@@ -179,7 +241,7 @@ impl Device {
 
     fn write_verified(&self, property: u8, value: u32) -> Result<()> {
         self.set(property, value)?;
-        if self.get(HEADSET, property)? != value {
+        if self.get_headset(property)? != value {
             return Err("The headset did not confirm the saved value.".into());
         }
         Ok(())
@@ -190,7 +252,7 @@ impl Device {
     }
 
     fn set(&self, property: u8, value: u32) -> Result<()> {
-        self.exchange(HEADSET, SET, property, Some(value))
+        self.exchange(self.headset_target(), SET, property, Some(value))
             .map(|_| ())
     }
 

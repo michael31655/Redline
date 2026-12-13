@@ -262,3 +262,90 @@ mod tests {
         eq.reset();
     }
 }
+pub struct MicGain {
+    current: f32,
+    target: f32,
+    step: f32,
+    remaining: usize,
+    ramp_frames: usize,
+}
+
+impl MicGain {
+    fn multiplier(setting: u64) -> f32 {
+        // An invalid setting bypasses the boost.
+        let values = [
+            1.0,
+            1.412_537_6,
+            1.995_262_3,
+            2.818_383,
+            3.981_071_7,
+            5.623_413,
+            7.943_282,
+        ];
+        usize::try_from(setting)
+            .ok()
+            .and_then(|index| values.get(index))
+            .copied()
+            .unwrap_or(1.0)
+    }
+
+    pub fn new(rate: f32, setting: u64) -> Self {
+        let gain = Self::multiplier(setting);
+        Self {
+            current: gain,
+            target: gain,
+            step: 0.0,
+            remaining: 0,
+            ramp_frames: (rate / 100.0) as usize,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.current = self.target;
+        self.remaining = 0;
+    }
+
+    pub fn process(&mut self, samples: &mut [f32], channels: usize, setting: Option<u64>) {
+        if let Some(setting) = setting {
+            let target = Self::multiplier(setting);
+            if target != self.target {
+                self.target = target;
+                self.remaining = self.ramp_frames;
+                self.step = (target - self.current) / self.remaining as f32;
+            }
+        }
+        if self.remaining == 0 && self.current == 1.0 {
+            return;
+        }
+        for frame in samples.chunks_exact_mut(channels) {
+            if self.remaining > 0 {
+                self.current += self.step;
+                self.remaining -= 1;
+                if self.remaining == 0 {
+                    self.current = self.target;
+                }
+            }
+            for sample in frame {
+                *sample = (*sample * self.current).clamp(-1.0, 1.0);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn microphone_gain_preserves_silence_and_limits_peaks() {
+    let mut gain = MicGain::new(48_000.0, 2);
+    let mut data = [0.0, 0.25, 0.8, -0.8];
+    gain.process(&mut data, 1, None);
+    assert_eq!(data[0], 0.0);
+    assert!((data[1] - 0.499).abs() < 0.002);
+    assert_eq!(data[2..], [1.0, -1.0]);
+    let mut quiet = [0.0; 960];
+    gain.process(&mut quiet, 1, Some(0));
+    assert!(quiet.iter().all(|sample| *sample == 0.0));
+    let mut bypass = [0.3];
+    gain.reset();
+    gain.process(&mut bypass, 1, None);
+    assert_eq!(bypass, [0.3]);
+}

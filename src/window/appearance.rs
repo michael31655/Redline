@@ -382,7 +382,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let selected_tab = match id as usize {
         super::SYSTEM_LIGHTING_TAB => super::active_page() == super::LIGHTING,
         super::COOLING => super::active_page() == super::COOLING,
-        super::MOUSE_LIGHTING | super::MOUSEPAD => super::active_page() == id as usize,
+        super::MOUSE_LIGHTING | super::MOUSEPAD | super::led_pages::RAM | super::led_pages::PUMP => super::active_page() == id as usize,
         super::headset::DEVICE_TAB => super::active_page() == super::headset::DEVICE,
         super::headset::AUDIO | super::headset::LIGHTING | super::headset::EQ => super::active_page() == id as usize,
         _ => mouse_tab && super::active_page() == super::MOUSE && super::panels::active_mouse_tab() == id as usize,
@@ -397,6 +397,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         return;
     }
     let primary = matches!(id, 1 | 101 | 206 | 413 | 429 | 432 | 464 | 512)
+        || id as usize == super::led_pages::SAVE
         || super::headset::primary_button(id as usize);
     let selected = selected_tab || super::headset::eq_preset_selected(id as usize);
     let hotspot = super::panels::naga::MAP_BUTTONS.contains(&(id as usize));

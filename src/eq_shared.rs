@@ -12,6 +12,41 @@ use std::{
 pub const CLSID_TEXT: &str = "{D4C85F81-DA92-4E13-93AD-3C06F86A91B5}";
 #[allow(dead_code)]
 pub const CLSID_VALUE: u128 = 0xd4c85f81_da92_4e13_93ad_3c06f86a91b5;
+#[allow(dead_code)]
+pub const CAPTURE_CLSID_TEXT: &str = "{E4A6C11D-B153-4768-B76C-103661643FC5}";
+#[allow(dead_code)]
+pub const CAPTURE_CLSID_VALUE: u128 = 0xe4a6c11d_b153_4768_b76c_103661643fc5;
+
+#[derive(Clone, Copy)]
+pub enum Effect {
+    Playback,
+    Capture,
+}
+
+impl Effect {
+    #[allow(dead_code)]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Playback => "Redline Headset EQ",
+            Self::Capture => "Redline Mic Boost",
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn clsid(self) -> &'static str {
+        match self {
+            Self::Playback => CLSID_TEXT,
+            Self::Capture => CAPTURE_CLSID_TEXT,
+        }
+    }
+
+    fn state_file(self) -> &'static str {
+        match self {
+            Self::Playback => "playback-eq.bin",
+            Self::Capture => "capture-boost.bin",
+        }
+    }
+}
 
 const PAGE_READONLY: u32 = 2;
 const PAGE_READWRITE: u32 = 4;
@@ -51,7 +86,7 @@ extern "system" {
     fn CoTaskMemFree(data: *mut c_void);
 }
 
-fn control_path() -> io::Result<PathBuf> {
+fn control_path(effect: Effect) -> io::Result<PathBuf> {
     // FOLDERID_PublicDocuments resolves to the same directory for Redline
     // and the Windows audio engine, which normally runs as Local Service.
     const PUBLIC_DOCUMENTS: [u32; 4] = [0xed4824af, 0x45a8_dce4, 0x79fc_e281, 0x3436_0865];
@@ -80,14 +115,14 @@ fn control_path() -> io::Result<PathBuf> {
             "Windows returned an invalid audio settings directory.",
         ));
     }
-    Ok(folder.join("Redline").join("playback-eq.bin"))
+    Ok(folder.join("Redline").join(effect.state_file()))
 }
 
 pub struct SharedCurve(NonNull<AtomicU64>);
 
 impl SharedCurve {
-    fn map(write: bool) -> io::Result<Self> {
-        let path = control_path()?;
+    fn map(effect: Effect, write: bool) -> io::Result<Self> {
+        let path = control_path(effect)?;
         if write {
             fs::create_dir_all(path.parent().expect("control file has a parent"))?;
             match OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -133,13 +168,13 @@ impl SharedCurve {
     }
 
     #[allow(dead_code)]
-    pub fn reader() -> io::Result<Self> {
-        Self::map(false)
+    pub fn reader(effect: Effect) -> io::Result<Self> {
+        Self::map(effect, false)
     }
 
     #[allow(dead_code)]
-    pub fn publish(bits: u64) -> io::Result<()> {
-        let mapping = Self::map(true)?;
+    pub fn publish(effect: Effect, bits: u64) -> io::Result<()> {
+        let mapping = Self::map(effect, true)?;
         unsafe { mapping.0.as_ref() }.store(bits, Ordering::Release);
         if unsafe { FlushViewOfFile(mapping.0.as_ptr().cast(), 8) } == 0 {
             return Err(io::Error::last_os_error());

@@ -34,6 +34,8 @@ pub const EQ: usize = 640;
 const EQ_ON: usize = 641;
 const APPLY_EQ: usize = 642;
 const EQ_SETUP: usize = 643;
+const BOOST_SETUP: usize = 648;
+const BOOST_SLIDER: usize = 649;
 const EQ_PRESET: usize = 644;
 const EQ_BAND: usize = 650;
 const BRIGHTNESS: usize = 582;
@@ -56,7 +58,11 @@ const TBM_GETPOS: u32 = WM_USER;
 pub const PREFS: &str = "headset-preferences.txt";
 
 pub(crate) fn install_headset_eq() -> Result<()> {
-    eq::install_dialog()
+    eq::install_dialog(crate::eq_shared::Effect::Playback)
+}
+
+pub(crate) fn install_headset_boost() -> Result<()> {
+    eq::install_dialog(crate::eq_shared::Effect::Capture)
 }
 
 pub fn is_page(page: usize) -> bool {
@@ -70,12 +76,12 @@ fn device_page(page: usize) -> bool {
 pub fn owns_command(id: usize) -> bool {
     matches!(
         id,
-        SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | APPLY_EQ | EQ_SETUP
+        SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | APPLY_EQ | EQ_SETUP | BOOST_SETUP
     ) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
 pub fn button_on_card(id: usize) -> bool {
-    matches!(id, EQ_SETUP) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
+    matches!(id, EQ_SETUP | BOOST_SETUP) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
 pub fn eq_preset_selected(id: usize) -> bool {
@@ -103,13 +109,14 @@ enum Request {
         brightness: Option<u32>,
         sleep: Option<(bool, u32)>,
     },
-    Audio([Option<audio::Changes>; 2]),
+    Audio([Option<audio::Changes>; 2], u8),
     Eq(eq::Profile),
 }
 
 #[derive(Default)]
 struct Report {
     device: device::Status,
+    receiver: device::ReceiverStatus,
     levels: [Option<audio::Level>; 2],
     note: String,
 }
@@ -137,6 +144,7 @@ fn collect() -> Report {
         Ok(device) => report.device = device.status(),
         Err(error) => report.note = error.to_string(),
     }
+    report.receiver = device::receiver_status().unwrap_or_default();
     for (index, level) in report.levels.iter_mut().enumerate() {
         match audio::access(index == 1, None) {
             Ok(value) => *level = value,
@@ -162,14 +170,14 @@ fn run(request: Request) -> Result<Reply> {
             }
             Ok(Reply::State(report))
         }
-        Request::Audio(levels) => {
+        Request::Audio(levels, boost) => {
             for (index, level) in levels.into_iter().enumerate() {
                 if let Some(level) = level {
                     audio::access(index == 1, Some(level))?;
                 }
             }
             let mut report = collect();
-            report.note = "Windows audio levels saved and applied.".into();
+            report.note = eq::apply_boost(boost)?.into();
             Ok(Reply::State(report))
         }
         Request::Eq(profile) => Ok(Reply::Eq(eq::apply(profile)?)),
@@ -513,6 +521,7 @@ pub struct Controls {
     children: Vec<(HWND, usize)>,
     status: HWND,
     connection: HWND,
+    receiver: HWND,
     battery: HWND,
     rate: HWND,
     brightness: [HWND; 2],
@@ -527,6 +536,8 @@ pub struct Controls {
     volumes: [HWND; 2],
     mute: [HWND; 2],
     audio_save: HWND,
+    boost: HWND,
+    boost_value: HWND,
     audio_levels: Cell<[Option<audio::Level>; 2]>,
     eq_check: HWND,
     eq_sliders: [HWND; 10],
@@ -605,6 +616,8 @@ impl Controls {
         let battery = label(&mut add, DEVICE, "Reading…", [435, 259, 141, 24]);
         label(&mut add, DEVICE, "Polling rate", [269, 297, 165, 24]);
         let rate = label(&mut add, DEVICE, "—", [435, 297, 141, 24]);
+        heading(&mut add, DEVICE, "Receiver pairing", [269, 459, 280, 26]);
+        let receiver = label(&mut add, DEVICE, "Checking receiver…", [269, 492, 304, 23]);
         let check = WS_TABSTOP | BS_AUTOCHECKBOX as u32;
         let gauge = add(
             DEVICE,
@@ -704,6 +717,34 @@ impl Controls {
             volumes[index] = label(&mut add, AUDIO, "—", [x + 244, 259, 50, 24]);
             mute[index] = add(AUDIO, "BUTTON", "Mute", check, [x, 306, 179, 27], mute_id);
         }
+        label(&mut add, AUDIO, "Mic boost", [640, 350, 170, 24]);
+        let boost = add(
+            AUDIO,
+            "msctls_trackbar32",
+            "",
+            WS_TABSTOP | TBS_NOTICKS,
+            [635, 385, 224, 27],
+            BOOST_SLIDER,
+        );
+        let boost_value = label(&mut add, AUDIO, "0 dB", [872, 386, 64, 24]);
+        add(
+            AUDIO,
+            "BUTTON",
+            "Enable mic boost",
+            WS_TABSTOP,
+            [640, 431, 162, 34],
+            BOOST_SETUP,
+        );
+        unsafe {
+            SendMessageW(boost, TBM_SETRANGEMAX, 0, 6);
+            SendMessageW(
+                boost,
+                TBM_SETPOS,
+                1,
+                eq::read_boost().unwrap_or(0) as LPARAM,
+            );
+        }
+        set_text(boost_value, &boost_label(slider_value(boost)));
         let audio_save = add(
             AUDIO,
             "BUTTON",
@@ -805,6 +846,7 @@ impl Controls {
             children,
             status,
             connection,
+            receiver,
             battery,
             rate,
             brightness,
@@ -819,6 +861,8 @@ impl Controls {
             volumes,
             mute,
             audio_save,
+            boost,
+            boost_value,
             audio_levels: Cell::new([None; 2]),
             eq_check,
             eq_sliders,
@@ -873,6 +917,21 @@ impl Controls {
         self.present.set(state.device);
         self.feedback(&state.note);
         self.battery(state.device.battery);
+        let receiver = &state.receiver;
+        set_text(
+            self.receiver,
+            if receiver.receiver_verified && receiver.headset_verified {
+                "Pairing devices verified."
+            } else if receiver.wired_headset && receiver.receiver {
+                "Both connected. Verifying…"
+            } else if state.device.wireless {
+                "Paired over wireless."
+            } else if receiver.receiver {
+                "Plug in the headset USB cable."
+            } else {
+                "Connect the wireless receiver."
+            },
+        );
         set_text(
             self.connection,
             match (state.device.connected, state.device.wireless) {
@@ -931,7 +990,9 @@ impl Controls {
     }
 
     pub fn slide(&self, slider: HWND) {
-        if self.brightness.contains(&slider) {
+        if slider == self.boost {
+            set_text(self.boost_value, &boost_label(slider_value(slider)));
+        } else if self.brightness.contains(&slider) {
             let amount = slider_value(slider);
             for (index, handle) in self.brightness.iter().copied().enumerate() {
                 set_slider(handle, self.brightness_value[index], Some(amount));
@@ -990,8 +1051,13 @@ impl Controls {
     fn perform(&self, root: HWND, id: usize) -> Result<()> {
         let action = match id {
             APPLY_EQ => Request::Eq(self.draft_eq()),
-            EQ_SETUP => {
-                let note = eq::request_install(root)?;
+            EQ_SETUP | BOOST_SETUP => {
+                let effect = if id == EQ_SETUP {
+                    crate::eq_shared::Effect::Playback
+                } else {
+                    crate::eq_shared::Effect::Capture
+                };
+                let note = eq::request_install(root, effect)?;
                 return Ok(self.feedback(note));
             }
             id if (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id) => {
@@ -1049,17 +1115,20 @@ impl Controls {
                 }
                 Request::Device { brightness, sleep }
             }
-            SAVE_AUDIO => Request::Audio(std::array::from_fn(|index| {
-                self.audio_levels.get()[index].and_then(|previous| {
-                    audio::Changes::between(
-                        previous,
-                        audio::Level {
-                            percent: slider_value(self.sliders[index]) as u8,
-                            muted: checked(self.mute[index]),
-                        },
-                    )
-                })
-            })),
+            SAVE_AUDIO => Request::Audio(
+                std::array::from_fn(|index| {
+                    self.audio_levels.get()[index].and_then(|previous| {
+                        audio::Changes::between(
+                            previous,
+                            audio::Level {
+                                percent: slider_value(self.sliders[index]) as u8,
+                                muted: checked(self.mute[index]),
+                            },
+                        )
+                    })
+                }),
+                slider_value(self.boost) as u8,
+            ),
             _ => return Ok(()),
         };
         request(root, action)?;
@@ -1070,17 +1139,21 @@ impl Controls {
 
 pub const DEVICE_TAB: usize = 596;
 
+fn boost_label(step: u32) -> String {
+    format!("{} dB", step * 3)
+}
+
 pub fn paint(dc: HDC, page: usize) {
     match page {
         DEVICE => {
-            appearance::card(dc, [247, 166, 343, 304]);
+            appearance::card(dc, [247, 166, 343, 359]);
             appearance::card(dc, [618, 166, 343, 359]);
             appearance::block(dc, [269, 376, 292, 1], appearance::OUTLINE);
             appearance::block(dc, [640, 431, 294, 1], appearance::OUTLINE);
         }
         AUDIO => {
             appearance::card(dc, [247, 166, 343, 245]);
-            appearance::card(dc, [618, 166, 343, 245]);
+            appearance::card(dc, [618, 166, 343, 325]);
         }
         LIGHTING => {
             appearance::card(dc, [247, 166, 714, 205]);
@@ -1171,10 +1244,15 @@ fn read_connected_headset() {
         "Headset: {:?}; audio: {:?}; {}",
         report.device, report.levels, report.note
     );
+    eprintln!(
+        "Receiver connected: {}; receiver verified: {}; wired headset connected: {}; wired headset verified: {}",
+        report.receiver.receiver, report.receiver.receiver_verified, report.receiver.wired_headset, report.receiver.headset_verified
+    );
     assert!(report.device.connected);
     assert!(report.device.battery.is_some());
     assert!(report.levels.iter().all(Option::is_some));
-    assert!(audio::is_guid(&audio::render_guid().unwrap()));
+    assert!(audio::is_guid(&audio::endpoint_guid(false).unwrap()));
+    assert!(audio::is_guid(&audio::endpoint_guid(true).unwrap()));
 }
 
 #[cfg(test)]
@@ -1217,6 +1295,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 muted: false,
             }); 2],
             note: "Headset settings applied.".into(),
+            receiver: device::ReceiverStatus::default(),
         });
         FILLED_WINDOW.set(window);
         super::panels::scale::capture_children(window);

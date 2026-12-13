@@ -199,6 +199,17 @@ fn matches_endpoint(name: &str) -> bool {
     name.to_ascii_lowercase().contains("corsair virtuoso se")
 }
 
+fn transport_name(name: &str) -> Option<bool> {
+    let name = name.to_ascii_lowercase();
+    if name.contains("virtuoso se usb") {
+        Some(false)
+    } else if name.contains("virtuoso se wireless") {
+        Some(true)
+    } else {
+        None
+    }
+}
+
 fn endpoint(capture: bool) -> Result<Option<Com>> {
     let manager = Com::create(|out| unsafe {
         CoCreateInstance(
@@ -215,22 +226,32 @@ fn endpoint(capture: bool) -> Result<Option<Com>> {
     })?;
     let mut count = 0;
     check(unsafe { (list.table::<Collection>().count)(list.0, &mut count) })?;
-    let mut found = None;
+    let mut found = Vec::new();
     for index in 0..count {
         let entry =
             Com::create(|out| unsafe { (list.table::<Collection>().item)(list.0, index, out) })?;
-        if !friendly_name(&entry).is_ok_and(|name| matches_endpoint(&name)) {
-            continue;
+        if let Ok(name) = friendly_name(&entry) {
+            if matches_endpoint(&name) {
+                found.push((entry, transport_name(&name)));
+            }
         }
-        if found.is_some() {
-            return Err(
-                "Windows exposes more than one Virtuoso SE endpoint. Connect one headset mode."
-                    .into(),
-            );
-        }
-        found = Some(entry);
     }
-    Ok(found)
+    if found.len() <= 1 {
+        return Ok(found.pop().map(|(endpoint, _)| endpoint));
+    }
+    let wireless = super::device::Device::open()?.wireless();
+    let mut matching = found
+        .into_iter()
+        .filter_map(|(endpoint, transport)| (transport == Some(wireless)).then_some(endpoint));
+    let result = matching.next().ok_or(
+        "Windows did not expose an audio endpoint for the headset’s current connection mode.",
+    )?;
+    if matching.next().is_some() {
+        return Err(
+            "Windows exposes multiple headset endpoints for the same connection mode.".into(),
+        );
+    }
+    Ok(Some(result))
 }
 
 fn activate(entry: &Com) -> Result<Com> {
@@ -239,9 +260,13 @@ fn activate(entry: &Com) -> Result<Com> {
     })
 }
 
-pub(super) fn render_guid() -> Result<String> {
+pub(super) fn endpoint_guid(capture: bool) -> Result<String> {
     let _apartment = Apartment::enter()?;
-    let entry = endpoint(false)?.ok_or("Connect the Virtuoso SE playback device first.")?;
+    let entry = endpoint(capture)?.ok_or(if capture {
+        "Connect the Virtuoso SE microphone first."
+    } else {
+        "Connect the Virtuoso SE playback device first."
+    })?;
     let mut id = null_mut();
     check(unsafe { (entry.table::<Endpoint>().id)(entry.0, &mut id) })?;
     if id.is_null() {
@@ -333,6 +358,14 @@ fn headset_name_matches_only_the_target_model() {
     assert!(!matches_endpoint(
         "Speakers (Realtek High Definition Audio)"
     ));
+    assert_eq!(
+        transport_name("Headset Microphone (CORSAIR VIRTUOSO SE USB Gaming Headset)"),
+        Some(false)
+    );
+    assert_eq!(
+        transport_name("Headset Earphone (CORSAIR VIRTUOSO SE Wireless Gaming Headset)"),
+        Some(true)
+    );
 }
 
 #[cfg(test)]

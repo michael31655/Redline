@@ -29,7 +29,8 @@ mod dpi_toast;
 mod fields;
 mod game_profiles;
 mod headset;
-pub(crate) use headset::install_headset_eq;
+mod led_pages;
+pub(crate) use headset::{install_headset_boost, install_headset_eq};
 mod panels;
 mod profile_backup;
 
@@ -124,6 +125,7 @@ struct Controls {
     caption: HWND,
     cooling: cooling::Controls,
     headset: headset::Controls,
+    leds: led_pages::Controls,
     dashboard: HWND,
 }
 
@@ -144,10 +146,10 @@ impl Group {
     fn visible(self, page: usize) -> bool {
         match self {
             Self::RootTitle => !is_editor_page(page),
-            Self::Lighting => !is_editor_page(page) && !headset::is_page(page) && !matches!(page, COOLING | background::SETTINGS_ID | game_profiles::PAGE),
+            Self::Lighting => matches!(page, LIGHTING | KEYBOARD_LIGHTING | MOUSE_LIGHTING | MOUSEPAD),
             Self::Settings => page == background::SETTINGS_ID,
             Self::GameProfiles => page == game_profiles::PAGE,
-            Self::System => matches!(page, LIGHTING | COOLING),
+            Self::System => matches!(page, LIGHTING | COOLING | led_pages::RAM | led_pages::PUMP),
             Self::SystemLighting => page == LIGHTING,
             Self::KeyboardLighting => page == KEYBOARD_LIGHTING,
             Self::MouseLighting => matches!(page, MOUSE_LIGHTING | MOUSEPAD),
@@ -167,7 +169,7 @@ fn is_editor_page(page: usize) -> bool {
 fn selected_navigation() -> usize {
     match active_page() {
         game_profiles::PAGE => background::SETTINGS_ID,
-        COOLING => LIGHTING,
+        COOLING | led_pages::RAM | led_pages::PUMP => LIGHTING,
         KEYBOARD_LIGHTING => KEYBOARD,
         MOUSE_LIGHTING | MOUSEPAD => MOUSE,
         headset::AUDIO | headset::LIGHTING | headset::EQ => headset::DEVICE,
@@ -309,6 +311,10 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             });
             0
         }
+        WM_TIMER if w == led_pages::TIMER => {
+            CONTROLS.with_borrow(|stored| { if let Some(controls) = stored.as_ref() { controls.leds.tick(); } });
+            0
+        }
         WM_COMMAND | WM_HSCROLL | WM_VSCROLL | WM_DRAWITEM | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
             unsafe { SendMessageW(GetAncestor(window, GA_ROOT), message, w, l) }
         }
@@ -320,7 +326,7 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
                 appearance::block(dc, [0, 0, bounds.right, bounds.bottom], appearance::BACKGROUND);
                 panels::scale::paint(window, dc, panels::SIDEBAR_WIDTH, || paint_dashboard(dc));
             };
-            if active_page() == COOLING {
+            if active_page() == COOLING || led_pages::is_page(active_page()) {
                 appearance::paint_buffered(window, dc, draw);
             } else {
                 draw(dc);
@@ -356,7 +362,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING | MOUSEPAD | COOLING | KEYBOARD_LIGHTING | MOUSE_LIGHTING
             | SYSTEM_LIGHTING_TAB | KEYBOARD_EDITOR_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK
-            | headset::DEVICE | headset::DEVICE_TAB | headset::AUDIO | headset::LIGHTING | headset::EQ) => {
+            | headset::DEVICE | headset::DEVICE_TAB | headset::AUDIO | headset::LIGHTING | headset::EQ | led_pages::RAM | led_pages::PUMP) => {
             let page = match w & 0xffff {
                 SYSTEM_LIGHTING_TAB => LIGHTING,
                 KEYBOARD_EDITOR_TAB => KEYBOARD,
@@ -394,6 +400,12 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.cooling.handle(w);
                 }
+            });
+            0
+        }
+        WM_COMMAND if led_pages::is_page(active_page()) && led_pages::handles(w & 0xffff) => {
+            CONTROLS.with_borrow(|stored| {
+                if let Some(controls) = stored.as_ref() { controls.leds.command(window, active_page(), w & 0xffff); }
             });
             0
         }
@@ -567,6 +579,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                     if let Some(controls) = stored.borrow().as_ref() {
                         controls.cooling.draw_button(item);
                     }
+                });
+            } else if led_pages::is_page(active_page()) && led_pages::draws(item.CtlID as usize) {
+                CONTROLS.with_borrow(|stored| {
+                    if let Some(controls) = stored.as_ref() { controls.leds.draw(active_page(), item); }
                 });
             } else if item.CtlID as usize == appearance::LABEL_STATUS {
                 appearance::status(item);
@@ -812,6 +828,8 @@ impl Controls {
         for (label, id, x, group) in [
             ("Lighting", SYSTEM_LIGHTING_TAB, 247, Group::System),
             ("Cooling", COOLING, 369, Group::System),
+            ("RAM lighting", led_pages::RAM, 491, Group::System),
+            ("Pump lighting", led_pages::PUMP, 613, Group::System),
             ("Per-key editor", KEYBOARD_EDITOR_TAB, 247, Group::KeyboardLighting),
         ] {
             let width = if id == KEYBOARD_EDITOR_TAB { 146 } else { 114 };
@@ -904,6 +922,7 @@ impl Controls {
         }
         let cooling = cooling::Controls::new(window);
         let headset = headset::Controls::new(window);
+        let leds = led_pages::Controls::new(window);
         panels::scale::capture_children(window);
         Ok(Self {
             colors,
@@ -919,6 +938,7 @@ impl Controls {
             caption,
             cooling,
             headset,
+            leds,
             dashboard: window,
         })
     }
@@ -931,6 +951,8 @@ impl Controls {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
             game_profiles::PAGE => ("GAME PROFILES", "Use an executable name to link mouse settings and lighting."),
             COOLING => ("COOLING", "Select a sensor for live history or a fan preset to preview a plan."),
+            led_pages::RAM => ("RAM LIGHTING", "Select LEDs on any of the four DIMM slots."),
+            led_pages::PUMP => ("PUMP LIGHTING", "Set a color for individual LEDs or select a group."),
             KEYBOARD_LIGHTING => ("KEYBOARD LIGHTING", "Set a uniform color or use the per-key editor."),
             MOUSE_LIGHTING => ("MOUSE", "Set the mouse lighting color."),
             MOUSEPAD => ("MOUSE", "Set the mousepad lighting color."),
@@ -951,6 +973,7 @@ impl Controls {
         }
         self.cooling.show(page == COOLING);
         self.headset.show(unsafe { GetAncestor(self.dashboard, GA_ROOT) }, page);
+        self.leds.show(page);
     }
 
     fn refresh(&self) {
@@ -1167,6 +1190,10 @@ fn paint_shell(window: HWND, dc: HDC) {
 
 fn paint_dashboard(dc: HDC) {
     let page = active_page();
+    if led_pages::is_page(page) {
+        led_pages::paint(dc, page);
+        return;
+    }
     if headset::is_page(page) {
         headset::paint(dc, page);
         return;
@@ -1245,7 +1272,7 @@ fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
                 controls.refresh();
             }
             unsafe {
-                for id in [SYSTEM_LIGHTING_TAB, COOLING, MOUSE_LIGHTING, MOUSEPAD, headset::DEVICE_TAB, headset::AUDIO, headset::LIGHTING, headset::EQ] {
+                for id in [SYSTEM_LIGHTING_TAB, COOLING, led_pages::RAM, led_pages::PUMP, MOUSE_LIGHTING, MOUSEPAD, headset::DEVICE_TAB, headset::AUDIO, headset::LIGHTING, headset::EQ] {
                     InvalidateRect(GetDlgItem(controls.dashboard, id as i32), null(), 1);
                 }
                 InvalidateRect(controls.dashboard, null(), 1);

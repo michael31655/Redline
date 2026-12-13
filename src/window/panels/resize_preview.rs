@@ -322,6 +322,7 @@ fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
                 caption: null_mut(),
                 cooling,
                 headset: app::headset::Controls::new(dashboard),
+                leds: app::led_pages::Controls::new(dashboard),
                 dashboard,
             }))
         });

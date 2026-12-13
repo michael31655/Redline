@@ -89,6 +89,12 @@ fn decode(pump: bool, speeds: &[u8], ports: &[u8], temps: &[u8]) -> Reading {
 }
 
 impl Controller {
+    pub fn pump_lighting(&self) -> Result<PumpLighting, &'static str> {
+        let _connection = ACCESS.try_lock().map_err(|_| BUSY)?;
+        let api = HidApi::new().map_err(|_| BUSY)?;
+        let device = api.open_path(&self.path).map_err(|_| BUSY)?;
+        PumpLighting::read(&device)
+    }
     fn sample(&self, api: &HidApi) -> Reading {
         let _lock = ACCESS.try_lock().map_err(|_| BUSY)?;
         let device = api.open_path(&self.path).map_err(|_| BUSY)?;
@@ -134,6 +140,60 @@ impl Controller {
             _stop: stop,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PumpLighting {
+    pub firmware: [u8; 3],
+    pub ports: [usize; 7],
+}
+
+impl PumpLighting {
+    pub fn check_frame(self, frame: &[crate::Color]) -> Result<(), &'static str> {
+        if self.firmware[0] != 2 {
+            return Err("This cooler firmware has no verified pump RGB frame format.");
+        }
+        if !matches!(self.ports[0], 24 | 29) || frame.len() != self.ports[0] {
+            return Err("Pump colors do not match the detected LED layout.");
+        }
+        if self.ports[1..].iter().any(|&count| count != 0) {
+            return Err("The pump shares its RGB stream with connected fan LEDs.");
+        }
+        Ok(())
+    }
+
+    fn read(device: &HidDevice) -> Result<Self, &'static str> {
+        let firmware = query(device, &[2, 0x13], None)?;
+        let firmware = firmware.get(..3).ok_or(INVALID)?.try_into().map_err(|_| INVALID)?;
+        let ports = parse_light_ports(&endpoint(device, 0x20, 0x0f)?)?;
+        Ok(Self { firmware, ports })
+    }
+}
+
+fn parse_light_ports(data: &[u8]) -> Result<[usize; 7], &'static str> {
+    if data.first() != Some(&7) || data.len() < 29 {
+        return Err("Unrecognized cooler LED topology.");
+    }
+    let mut ports = [0; 7];
+    for (port, entry) in ports.iter_mut().zip(data[1..].chunks_exact(4)) {
+        if u16::from_le_bytes([entry[0], entry[1]]) == 2 {
+            *port = usize::from(u16::from_le_bytes([entry[2], entry[3]]));
+            if *port > 128 {
+                return Err("Cooler reported an unsupported LED count.");
+            }
+        }
+    }
+    Ok(ports)
+}
+
+#[cfg(test)]
+#[test]
+fn pump_only_frames_reject_other_rgb_ports_and_mismatched_layouts() {
+    let mut lighting = PumpLighting { firmware: [2, 0, 19], ports: [29, 0, 0, 0, 0, 0, 0] };
+    assert!(lighting.check_frame(&[[0; 3]; 29]).is_ok());
+    assert!(lighting.check_frame(&[[0; 3]; 24]).is_err());
+    lighting.ports[1] = 8;
+    assert!(lighting.check_frame(&[[0; 3]; 29]).is_err());
 }
 
 pub struct Monitor {

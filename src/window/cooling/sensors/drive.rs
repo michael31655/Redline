@@ -1,11 +1,11 @@
 use super::super::{Plan, FIXED_PERCENT, FIXED_RPM};
-use super::{query, Controller, HidApi, HidDevice, Reading, Sample, ACCESS, BUSY, HANDLE};
+use super::{query, Controller, HidApi, HidDevice, PumpLighting, Reading, Sample, ACCESS, BUSY, HANDLE};
 use crate::Color;
 use std::{
     cell::RefCell,
     sync::{mpsc, Arc, Mutex},
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
@@ -18,11 +18,22 @@ const STOP_FAILED: &str = "Could not confirm firmware control. Check the control
 
 struct Session {
     controller: Controller,
-    cancel: mpsc::Sender<()>,
+    notify: mpsc::Sender<Command>,
     task: JoinHandle<Result<(), &'static str>>,
     latest: Arc<Mutex<Option<Reading>>>,
     color: Arc<Mutex<Option<Color>>>,
     plan: Arc<Mutex<Plan>>,
+    pump: Arc<Mutex<PumpOutput>>,
+}
+
+enum Command { Stop, PumpFrame }
+
+#[derive(Default)]
+struct PumpOutput {
+    hardware: Option<PumpLighting>,
+    frame: Vec<Color>,
+    revision: u32,
+    result: Option<(u32, Result<(), &'static str>)>,
 }
 
 thread_local! {
@@ -45,6 +56,34 @@ pub fn latest() -> Option<Reading> {
     ACTIVE.with(|slot| slot.borrow().as_ref()?.latest.lock().ok()?.take())
 }
 
+pub fn pump_hardware() -> Option<PumpLighting> {
+    ACTIVE.with(|slot| slot.borrow().as_ref()?.pump.lock().ok()?.hardware)
+}
+
+pub fn pump_result(revision: u32) -> Option<Result<(), &'static str>> {
+    ACTIVE.with(|slot| {
+        let active = slot.borrow();
+        let session = active.as_ref()?;
+        let result = session.pump.lock().ok()?.result
+            .filter(|(applied, _)| *applied == revision).map(|(_, result)| result);
+        result.or_else(|| session.task.is_finished().then_some(Err("Cooling control ended before sending the RGB frame.")))
+    })
+}
+
+pub fn set_pump_frame(frame: Vec<Color>) -> Result<u32, &'static str> {
+    ACTIVE.with(|slot| {
+        let active = slot.borrow();
+        let session = active.as_ref().ok_or("Start Redline cooling control to send pump lighting.")?;
+        let mut pump = session.pump.lock().map_err(|_| BUSY)?;
+        pump.hardware.ok_or("The pump LED count is not ready.")?.check_frame(&frame)?;
+        pump.frame = frame;
+        pump.revision = pump.revision.wrapping_add(1);
+        pump.result = None;
+        session.notify.send(Command::PumpFrame).map_err(|_| BUSY)?;
+        Ok(pump.revision)
+    })
+}
+
 pub fn set_color(color: Option<Color>) {
     ACTIVE.with(|slot| {
         if let Some(session) = slot.borrow().as_ref() {
@@ -61,7 +100,7 @@ pub fn stop() -> Result<(), &'static str> {
     let Some(session) = ACTIVE.with(|slot| slot.take()) else {
         return Ok(());
     };
-    let _ = session.cancel.send(());
+    let _ = session.notify.send(Command::Stop);
     session.task.join().unwrap_or(Err(STOP_FAILED))
 }
 
@@ -73,16 +112,21 @@ pub fn start(controller: Controller, plan: Plan) -> Result<(), &'static str> {
     if icue_running() {
         return Err(OCCUPIED);
     }
-    let (cancel, shutdown) = mpsc::channel();
+    let (notify, commands) = mpsc::channel();
     let latest = Arc::new(Mutex::new(None));
     let sink = latest.clone();
     let color = Arc::new(Mutex::new(super::super::saved_color().map(|color| crate::dim_color(color, crate::lighting_brightness()))));
     let desired_color = color.clone();
     let plan = Arc::new(Mutex::new(plan));
     let desired_plan = plan.clone();
+    let pump = Arc::new(Mutex::new(PumpOutput {
+        frame: crate::window::led_pages::load_pump().unwrap_or_default(),
+        ..Default::default()
+    }));
+    let desired_pump = pump.clone();
     let target = controller.clone();
     let task = std::thread::spawn(move || {
-        let result = run(target, desired_plan, shutdown, sink, desired_color);
+        let result = run(target, desired_plan, commands, sink, desired_color, desired_pump);
         crate::settings::log(
             "cooling",
             result.err().unwrap_or("Returned control to firmware."),
@@ -92,11 +136,12 @@ pub fn start(controller: Controller, plan: Plan) -> Result<(), &'static str> {
     ACTIVE.with(|slot| {
         slot.replace(Some(Session {
             controller,
-            cancel,
+            notify,
             task,
             latest,
             color,
             plan,
+            pump,
         }))
     });
     Ok(())
@@ -157,9 +202,10 @@ fn mode(device: &HidDevice) -> Result<u8, &'static str> {
 fn run(
     controller: Controller,
     plan: Arc<Mutex<Plan>>,
-    shutdown: mpsc::Receiver<()>,
+    commands: mpsc::Receiver<Command>,
     sink: Arc<Mutex<Option<Reading>>>,
     color: Arc<Mutex<Option<Color>>>,
+    pump: Arc<Mutex<PumpOutput>>,
 ) -> Result<(), &'static str> {
     let api = HidApi::new().map_err(|_| BUSY)?;
     let _guard = ACCESS.lock().map_err(|_| BUSY)?;
@@ -173,7 +219,7 @@ fn run(
     {
         return Err(OCCUPIED);
     }
-    if shutdown.try_recv().is_ok() {
+    if matches!(commands.try_recv(), Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected)) {
         return Ok(());
     }
     let mut duty = [60; 6];
@@ -182,6 +228,9 @@ fn run(
     let mut last_color = None;
     let result = (|| {
         query(&device, &[1, 3, 0, 2], None)?;
+        let pump_hardware = PumpLighting::read(&device).ok();
+        pump.lock().map_err(|_| BUSY)?.hardware = pump_hardware;
+        let mut sent_revision = None;
         loop {
             if icue_running() || mode(&device)? != 2 {
                 return Err(OCCUPIED);
@@ -204,7 +253,7 @@ fn run(
                 }
                 duty[index] = next[index].unwrap_or(60);
             }
-            if shutdown.try_recv().is_ok() {
+            if matches!(commands.try_recv(), Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected)) {
                 return Ok(());
             }
             if icue_running() {
@@ -212,8 +261,9 @@ fn run(
             }
             send_fans(&device, next)?;
             *sink.lock().map_err(|_| BUSY)? = Some(Ok(sample));
-            let wanted = color.lock().ok().and_then(|value| *value);
-            if wanted != last_color {
+            let (wanted, has_pump_frame) = (color.lock().ok().and_then(|value| *value),
+                pump.lock().is_ok_and(|state| !state.frame.is_empty()));
+            if wanted != last_color && !has_pump_frame {
                 last_color = wanted;
                 if let Some(color) = wanted {
                     if let Err(error) = set_lighting(&device, color) {
@@ -221,11 +271,32 @@ fn run(
                     }
                 }
             }
-            if !matches!(
-                shutdown.recv_timeout(Duration::from_secs(2)),
-                Err(mpsc::RecvTimeoutError::Timeout)
-            ) {
-                return Ok(());
+            let next_sample = Instant::now() + Duration::from_secs(2);
+            loop {
+                let (revision, frame) = {
+                    let desired = pump.lock().map_err(|_| BUSY)?;
+                    (desired.revision, (sent_revision != Some(desired.revision)).then(|| desired.frame.clone()))
+                };
+                if let Some(frame) = frame.filter(|frame| !frame.is_empty()) {
+                    let outcome = pump_hardware.ok_or("The pump LED count is unavailable.").and_then(|hardware| {
+                        hardware.check_frame(&frame)?;
+                        if icue_running() || mode(&device)? != 2 {
+                            return Err(OCCUPIED);
+                        }
+                        send_lighting(&device, &rgb_payload(frame.into_iter()))
+                    });
+                    pump.lock().map_err(|_| BUSY)?.result = Some((revision, outcome));
+                    sent_revision = Some(revision);
+                }
+                let remaining = next_sample.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                match commands.recv_timeout(remaining) {
+                    Ok(Command::PumpFrame) => {},
+                    Err(mpsc::RecvTimeoutError::Timeout) => break,
+                    _ => return Ok(()),
+                }
             }
         }
     })();
@@ -255,11 +326,12 @@ fn led_count(ports: &[u8]) -> Result<usize, &'static str> {
     Ok(count)
 }
 
-fn rgb_payload(leds: usize, color: Color) -> Vec<u8> {
+fn rgb_payload(mut colors: impl ExactSizeIterator<Item = Color>) -> Vec<u8> {
+    let leds = colors.len();
     let mut payload = Vec::with_capacity(6 + leds * 3);
     payload.extend(((leds * 3 + 2) as u16).to_le_bytes());
     payload.extend([0, 0, 0x12, 0]);
-    for _ in 0..leds { payload.extend(color); }
+    for color in colors.by_ref() { payload.extend(color); }
     payload
 }
 
@@ -273,7 +345,7 @@ fn cooler_rgb_payload_uses_verified_connected_led_count() {
     layout[9..13].copy_from_slice(&[3, 0, 8, 0]);
     let leds = led_count(&layout).unwrap();
     assert_eq!(leds, 41);
-    let packet = rgb_payload(leds, [255, 128, 0]);
+    let packet = rgb_payload(std::iter::repeat_n([255, 128, 0], leds));
     assert_eq!(&packet[..9], &[125, 0, 0, 0, 0x12, 0, 255, 128, 0]);
     assert_eq!(packet.chunks(61).count(), 3);
     layout[3] = 255;
@@ -284,7 +356,10 @@ fn cooler_rgb_payload_uses_verified_connected_led_count() {
 // connection and never changes ownership or the configured pump speed.
 fn set_lighting(device: &HidDevice, color: Color) -> Result<(), &'static str> {
     let leds = led_count(&super::endpoint(device, 0x20, 0x0f)?)?;
-    let payload = rgb_payload(leds, color);
+    send_lighting(device, &rgb_payload(std::iter::repeat_n(color, leds)))
+}
+
+fn send_lighting(device: &HidDevice, payload: &[u8]) -> Result<(), &'static str> {
     let mut command = Vec::with_capacity(63);
     query(device, &[0x0d, 0, 0x22], None)?;
     let result = (|| {

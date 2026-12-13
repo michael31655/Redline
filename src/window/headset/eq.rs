@@ -1,7 +1,7 @@
 use super::audio;
 use crate::{
     eq_dsp::Curve,
-    eq_shared::{SharedCurve, CLSID_TEXT},
+    eq_shared::{Effect, SharedCurve},
     Result,
 };
 use std::{
@@ -31,8 +31,9 @@ pub const PRESETS: [(&str, [i8; 10]); 4] = [
 ];
 
 const DLL: &[u8] = include_bytes!(env!("REDLINE_EQ_DLL"));
-const NAME: &str = "Redline Headset EQ";
 const DEFAULT_MODE: &str = "{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}";
+const COMMUNICATIONS_MODE: &str = "{98951333-B9CD-48B1-A0A3-FF40682D73F7}";
+pub const BOOST_FILE: &str = "headset-mic-boost.txt";
 
 #[derive(Clone, Copy)]
 struct Slot {
@@ -111,20 +112,66 @@ impl Profile {
 pub fn apply(profile: Profile) -> Result<&'static str> {
     profile.save()?;
     super::super::profile_backup::save_section(super::super::profile_backup::Section::HeadsetEq)?;
-    SharedCurve::publish(profile.signal())?;
+    SharedCurve::publish(Effect::Playback, profile.signal())?;
     if !profile.enabled {
         return Ok("EQ saved and bypassed.");
     }
-    let guid = audio::render_guid().map_err(|error| format!("EQ saved. {error}"))?;
-    if !linked(&guid)? {
+    let guid = audio::endpoint_guid(false).map_err(|error| format!("EQ saved. {error}"))?;
+    if !linked(Effect::Playback, &guid)? {
         return Ok("EQ saved. Use Enable Windows EQ once to connect this headset output.");
     }
     Ok("EQ saved and sent to the Virtuoso SE playback effect.")
 }
 
-pub fn request_install(root: HWND) -> Result<&'static str> {
-    audio::render_guid()?;
-    SharedCurve::publish(Profile::read()?.signal())?;
+pub fn parse_boost(text: &str) -> Result<u8> {
+    text.trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|&value| value <= 6)
+        .ok_or_else(|| "Invalid microphone boost level.".into())
+}
+
+pub fn read_boost() -> Result<u8> {
+    match fs::read_to_string(crate::profile_path()?.with_file_name(BOOST_FILE)) {
+        Ok(value) => parse_boost(&value),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub fn apply_boost(value: u8) -> Result<&'static str> {
+    let value = parse_boost(&value.to_string())?;
+    crate::devices::put_file(BOOST_FILE, &value.to_string())?;
+    super::super::profile_backup::save_section(
+        super::super::profile_backup::Section::HeadsetBoost,
+    )?;
+    SharedCurve::publish(Effect::Capture, u64::from(value))?;
+    if value == 0 {
+        return Ok("Audio settings saved. Mic boost is off.");
+    }
+    let guid = audio::endpoint_guid(true).map_err(|error| format!("Mic boost saved. {error}"))?;
+    if linked(Effect::Capture, &guid)? {
+        Ok("Audio settings saved. Mic boost sent to the capture effect.")
+    } else {
+        Ok("Audio settings saved. Enable mic boost once to activate it.")
+    }
+}
+
+pub fn request_install(root: HWND, effect: Effect) -> Result<&'static str> {
+    let (capture, setting, arg) = match effect {
+        Effect::Playback => (
+            false,
+            Profile::read()?.signal(),
+            windows_sys::core::w!("--install-headset-eq"),
+        ),
+        Effect::Capture => (
+            true,
+            u64::from(read_boost()?),
+            windows_sys::core::w!("--install-headset-boost"),
+        ),
+    };
+    audio::endpoint_guid(capture)?;
+    SharedCurve::publish(effect, setting)?;
     let exe: Vec<_> = std::env::current_exe()?
         .as_os_str()
         .encode_wide()
@@ -135,7 +182,7 @@ pub fn request_install(root: HWND) -> Result<&'static str> {
             root,
             windows_sys::core::w!("runas"),
             exe.as_ptr(),
-            windows_sys::core::w!("--install-headset-eq"),
+            arg,
             null(),
             SW_SHOWNORMAL,
         )
@@ -146,29 +193,42 @@ pub fn request_install(root: HWND) -> Result<&'static str> {
     Ok("Redline’s Windows audio setup is open.")
 }
 
-fn endpoint_key(guid: &str) -> String {
-    format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\{guid}\FxProperties")
+fn endpoint_key(effect: Effect, guid: &str) -> String {
+    let direction = if matches!(effect, Effect::Capture) {
+        "Capture"
+    } else {
+        "Render"
+    };
+    format!(
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\{direction}\{guid}\FxProperties"
+    )
 }
 
-fn linked(guid: &str) -> Result<bool> {
-    let Some(key) = Key::open(&endpoint_key(guid), KEY_QUERY_VALUE)? else {
+fn linked(effect: Effect, guid: &str) -> Result<bool> {
+    let Some(key) = Key::open(&endpoint_key(effect, guid), KEY_QUERY_VALUE)? else {
         return Ok(false);
     };
-    Ok(owned_slot(&key)?.is_some())
+    Ok(owned_slot(&key, effect)?.is_some())
 }
 
-fn install() -> Result<()> {
+fn install(effect: Effect) -> Result<()> {
     // Resolve the target again after elevation. No arbitrary DLL path, endpoint
     // GUID, profile value, or registry key is accepted on the command line.
-    let guid = audio::render_guid()?;
-    let path = endpoint_key(&guid);
+    let capture = matches!(effect, Effect::Capture);
+    let clsid = effect.clsid();
+    let guid = audio::endpoint_guid(capture)?;
+    let path = endpoint_key(effect, &guid);
     if let Some(key) = Key::open(&path, KEY_QUERY_VALUE)? {
-        choose_slot(&key)?;
+        choose_slot(&key, effect)?;
     }
     let folder = install_directory()?.join("Redline");
     fs::create_dir_all(&folder)?;
     check_install_path(&folder)?;
-    let dll = folder.join("RedlineHeadsetEq.dll");
+    let dll = folder.join(if capture {
+        "RedlineMicBoost.dll"
+    } else {
+        "RedlineHeadsetEq.dll"
+    });
     if dll.try_exists()? {
         check_install_path(&dll)?;
         if fs::read(&dll)? != DLL {
@@ -180,16 +240,14 @@ fn install() -> Result<()> {
         crate::settings::atomic_write(&dll, DLL)?;
     }
 
-    let com = Key::create(&format!(
-        r"SOFTWARE\Classes\CLSID\{CLSID_TEXT}\InprocServer32"
-    ))?;
+    let com = Key::create(&format!(r"SOFTWARE\Classes\CLSID\{clsid}\InprocServer32"))?;
     com.set_text("", &dll.to_string_lossy())?;
     com.set_text("ThreadingModel", "Both")?;
 
     let engine = Key::create(&format!(
-        r"SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\{CLSID_TEXT}"
+        r"SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\{clsid}"
     ))?;
-    engine.set_text("FriendlyName", NAME)?;
+    engine.set_text("FriendlyName", effect.name())?;
     engine.set_text("Copyright", "Redline")?;
     engine.set_text("APOInterface0", "{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}")?;
     for (key, value) in [
@@ -207,17 +265,23 @@ fn install() -> Result<()> {
     }
 
     let key = Key::create(&path)?;
-    let slot = choose_slot(&key)?;
+    let slot = choose_slot(&key, effect)?;
     let add_modes = !key.exists(slot.modes)?;
     if add_modes {
-        let mode: Vec<_> = DEFAULT_MODE
-            .encode_utf16()
-            .chain([0, 0])
+        let modes = if capture {
+            &[DEFAULT_MODE, COMMUNICATIONS_MODE][..]
+        } else {
+            &[DEFAULT_MODE]
+        };
+        let mode: Vec<_> = modes
+            .iter()
+            .flat_map(|mode| mode.encode_utf16().chain([0]))
+            .chain([0])
             .flat_map(u16::to_le_bytes)
             .collect();
         key.set(slot.modes, REG_MULTI_SZ, &mode)?;
     }
-    if let Err(error) = key.set_text(slot.binding, CLSID_TEXT) {
+    if let Err(error) = key.set_text(slot.binding, clsid) {
         if add_modes {
             let _ = key.delete(slot.modes);
         }
@@ -226,11 +290,11 @@ fn install() -> Result<()> {
     Ok(())
 }
 
-fn owned_slot(key: &Key) -> Result<Option<Slot>> {
+fn owned_slot(key: &Key, effect: Effect) -> Result<Option<Slot>> {
     for slot in PLAYBACK_SLOTS {
         if key
             .text(slot.binding)?
-            .is_some_and(|value| value.eq_ignore_ascii_case(CLSID_TEXT))
+            .is_some_and(|value| value.eq_ignore_ascii_case(effect.clsid()))
             && !key.exists(slot.composite)?
         {
             return Ok(Some(slot));
@@ -239,8 +303,8 @@ fn owned_slot(key: &Key) -> Result<Option<Slot>> {
     Ok(None)
 }
 
-fn choose_slot(key: &Key) -> Result<Slot> {
-    if let Some(slot) = owned_slot(key)? {
+fn choose_slot(key: &Key, effect: Effect) -> Result<Slot> {
+    if let Some(slot) = owned_slot(key, effect)? {
         return Ok(slot);
     }
     for slot in PLAYBACK_SLOTS {
@@ -248,7 +312,11 @@ fn choose_slot(key: &Key) -> Result<Slot> {
             return Ok(slot);
         }
     }
-    Err("Both Windows playback effect slots are occupied. Redline preserved the existing headset effects.".into())
+    Err(format!(
+        "No free Windows audio effect slot for {}. Existing headset effects were preserved.",
+        effect.name()
+    )
+    .into())
 }
 
 fn check_install_path(path: &std::path::Path) -> Result<()> {
@@ -260,7 +328,7 @@ fn check_install_path(path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-fn install_directory() -> Result<PathBuf> {
+pub(in crate::window) fn install_directory() -> Result<PathBuf> {
     let mut pointer = null_mut();
     let status =
         unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, null_mut(), &mut pointer) };
@@ -283,17 +351,17 @@ fn install_directory() -> Result<PathBuf> {
     Ok(path)
 }
 
-pub fn install_dialog() -> Result<()> {
-    let outcome = install();
+pub fn install_dialog(effect: Effect) -> Result<()> {
+    let outcome = install(effect);
     let (message, icon) = match &outcome {
-        Ok(()) => ("Redline registered its playback effect for the Virtuoso SE. Reopen audio apps or reconnect the headset if Windows needs to reload the audio stream.".into(), MB_ICONINFORMATION),
+        Ok(()) => (format!("{} was registered for the Virtuoso SE. Reopen audio apps or reconnect the headset if Windows needs to reload the audio stream.", effect.name()), MB_ICONINFORMATION),
         Err(error) => (error.to_string(), MB_ICONERROR),
     };
     unsafe {
         MessageBoxW(
             null_mut(),
             super::wide(&message).as_ptr(),
-            windows_sys::core::w!("Redline Headset EQ"),
+            super::wide(effect.name()).as_ptr(),
             MB_OK | icon,
         )
     };
@@ -438,7 +506,9 @@ mod tests {
     #[test]
     fn native_component_is_bundled_and_binding_is_render_only() {
         assert!(DLL.starts_with(b"MZ"));
-        assert!(endpoint_key("{12345678-1234-1234-1234-123456789abc}").contains(r"\Audio\Render\"));
+        let guid = "{12345678-1234-1234-1234-123456789abc}";
+        assert!(endpoint_key(Effect::Playback, guid).contains(r"\Audio\Render\"));
+        assert!(endpoint_key(Effect::Capture, guid).contains(r"\Audio\Capture\"));
     }
 
     #[test]
@@ -533,86 +603,92 @@ mod tests {
                 transmute(
                     GetProcAddress(library, windows_sys::core::s!("DllGetClassObject")).unwrap(),
                 );
-            let class = GUID::from_u128(crate::eq_shared::CLSID_VALUE);
-            let factory_iid = GUID::from_u128(0x00000001_0000_0000_c000_000000000046);
-            let effect_iid = GUID::from_u128(0xfd7f2b29_24d0_4b5c_b177_592c39f9ca10);
-            let rt_iid = GUID::from_u128(0x9e1d6a6d_ddbc_4e95_a4c7_ad64ba37846c);
-            let conf_iid = GUID::from_u128(0x0e5ed805_aba6_49c3_8f9a_2b8c889c4fa8);
-            let mut factory = null_mut();
-            assert_eq!(factory_fn(&class, &factory_iid, &mut factory), 0);
-            let factory_table = &**factory.cast::<*const Factory>();
-            let mut effect = null_mut();
-            assert_eq!(
-                (factory_table.create)(factory, null_mut(), &effect_iid, &mut effect),
-                0
-            );
-            let effect_table = &**effect.cast::<*const Effect>();
-            let mut latency = -1;
-            assert_eq!((effect_table.latency)(effect, &mut latency), 0);
-            assert_eq!(latency, 0);
-            let mut rt = null_mut();
-            assert_eq!((effect_table.query)(effect, &rt_iid, &mut rt), 0);
-            assert_ne!(rt, effect);
-            let mut conf = null_mut();
-            assert_eq!((effect_table.query)(effect, &conf_iid, &mut conf), 0);
-            let conf_table = &**conf.cast::<*const Configuration>();
-            let media = &Media {
-                unknown_and_query: [0; 6],
-                format: stereo,
-            };
-            let mut pointer = media as *const Media;
-            let connection = Connection {
-                kind: 0,
-                address: 0,
-                max_frames: 128,
-                media: (&mut pointer as *mut *const Media).cast(),
-                signature: u32::from_be_bytes(*b"ACDS"),
-            };
-            let channel = &connection as *const Connection;
-            assert_eq!((conf_table.lock)(conf, 1, &channel, 1, &channel), 0);
-            let mut left_only = [0.0; 256];
-            left_only
-                .iter_mut()
-                .step_by(2)
-                .for_each(|sample| *sample = 0.25);
-            let mut destination = [1.0; 256];
-            let input = Buffer {
-                address: left_only.as_mut_ptr(),
-                frames: 128,
-                flags: 1,
-                signature: u32::from_be_bytes(*b"ACPS"),
-            };
-            let mut output = Buffer {
-                address: destination.as_mut_ptr(),
-                frames: 0,
-                flags: 0,
-                signature: input.signature,
-            };
-            let rt_processor = &**rt.cast::<*const Realtime>();
-            (rt_processor.process)(
-                rt,
-                1,
-                &(&input as *const Buffer),
-                1,
-                &(&mut output as *mut Buffer),
-            );
-            assert_eq!((output.frames, output.flags), (128, 1));
-            assert!(destination
-                .iter()
-                .skip(1)
-                .step_by(2)
-                .all(|&sample| sample == 0.0));
-            assert!(destination
-                .iter()
-                .step_by(2)
-                .any(|sample| sample.is_finite() && *sample != 0.0));
-            assert_eq!((conf_table.unlock)(conf), 0);
-            let conf_unknown = &**conf.cast::<*const Effect>();
-            (conf_unknown.release)(conf);
-            let rt_table = &**rt.cast::<*const Effect>();
-            (rt_table.release)(rt);
-            (effect_table.release)(effect);
-            (factory_table.release)(factory);
+            for class in [
+                crate::eq_shared::CLSID_VALUE,
+                crate::eq_shared::CAPTURE_CLSID_VALUE,
+            ]
+            .map(GUID::from_u128)
+            {
+                let factory_iid = GUID::from_u128(0x00000001_0000_0000_c000_000000000046);
+                let effect_iid = GUID::from_u128(0xfd7f2b29_24d0_4b5c_b177_592c39f9ca10);
+                let rt_iid = GUID::from_u128(0x9e1d6a6d_ddbc_4e95_a4c7_ad64ba37846c);
+                let conf_iid = GUID::from_u128(0x0e5ed805_aba6_49c3_8f9a_2b8c889c4fa8);
+                let mut factory = null_mut();
+                assert_eq!(factory_fn(&class, &factory_iid, &mut factory), 0);
+                let factory_table = &**factory.cast::<*const Factory>();
+                let mut effect = null_mut();
+                assert_eq!(
+                    (factory_table.create)(factory, null_mut(), &effect_iid, &mut effect),
+                    0
+                );
+                let effect_table = &**effect.cast::<*const Effect>();
+                let mut latency = -1;
+                assert_eq!((effect_table.latency)(effect, &mut latency), 0);
+                assert_eq!(latency, 0);
+                let mut rt = null_mut();
+                assert_eq!((effect_table.query)(effect, &rt_iid, &mut rt), 0);
+                assert_ne!(rt, effect);
+                let mut conf = null_mut();
+                assert_eq!((effect_table.query)(effect, &conf_iid, &mut conf), 0);
+                let conf_table = &**conf.cast::<*const Configuration>();
+                let media = &Media {
+                    unknown_and_query: [0; 6],
+                    format: stereo,
+                };
+                let mut pointer = media as *const Media;
+                let connection = Connection {
+                    kind: 0,
+                    address: 0,
+                    max_frames: 128,
+                    media: (&mut pointer as *mut *const Media).cast(),
+                    signature: u32::from_be_bytes(*b"ACDS"),
+                };
+                let channel = &connection as *const Connection;
+                assert_eq!((conf_table.lock)(conf, 1, &channel, 1, &channel), 0);
+                let mut left_only = [0.0; 256];
+                left_only
+                    .iter_mut()
+                    .step_by(2)
+                    .for_each(|sample| *sample = 0.25);
+                let mut destination = [1.0; 256];
+                let input = Buffer {
+                    address: left_only.as_mut_ptr(),
+                    frames: 128,
+                    flags: 1,
+                    signature: u32::from_be_bytes(*b"ACPS"),
+                };
+                let mut output = Buffer {
+                    address: destination.as_mut_ptr(),
+                    frames: 0,
+                    flags: 0,
+                    signature: input.signature,
+                };
+                let rt_processor = &**rt.cast::<*const Realtime>();
+                (rt_processor.process)(
+                    rt,
+                    1,
+                    &(&input as *const Buffer),
+                    1,
+                    &(&mut output as *mut Buffer),
+                );
+                assert_eq!((output.frames, output.flags), (128, 1));
+                assert!(destination
+                    .iter()
+                    .skip(1)
+                    .step_by(2)
+                    .all(|&sample| sample == 0.0));
+                assert!(destination
+                    .iter()
+                    .step_by(2)
+                    .any(|sample| sample.is_finite() && *sample != 0.0));
+                assert_eq!((conf_table.unlock)(conf), 0);
+                let conf_unknown = &**conf.cast::<*const Effect>();
+                (conf_unknown.release)(conf);
+                let rt_table = &**rt.cast::<*const Effect>();
+                (rt_table.release)(rt);
+                (effect_table.release)(effect);
+                (factory_table.release)(factory);
+            }
             FreeLibrary(library);
         }
     }

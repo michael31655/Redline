@@ -103,7 +103,11 @@ with charge level and shows the exact percentage on hover. The gauge
 preference is included in **Save Profile**.
 
 **Headset > Audio** changes playback and microphone volume and mute on
-the Virtuoso SE Windows endpoints. **Headset > EQ** has ten adjustable
+the Virtuoso SE Windows endpoints. **Enable mic boost** registers a separate
+capture effect for the headset microphone. **Save and apply** saves an optional
+boost from 0 to +18 dB. The capture effect amplifies the signal Windows receives
+and keeps silent buffers silent. The physical mute button remains under headset
+firmware control. **Headset > EQ** has ten adjustable
 playback bands and a bypass switch. **Enable Windows EQ** registers
 Redline’s bundled audio effect with the connected Virtuoso SE playback
 endpoint. Windows may ask for administrator approval. Choose a preset or
@@ -120,6 +124,21 @@ keeps the headset responsible for its mute button. See the project handoff
 for the remaining headset features and validation.
 
 ## System lighting and cooling
+
+**System > RAM lighting** edits six LEDs per DIMM across four slots. You can
+save colors for an empty slot. On supported AMD systems, live RAM output uses
+the signed PawnIO driver and the separately shipped `SmbusPIIX4.bin` module
+under `Program Files\Redline\Components`. The portable editor works with
+that Windows-installed component during testing. Only test RAM writes while
+the other RGB controllers are closed. The component is pending installer
+packaging and live hardware verification.
+
+**System > Pump lighting** shows a selectable map and quick groups. The
+controller may expose extra addresses beyond the visible map. **Show extra
+channels** makes them available for verification. Output uses Redline's
+active cooling session on compatible Commander firmware and does not change
+the pump speed. If the same stream has fan LEDs attached, Redline saves the
+pump preset and leaves the stream alone until it can preserve fan colors.
 
 The editor scans for the target HID interfaces and queries Aura for its available channels.
 A header shows **Connected** when the controller reports an attached device or
