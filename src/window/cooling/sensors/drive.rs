@@ -71,6 +71,9 @@ pub fn pump_result(revision: u32) -> Option<Result<(), &'static str>> {
 }
 
 pub fn set_pump_frame(frame: Vec<Color>) -> Result<u32, &'static str> {
+    if !crate::hardware::Device::Pump.enabled() {
+        return Err("The pump lighting module was omitted during setup.");
+    }
     ACTIVE.with(|slot| {
         let active = slot.borrow();
         let session = active.as_ref().ok_or("Start Redline cooling control to send pump lighting.")?;
@@ -105,6 +108,9 @@ pub fn stop() -> Result<(), &'static str> {
 }
 
 pub fn start(controller: Controller, plan: Plan) -> Result<(), &'static str> {
+    if !crate::hardware::Device::Cooling.enabled() {
+        return Err("The cooling module was omitted during setup.");
+    }
     if active() || !controller.pump {
         return Err("Select one supported liquid cooler.");
     }
@@ -120,7 +126,11 @@ pub fn start(controller: Controller, plan: Plan) -> Result<(), &'static str> {
     let plan = Arc::new(Mutex::new(plan));
     let desired_plan = plan.clone();
     let pump = Arc::new(Mutex::new(PumpOutput {
-        frame: crate::window::led_pages::load_pump().unwrap_or_default(),
+        frame: if crate::hardware::Device::Pump.enabled() {
+            crate::window::led_pages::load_pump().unwrap_or_default()
+        } else {
+            Vec::new()
+        },
         ..Default::default()
     }));
     let desired_pump = pump.clone();
@@ -228,7 +238,8 @@ fn run(
     let mut last_color = None;
     let result = (|| {
         query(&device, &[1, 3, 0, 2], None)?;
-        let pump_hardware = PumpLighting::read(&device).ok();
+        let pump_hardware = crate::hardware::Device::Pump.enabled()
+            .then(|| PumpLighting::read(&device).ok()).flatten();
         pump.lock().map_err(|_| BUSY)?.hardware = pump_hardware;
         let mut sent_revision = None;
         loop {

@@ -3,8 +3,10 @@ $ErrorActionPreference = 'Stop'
 
 $release = Join-Path $PSScriptRoot 'target/release/Redline.exe'
 $firefly = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineFirefly.dll'
+$keyboard = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineKeyboard.dll'
 if (-not (Test-Path -LiteralPath $release -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $firefly -PathType Leaf)) {
+    -not (Test-Path -LiteralPath $firefly -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $keyboard -PathType Leaf)) {
     throw 'Build Redline with build.cmd before packaging.'
 }
 $output = Join-Path $PSScriptRoot 'target/portable-test'
@@ -21,6 +23,7 @@ try {
         }
         Add-BundleFile $release 'Redline.exe'
         Add-BundleFile $firefly 'Hardware/RedlineFirefly.dll'
+        Add-BundleFile $keyboard 'Hardware/RedlineKeyboard.dll'
         Add-BundleFile (Join-Path $PSScriptRoot 'PORTABLE-TEST.md') 'Read Me.md'
         Add-BundleFile $pawnIo.Installer 'Ram Driver/PawnIO_setup.exe'
         Add-BundleFile $pawnIo.Module 'Ram Driver/SmbusPIIX4.bin'

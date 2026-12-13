@@ -258,6 +258,9 @@ thread_local! {
 }
 
 pub fn initialize(root: HWND) {
+    if !crate::hardware::Device::Mouse.enabled() {
+        return;
+    }
     if let Ok(profiles) = BindingProfiles::read() {
         profiles.activate();
     }
@@ -272,6 +275,9 @@ pub fn is_reserved_hotkey(id: usize) -> bool {
 }
 
 pub fn refresh_replacements(root: HWND) {
+    if !crate::hardware::Device::Mouse.enabled() {
+        return;
+    }
     let entries = devices::active_replacements().unwrap_or_default();
     let mut state_entries = Vec::new();
     INPUT_STATE.with(|state| {

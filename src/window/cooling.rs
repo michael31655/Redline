@@ -62,6 +62,9 @@ pub fn controls_fans() -> bool {
 pub const LIGHTING_FILE: &str = "cooler-lighting.txt";
 
 pub fn saved_color() -> Option<crate::Color> {
+    if !crate::hardware::Device::Pump.enabled() {
+        return None;
+    }
     crate::profile_path().ok()
         .and_then(|path| std::fs::read_to_string(path.with_file_name(LIGHTING_FILE)).ok())
         .and_then(|hex| crate::parse_color(hex.trim()).ok())

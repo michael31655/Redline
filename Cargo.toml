@@ -4,7 +4,7 @@ version = "0.1.3"
 edition = "2021"
 
 [workspace]
-members = ["hardware/firefly"]
+members = ["hardware/firefly", "hardware/keyboard"]
 resolver = "2"
 
 [dependencies]

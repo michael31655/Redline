@@ -33,6 +33,9 @@
           <Component Id="FireflyBackend">
             <File Source="$(FireflyBackend)" Name="RedlineFirefly.dll" />
           </Component>
+          <Component Id="KeyboardBackend">
+            <File Source="$(KeyboardBackend)" Name="RedlineKeyboard.dll" />
+          </Component>
         </Directory>
       </Directory>
     </StandardDirectory>

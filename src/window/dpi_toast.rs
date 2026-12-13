@@ -68,6 +68,9 @@ pub fn apply(axes: [u16; 2]) -> Result<()> {
 }
 
 pub fn start_monitor(root: HWND) {
+    if !crate::hardware::Device::Mouse.enabled() {
+        return;
+    }
     if WATCH.with(|slot| {
         slot.borrow()
             .as_ref()

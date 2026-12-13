@@ -216,27 +216,24 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
         }
         let legacy = || -> Result<()> {
             let mut candidates = api.device_list().filter(|entry| {
-            entry.vendor_id() == vid && entry.product_id() == pid && lighting_interface(pid, entry)
+                entry.vendor_id() == vid && entry.product_id() == pid && lighting_interface(pid, entry)
             });
             match (candidates.next(), candidates.next()) {
-            (Some(info), None) => info
-                .open_device(&api)
-                .map_err(Into::into)
-                .and_then(|device| match pid {
-                    0x19af => apply_aura(&device, scaled, counts),
-                    0x1b49 => {
-                        apply_keyboard(&device, color.expect("selected keyboard has a color"))
-                    }
-                    _ => apply_razer(&device, pid, scaled[index].expect("selected Razer device has a color")),
-                }),
-            (None, _) => Err("lighting interface unavailable".into()),
+                (Some(info), None) => info
+                    .open_device(&api)
+                    .map_err(Into::into)
+                    .and_then(|device| match pid {
+                        0x19af => apply_aura(&device, scaled, counts),
+                        _ => apply_razer(&device, pid, scaled[index].expect("selected Razer device has a color")),
+                    }),
+                (None, _) => Err("lighting interface unavailable".into()),
                 _ => Err("multiple lighting interfaces matched".into()),
             }
         };
-        let result = if pid == 0x0c04 {
-            apply_firefly(scaled[index].expect("selected Firefly has a color"), legacy)
-        } else {
-            legacy()
+        let result = match pid {
+            0x0c04 => apply_firefly(scaled[index].expect("selected Firefly has a color"), legacy),
+            0x1b49 => devices::write_keys(&[color.expect("selected keyboard has a color"); devices::KEY_COUNT]),
+            _ => legacy(),
         };
         match result {
             Ok(()) => messages.push(format!("{name}: sent")),
@@ -269,7 +266,6 @@ fn lighting_interface(pid: u16, info: &DeviceInfo) -> bool {
     let usage = (info.usage_page(), info.usage());
     match pid {
         0x19af => interface == 2 && usage == (0xff72, 0x00a1),
-        0x1b49 => interface == 1 && usage == (0xffc2, 4),
         0x0067 => interface == 0 && usage == (1, 2),
         0x0c04 => interface == 0 && usage == (1, 2),
         _ => false,
@@ -281,10 +277,6 @@ fn write(device: &HidDevice, packet: &[u8]) -> Result<()> {
         return Err(io::Error::new(io::ErrorKind::WriteZero, "partial HID write").into());
     }
     Ok(())
-}
-
-fn apply_keyboard(device: &HidDevice, color: Color) -> Result<()> {
-    devices::write_keys(device, &[color; devices::KEY_COUNT])
 }
 
 
@@ -420,8 +412,7 @@ fn apply_saved_settings(mut profile: Profile, counts: [u8; 3], apply_dpi: bool) 
             "K70 per-key profile",
             keyboard.and_then(|keys| {
                 let Some(keys) = keys else { return Ok(false) };
-                let api = HidApi::new()?;
-                devices::write_keys(&devices::device(&api, 0x1b1c, 0x1b49)?, &keys)?;
+                devices::write_keys(&keys)?;
                 Ok(true)
             }),
         ),

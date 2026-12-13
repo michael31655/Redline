@@ -86,17 +86,15 @@ pub fn print_inventory() {
 }
 
 #[cfg(windows)]
-pub mod firefly {
+mod loader {
     use super::{module_directory, SELECTION, Selection};
-    use crate::{Color, Result};
-    use std::{os::windows::ffi::OsStrExt, ptr::null_mut};
+    use crate::Result;
+    use std::{ffi::CStr, os::windows::ffi::OsStrExt, ptr::null_mut};
     use windows_sys::Win32::{Foundation::{FreeLibrary, HMODULE}, System::LibraryLoader::{
         GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
     }};
 
-    type Backend = unsafe extern "C" fn(u32, u32, *mut u8, u32) -> u32;
-
-    struct Library(HMODULE);
+    pub(super) struct Library(HMODULE);
 
     impl Drop for Library {
         fn drop(&mut self) {
@@ -104,31 +102,75 @@ pub mod firefly {
         }
     }
 
+    impl Library {
+        pub(super) fn load(file: &str, allow_legacy: bool) -> Result<Option<Self>> {
+            let path = module_directory().ok_or("Could not locate the hardware modules.")?.join(file);
+            if allow_legacy && !path.try_exists()? && !SELECTION.get_or_init(Selection::installed).managed {
+                return Ok(None);
+            }
+            let path: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+            let library = unsafe { LoadLibraryExW(
+                path.as_ptr(), null_mut(),
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            ) };
+            if library.is_null() {
+                return Err(format!("{file} could not be loaded. {}", std::io::Error::last_os_error()).into());
+            }
+            Ok(Some(Self(library)))
+        }
+        pub(super) fn entry(&self, name: &CStr) -> Result<unsafe extern "system" fn() -> isize> {
+            unsafe { GetProcAddress(self.0, name.as_ptr().cast()) }
+                .ok_or_else(|| format!("The module has no compatible {} entry point.", name.to_string_lossy()).into())
+        }
+    }
+
+    pub(super) fn result(status: u32, message: &[u8]) -> Result<()> {
+        if status == 0 {
+            return Ok(());
+        }
+        let end = message.iter().position(|&byte| byte == 0).unwrap_or(message.len());
+        Err(String::from_utf8_lossy(&message[..end]).into_owned().into())
+    }
+}
+
+#[cfg(windows)]
+pub mod firefly {
+    use super::loader::{self, Library};
+    use crate::{Color, Result};
+
     pub fn dispatch(color: Option<Color>) -> Result<Option<()>> {
-        let Some(path) = module_directory().map(|path| path.join("RedlineFirefly.dll")) else {
-            return Err("Could not locate the Firefly module folder.".into());
+        type Backend = unsafe extern "C" fn(u32, u32, *mut u8, u32) -> u32;
+        let Some(library) = Library::load("RedlineFirefly.dll", true)? else {
+            return Ok(None);
         };
-        if !path.try_exists()? && !SELECTION.get_or_init(Selection::installed).managed {
-            return Ok(None); // compatibility with single-file portable copies
-        }
-        let path: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
-        let library = Library(unsafe { LoadLibraryExW(
-            path.as_ptr(), null_mut(),
-            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
-        ) });
-        if library.0.is_null() {
-            return Err(format!("Firefly module unavailable. {}", std::io::Error::last_os_error()).into());
-        }
-        let entry = unsafe { GetProcAddress(library.0, c"redline_firefly_v1".as_ptr().cast()) }
-            .ok_or("This Firefly module is incompatible with Redline.")?;
-        let call = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Backend>(entry) };
+        let call = unsafe { std::mem::transmute::<_, Backend>(library.entry(c"redline_firefly_v1")?) };
         let rgb = u32::from_le_bytes(color.map_or([0; 4], |[red, green, blue]| [red, green, blue, 0]));
         let mut message = [0; 256];
         let status = unsafe { call(u32::from(color.is_some()), rgb, message.as_mut_ptr(), message.len() as u32) };
-        if status != 0 {
-            let end = message.iter().position(|&byte| byte == 0).unwrap_or(message.len());
-            return Err(String::from_utf8_lossy(&message[..end]).into_owned().into());
-        }
+        loader::result(status, &message)?;
         Ok(Some(()))
+    }
+}
+
+#[cfg(windows)]
+pub mod keyboard {
+    use super::{loader::{self, Library}, Device};
+    use crate::Result;
+    use std::sync::Mutex;
+
+    static REPORTS: Mutex<()> = Mutex::new(());
+
+    pub fn dispatch(operation: u32, bytes: &[u8]) -> Result<()> {
+        if !Device::Keyboard.enabled() {
+            return Err("The keyboard module was omitted during setup.".into());
+        }
+        let _transaction = REPORTS.lock().map_err(|_| "Keyboard report access was interrupted.")?;
+        type Backend = unsafe extern "C" fn(u32, *const u8, u32, *mut u8, u32) -> u32;
+        let library = Library::load("RedlineKeyboard.dll", false)?
+            .ok_or("The keyboard module is missing.")?;
+        let call = unsafe { std::mem::transmute::<_, Backend>(library.entry(c"redline_keyboard_v1")?) };
+        let mut message = [0; 256];
+        let status = unsafe { call(operation, bytes.as_ptr(), bytes.len() as u32, message.as_mut_ptr(), message.len() as u32) };
+        loader::result(status, &message)
     }
 }

@@ -44,6 +44,7 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/
         'ram' { '<ComponentRef Id="SmbusModule" /><ComponentRef Id="SmbusSource" /><ComponentRef Id="PawnIoNotice" />' }
         'headset' { '<?include audio-registration.wxi ?><ComponentRef Id="AudioLibraryComponent" />' }
         'firefly' { '<ComponentRef Id="FireflyBackend" />' }
+        'keyboard' { '<ComponentRef Id="KeyboardBackend" />' }
         default { '' }
     }
     $features += @"
@@ -70,7 +71,9 @@ $themePath = Join-Path $moduleFolder 'theme.xml'
 $theme = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'installer/device-theme.xml')
 Set-Content -LiteralPath $themePath -Value $theme.Replace('<!-- devices -->', ($checkboxes -join "`r`n")) -Encoding UTF8
 $firefly = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineFirefly.dll'
-if (-not (Test-Path -LiteralPath $firefly -PathType Leaf)) {
+$keyboard = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineKeyboard.dll'
+if (-not (Test-Path -LiteralPath $firefly -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $keyboard -PathType Leaf)) {
     throw 'Build the hardware modules with build.cmd before packaging.'
 }
 
@@ -97,6 +100,7 @@ try {
     Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
         -i (Join-Path $PSScriptRoot 'installer') `
         -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" -d "FireflyBackend=$firefly" `
+        -d "KeyboardBackend=$keyboard" `
         -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "RedlineAudio=$audio" `
         -d "SmbusModule=$($pawnIo.Module)" -d "SmbusSource=$($pawnIo.Source)" `
         -d ("PawnIoNotice=" + (Join-Path $PSScriptRoot 'PAWNIO-NOTICE.md')) `

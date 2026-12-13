@@ -74,6 +74,16 @@ impl Installation {
             "EQ saved. Redline’s Equalizer APO filters are off."
         })
     }
+
+    pub(super) fn check_endpoint(&self) -> Result<&'static str> {
+        match audio::connected_endpoint_guid(false)? {
+            Some(guid) if !post_mix_bound(&guid)? => Err(
+                "The C++ engine is registered. Enable its post-mix effect on the Virtuoso SE output first.".into(),
+            ),
+            Some(_) => Ok("Registered and linked to the active Virtuoso SE output."),
+            None => Ok("Registered. No active Virtuoso SE output detected."),
+        }
+    }
 }
 
 fn read_config(path: &Path) -> Result<String> {

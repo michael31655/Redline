@@ -1,6 +1,6 @@
 # Redline portable test build
 
-Extract the full ZIP and run `Redline.exe`. The editor, settings, and RAM
+Extract the full ZIP, keep `Hardware` next to `Redline.exe`, and run it. The editor, settings, and RAM
 lighting presets work without installing a driver. Live RAM lighting on
 supported AMD hardware requires the Windows-installed PawnIO driver and the
 `Ram Driver\SmbusPIIX4.bin` file next to the executable in its subfolder.

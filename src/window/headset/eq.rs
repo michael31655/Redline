@@ -352,6 +352,24 @@ pub(crate) fn check_headset_audio() -> Result<()> {
     let directory = install_directory()?.join("Redline");
     let mut passed = true;
     for effect in [Effect::Playback, Effect::Capture] {
+        if matches!(effect, Effect::Playback) {
+            match equalizer_apo::Installation::find() {
+                Ok(None) => {}
+                available => {
+                    match available.and_then(|installation| installation
+                        .ok_or_else(|| "Equalizer APO is unavailable.".into()))
+                        .and_then(|installation| installation.check_endpoint())
+                    {
+                        Ok(status) => println!("Equalizer APO playback: {status}"),
+                        Err(error) => {
+                            println!("Equalizer APO playback: {error}");
+                            passed = false;
+                        }
+                    }
+                    continue;
+                }
+            }
+        }
         let checked = check_registration(effect, &directory, Some(DLL)).and_then(|()| {
             match audio::connected_endpoint_guid(matches!(effect, Effect::Capture))? {
                 Some(guid) if linked(effect, &guid)? => Ok("Registered and linked to the active headset endpoint."),

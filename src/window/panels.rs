@@ -3,7 +3,6 @@ use crate::{
     devices::{self, KeyColors, KEY_COUNT},
     format_color, parse_color, Color, Result,
 };
-use hidapi::HidApi;
 use std::{
     cell::{Cell, RefCell},
     io,
@@ -1135,8 +1134,7 @@ impl Panel {
 }
 
 fn write_key_colors(colors: &KeyColors) -> Result<()> {
-    let api = HidApi::new()?;
-    devices::write_keys(&devices::device(&api, 0x1b1c, 0x1b49)?, colors)
+    devices::write_keys(colors)
 }
 
 fn preview_keys(colors: KeyColors) {

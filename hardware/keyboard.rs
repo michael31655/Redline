@@ -1,7 +1,8 @@
-use super::{device, put_file};
-use crate::{parse_color, profile_path, write, Color, Result};
-use hidapi::{HidApi, HidDevice};
-use std::{fs, io};
+use super::put_file;
+use crate::{parse_color, profile_path, Color, Result};
+use std::fs;
+#[cfg(windows)]
+use std::io;
 
 pub const KEY_COUNT: usize = 144;
 pub type KeyColors = [Color; KEY_COUNT];
@@ -40,42 +41,23 @@ pub fn save_keys(slot: u8, colors: &KeyColors) -> Result<()> {
     put_file(&name(slot), &encode_keys(colors))
 }
 
-fn corsair_write(device: &HidDevice, data: &[u8]) -> Result<()> {
-    let mut report = [0; 65];
-    report[1..1 + data.len()].copy_from_slice(data);
-    write(device, &report)
-}
+#[cfg(not(windows))]
+#[path = "keyboard/src/protocol.rs"]
+mod protocol;
 
-pub fn write_keys(device: &HidDevice, colors: &KeyColors) -> Result<()> {
-    let _reports = KEYBOARD_REPORT_LOCK.lock().map_err(|_| "Keyboard report access was interrupted.")?;
+pub fn write_keys(colors: &KeyColors) -> Result<()> {
     let brightness = crate::lighting_brightness();
-    corsair_write(device, &[0x07, 0x05, 0x02])?;
-    for plane in 0..3 {
-        for (index, length) in [(1, 60), (2, 60), (3, 48)] {
-            let mut packet = [0; 64];
-            packet[..3].copy_from_slice(&[0x7f, index, length]);
-            let offset = usize::from(index - 1) * 60;
-            for (position, color) in colors.iter().skip(offset).take(length.into()).enumerate() {
-                packet[4 + position] = crate::dim_color(*color, brightness)[plane];
-            }
-            corsair_write(device, &packet)?;
-        }
-        let channel = plane as u8 + 1;
-        corsair_write(
-            device,
-            &[0x07, 0x28, channel, 3, if channel == 3 { 2 } else { 1 }],
-        )?;
-    }
-    Ok(())
+    let frame = colors.map(|color| crate::dim_color(color, brightness));
+    #[cfg(windows)]
+    let sent = crate::hardware::keyboard::dispatch(1, frame.as_flattened());
+    #[cfg(not(windows))]
+    let sent = protocol::apply_frame(&protocol::open()?, frame.as_flattened().try_into()?);
+    sent
 }
 
-static KEYBOARD_REPORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
+#[cfg(windows)]
 pub fn hardware_playback() -> Result<()> {
-    let _reports = KEYBOARD_REPORT_LOCK.lock().map_err(|_| "Keyboard report access was interrupted.")?;
-    let api = HidApi::new()?;
-    let keyboard = device(&api, 0x1b1c, 0x1b49)?;
-    corsair_write(&keyboard, &[0x07, 0x05, 0x01])?;
+    crate::hardware::keyboard::dispatch(2, &[])?;
     let path = profile_path()?.with_file_name(name(0));
     match fs::remove_file(path) {
         Ok(()) => Ok(()),

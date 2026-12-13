@@ -1180,19 +1180,22 @@ impl Controls {
             if !hardware::Device::LIGHTING[index].enabled() {
                 continue;
             }
-            if pid == 0x0c04 {
-                match hardware::firefly::dispatch(None) {
-                    Ok(Some(())) => {
-                        set_text(self.availability[index], "Ready");
-                        continue;
-                    }
-                    Err(error) => {
-                        let status = if error.to_string().contains("disconnected") { "Disconnected" } else { "Unavailable" };
-                        set_text(self.availability[index], status);
-                        continue;
-                    }
-                    _ => {}
+            let module = match pid {
+                0x0c04 => hardware::firefly::dispatch(None),
+                0x1b49 => hardware::keyboard::dispatch(0, &[]).map(Some),
+                _ => Ok(None),
+            };
+            match module {
+                Ok(Some(())) => {
+                    set_text(self.availability[index], "Ready");
+                    continue;
                 }
+                Err(error) => {
+                    let status = if error.to_string().contains("disconnected") { "Disconnected" } else { "Unavailable" };
+                    set_text(self.availability[index], status);
+                    continue;
+                }
+                Ok(None) => {}
             }
             let mut matches = api.device_list().filter(|device| {
                 device.vendor_id() == vid

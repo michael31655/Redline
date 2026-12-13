@@ -1,7 +1,8 @@
 # Redline
 
 A native Windows editor written in Rust. Install with `Redline-Setup.exe` and
-open Redline from Start. For portable use, open `target\release\Redline.exe`.
+open Redline from Start. For portable use, extract the full test ZIP and
+keep its `Hardware` folder next to `Redline.exe`.
 Setup lets you select which hardware Redline controls. It installs the supported
 RAM driver and registers Redline’s headset audio effects when you select those
 devices. Run `Redline.exe list-modules` to see the active choices.
@@ -116,13 +117,18 @@ preference is included in **Save Profile**.
 the Virtuoso SE Windows endpoints. **Save and apply** saves an optional
 boost from 0 to +18 dB. The capture effect amplifies the signal Windows receives
 and keeps silent buffers silent. The physical mute button remains under headset
-firmware control. **Headset > EQ** has ten adjustable
-playback bands, a response graph, and a bypass switch. **Virtuoso AutoEq**
-loads the RTINGS correction for the Corsair Virtuoso RGB Wireless SE, including
-its original preamp. **Import EQ** loads `Preamp` and peaking, low-shelf, or
+firmware control. The **Windows Sonic** control applies to the active
+Virtuoso SE output on supported Windows builds. **Headset > EQ** has ten
+adjustable playback bands, a response graph, and a bypass switch.
+**AutoEq presets** includes the RTINGS parametric and fixed-band versions
+and a gentler variation for the Corsair Virtuoso RGB Wireless SE.
+**Import EQ** loads `Preamp` and peaking, low-shelf, or
 high-shelf filters with explicit Q from an Equalizer APO parametric `.txt`
-preset. Up to ten active filters are supported. Redline runs those filters in
-its own playback effect. [AutoEq Virtuoso SE preset](https://github.com/jaakkopasanen/AutoEq/tree/master/results/Rtings/HMS%20II.3%20over-ear/Corsair%20Virtuoso%20RGB%20Wireless%20SE).
+preset. Up to ten active filters are supported. Redline uses the upstream
+Equalizer APO engine if it is registered and connected to the headset’s
+playback output. The standard Redline installer includes Redline’s Rust
+playback effect for systems without Equalizer APO.
+[AutoEq Virtuoso SE presets](https://github.com/jaakkopasanen/AutoEq/tree/master/results/Rtings/HMS%20II.3%20over-ear/Corsair%20Virtuoso%20RGB%20Wireless%20SE)
 
 Setup registers both effects and tries to
 connect them to the available Virtuoso SE endpoints. If a headset is connected

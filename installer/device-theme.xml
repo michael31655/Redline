@@ -39,7 +39,7 @@
     <Page Name="Failure">
       <Label X="18" Y="70" Width="447" Height="32" FontId="0">Setup could not finish.</Label>
       <Hypertext Name="FailureMessageText" X="18" Y="115" Width="447" Height="94" FontId="0" />
-      <Hypertext Name="FailureLogFileLink" X="18" Y="218" Width="447" Height="28" FontId="0" TabStop="yes"><a>Open the setup log</a></Hypertext>
+      <Hypertext Name="FailureLogFileLink" X="18" Y="218" Width="447" Height="28" FontId="0" TabStop="yes">&lt;a href=&quot;#&quot;&gt;Open the setup log&lt;/a&gt;</Hypertext>
       <Button Name="FailureCloseButton" X="-12" Y="-16" Width="90" Height="28" FontId="0" TabStop="yes">
         <Text>Close</Text><CloseWindowAction />
       </Button>
