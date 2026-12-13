@@ -26,6 +26,18 @@ pub const PROFILE_FILES: &[&str] = &[
     "keyboard-mode.txt",
     "cooling-plans.txt",
 ];
+pub const PRESET_FOLDER: &str = "Presets";
+pub const PRESET_FILES: [&str; 9] = [
+    "System lighting.redpreset",
+    "Keyboard lighting.redpreset",
+    "Mouse lighting.redpreset",
+    "Mousepad lighting.redpreset",
+    "Mouse DPI.redpreset",
+    "Mouse hot keys.redpreset",
+    "Macros.redpreset",
+    "Cooling.redpreset",
+    "Preferences.redpreset",
+];
 
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
 static TEMP_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
@@ -124,17 +136,19 @@ fn import_legacy(path: &Path) -> Result<bool> {
 fn copy_settings(old: &Path, path: &Path, legacy: bool) -> Result<bool> {
     let mut skipped = false;
     let mut copied = false;
-    for &name in PROFILE_FILES.iter().chain(&[
+    let files = PROFILE_FILES.iter().chain(&[
         "naga-onboard-backup.txt",
         "profile-backup.rgbtool",
         "Saved Profile.redline",
         "before-restore.rgbtool",
-    ]) {
-        let destination = path.join(name);
+    ]).map(PathBuf::from);
+    let presets = PRESET_FILES.iter().map(|name| Path::new(PRESET_FOLDER).join(name));
+    for name in files.chain(presets) {
+        let destination = path.join(&name);
         if destination.exists() {
             continue;
         }
-        let bytes = match fs::read(old.join(name)) {
+        let bytes = match fs::read(old.join(&name)) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) if !legacy => return Err(error.into()),

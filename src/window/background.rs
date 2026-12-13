@@ -19,6 +19,7 @@ pub const SETTINGS_ID: usize = 170;
 pub const CLOSE_TO_TRAY: usize = 188;
 pub const SAVE_PROFILE: usize = 189;
 pub const LOAD_PROFILE: usize = 190;
+pub const IMPORT_PRESET: usize = 192;
 const FILE: &str = "background-mode.txt";
 const OPEN: usize = 1;
 const PAUSE: usize = 2;
@@ -197,12 +198,12 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
         CLOSE_TO_TRAY => save(!enabled()).map(|()| String::new()),
         SAVE_PROFILE => super::save_editor_profile()
             .and_then(|()| super::profile_backup::save())
-            .map(|path| format!("Profile saved to {}.", path.display())),
+            .map(|path| format!("Saved preset files to {}.", path.display())),
         LOAD_PROFILE => {
             let answer = unsafe {
                 MessageBoxW(
                     window,
-                    wide("Load your saved profile and replace the current editor settings?")
+                    wide("Load the saved preset files and replace the matching settings?\n\nThis discards unsaved editor changes.")
                         .as_ptr(),
                     wide("Load Profile").as_ptr(),
                     MB_YESNO | MB_ICONQUESTION,
@@ -220,6 +221,15 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
                 Err(error) => Err(error),
             }
         }
+        IMPORT_PRESET => match super::profile_backup::import(window) {
+            Ok(Some(section)) => {
+                SESSION_MODE.set(None);
+                super::reload_editor(window);
+                Ok(format!("Imported {}.", section.name()))
+            }
+            Ok(None) => return None,
+            Err(error) => Err(error),
+        },
         _ => return None,
     };
     Some(result.unwrap_or_else(|error| {

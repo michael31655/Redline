@@ -65,6 +65,8 @@ const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const REFRESH: usize = 102;
 const STARTUP_PREVIEW: usize = 191;
+const SAVE_LIGHTING_SETTINGS: usize = 193;
+const RESIZE_TIMER: usize = 945;
 const TILE_ORIGINS: [(i32, i32); 7] = [
     (247, 173), (247, 173), (247, 173), (247, 173),
     (247, 389), (489, 389), (731, 389),
@@ -95,19 +97,19 @@ impl LightingTile {
             Self {
                 card: [x, y, 349, 129],
                 name: [x + 59, y + 13, 273, 27],
-                color: [x + 20, y + 89, 118, 25],
-                preview: [x + 210, y + 44, 122, 69],
-                status: [x + 59, y + 41, 132, 27],
+                color: [x + 20, y + 93, 118, 25],
+                preview: [x + 224, y + 44, 109, 69],
+                status: [x + 59, y + 40, 162, 26],
                 check: None,
             }
         } else {
             Self {
                 card: [x, y, 229, 139],
-                name: [x + 15, y + 12, 139, 27],
+                name: [x + 15, y + 12, 130, 27],
                 color: [x + 19, y + 99, 78, 25],
-                preview: [x + 112, y + 57, 103, 67],
-                status: [x + 15, y + 42, 103, 28],
-                check: Some([x + 156, y + 12, 58, 29]),
+                preview: [x + 112, y + 68, 103, 60],
+                status: [x + 15, y + 40, 199, 27],
+                check: Some([x + 148, y + 12, 67, 29]),
             }
         }
     }
@@ -119,7 +121,7 @@ impl LightingTile {
 
     fn color_label(&self) -> [i32; 4] {
         let [x, y, width, _] = self.color;
-        [x - 2, y - 22, width, 20]
+        [x - 2, y - 25, width, 23]
     }
 }
 
@@ -188,6 +190,8 @@ thread_local! {
     static HIDDEN_START: Cell<bool> = const { Cell::new(false) };
     static STARTUP_RETRY: Cell<bool> = const { Cell::new(false) };
     static ACTIVE_PAGE: Cell<usize> = const { Cell::new(LIGHTING) };
+    static LIVE_RESIZE: Cell<bool> = const { Cell::new(false) };
+    static RESIZE_PENDING: Cell<bool> = const { Cell::new(false) };
     static CONTROLS: RefCell<Option<Controls>> = const { RefCell::new(None) };
 }
 
@@ -252,7 +256,7 @@ pub fn run(hidden: bool) -> Result<()> {
             ((work.right - work.left - 24).clamp(720, 1220), (work.bottom - work.top - 24).clamp(552, 810))
         } else { (1120, 780) };
         let window = CreateWindowExW(
-            WS_EX_DLGMODALFRAME,
+            WS_EX_DLGMODALFRAME | WS_EX_COMPOSITED,
             class.as_ptr(),
             wide(super::APP_NAME).as_ptr(),
             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
@@ -318,13 +322,20 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
         WM_COMMAND | WM_DRAWITEM | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
             unsafe { SendMessageW(GetAncestor(window, GA_ROOT), message, w, l) }
         }
-        WM_ERASEBKGND => {
-            let mut bounds = Default::default();
-            unsafe { GetClientRect(window, &mut bounds) };
-            appearance::block(w as HDC, [0, 0, bounds.right, bounds.bottom], appearance::BACKGROUND);
-            panels::scale::paint(window, w as HDC, panels::SIDEBAR_WIDTH, || paint_dashboard(w as HDC));
-            1
-        }
+        WM_ERASEBKGND => 1,
+        WM_PAINT | WM_PRINTCLIENT => appearance::paint_client(window, message, w, |dc| {
+            let draw = |dc| {
+                let mut bounds = Default::default();
+                unsafe { GetClientRect(window, &mut bounds) };
+                appearance::block(dc, [0, 0, bounds.right, bounds.bottom], appearance::BACKGROUND);
+                panels::scale::paint(window, dc, panels::SIDEBAR_WIDTH, || paint_dashboard(dc));
+            };
+            if active_page() == COOLING {
+                appearance::paint_buffered(window, dc, draw);
+            } else {
+                draw(dc);
+            }
+        }),
         WM_NCDESTROY => {
             panels::scale::forget(window);
             unsafe { DefWindowProcW(window, message, w, l) }
@@ -465,7 +476,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::SAVE_PROFILE | background::LOAD_PROFILE) => {
+        WM_COMMAND if matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET) => {
             if let Some(message) = background::settings_command(window, w & 0xffff) {
                 CONTROLS.with(|stored| {
                     if let Some(controls) = stored.borrow().as_ref() {
@@ -503,9 +514,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
             appearance::paint(message, w, l as HWND)
         }
-        WM_ERASEBKGND => {
-            paint_shell(window, w as HDC);
-            1
+        WM_ERASEBKGND => 1,
+        WM_PAINT | WM_PRINTCLIENT => {
+            appearance::paint_client(window, message, w, |dc| paint_shell(window, dc))
         }
         WM_DRAWITEM if l != 0 => {
             let item = unsafe { &*(l as *const windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) };
@@ -546,13 +557,13 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             color_picker::open(window, field, NAMES[index]);
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, APPLY | REFRESH) => {
+        WM_COMMAND if matches!(w & 0xffff, APPLY | REFRESH | SAVE_LIGHTING_SETTINGS) => {
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow_mut().as_mut() {
-                    if w & 0xffff == APPLY {
-                        controls.save_and_apply();
-                    } else {
-                        controls.refresh();
+                    match w & 0xffff {
+                        APPLY => controls.save_lighting(true),
+                        SAVE_LIGHTING_SETTINGS => controls.save_lighting(false),
+                        _ => controls.refresh(),
                     }
                 }
             });
@@ -561,6 +572,33 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_SIZE if w == SIZE_MINIMIZED as usize => {
             // Ask Windows to release the process's resident pages while the editor is minimized.
             unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+            0
+        }
+        WM_ENTERSIZEMOVE => {
+            LIVE_RESIZE.set(true);
+            0
+        }
+        WM_SIZE if LIVE_RESIZE.get() => {
+            if !RESIZE_PENDING.get() {
+                if unsafe { SetTimer(window, RESIZE_TIMER, 16, None) } != 0 {
+                    RESIZE_PENDING.set(true);
+                } else {
+                    relayout(window);
+                }
+            }
+            0
+        }
+        WM_TIMER if w == RESIZE_TIMER => {
+            unsafe { KillTimer(window, RESIZE_TIMER) };
+            if RESIZE_PENDING.replace(false) { relayout(window); }
+            0
+        }
+        WM_EXITSIZEMOVE => {
+            LIVE_RESIZE.set(false);
+            unsafe { KillTimer(window, RESIZE_TIMER) };
+            if RESIZE_PENDING.replace(false) || panels::showing_resize_preview() {
+                relayout(window);
+            }
             0
         }
         WM_SIZE => {
@@ -692,7 +730,7 @@ impl Controls {
             ("Preview only",
                 [299, 260, 624, 24], appearance::LABEL_CARD_MUTED),
             ("Profiles", [269, 334, 668, 25], appearance::LABEL_CARD_HEADING),
-            ("Save or restore your lighting, cooling, DPI, hotkeys, and macros.",
+            ("Save all presets, load your profile, or import a single preset file.",
                 [269, 363, 668, 24], appearance::LABEL_CARD_MUTED),
         ] {
             groups.push((control(window, "STATIC", label, 0, bounds, style), Group::Settings));
@@ -702,7 +740,11 @@ impl Controls {
         groups.push((close_to_tray, Group::Settings));
         groups.push((control(window, "BUTTON", "Launch at startup",
             WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 237, 666, 26], STARTUP_PREVIEW), Group::Settings));
-        for (label, id, x) in [("Save Profile", background::SAVE_PROFILE, 269), ("Load Profile", background::LOAD_PROFILE, 423)] {
+        for (label, id, x) in [
+            ("Save Profile", background::SAVE_PROFILE, 269),
+            ("Load Profile", background::LOAD_PROFILE, 423),
+            ("Import Preset", background::IMPORT_PRESET, 577),
+        ] {
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 400, 141, 36], id), Group::Settings));
         }
         let settings_feedback = control(window, "STATIC", "", 0,
@@ -722,7 +764,8 @@ impl Controls {
             ("Cooling", COOLING, 369, Group::System),
             ("Per-key editor", KEYBOARD_EDITOR_TAB, 247, Group::KeyboardLighting),
         ] {
-            groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, 114, 36], id), group));
+            let width = if id == KEYBOARD_EDITOR_TAB { 146 } else { 114 };
+            groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, width, 36], id), group));
         }
 
         for (label, id, [x, y, width, height]) in panels::naga::MOUSE_TABS {
@@ -804,7 +847,7 @@ impl Controls {
             "BUTTON",
             "Apply saved colors at Windows sign-in",
             WS_TABSTOP | BS_AUTOCHECKBOX as u32,
-            [251, 639, 481, 34],
+            [251, 639, 370, 34],
             0,
         );
         groups.push((startup, Group::Lighting));
@@ -816,9 +859,11 @@ impl Controls {
             "BUTTON",
             "Save and apply",
             WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
-            [801, 635, 157, 42],
+            [634, 635, 156, 42],
             APPLY,
         ), Group::Lighting));
+        groups.push((control(window, "BUTTON", "Save Settings", WS_TABSTOP,
+            [801, 635, 157, 42], SAVE_LIGHTING_SETTINGS), Group::Lighting));
         let feedback = control(
             window,
             "STATIC",
@@ -832,7 +877,8 @@ impl Controls {
             if error.downcast_ref::<io::Error>().map(io::Error::kind)
                 != Some(io::ErrorKind::NotFound)
             {
-                set_text(feedback, &format!("Could not load saved settings: {error}"));
+                crate::settings::log("lighting-load", &error.to_string());
+                set_text(feedback, "Could not open saved lighting. See Logs for details.");
             }
         }
         let cooling = cooling::Controls::new(window);
@@ -947,7 +993,7 @@ impl Controls {
         Ok(profile)
     }
 
-    fn save_and_apply(&self) {
+    fn save_lighting(&self, apply: bool) {
         let result = (|| -> Result<String> {
             let page = active_page();
             let draft = self.editor_colors(Some(page))?;
@@ -964,6 +1010,16 @@ impl Controls {
             }
             if page == KEYBOARD_LIGHTING && profile[1].is_some() {
                 crate::devices::put_file("keyboard-mode.txt", "solid")?;
+            }
+            if !apply {
+                use profile_backup::Section;
+                profile_backup::save_section(match page {
+                    KEYBOARD_LIGHTING => Section::Keyboard,
+                    MOUSE_LIGHTING => Section::MouseLight,
+                    MOUSEPAD => Section::Mousepad,
+                    _ => Section::System,
+                })?;
+                return Ok("Lighting settings and preset saved.".into());
             }
             let selected = std::array::from_fn(|index| if tile_visible(page, index) { profile[index] } else { None });
             Ok(match super::apply(selected, self.counts) {
@@ -1106,17 +1162,24 @@ fn relayout(window: HWND) {
         let sidebar = panels::sidebar_width(client.right);
         let compact = sidebar < 150;
         let brand = GetDlgItem(window, appearance::LABEL_SIDEBAR as i32);
-        ShowWindow(brand, if compact { SW_HIDE } else { SW_SHOWNA });
+        let brand_visible = GetWindowLongW(brand, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+        let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW;
+        if brand_visible == compact {
+            let visibility = if compact { SWP_HIDEWINDOW } else { SWP_SHOWWINDOW };
+            SetWindowPos(brand, null_mut(), 0, 0, 0, 0, flags | SWP_NOMOVE | SWP_NOSIZE | visibility);
+        }
+        let nav_x = if compact { (sidebar - 48) / 2 } else { 17 };
+        let nav_width = if compact { 48 } else { sidebar - 36 };
         for (index, id) in [LIGHTING, KEYBOARD, MOUSE, MACROS].into_iter().enumerate() {
             let nav = GetDlgItem(window, id as i32);
-            SetWindowPos(nav, null_mut(), if compact { (sidebar - 48) / 2 } else { 17 }, 105 + 50 * index as i32,
-                if compact { 48 } else { sidebar - 36 }, 41, SWP_NOACTIVATE | SWP_NOZORDER);
+            SetWindowPos(nav, null_mut(), nav_x, 105 + 50 * index as i32, nav_width, 41, flags);
         }
         let settings = GetDlgItem(window, background::SETTINGS_ID as i32);
-        SetWindowPos(settings, null_mut(), if compact { (sidebar - 44) / 2 } else { 17 }, client.bottom - 59, 44, 44, SWP_NOACTIVATE | SWP_NOZORDER);
+        let settings_x = if compact { (sidebar - 44) / 2 } else { 17 };
+        SetWindowPos(settings, null_mut(), settings_x, client.bottom - 59, 44, 44, flags);
     }
     panels::layout(window, active_page());
-    unsafe { InvalidateRect(window, null(), 1) };
+    panels::scale::invalidate_children(window);
 }
 
 fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
@@ -1218,4 +1281,77 @@ unsafe fn load_app_icon(
         .min_by_key(|&frame| ((frame - size).abs(), -frame))
         .expect("icon frames");
     unsafe { LoadImageW(instance, (200 + frame) as usize as *const u16, IMAGE_ICON, frame, frame, LR_SHARED) as HICON }
+}
+
+#[cfg(test)]
+#[test]
+fn resize_paint_smoke() {
+    use windows_sys::Win32::{Foundation::RECT, Graphics::Gdi::*};
+
+    unsafe extern "system" fn test_window(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if matches!(
+            message,
+            WM_SIZE | WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE | WM_TIMER | WM_ERASEBKGND | WM_PAINT | WM_PRINTCLIENT
+        ) {
+            window_proc(window, message, w, l)
+        } else {
+            DefWindowProcW(window, message, w, l)
+        }
+    }
+
+    unsafe {
+        let module = GetModuleHandleW(null());
+        let name = wide("RedlinePaintTest");
+        let class = WNDCLASSW {
+            hInstance: module,
+            lpszClassName: name.as_ptr(),
+            lpfnWndProc: Some(test_window),
+            ..Default::default()
+        };
+        assert_ne!(RegisterClassW(&class), 0);
+        let root = CreateWindowExW(
+            WS_EX_COMPOSITED,
+            name.as_ptr(),
+            null(),
+            WS_POPUP | WS_CLIPCHILDREN,
+            0, 0, 704, 510, null_mut(), null_mut(), module, null(),
+        );
+        assert!(!root.is_null());
+        let panel = panels::create_dashboard(root).unwrap();
+        panels::scale::capture_children(panel);
+        panels::show(root, LIGHTING, [255, 0, 0]).unwrap();
+        relayout(root);
+
+        let screen = GetDC(root);
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 240, 16);
+        let previous = SelectObject(dc, bitmap);
+        let repaint = |window, x, y, expected| {
+            PatBlt(dc, 0, 0, 240, 16, WHITENESS);
+            assert_eq!(SendMessageW(window, WM_ERASEBKGND, dc as usize, 0), 1);
+            assert_eq!(GetPixel(dc, x, y), 0x00ff_ffff);
+            SendMessageW(window, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+            assert_eq!(GetPixel(dc, x, y), expected);
+        };
+        SendMessageW(root, WM_ENTERSIZEMOVE, 0, 0);
+        for (width, height) in [(704, 510), (1204, 772), (1396, 850), (704, 800)] {
+            SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+            SendMessageW(root, WM_TIMER, RESIZE_TIMER, 0);
+            let mut visible = RECT::default();
+            GetClientRect(panel, &mut visible);
+            assert!(visible.right > 300 && visible.bottom > 200);
+            repaint(root, 3, 3, appearance::SIDEBAR);
+            repaint(panel, 220, 3, appearance::BACKGROUND);
+        }
+        SetWindowPos(root, null_mut(), 0, 0, 1170, 807, SWP_NOZORDER | SWP_NOACTIVATE);
+        SendMessageW(root, WM_EXITSIZEMOVE, 0, 0);
+        assert!(!LIVE_RESIZE.get() && !RESIZE_PENDING.get());
+        repaint(root, 3, 3, appearance::SIDEBAR);
+        SelectObject(dc, previous);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(root, screen);
+        DestroyWindow(root);
+        appearance::release_editor_resources();
+    }
 }

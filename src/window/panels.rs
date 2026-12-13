@@ -15,14 +15,16 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Controls::DRAWITEMSTRUCT,
-        Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL},
+        Input::KeyboardAndMouse::{GetFocus, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
 };
 
 mod macros;
+pub(super) use macros::validate_macros;
 mod mouse_art;
+mod resize_preview;
 pub(super) mod scale;
 pub(crate) mod naga;
 pub use macros::{game_changed, install_saved_macros, play_pending, queue_macro, stop_watching_games, GAME_CHANGED, MACRO_TIMER};
@@ -36,7 +38,9 @@ const PREVIEW: usize = 404;
 const RESTORE_HARDWARE: usize = 410;
 const PAINT_SELECTION: usize = 411;
 const PICK_KEY_COLOR: usize = 412;
+const SAVE_KEY_SETTINGS: usize = 413;
 const KEYBOARD_DOWN: u32 = WM_APP + 1;
+const KEY_GRID_ID: i32 = 414;
 const KEY_GRID: RECT = RECT {
     left: 18,
     top: 166,
@@ -177,6 +181,7 @@ const ROWS: &[&[(&str, usize)]] = &[
 
 struct KeyButton {
     window: HWND,
+    name: &'static str,
     slot: usize,
     original: RECT,
     bounds: RECT,
@@ -191,6 +196,7 @@ struct DragSelection {
 
 struct Keyboard {
     window: HWND,
+    grid: HWND,
     colors: KeyColors,
     edited: bool,
     keys: Vec<KeyButton>,
@@ -284,6 +290,7 @@ fn viewport(owner: HWND) -> Result<HWND> {
             "RgbToolViewport",
             "",
             VIEWPORT_ID,
+            WS_CLIPCHILDREN,
             Some(viewport_proc),
         )?;
         VIEWPORT.set(window);
@@ -295,7 +302,7 @@ fn viewport(owner: HWND) -> Result<HWND> {
 
 pub fn create_dashboard(owner: HWND) -> Result<HWND> {
     let viewport = viewport(owner)?;
-    child(viewport, "RedlineDashboard", "", DASHBOARD_ID, Some(super::dashboard_proc))
+    child(viewport, "RedlineDashboard", "", DASHBOARD_ID, WS_CLIPCHILDREN, Some(super::dashboard_proc))
 }
 
 pub fn select_mouse_tab(owner: HWND, tab: usize) {
@@ -319,10 +326,17 @@ pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
             "RgbToolPanel",
             titles[index],
             kind as i32,
+            WS_CLIPCHILDREN,
             Some(panel_proc),
         )?;
         let panel = match kind {
-            KEYBOARD => keyboard_page(window, base),
+            KEYBOARD => match keyboard_page(window, base, devices::load_keys(0).unwrap_or([base; KEY_COUNT])) {
+                Ok(panel) => panel,
+                Err(error) => {
+                    unsafe { DestroyWindow(window) };
+                    return Err(error);
+                }
+            },
             MOUSE => mouse_page(window),
             MACROS => macro_page(window),
             _ => unreachable!(),
@@ -349,7 +363,7 @@ unsafe fn select_panel(viewport: HWND, active: i32) {
     unsafe { ShowWindow(viewport, SW_SHOW) };
 }
 
-fn child(parent: HWND, class: &str, title: &str, id: i32, procedure: WNDPROC) -> Result<HWND> {
+fn child(parent: HWND, class: &str, title: &str, id: i32, style: u32, procedure: WNDPROC) -> Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(null());
         let class = wide(class);
@@ -366,7 +380,7 @@ fn child(parent: HWND, class: &str, title: &str, id: i32, procedure: WNDPROC) ->
             WS_EX_CONTROLPARENT,
             class.as_ptr(),
             wide(title).as_ptr(),
-            WS_CHILD | WS_CLIPCHILDREN,
+            WS_CHILD | style,
             0,
             0,
             0,
@@ -398,8 +412,16 @@ pub fn layout(owner: HWND, kind: usize) {
         if available.0 <= 0 || available.1 <= 0 {
             return;
         }
-        SetWindowPos(viewport, null_mut(), sidebar, 0, available.0, available.1,
-            SWP_NOACTIVATE | SWP_NOZORDER);
+        let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW;
+        SetWindowPos(
+            viewport,
+            null_mut(),
+            sidebar,
+            0,
+            available.0,
+            available.1,
+            flags,
+        );
 
         let editor = super::is_editor_page(kind);
         let active = GetDlgItem(viewport, if editor { kind as i32 } else { DASHBOARD_ID });
@@ -408,24 +430,52 @@ pub fn layout(owner: HWND, kind: usize) {
         }
         let gutter = if editor { 0 } else { SIDEBAR_WIDTH };
         let (width, height, percent) = page_extent(kind, available);
-        SetWindowPos(active, null_mut(), (available.0 - width) / 2 - gutter, 0, width + gutter, height,
-            SWP_NOACTIVATE | SWP_NOZORDER);
+        let page_x = (available.0 - width) / 2;
+        let cooling = kind == super::COOLING;
+        if cooling && super::LIVE_RESIZE.get()
+            && resize_preview::arrange(viewport, active, page_x, width, height)
+        {
+            return;
+        }
+        SetWindowPos(
+            active,
+            null_mut(),
+            page_x - gutter,
+            0,
+            width + gutter,
+            height,
+            flags,
+        );
 
         if kind == KEYBOARD {
-            with_keyboard(active, |keyboard| keyboard.resize(KeyboardLayout::new(width, height)));
+            with_keyboard(active, |keyboard| {
+                keyboard.resize(KeyboardLayout::new(width, height))
+            });
         } else {
-            scale::layout(active, percent, gutter);
-            if kind == MOUSE {
+            let positions = if kind == MOUSE {
                 PANELS.with(|panels| {
-                    if let Some(Panel { page: Page::Mouse(mouse), .. }) =
-                        panels.borrow().iter().find(|child| child.window == active)
-                    {
-                        mouse.layout_map();
-                    }
-                });
-            }
+                    panels
+                        .borrow()
+                        .iter()
+                        .find_map(|panel| match &panel.page {
+                            Page::Mouse(mouse) if panel.window == active => {
+                                Some(mouse.map_positions())
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or_default()
+                })
+            } else {
+                Vec::new()
+            };
+            scale::layout(active, percent, gutter, &positions);
         }
+        resize_preview::finish(active, cooling);
     }
+}
+
+pub fn showing_resize_preview() -> bool {
+    resize_preview::active()
 }
 
 fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32) {
@@ -473,6 +523,138 @@ mod resize_tests {
             assert!(last_key.bottom - last_key.top >= 17);
         }
     }
+
+    #[test]
+    fn compact_keyboard_leaves_room_for_the_profile_legend() {
+        let layout = KeyboardLayout::new(632, 510);
+        let (left, width, height) = key_bounds(0, 0, "Profile", 24);
+        let key = layout.key(RECT { left, top: 172, right: left + width, bottom: 172 + height });
+        assert!(key.right - key.left >= 50);
+    }
+
+    #[test]
+    fn keyboard_grid_paints_and_selects_native_keys_at_both_sizes() {
+        let encode_point = |x: i32, y: i32| ((y << 16) | (x & 0xffff)) as LPARAM;
+        let base = [225, 36, 49];
+        unsafe {
+            let class = windows_sys::core::w!("RedlineGridTest");
+            let instance = GetModuleHandleW(null());
+            assert_ne!(
+                RegisterClassW(&WNDCLASSW {
+                    lpszClassName: class,
+                    hInstance: instance,
+                    lpfnWndProc: Some(DefWindowProcW),
+                    ..Default::default()
+                }),
+                0
+            );
+            let root = CreateWindowExW(
+                WS_EX_COMPOSITED,
+                class,
+                null(),
+                WS_POPUP,
+                0,
+                0,
+                1280,
+                800,
+                null_mut(),
+                null_mut(),
+                instance,
+                null(),
+            );
+            assert!(!root.is_null());
+            let panel = child(
+                root,
+                "RgbToolPanel",
+                "K70 keyboard profiles",
+                KEYBOARD as i32,
+                WS_CLIPCHILDREN,
+                Some(panel_proc),
+            )
+            .unwrap();
+            let page = keyboard_page(panel, base, [base; KEY_COUNT]).unwrap();
+            PANELS.with(|panels| panels.borrow_mut().push(page));
+            let grid = GetDlgItem(panel, KEY_GRID_ID);
+            let profile = GetDlgItem(grid, (KEY_BASE + 0x7d) as i32);
+            let screen = GetDC(grid);
+            let memory = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, 1280, 320);
+            let original = SelectObject(memory, bitmap);
+            for (width, height) in [(632, 510), (1240, 800)] {
+                let layout = KeyboardLayout::new(width, height);
+                SetWindowPos(
+                    panel,
+                    null_mut(),
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                let mut key = RECT::default();
+                let mut tint = 10;
+                with_keyboard(panel, |keyboard| {
+                    keyboard.resize(layout);
+                    key = keyboard.keys[0].bounds;
+                    if keyboard.selected[0x7d] {
+                        tint = 5;
+                    }
+                });
+                let local = grid_key(key, layout.grid());
+                let mut actual = RECT::default();
+                GetWindowRect(profile, &mut actual);
+                MapWindowPoints(null_mut(), grid, (&mut actual as *mut RECT).cast(), 2);
+                assert_eq!(
+                    (actual.left, actual.top, actual.right, actual.bottom),
+                    (local.left, local.top, local.right, local.bottom)
+                );
+                PatBlt(memory, 0, 0, 1280, 320, WHITENESS);
+                let dirty = CreateRectRgn(local.left, local.top, local.right, local.bottom);
+                SelectClipRgn(memory, dirty);
+                SendMessageW(
+                    grid,
+                    WM_PRINT,
+                    memory as usize,
+                    (PRF_CLIENT | PRF_CHILDREN) as isize,
+                );
+                SelectClipRgn(memory, null_mut());
+                DeleteObject(dirty);
+                let fill = appearance::rgb(
+                    22 + base[0] / tint,
+                    22 + base[1] / tint,
+                    22 + base[2] / tint,
+                );
+                assert_eq!(
+                    GetPixel(memory, local.left + 6, (local.top + local.bottom) / 2),
+                    fill
+                );
+                assert_eq!(GetPixel(memory, 0, 0), 0x00ff_ffff);
+                SendMessageW(profile, WM_LBUTTONDOWN, 1, encode_point(6, 6));
+                SendMessageW(
+                    panel,
+                    WM_LBUTTONUP,
+                    0,
+                    encode_point(key.left + 6, key.top + 6),
+                );
+                with_keyboard(panel, |keyboard| {
+                    assert_eq!(keyboard.selection_count(), 1);
+                    assert!(keyboard.selected[0x7d]);
+                });
+            }
+            SendMessageW(profile, WM_LBUTTONDOWN, 1, encode_point(6, 6));
+            SendMessageW(panel, WM_MOUSEMOVE, 1, encode_point(300, 184));
+            SendMessageW(panel, WM_LBUTTONUP, 0, encode_point(300, 184));
+            with_keyboard(panel, |keyboard| {
+                assert_eq!(keyboard.selection_count(), 3);
+            });
+            SelectObject(memory, original);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(grid, screen);
+            DestroyWindow(root);
+            appearance::release_editor_resources();
+        }
+    }
 }
 
 unsafe extern "system" fn viewport_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -487,27 +669,15 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
             appearance::paint(message, w, l as HWND)
         }
-        WM_ERASEBKGND => {
-            paint_panel(window, w as HDC);
-            1
-        }
-        WM_DRAWITEM if (KEY_BASE..KEY_BASE + KEY_COUNT).contains(&w) && l != 0 => {
-            PANELS.with(|stored| {
-                if let Ok(state) = stored.try_borrow() {
-                    if let Some(Panel {
-                        page: Page::Keyboard(keyboard),
-                        ..
-                    }) = state.iter().find(|panel| panel.window == window)
-                    {
-                        draw_key(
-                            unsafe { &*(l as *const DRAWITEMSTRUCT) },
-                            keyboard.colors[w - KEY_BASE],
-                            keyboard.selected[w - KEY_BASE],
-                        );
-                    }
+        WM_ERASEBKGND => 1,
+        WM_PAINT | WM_PRINTCLIENT => {
+            appearance::paint_client(window, message, w, |dc| {
+                if unsafe { GetDlgCtrlID(window) } == MOUSE as i32 {
+                    appearance::paint_buffered(window, dc, |dc| paint_panel(window, dc));
+                } else {
+                    paint_panel(window, dc);
                 }
-            });
-            1
+            })
         }
         WM_DRAWITEM if l != 0 => {
             let item = unsafe { &*(l as *const DRAWITEMSTRUCT) };
@@ -583,7 +753,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             0
         }
         WM_COMMAND
-            if matches!(w & 0xffff, FILL..=PICK_KEY_COLOR | KEY_BASE..=1143)
+            if matches!(w & 0xffff, FILL..=SAVE_KEY_SETTINGS | KEY_BASE..=1143 | naga::SAVE_HOTKEY_SETTINGS)
                 || naga::MOUSE_COMMANDS.contains(&(w & 0xffff))
                 || naga::MAP_BUTTONS.contains(&(w & 0xffff))
                 || matches!(w & 0xffff, naga::OPEN_ASSIGNMENT | naga::CLOSE_ASSIGNMENT)
@@ -658,11 +828,21 @@ fn selector(window: HWND, bounds: [i32; 4]) -> HWND {
     field
 }
 
-fn keyboard_page(window: HWND, base: Color) -> Panel {
+fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> {
     let title = label(window, "KEYBOARD", [30, 25, 280, 48]);
     appearance::title(title);
-    let subtitle = caption(window, "Corsair K70 RGB MK.2", [28, 73, 280, 21], appearance::LABEL_MUTED);
-    button(window, "Lighting", [318, 33, 108, 35], super::KEYBOARD_LIGHTING);
+    let subtitle = caption(
+        window,
+        "Corsair K70 RGB MK.2",
+        [28, 73, 280, 21],
+        appearance::LABEL_MUTED,
+    );
+    button(
+        window,
+        "Lighting",
+        [318, 33, 108, 35],
+        super::KEYBOARD_LIGHTING,
+    );
     let help = caption(
         window,
         "Drag to select keys. Ctrl adds to the selection.",
@@ -685,6 +865,16 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
         [1012, 111, 132, 24],
         appearance::LABEL_CARD_HEADING,
     );
+    // The grid paints through its transparent native buttons. They retain
+    // tab order, accessible labels, and normal keyboard activation.
+    let grid = child(
+        window,
+        "RedlineKeyGrid",
+        "",
+        KEY_GRID_ID,
+        WS_VISIBLE,
+        Some(key_grid_proc),
+    )?;
     let mut keys = Vec::new();
     for (row, layout) in ROWS.iter().enumerate() {
         let mut x = 24;
@@ -692,22 +882,41 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
             let (next, width, height) = key_bounds(row, column, name, x);
             let y = 172 + row as i32 * 37;
             let height = height - if height == 73 { 4 } else { 2 };
-            let key = control(
-                window,
-                "BUTTON",
-                name,
-                WS_TABSTOP | BS_OWNERDRAW as u32,
-                [next, y, width, height],
-                KEY_BASE + led,
-            );
-            unsafe { SetWindowSubclass(key, Some(key_mouse), 1, window as usize) };
-            let bounds = RECT {
-                    left: next,
-                    top: y,
-                    right: next + width,
-                    bottom: y + height,
+            let key = unsafe {
+                CreateWindowExW(
+                    WS_EX_TRANSPARENT,
+                    windows_sys::core::w!("BUTTON"),
+                    wide(name).as_ptr(),
+                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32,
+                    next - KEY_GRID.left,
+                    y - KEY_GRID.top,
+                    width,
+                    height,
+                    grid,
+                    (KEY_BASE + led) as _,
+                    GetModuleHandleW(null()),
+                    null(),
+                )
             };
-            keys.push(KeyButton { window: key, slot: led, original: bounds, bounds });
+            if key.is_null() {
+                return Err(io::Error::last_os_error().into());
+            }
+            if unsafe { SetWindowSubclass(key, Some(key_mouse), 1, window as usize) } == 0 {
+                return Err(io::Error::other("Could not attach keyboard input").into());
+            }
+            let bounds = RECT {
+                left: next,
+                top: y,
+                right: next + width,
+                bottom: y + height,
+            };
+            keys.push(KeyButton {
+                window: key,
+                name,
+                slot: led,
+                original: bounds,
+                bounds,
+            });
             x = next + width + 4;
         }
     }
@@ -733,6 +942,12 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
         [165, 512, 235, 35],
         RESTORE_HARDWARE,
     );
+    button(
+        window,
+        "Save Settings",
+        [997, 577, 146, 35],
+        SAVE_KEY_SETTINGS,
+    );
     let onboard_hint = caption(
         window,
         "Use iCUE Device Memory Mode to edit the keyboard's stored slots.",
@@ -741,15 +956,15 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
     );
     let status = label(
         window,
-        "Use profile applies these colors now and with the saved sign-in settings.",
-        [27, 582, 1080, 30],
+        "Use profile applies your key colors immediately.",
+        [27, 582, 864, 30],
     );
-    let colors = devices::load_keys(0).unwrap_or([base; KEY_COUNT]);
-    Panel {
+    Ok(Panel {
         window,
         status,
         page: Page::Keyboard(Box::new(Keyboard {
             window,
+            grid,
             colors,
             edited: false,
             keys,
@@ -767,7 +982,7 @@ fn keyboard_page(window: HWND, base: Color) -> Panel {
             onboard_hint,
             status,
         })),
-    }
+    })
 }
 
 fn key_bounds(row: usize, column: usize, name: &str, x: i32) -> (i32, i32, i32) {
@@ -781,13 +996,16 @@ fn key_bounds(row: usize, column: usize, name: &str, x: i32) -> (i32, i32, i32) 
         775 + (column - nav_start) as i32 * 49
     } else {
         match (row, column) {
-            (0, 3) => 862,
+            (0, 3) => 776,
             (1, 1) => 111,
             (1, 5) | (1, 9) => x + 14,
             _ => x,
         }
     };
     let width = match (row, name) {
+        (0, "Profile") => 108,
+        (0, "Light" | "Lock") => 68,
+        (0, _) => 67,
         (2, "Bksp") => 94,
         (3, "Tab" | "\\") => 69,
         (4, "Caps") => 81,
@@ -843,11 +1061,7 @@ pub fn save_open_editors() -> Result<()> {
         }
         for panel in panels.iter_mut() {
             match &mut panel.page {
-                Page::Keyboard(page) if page.edited => {
-                    devices::save_keys(0, &page.colors)?;
-                    devices::put_file("keyboard-mode.txt", "keys")?;
-                    page.edited = false;
-                }
+                Page::Keyboard(page) if page.edited => page.save_colors()?,
                 Page::Mouse(page) => page.save_draft()?,
                 _ => {}
             }
@@ -875,6 +1089,13 @@ impl Panel {
 }
 
 impl Keyboard {
+    fn save_colors(&mut self) -> Result<()> {
+        devices::save_keys(0, &self.colors)?;
+        devices::put_file("keyboard-mode.txt", "keys")?;
+        self.edited = false;
+        Ok(())
+    }
+
     fn handle(&mut self, command: usize) -> Result<String> {
         let message = match command {
             KEY_BASE..=1143 => {
@@ -924,10 +1145,13 @@ impl Keyboard {
             PREVIEW => {
                 let api = HidApi::new()?;
                 devices::write_keys(&devices::device(&api, 0x1b1c, 0x1b49)?, &self.colors)?;
-                devices::save_keys(0, &self.colors)?;
-                devices::put_file("keyboard-mode.txt", "keys")?;
-                self.edited = false;
+                self.save_colors()?;
                 return Ok("Per-key profile applied and saved for sign-in.".into());
+            }
+            SAVE_KEY_SETTINGS => {
+                if self.edited { self.save_colors()?; }
+                super::profile_backup::save_section(super::profile_backup::Section::Keyboard)?;
+                return Ok("Keyboard settings and preset saved.".into());
             }
             RESTORE_HARDWARE => {
                 devices::hardware_playback()?;
@@ -939,24 +1163,22 @@ impl Keyboard {
             }
             _ => return Ok(String::new()),
         };
-        for key in &self.keys {
-            unsafe { InvalidateRect(key.window, null(), 0) };
-        }
+        unsafe { InvalidateRect(self.grid, null(), 0) };
         Ok(message)
     }
 }
 
-fn draw_key(item: &DRAWITEMSTRUCT, color: Color, selected: bool) {
+fn draw_key(dc: HDC, bounds: RECT, name: &str, color: Color, selected: bool, focused: bool) {
     let [r, g, b] = color;
-    let width = item.rcItem.right;
-    let height = item.rcItem.bottom;
+    let (x, y) = (bounds.left, bounds.top);
+    let width = bounds.right - x;
+    let height = bounds.bottom - y;
     let tint = if selected { 5 } else { 10 };
     let fill = appearance::rgb(22 + r / tint, 22 + g / tint, 22 + b / tint);
     let accent = appearance::rgb(r, g, b);
-    appearance::block(item.hDC, [0, 0, width, height], appearance::rgb(12, 12, 12));
     appearance::rounded(
-        item.hDC,
-        item.rcItem,
+        dc,
+        bounds,
         fill,
         Some(if selected {
             appearance::ACCENT
@@ -967,19 +1189,17 @@ fn draw_key(item: &DRAWITEMSTRUCT, color: Color, selected: bool) {
     );
     if color != [0; 3] {
         appearance::rounded(
-            item.hDC,
-            appearance::rect([4, height - 5, width - 8, 2]),
+            dc,
+            appearance::rect([x + 4, y + height - 5, width - 8, 2]),
             accent,
             None,
             3,
         );
     }
-    let name = text(item.hwndItem);
     let label = if name == "Menu" && width < 42 {
         "≡"
     } else if width < 34 {
-        match name.as_str() {
-            "Profile" => "Pr",
+        match name {
             "Light" => "Lt",
             "Lock" => "Lk",
             "PrtSc" => "PS",
@@ -997,22 +1217,62 @@ fn draw_key(item: &DRAWITEMSTRUCT, color: Color, selected: bool) {
             "LCtrl" | "RCtrl" => "Ctl",
             "LWin" | "RWin" => "Win",
             "LAlt" | "RAlt" => "Alt",
-            _ => &name,
+            _ => name,
         }
-    } else { &name };
+    } else {
+        name
+    };
     appearance::draw_text(
-        item.hDC,
-        [1, 0, width - 2, height - 3],
+        dc,
+        [x + 1, y, width - 2, height - 3],
         label,
         appearance::rgb(243, 243, 243),
-        appearance::key_font(width),
+        appearance::key_font(dc, label, width - 4, height - 4),
         DT_CENTER | DT_SINGLELINE | DT_VCENTER,
     );
-    if item.itemState & 0x10 != 0 {
-        let bounds = appearance::rect([4, 4, width - 8, height - 8]);
-        unsafe { DrawFocusRect(item.hDC, &bounds) };
+    if focused {
+        let bounds = appearance::rect([x + 4, y + 4, width - 8, height - 8]);
+        unsafe { DrawFocusRect(dc, &bounds) };
     }
 }
+
+unsafe extern "system" fn key_grid_proc(
+    window: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+) -> LRESULT {
+    let panel = unsafe { GetParent(window) };
+    match message {
+        WM_ERASEBKGND | WM_DRAWITEM => 1,
+        WM_PAINT | WM_PRINTCLIENT => appearance::paint_client(window, message, w, |dc| {
+            PANELS.with(|stored| {
+                if let Ok(panels) = stored.try_borrow() {
+                    if let Some(Panel {
+                        page: Page::Keyboard(keyboard),
+                        ..
+                    }) = panels.iter().find(|page| page.window == panel)
+                    {
+                        keyboard.paint_grid(dc);
+                    }
+                }
+            });
+        }),
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => send_key_mouse(window, panel, w, l),
+        WM_COMMAND => unsafe { SendMessageW(panel, message, w, l) },
+        _ => unsafe { DefWindowProcW(window, message, w, l) },
+    }
+}
+
+fn send_key_mouse(window: HWND, panel: HWND, w: WPARAM, l: LPARAM) -> LRESULT {
+    let mut point = mouse_point(l);
+    unsafe {
+        MapWindowPoints(window, panel, &mut point, 1);
+        let coordinates = ((point.y as u16 as u32) << 16) | u32::from(point.x as u16);
+        SendMessageW(panel, KEYBOARD_DOWN, w, coordinates as LPARAM)
+    }
+}
+
 unsafe extern "system" fn key_mouse(
     window: HWND,
     message: u32,
@@ -1021,18 +1281,26 @@ unsafe extern "system" fn key_mouse(
     _: usize,
     parent: usize,
 ) -> LRESULT {
-    if message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK {
-        let parent = parent as HWND;
-        let mut point = mouse_point(l);
-        unsafe {
-            SetFocus(window);
-            MapWindowPoints(window, parent, &mut point, 1);
-            let coordinates = ((point.y as u16 as u32) << 16) | u32::from(point.x as u16);
-            SendMessageW(parent, KEYBOARD_DOWN, w, coordinates as LPARAM);
+    unsafe {
+        match message {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                SetFocus(window);
+                send_key_mouse(window, parent as HWND, w, l)
+            }
+            WM_ERASEBKGND => 1,
+            WM_PAINT => {
+                ValidateRect(window, null());
+                0
+            }
+            WM_PRINT | WM_PRINTCLIENT => 0,
+            WM_SETFOCUS | WM_KILLFOCUS => {
+                let result = DefSubclassProc(window, message, w, l);
+                InvalidateRect(GetParent(window), null(), 0);
+                result
+            }
+            _ => DefSubclassProc(window, message, w, l),
         }
-        return 0;
     }
-    unsafe { DefSubclassProc(window, message, w, l) }
 }
 
 fn with_keyboard(window: HWND, operation: impl FnOnce(&mut Keyboard)) -> bool {
@@ -1063,18 +1331,62 @@ fn contains(rect: RECT, point: POINT) -> bool {
     point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
 }
 
+fn grid_key(mut bounds: RECT, grid: RECT) -> RECT {
+    unsafe { OffsetRect(&mut bounds, -grid.left, -grid.top) };
+    bounds
+}
+
 impl Keyboard {
+    fn paint_grid(&self, dc: HDC) {
+        let mut client = RECT::default();
+        unsafe { GetClientRect(self.grid, &mut client) };
+        let focused = unsafe { GetFocus() };
+        let grid = self.layout.grid();
+        appearance::paint_buffered(self.grid, dc, |target| {
+            appearance::block(
+                target,
+                [0, 0, client.right, client.bottom],
+                appearance::BACKGROUND,
+            );
+            appearance::rounded(
+                target,
+                client,
+                appearance::rgb(12, 12, 12),
+                Some(appearance::OUTLINE),
+                14,
+            );
+            for key in &self.keys {
+                let bounds = grid_key(key.bounds, grid);
+                if unsafe { RectVisible(target, &bounds) } != 0 {
+                    draw_key(
+                        target,
+                        bounds,
+                        key.name,
+                        self.colors[key.slot],
+                        self.selected[key.slot],
+                        focused == key.window,
+                    );
+                }
+            }
+        });
+    }
+
     fn resize(&mut self, layout: KeyboardLayout) {
-        if self.layout == layout { return; }
+        if self.layout == layout {
+            return;
+        }
         self.layout = layout;
-        let grid_bottom = layout.grid().bottom;
-        let place = |hwnd: HWND, [x, y, width, height]: [i32; 4]| unsafe {
-            SetWindowPos(hwnd, null_mut(), x, y, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
-        };
+        let grid = layout.grid();
+        let grid_bottom = grid.bottom;
+        let mut moves = Vec::with_capacity(20);
+        let mut place = |hwnd, bounds| moves.push((hwnd, bounds));
         let button = |id| unsafe { GetDlgItem(self.window, id as i32) };
         place(self.title, [30, 25, 280, 48]);
         place(self.subtitle, [28, 73, layout.width - 56, 21]);
-        place(button(super::KEYBOARD_LIGHTING), [layout.width - 126, 34, 108, 35]);
+        place(
+            button(super::KEYBOARD_LIGHTING),
+            [layout.width - 126, 34, 108, 35],
+        );
         place(self.help, [27, 95, layout.width - 148, 22]);
         place(self.counter, [layout.width - 118, 95, 100, 22]);
         for (hwnd, x, width) in [
@@ -1083,13 +1395,25 @@ impl Keyboard {
             (button(PAINT_SELECTION), 235, 142),
             (button(FILL), 386, 120),
         ] {
-            place(hwnd, [x, if hwnd == self.paint { 127 } else { 121 }, width, if hwnd == self.paint { 24 } else { 34 }]);
+            place(
+                hwnd,
+                [
+                    x,
+                    if hwnd == self.paint { 127 } else { 121 },
+                    width,
+                    if hwnd == self.paint { 24 } else { 34 },
+                ],
+            );
         }
-        for key in &mut self.keys {
-            let b = layout.key(key.original);
-            key.bounds = b;
-            place(key.window, [b.left, b.top, b.right - b.left, b.bottom - b.top]);
-        }
+        place(
+            self.grid,
+            [
+                grid.left,
+                grid.top,
+                grid.right - grid.left,
+                grid.bottom - grid.top,
+            ],
+        );
         let row = grid_bottom + 22;
         for (hwnd, x, y, w, h) in [
             (self.local_label, 28, row + 5, 104, 24),
@@ -1103,14 +1427,41 @@ impl Keyboard {
         ] {
             place(hwnd, [x, y, w, h]);
         }
-        place(self.status, [27, row + 117, layout.width - 54, 35]);
-        unsafe { InvalidateRect(self.window, null(), 1) };
+        place(self.status, [27, row + 117, layout.width - 205, 39]);
+        place(
+            button(SAVE_KEY_SETTINGS),
+            [layout.width - 164, row + 117, 146, 35],
+        );
+        let mut key_moves = Vec::with_capacity(self.keys.len());
+        for key in &mut self.keys {
+            let bounds = layout.key(key.original);
+            if (
+                key.bounds.left,
+                key.bounds.top,
+                key.bounds.right,
+                key.bounds.bottom,
+            ) != (bounds.left, bounds.top, bounds.right, bounds.bottom)
+            {
+                key.bounds = bounds;
+                let b = grid_key(bounds, grid);
+                key_moves.push((
+                    key.window,
+                    [b.left, b.top, b.right - b.left, b.bottom - b.top],
+                ));
+            }
+        }
+        scale::place_children(&moves);
+        scale::place_children(&key_moves);
     }
 
     fn select(&mut self, selected: [bool; KEY_COUNT]) {
+        if self.selected == selected {
+            return;
+        }
         for key in &self.keys {
             if self.selected[key.slot] != selected[key.slot] {
-                unsafe { InvalidateRect(key.window, null(), 0) };
+                let bounds = grid_key(key.bounds, self.layout.grid());
+                unsafe { InvalidateRect(self.grid, &bounds, 0) };
             }
         }
         self.selected = selected;
@@ -1175,7 +1526,6 @@ fn paint_panel(window: HWND, dc: HDC) {
         "K70 keyboard profiles" => {
             let layout = KeyboardLayout::new(client.right, client.bottom);
             let grid = layout.grid();
-            appearance::rounded(dc, grid, appearance::rgb(12, 12, 12), Some(appearance::OUTLINE), 14);
             appearance::card(dc, [18, grid.bottom + 12, client.right - 36, 126]);
             appearance::block(dc, [28, grid.bottom + 60, client.right - 56, 1], appearance::OUTLINE);
             appearance::rounded(dc, appearance::rect([23, 123, 88, 32]),

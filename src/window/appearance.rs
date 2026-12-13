@@ -1,11 +1,13 @@
 use super::{wide, HWND};
 use std::cell::Cell;
 use windows_sys::Win32::{
-    Foundation::HANDLE,
+    Foundation::{HANDLE, RECT},
     Graphics::Gdi::*,
     UI::{
         Controls::SetWindowTheme,
-        WindowsAndMessaging::{SendMessageW, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_SETFONT},
+        WindowsAndMessaging::{
+            GetClientRect, SendMessageW, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_PRINTCLIENT, WM_SETFONT,
+        },
     },
 };
 
@@ -71,6 +73,7 @@ pub fn release_editor_resources() {
     let Some(resources) = EDITOR_RESOURCES.take() else {
         return;
     };
+    super::panels::scale::release_fonts();
     for handle in [
         resources.field,
         resources.card,
@@ -132,6 +135,52 @@ pub fn background() -> HBRUSH {
     unsafe { GetStockObject(BLACK_BRUSH) }
 }
 
+pub fn paint_client(window: HWND, message: u32, dc: usize, draw: impl FnOnce(HDC)) -> isize {
+    if message == WM_PRINTCLIENT {
+        draw(dc as HDC);
+    } else {
+        let mut paint = PAINTSTRUCT::default();
+        unsafe {
+            let dc = BeginPaint(window, &mut paint);
+            draw(dc);
+            EndPaint(window, &paint);
+        }
+    }
+    0
+}
+
+pub fn paint_buffered(window: HWND, dc: HDC, draw: impl FnOnce(HDC)) {
+    let mut client = RECT::default();
+    let mut clip = RECT::default();
+    let mut dirty = RECT::default();
+    unsafe {
+        GetClientRect(window, &mut client);
+        if GetClipBox(dc, &mut clip) == 0 || IntersectRect(&mut dirty, &client, &clip) == 0 {
+            return;
+        }
+        let width = dirty.right - dirty.left;
+        let height = dirty.bottom - dirty.top;
+        let memory = CreateCompatibleDC(dc);
+        if memory.is_null() {
+            draw(dc);
+            return;
+        }
+        let bitmap = CreateCompatibleBitmap(dc, width, height);
+        if bitmap.is_null() {
+            DeleteDC(memory);
+            draw(dc);
+            return;
+        }
+        let original = SelectObject(memory, bitmap);
+        SetWindowOrgEx(memory, dirty.left, dirty.top, std::ptr::null_mut());
+        draw(memory);
+        BitBlt(dc, dirty.left, dirty.top, width, height, memory, dirty.left, dirty.top, SRCCOPY);
+        SelectObject(memory, original);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+    }
+}
+
 pub fn font() -> usize {
     resources().body as usize
 }
@@ -140,12 +189,24 @@ pub fn data_font() -> usize {
     resources().data as usize
 }
 
-pub fn key_font(width: i32) -> usize {
-    (match width {
-        ..=25 => resources().key_small,
-        26..=38 => resources().key_medium,
-        _ => resources().small,
-    }) as usize
+fn text_size(dc: HDC, label: &str, font: usize) -> (i32, i32) {
+    let label = wide(label);
+    let mut size = Default::default();
+    unsafe {
+        let previous = SelectObject(dc, font as HFONT);
+        GetTextExtentPoint32W(dc, label.as_ptr(), (label.len() - 1) as i32, &mut size);
+        SelectObject(dc, previous);
+    }
+    (size.cx, size.cy)
+}
+
+pub fn key_font(dc: HDC, label: &str, width: i32, height: i32) -> usize {
+    let faces = resources();
+    for font in [faces.small, faces.key_medium] {
+        let (w, h) = text_size(dc, label, font as usize);
+        if w <= width && h <= height { return font as usize; }
+    }
+    faces.key_small as usize
 }
 
 pub fn title(control: HWND) {
@@ -262,7 +323,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
             resources().symbol as usize, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
-    let primary = matches!(id, 1 | 101 | 404 | 411 | 422 | 426 | 432);
+    let primary = matches!(id, 1 | 193 | 411 | 413 | 429 | 432 | 464 | 512);
     let hotspot = super::panels::naga::MAP_BUTTONS.contains(&(id as usize));
     let active_hotspot = super::panels::naga::active_hotspot(id as usize);
     let fill = match (primary, pressed) {
@@ -591,7 +652,10 @@ pub fn color_button(
         Some(if focused { ACCENT } else { OUTLINE }),
         13,
     );
-    let chip = [6, 6, width - 12, height - 34];
+    let (_, line) = text_size(dc, "Choose color", font);
+    let margin = (height / 12).clamp(3, 8);
+    let caption_y = height - line - margin;
+    let chip = [margin, margin, width - 2 * margin, caption_y - margin - 2];
     if let Some([r, g, b]) = color {
         rounded(dc, rect(chip), rgb(r, g, b), Some(rgb(67, 67, 67)), 9);
     } else {
@@ -600,7 +664,7 @@ pub fn color_button(
     }
     draw_text(
         dc,
-        [0, height - 27, width, 25],
+        [0, caption_y, width, line],
         "Choose color",
         TEXT,
         font,
@@ -617,20 +681,21 @@ pub fn status(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         (rgb(38, 38, 38), rgb(214, 214, 214))
     };
     let bounds = item.rcItem;
-    let width = match text.as_str() {
-        "Ready" => 65,
-        "Unknown" => 84,
-        "Connected" | "Unavailable" => 96,
-        _ => 129,
-    }.min(bounds.right - bounds.left);
-    let height = (bounds.bottom - bounds.top - 4).min(23);
     let font = unsafe { SendMessageW(item.hwndItem, super::WM_GETFONT, 0, 0) as usize };
+    let font = if font == 0 { resources().small as usize } else { font };
+    let (label_width, line) = text_size(item.hDC, &text, font);
+    let height = (line + 6).min(bounds.bottom - bounds.top);
+    let top = (bounds.bottom - bounds.top - height) / 2;
+    let pad = (line / 2).max(4);
+    let dot = (line / 3).max(3);
+    let label_x = pad + dot + pad;
+    let width = (label_x + label_width + pad + 1).min(bounds.right - bounds.left);
     unsafe { FillRect(item.hDC, &bounds, resources().card) };
-    rounded(item.hDC, rect([0, 2, width, height]), fill, None, 12);
-    rounded(item.hDC, rect([8, 2 + (height - 5) / 2, 5, 5]), ink, None, 5);
+    rounded(item.hDC, rect([0, top, width, height]), fill, None, height / 2);
+    rounded(item.hDC, rect([pad, top + (height - dot) / 2, dot, dot]), ink, None, dot);
     draw_text(
         item.hDC,
-        [17, 2, width - 19, height],
+        [label_x, top, width - label_x, height],
         &text,
         ink,
         font,

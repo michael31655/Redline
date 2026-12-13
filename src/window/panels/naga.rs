@@ -9,13 +9,13 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     mem::size_of,
-    ptr::{null, null_mut},
+    ptr::null_mut,
     rc::Rc,
 };
 use windows_sys::Win32::{
     Foundation::{HANDLE, HWND, POINT},
     Graphics::Gdi::{
-        CreatePen, DeleteObject, InvalidateRect, Polyline, SelectObject, HDC, PS_SOLID,
+        CreatePen, DeleteObject, Polyline, SelectObject, HDC, PS_SOLID,
     },
     UI::{
         Controls::{
@@ -45,7 +45,9 @@ const BUTTON_LEARN: usize = 425;
 const BUTTON_SAVE: usize = 426;
 const DPI_ONLY: usize = 427;
 const RESTORE_ONBOARD: usize = 428;
-pub const MOUSE_COMMANDS: std::ops::RangeInclusive<usize> = DPI_TAB..=RESTORE_ONBOARD;
+const SAVE_DPI_SETTINGS: usize = 429;
+pub const SAVE_HOTKEY_SETTINGS: usize = 464;
+pub const MOUSE_COMMANDS: std::ops::RangeInclusive<usize> = DPI_TAB..=SAVE_DPI_SETTINGS;
 pub const MAP_VIEW: usize = 460;
 pub const APP_PROFILE: usize = 461;
 pub const CLOSE_ASSIGNMENT: usize = 462;
@@ -202,6 +204,29 @@ impl Action {
             Self::Shortcut { text, .. } => text.strip_prefix("keys:").unwrap_or(text),
         }
     }
+}
+
+pub(crate) fn validate_bindings(file: &str) -> Result<()> {
+    for line in file.lines() {
+        let (first, rest) = line.split_once('\t').ok_or("Invalid mouse binding")?;
+        if first == "active" {
+            if rest.parse::<usize>()? >= APP_PROFILES {
+                return Err("Unknown mouse profile".into());
+            }
+            continue;
+        }
+        let (key, action) = if let Some(pair) = rest.split_once('\t') {
+            if first.parse::<usize>()? >= APP_PROFILES {
+                return Err("Unknown mouse profile".into());
+            }
+            pair
+        } else {
+            (first, rest)
+        };
+        key.parse::<u32>()?;
+        Action::parse(action)?.ok_or("Missing mouse action")?;
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -760,7 +785,7 @@ impl MousePage {
             caption(
                 window,
                 "Profile",
-                [45, 174, 170, 24],
+                [45, 174, 108, 24],
                 appearance::LABEL_CARD_MUTED,
             ),
             caption(
@@ -775,7 +800,7 @@ impl MousePage {
             dpi_controls.push(caption(
                 window,
                 &format!("Profile {}", index + 1),
-                [45, y + 4, 150, 25],
+                [45, y + 4, 108, 25],
                 appearance::LABEL_CARD,
             ));
             let value = defaults.slots[index].map_or_else(String::new, |dpi| dpi.to_string());
@@ -783,7 +808,7 @@ impl MousePage {
                 window,
                 "EDIT",
                 &value,
-                WS_TABSTOP | ES_NUMBER as u32 | ES_AUTOHSCROLL as u32,
+                WS_TABSTOP | (ES_NUMBER | ES_CENTER) as u32,
                 [165, y + 3, 102, 24],
                 DPI_FIELD + index,
             );
@@ -813,7 +838,7 @@ impl MousePage {
         });
         let active = combo(
             window,
-            [157, 449, 126, 170],
+            [157, 449, 150, 170],
             (1..=DPI_SLOTS).map(|index| format!("Profile {index}")),
         );
         let startup = control(
@@ -837,7 +862,7 @@ impl MousePage {
                 "BUTTON",
                 "Read current DPI",
                 WS_TABSTOP,
-                [28, 500, 165, 36],
+                [28, 661, 165, 36],
                 DPI_READ,
             ),
             control(
@@ -845,18 +870,20 @@ impl MousePage {
                 "BUTTON",
                 "Save and apply",
                 WS_TABSTOP,
-                [509, 500, 157, 36],
+                [350, 661, 157, 36],
                 DPI_SAVE,
             ),
+            control(window, "BUTTON", "Save Settings", WS_TABSTOP, [518, 661, 148, 36], SAVE_DPI_SETTINGS),
         ]);
         let status = caption(
             window,
             "Leave a DPI field blank to skip that profile when cycling.",
-            [28, 552, 638, 53],
+            [28, 503, 638, 53],
             appearance::LABEL_MUTED,
         );
         if let Err(error) = config {
-            set_text(status, &error.to_string());
+            crate::settings::log("dpi-load", &error.to_string());
+            set_text(status, "Could not open saved DPI profiles. See Logs for details.");
         }
         dpi_controls.push(status);
         DPI_VIEW.with(|view| view.replace(Some((active, status))));
@@ -1000,8 +1027,9 @@ impl MousePage {
             onboard[0], onboard[1], onboard_status,
             control(window, "BUTTON", "Apply DPI-only", WS_TABSTOP, [422, 574, 126, 36], DPI_ONLY),
             control(window, "BUTTON", "Restore", WS_TABSTOP, [559, 574, 105, 36], RESTORE_ONBOARD),
-            caption(window, "Assignments run while Redline is open or in the tray. Original button input also passes through.",
-                [28, 670, 638, 36], appearance::LABEL_MUTED),
+            caption(window, "Software assignments also send the original input.",
+                [28, 670, 472, 35], appearance::LABEL_MUTED),
+            control(window, "BUTTON", "Save Settings", WS_TABSTOP, [518, 661, 148, 36], SAVE_HOTKEY_SETTINGS),
         ];
         button_controls.extend(hotspots);
         let buttons = ButtonView {
@@ -1059,14 +1087,27 @@ impl MousePage {
             self.buttons.refresh(None);
         }
         self.layout_map();
-        unsafe {
-            InvalidateRect(self.window, null(), 1);
-        }
     }
 
-    pub(super) fn layout_map(&self) {
+    pub(super) fn map_positions(&self) -> Vec<(HWND, [i32; 4])> {
+        if !self.buttons_tab {
+            return Vec::new();
+        }
         let view = choose(self.map_view, CB_GETCURSEL).unwrap_or(0);
         let count = [TOP.len(), 2, 7, 12][view];
+        self.hotspots[..count].iter().enumerate().map(|(index, &button)| {
+            let bounds = if view == 0 {
+                self.callout_bounds(index)
+            } else {
+                self.side_button_bounds(view, index)
+            };
+            (button, bounds)
+        }).collect()
+    }
+
+    fn layout_map(&self) {
+        let view = choose(self.map_view, CB_GETCURSEL).unwrap_or(0);
+        let positions = self.map_positions();
         for &control in &self.assignment_controls {
             unsafe {
                 ShowWindow(
@@ -1080,7 +1121,7 @@ impl MousePage {
             };
         }
         for (index, &button) in self.hotspots.iter().enumerate() {
-            let visible = index < count && self.buttons_tab;
+            let visible = index < positions.len();
             if visible {
                 let title = if view == 0 {
                     TOP[index].0.to_owned()
@@ -1088,29 +1129,17 @@ impl MousePage {
                     (index + 1).to_string()
                 };
                 set_text(button, &title);
-                let bounds = if view == 0 {
-                    self.callout_bounds(index)
-                } else {
-                    self.side_button_bounds(view, index)
-                };
-                let [x, y, width, height] = super::scale::bounds(self.window, bounds);
-                unsafe {
-                    SetWindowPos(
-                        button,
-                        null_mut(),
-                        x,
-                        y,
-                        width,
-                        height,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    )
-                };
             }
             unsafe {
                 ShowWindow(button, if visible { SW_SHOWNA } else { SW_HIDE });
             }
         }
-        unsafe { InvalidateRect(self.window, null(), 1) };
+        let moves: Vec<_> = positions
+            .into_iter()
+            .map(|(button, bounds)| (button, super::scale::bounds(self.window, bounds)))
+            .collect();
+        super::scale::place_children(&moves);
+        super::scale::invalidate_children(self.window);
     }
 
     fn map_center(&self) -> i32 {
@@ -1259,14 +1288,23 @@ impl MousePage {
         Ok(profiles)
     }
 
-    pub fn save_draft(&self) -> Result<()> {
-        let profiles = self.draft_profiles()?;
+    fn save_hotkey_draft(&self) -> Result<()> {
         if self.assignment_open && !self.buttons.learning.get() && self.buttons.chosen().is_some() {
             self.buttons.save()?;
         }
+        Ok(())
+    }
+
+    fn save_dpi_settings(&self, profiles: DpiProfiles) -> Result<()> {
         profiles.save()?;
         INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(profiles));
         Ok(())
+    }
+
+    pub fn save_draft(&self) -> Result<()> {
+        let profiles = self.draft_profiles()?;
+        self.save_hotkey_draft()?;
+        self.save_dpi_settings(profiles)
     }
 
     pub fn handle(&mut self, command: usize) -> Result<()> {
@@ -1274,6 +1312,16 @@ impl MousePage {
             DPI_TAB => self.show_tab(false),
             BUTTONS_TAB => self.show_tab(true),
             DPI_SAVE => apply_profiles(self.draft_profiles()?)?,
+            SAVE_DPI_SETTINGS => {
+                self.save_dpi_settings(self.draft_profiles()?)?;
+                super::super::profile_backup::save_section(super::super::profile_backup::Section::Dpi)?;
+                self.report("DPI settings and preset saved.");
+            }
+            SAVE_HOTKEY_SETTINGS => {
+                self.save_hotkey_draft()?;
+                super::super::profile_backup::save_section(super::super::profile_backup::Section::HotKeys)?;
+                self.report("Hot key settings and preset saved.");
+            }
             DPI_READ => {
                 let [dpi, vertical] = devices::read_dpi()?;
                 let status = if dpi == vertical {

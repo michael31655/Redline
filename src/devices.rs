@@ -35,6 +35,10 @@ pub fn encode_keys(colors: &KeyColors) -> String {
 
 pub fn load_keys(slot: u8) -> Result<KeyColors> {
     let content = fs::read_to_string(profile_path()?.with_file_name(name(slot)))?;
+    decode_keys(&content)
+}
+
+pub fn decode_keys(content: &str) -> Result<KeyColors> {
     let mut colors = [[0; 3]; KEY_COUNT];
     let mut lines = content.lines();
     for color in &mut colors {
@@ -174,6 +178,10 @@ impl DpiProfiles {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
+        Self::parse(&file).map(Some)
+    }
+
+    pub fn parse(file: &str) -> Result<Self> {
         let mut lines = file.split('\n');
         let active: usize = lines.next().ok_or("Missing active DPI profile")?.parse()?;
         let startup = match lines.next() {
@@ -197,7 +205,7 @@ impl DpiProfiles {
             startup,
         };
         profiles.current()?;
-        Ok(Some(profiles))
+        Ok(profiles)
     }
 
     pub fn current(&self) -> Result<u16> {

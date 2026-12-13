@@ -117,6 +117,14 @@ fn load_plans() -> BTreeMap<String, Plan> {
     let Ok(file) = std::fs::read_to_string(path.with_file_name(PLAN_FILE)) else {
         return BTreeMap::new();
     };
+    parse_plans(&file)
+}
+
+pub(super) fn valid_plans(file: &str) -> bool {
+    parse_plans(file).len() == file.lines().count()
+}
+
+fn parse_plans(file: &str) -> BTreeMap<String, Plan> {
     file.lines()
         .filter_map(|line| {
             let (key, fields) = line.split_once('\t')?;
@@ -231,6 +239,33 @@ pub struct Controls {
 }
 
 impl Controls {
+    #[cfg(test)]
+    pub(super) fn resize_fixture(&self) -> HWND {
+        self.has_hub.set(true);
+        self.pump.set(true);
+        self.preview.set(true);
+        self.history.borrow_mut().push_back((Instant::now(), [
+            Some(875), Some(860), Some(865), Some(870), Some(880), Some(875), Some(2240), Some(306),
+        ]));
+        unsafe {
+            SendMessageW(self.selector, CB_ADDSTRING, 0, wide("Corsair Commander Core").as_ptr() as isize);
+            SendMessageW(self.selector, CB_SETCURSEL, 0, 0);
+            for preset in self.presets {
+                SendMessageW(preset, CB_SETCURSEL, CUSTOM as usize, 0);
+            }
+        }
+        let plan = Plan::default();
+        for (index, (temperature, speed)) in plan.custom.into_iter().enumerate() {
+            set_text(self.points[2 * index], &temperature.to_string());
+            set_text(self.points[2 * index + 1], &speed.to_string());
+        }
+        set_text(self.fixed[0], &plan.fixed_percent.to_string());
+        set_text(self.fixed[1], &plan.fixed_rpm.to_string());
+        self.show_planner(true);
+        self.update_title();
+        self.points[0]
+    }
+
     pub fn new(window: HWND) -> Self {
         let selector = control(
             window,
@@ -345,7 +380,7 @@ impl Controls {
         let save = control(
             window,
             "BUTTON",
-            "Save plan",
+            "Save Settings",
             WS_TABSTOP,
             [759, 670, 178, 36],
             SAVE,
@@ -508,9 +543,9 @@ impl Controls {
             (self.detail, [247, 205, RIGHT - 247, 26]),
             (self.chart_title, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
             (self.view, [RIGHT - 139, CHART_TOP + 7, 125, 32]),
-            (self.save, [RIGHT - 255, CHART_TOP + 266, 112, 36]),
-            (self.run, [RIGHT - 133, CHART_TOP + 266, 133, 36]),
-            (self.message, [247, CHART_TOP + 264, RIGHT - 512, 42]),
+            (self.save, [RIGHT - 150, CHART_TOP + 266, 150, 36]),
+            (self.run, [RIGHT - 298, CHART_TOP + 266, 136, 36]),
+            (self.message, [247, CHART_TOP + 264, RIGHT - 558, 42]),
         ] {
             position(item, bounds);
         }
@@ -597,9 +632,10 @@ impl Controls {
                 }
             }
             SAVE => {
-                let result = self.save_plan();
+                use super::profile_backup::{save_section, Section};
+                let result = self.save_plan().and_then(|()| save_section(Section::Cooling));
                 let message = result
-                    .map_or_else(|error| error.to_string(), |()| "Cooling plan saved.".into());
+                    .map_or_else(|error| error.to_string(), |()| "Cooling settings and preset saved.".into());
                 set_text(self.message, &message);
             }
             VIEW => {
@@ -849,6 +885,22 @@ impl Controls {
         scale::paint(self.window, item.hDC, 0, || self.paint_button(item));
     }
 
+    pub(super) fn paint_resize_inputs(&self, dc: HDC) {
+        // The native edit controls do not include their text in WM_PRINT.
+        for (index, &field) in self.points.iter().chain(&self.fixed).enumerate() {
+            if unsafe { GetWindowLongW(field, GWL_STYLE) as u32 & WS_VISIBLE } == 0 {
+                continue;
+            }
+            let area = scale::rect(self.window, SIDEBAR_WIDTH, appearance::rect(input_bounds(index)));
+            let width = area.right - area.left;
+            let height = area.bottom - area.top;
+            let font = unsafe { SendMessageW(field, WM_GETFONT, 0, 0) } as usize;
+            appearance::block(dc, [area.left, area.top, width, height], appearance::FIELD);
+            appearance::draw_text(dc, [area.left + 3, area.top, width - 6, height],
+                &text(field), appearance::TEXT, font, DT_SINGLELINE | DT_VCENTER);
+        }
+    }
+
     fn paint_button(&self, item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         let dc = item.hDC;
         let id = item.CtlID as usize;
@@ -1087,14 +1139,9 @@ fn label(dc: HDC, bounds: [i32; 4], text: &str, ink: u32, large: bool) {
     } else {
         appearance::font()
     };
-    appearance::draw_text(
-        dc,
-        bounds,
-        text,
-        ink,
-        font,
-        DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS,
-    );
+    scale::paint_text(dc, bounds, font, |bounds, font| {
+        appearance::draw_text(dc, bounds, text, ink, font, DT_SINGLELINE | DT_VCENTER);
+    });
 }
 
 fn sensor_color(channel: usize) -> u32 {

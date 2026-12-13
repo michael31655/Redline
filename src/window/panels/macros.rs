@@ -207,46 +207,48 @@ pub fn game_changed(window: HWND) {
 fn read_definitions() -> Result<Vec<Definition>> {
     let path = profile_path()?;
     match fs::read_to_string(path.with_file_name(FILE)) {
-        Ok(content) => content
-            .lines()
-            .map(|line| {
-                let fields: Vec<_> = line.splitn(4, '\t').collect();
-                match fields.as_slice() {
-                    [name, shortcut, script] => {
-                        Definition::parse(name, shortcut, &unescape(script)?, "")
-                    }
-                    [name, shortcut, game, script] => {
-                        Definition::parse(name, shortcut, &unescape(script)?, game)
-                    }
-                    _ => Err("Invalid saved macro".into()),
-                }
-            })
-            .collect(),
+        Ok(content) => content.lines().map(parse_definition).collect(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let old = match fs::read_to_string(path.with_file_name("macros.txt")) {
                 Ok(text) => text,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
                 Err(error) => return Err(error.into()),
             };
-            old.lines()
-                .enumerate()
-                .filter(|(_, action)| !action.is_empty())
-                .map(|(index, action)| {
-                    let number = index + 1;
-                    let script = action
-                        .strip_prefix("keys:")
-                        .map_or_else(|| format!("text {action}"), |keys| format!("key {keys}"));
-                    Definition::parse(
-                        &format!("Macro {number}"),
-                        &format!("Ctrl+Alt+{number}"),
-                        &script,
-                        "",
-                    )
-                })
-                .collect()
+            old.lines().enumerate().filter(|(_, action)| !action.is_empty())
+                .map(|(index, action)| parse_legacy(index, action)).collect()
         }
         Err(error) => Err(error.into()),
     }
+}
+
+fn parse_definition(line: &str) -> Result<Definition> {
+    let fields: Vec<_> = line.splitn(4, '\t').collect();
+    match fields.as_slice() {
+        [name, shortcut, script] => Definition::parse(name, shortcut, &unescape(script)?, ""),
+        [name, shortcut, game, script] => {
+            Definition::parse(name, shortcut, &unescape(script)?, game)
+        }
+        _ => Err("Invalid saved macro".into()),
+    }
+}
+
+fn parse_legacy(index: usize, action: &str) -> Result<Definition> {
+    let number = index + 1;
+    let script = action
+        .strip_prefix("keys:")
+        .map_or_else(|| format!("text {action}"), |keys| format!("key {keys}"));
+    Definition::parse(&format!("Macro {number}"), &format!("Ctrl+Alt+{number}"), &script, "")
+}
+
+pub(crate) fn validate_macros(file: &str, legacy: bool) -> Result<()> {
+    for (index, line) in file.lines().enumerate() {
+        if !legacy {
+            parse_definition(line)?;
+        } else if !line.is_empty() {
+            parse_legacy(index, line)?;
+        }
+    }
+    Ok(())
 }
 
 fn escape(script: &str) -> String {
@@ -712,7 +714,7 @@ impl MacroPage {
         button(window, "Remove", [557, 490, 88, 34], REMOVE_STEP);
         button(window, "New macro", [28, 554, 128, 37], NEW);
         button(window, "Delete", [169, 554, 91, 37], DELETE);
-        button(window, "Save macro", [523, 554, 138, 37], SAVE);
+        button(window, "Save Settings", [510, 554, 151, 37], SAVE);
         let status = caption(window, "", [28, 610, 640, 34], appearance::LABEL_MUTED);
         let page = Self {
             window,
@@ -864,7 +866,15 @@ impl MacroPage {
     }
 
     pub fn handle(&self, id: usize) {
-        if let Err(error) = self.edit(id) {
+        let result = if id == SAVE {
+            use super::super::profile_backup::{save_section, Section};
+            self.save_draft().and_then(|()| save_section(Section::Macros)).map(|()| {
+                set_text(self.status, "Macro settings and preset saved.");
+            })
+        } else {
+            self.edit(id)
+        };
+        if let Err(error) = result {
             set_text(self.status, &error.to_string());
         }
     }

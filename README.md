@@ -16,11 +16,19 @@ settings on first use. If Windows blocks file creation or replacement,
 Redline uses `%LOCALAPPDATA%\Redline` for this account across launches.
 Run `Redline.exe check-storage` to see the active folder.
 
-**Save Profile** in Settings saves the current lighting fields, edited keyboard colors,
-DPI, identified assignments, macro sequences and the selected controller
-plan alongside previously saved settings in `Saved Profile.redline`.
-Redline reads the working settings at launch. **Load Profile** restores
-the snapshot and keeps a recovery copy of the previous settings.
+**Save Settings** on each customization page saves that page and writes a
+shareable `.redpreset` file. **Save Profile** in Settings writes all preset
+files under **Documents > Redline > Presets**, or under the active storage
+folder if Redline uses its fallback. Keyboard lighting, mouse lighting,
+mousepad lighting, system lighting, DPI, hot keys, macros, cooling, and
+preferences have their own files.
+
+**Import Preset** loads one file and replaces settings in its category.
+Save any open edits first. **Load Profile** loads the preset files in the
+Presets folder and can still open a legacy `Saved Profile.redline` when there
+are no new preset files. Both operations keep a recovery copy. Redline reads
+the working settings at launch. Use the page's apply controls to send a saved
+lighting, DPI, or cooling change to hardware immediately.
 The **Launch at startup** checkbox on this page is a UI preview.
 Windows sign-in registration, device recovery files and active control
 sessions are separate. The **Logs** subfolder holds a rotating diagnostic

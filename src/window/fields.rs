@@ -198,12 +198,13 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
             appearance::OUTLINE
         };
         appearance::beveled(dc, [0, 0, width, height], appearance::FIELD, edge, 6);
-        let arrow_slot = (height + 9).min(width);
+        let arrow_slot = (height * 2 / 3).clamp(14, 26).min(width);
+        let inset = (height / 4).clamp(4, 9);
         let choice = unsafe { SendMessageW(control, CB_GETCURSEL, 0, 0) };
         if let Ok(choice) = usize::try_from(choice) {
             appearance::draw_text(
                 dc,
-                [10, 0, (width - arrow_slot - 13).max(0), height],
+                [inset, 0, (width - arrow_slot - inset - 2).max(0), height],
                 &combo_text(control, choice),
                 ink,
                 font,

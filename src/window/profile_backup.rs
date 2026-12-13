@@ -1,8 +1,11 @@
 use crate::{
-    settings::{atomic_write, directory, PROFILE_FILES as FILES},
+    settings::{atomic_write, directory, PRESET_FILES, PRESET_FOLDER, PROFILE_FILES as FILES},
     Result,
 };
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 const LEGACY_MAGIC: &[u8] = b"RGBTOOL\x01";
 const LEGACY_FILE_COUNT: usize = 11;
@@ -15,19 +18,31 @@ const MAX_FILE: usize = 2 * 1024 * 1024;
 type Snapshot = Vec<Option<Vec<u8>>>;
 
 fn capture(dir: &Path) -> Result<Snapshot> {
-    FILES
-        .iter()
-        .map(|name| match fs::read(dir.join(name)) {
-            Ok(data) if data.len() <= MAX_FILE => Ok(Some(data)),
-            Ok(_) => Err(format!("{name} exceeds the backup size limit").into()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
-        })
-        .collect()
+    FILES.iter().map(|name| capture_file(dir, name)).collect()
+}
+
+fn capture_file(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
+    use std::io::Read;
+    let file = match fs::File::open(dir.join(name)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut data = Vec::new();
+    file.take(MAX_FILE as u64 + 1).read_to_end(&mut data)?;
+    if data.len() > MAX_FILE {
+        return Err(format!("{name} exceeds the backup size limit").into());
+    }
+    Ok(Some(data))
 }
 
 fn encode(snapshot: &Snapshot) -> Vec<u8> {
     let mut bytes = MAGIC.to_vec();
+    append_entries(&mut bytes, snapshot);
+    bytes
+}
+
+fn append_entries(bytes: &mut Vec<u8>, snapshot: &Snapshot) {
     for item in snapshot {
         match item {
             Some(item) => {
@@ -37,11 +52,10 @@ fn encode(snapshot: &Snapshot) -> Vec<u8> {
             None => bytes.extend(u32::MAX.to_le_bytes()),
         }
     }
-    bytes
 }
 
 fn decode(bytes: &[u8]) -> Result<Snapshot> {
-    let (mut bytes, entries) = if let Some(rest) = bytes.strip_prefix(MAGIC) {
+    let (bytes, entries) = if let Some(rest) = bytes.strip_prefix(MAGIC) {
         (rest, FILES.len())
     } else if let Some(rest) = bytes.strip_prefix(LEGACY_MAGIC) {
         (rest, LEGACY_FILE_COUNT)
@@ -50,6 +64,10 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
     } else {
         return Err("Unrecognized Redline profile".into());
     };
+    read_entries(bytes, entries)
+}
+
+fn read_entries(mut bytes: &[u8], entries: usize) -> Result<Snapshot> {
     let mut result = Vec::with_capacity(entries);
     for _ in 0..entries {
         let size = u32::from_le_bytes(bytes.get(..4).ok_or("Incomplete backup")?.try_into()?);
@@ -72,29 +90,37 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
     Ok(result)
 }
 
-fn write_snapshot(dir: &Path, snapshot: &Snapshot) -> Result<()> {
-    for (name, data) in FILES.iter().zip(snapshot) {
-        let path = dir.join(name);
-        if let Some(data) = data {
-            atomic_write(&path, data)?;
-        } else if let Err(error) = fs::remove_file(&path) {
-            if error.kind() != io::ErrorKind::NotFound {
-                return Err(error.into());
-            }
+fn replace(path: &Path, data: Option<&[u8]>) -> Result<()> {
+    if let Some(data) = data {
+        atomic_write(path, data)?;
+    } else if let Err(error) = fs::remove_file(path) {
+        if error.kind() != io::ErrorKind::NotFound {
+            return Err(error.into());
         }
     }
     Ok(())
 }
 
-pub fn save() -> Result<std::path::PathBuf> {
-    let dir = directory()?;
-    let path = dir.join(SAVED);
-    atomic_write(&path, &encode(&capture(dir)?))?;
-    Ok(path)
+fn update_files(dir: &Path, names: &[&str], before: &Snapshot, after: &Snapshot) -> Result<()> {
+    let mut changed: Vec<usize> = Vec::new();
+    for (i, (previous, next)) in before.iter().zip(after).enumerate() {
+        if previous == next {
+            continue;
+        }
+        if let Err(error) = replace(&dir.join(names[i]), next.as_deref()) {
+            for j in changed.into_iter().rev() {
+                replace(&dir.join(names[j]), before[j].as_deref()).map_err(|rollback| {
+                    format!("Save failed: {error}. Recovery failed: {rollback}")
+                })?;
+            }
+            return Err(error);
+        }
+        changed.push(i);
+    }
+    Ok(())
 }
 
-pub fn load() -> Result<()> {
-    let dir = directory()?;
+fn legacy(dir: &Path) -> Result<Snapshot> {
     let path = dir.join(SAVED);
     let path = if path.exists() {
         path
@@ -111,19 +137,344 @@ pub fn load() -> Result<()> {
     if fs::metadata(&path)?.len() > (FILES.len() * (MAX_FILE + 4) + MAGIC.len()) as u64 {
         return Err("Backup is too large".into());
     }
-    let backup = decode(&fs::read(&path)?)?;
-    let current = capture(dir)?;
-    atomic_write(
-        &path.with_file_name("before-restore.rgbtool"),
-        &encode(&current),
-    )?;
-    if let Err(error) = write_snapshot(dir, &backup) {
-        return match write_snapshot(dir, &current) {
-            Ok(()) => Err(error),
-            Err(rollback) => Err(format!("Restore failed: {error}. Rollback failed: {rollback}. A before-restore backup is available.").into()),
-        };
+    decode(&fs::read(&path)?)
+}
+
+const PRESET_MAGIC: &[u8] = b"REDLINE-PRESET\x01";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Section {
+    System = 0,
+    Keyboard = 1,
+    MouseLight = 2,
+    Mousepad = 3,
+    Dpi = 4,
+    HotKeys = 5,
+    Macros = 6,
+    Cooling = 7,
+    Preferences = 8,
+}
+use Section::*;
+const SECTIONS: [Section; 9] = [
+    System,
+    Keyboard,
+    MouseLight,
+    Mousepad,
+    Dpi,
+    HotKeys,
+    Macros,
+    Cooling,
+    Preferences,
+];
+
+impl Section {
+    pub fn name(self) -> &'static str {
+        match self {
+            System => "System lighting",
+            Keyboard => "Keyboard lighting",
+            MouseLight => "Mouse lighting",
+            Mousepad => "Mousepad lighting",
+            Dpi => "Mouse DPI",
+            HotKeys => "Mouse hot keys",
+            Macros => "Macros",
+            Cooling => "Cooling",
+            Preferences => "Preferences",
+        }
+    }
+    fn filename(self) -> &'static str {
+        PRESET_FILES[self as usize]
+    }
+    pub fn colors(self) -> &'static [usize] {
+        match self {
+            System => &[0, 4, 5, 6],
+            Keyboard => &[1],
+            MouseLight => &[2],
+            Mousepad => &[3],
+            _ => &[],
+        }
+    }
+    // Indices in PROFILE_FILES are also the on-disk ordering of legacy backups.
+    fn files(self) -> &'static [usize] {
+        match self {
+            Keyboard => &[1, 2, 3, 4, 12],
+            Dpi => &[5, 6],
+            HotKeys => &[7],
+            Macros => &[8, 9],
+            Cooling => &[13],
+            Preferences => &[10, 11],
+            _ => &[],
+        }
+    }
+}
+
+fn lighting(snapshot: &Snapshot) -> Result<(crate::Profile, [u8; 3])> {
+    match &snapshot[0] {
+        Some(data) => crate::decode_lighting(std::str::from_utf8(data)?),
+        None => Ok(([None; 7], [120; 3])),
+    }
+}
+
+fn validate_setting(index: usize, file: &str) -> Result<()> {
+    match index {
+        1..=4 => {
+            crate::devices::decode_keys(file)?;
+        }
+        5 => {
+            let (x, y) = file
+                .trim()
+                .split_once(',')
+                .ok_or("Invalid legacy DPI settings")?;
+            crate::devices::parse_dpi(x)?;
+            crate::devices::parse_dpi(y)?;
+        }
+        6 => {
+            crate::devices::DpiProfiles::parse(file)?;
+        }
+        7 => super::panels::naga::validate_bindings(file)?,
+        8 | 9 => super::panels::validate_macros(file, index == 9)?,
+        10 if !file.trim().parse::<u8>().is_ok_and(|flags| flags <= 7) => {
+            return Err("Invalid header confirmation setting".into())
+        }
+        11 if !matches!(file.trim(), "0" | "1") => return Err("Invalid tray setting".into()),
+        12 if !matches!(file.trim(), "keys" | "solid") => {
+            return Err("Invalid keyboard lighting mode".into())
+        }
+        13 if !super::cooling::valid_plans(file) => return Err("Invalid cooling profile".into()),
+        _ => {}
     }
     Ok(())
+}
+
+fn export(section: Section, current: &Snapshot) -> Result<Vec<u8>> {
+    let mut fields = Vec::new();
+    if !section.colors().is_empty() {
+        let (colors, counts) = lighting(current)?;
+        fields.extend(
+            section
+                .colors()
+                .iter()
+                .map(|&i| colors[i].map(|rgb| rgb.to_vec())),
+        );
+        if section == System {
+            fields.push(Some(counts.to_vec()));
+        }
+    }
+    fields.extend(section.files().iter().map(|&i| current[i].clone()));
+    let mut bytes = PRESET_MAGIC.to_vec();
+    bytes.push(section as u8);
+    append_entries(&mut bytes, &fields);
+    Ok(bytes)
+}
+
+struct Preset {
+    section: Section,
+    fields: Snapshot,
+}
+
+impl Preset {
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        let (id, payload) = bytes
+            .strip_prefix(PRESET_MAGIC)
+            .and_then(|b| b.split_first())
+            .ok_or("Unrecognized Redline preset")?;
+        let section = *SECTIONS
+            .get(*id as usize)
+            .ok_or("Unknown preset category")?;
+        let fields = read_entries(
+            payload,
+            section.colors().len() + usize::from(section == System) + section.files().len(),
+        )?;
+        Ok(Self { section, fields })
+    }
+
+    fn merge(self, settings: &mut Snapshot) -> Result<()> {
+        let section = self.section;
+        let mut fields = self.fields.into_iter();
+        if !section.colors().is_empty() {
+            let (mut colors, mut counts) = lighting(settings)?;
+            for &i in section.colors() {
+                colors[i] = fields
+                    .next()
+                    .unwrap()
+                    .map(|rgb| rgb.try_into().map_err(|_| "Invalid RGB preset"))
+                    .transpose()?;
+            }
+            if section == System {
+                counts = fields
+                    .next()
+                    .flatten()
+                    .ok_or("Missing header counts")?
+                    .try_into()
+                    .map_err(|_| "Invalid header counts")?;
+                if counts.iter().any(|&n| n > 120) {
+                    return Err("Invalid header LED count".into());
+                }
+            }
+            settings[0] = Some(crate::encode_lighting(colors, counts).into_bytes());
+        }
+        for (&i, field) in section.files().iter().zip(fields) {
+            if let Some(bytes) = &field {
+                validate_setting(i, std::str::from_utf8(bytes)?)?;
+            }
+            settings[i] = field;
+        }
+        Ok(())
+    }
+}
+
+fn read_preset(path: &Path) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let limit = 6 * (MAX_FILE + 4) + PRESET_MAGIC.len() + 1;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err("Preset exceeds the size limit".into());
+    }
+    Ok(bytes)
+}
+
+fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
+    let mut current = vec![None; FILES.len()];
+    for (i, (slot, name)) in current.iter_mut().zip(FILES).enumerate() {
+        if sections
+            .iter()
+            .any(|section| section.files().contains(&i) || i == 0 && !section.colors().is_empty())
+        {
+            *slot = capture_file(dir, name)?;
+        }
+    }
+    let folder = dir.join(PRESET_FOLDER);
+    let names: Vec<_> = sections.iter().map(|s| s.filename()).collect();
+    let mut previous = Vec::new();
+    let mut next = Vec::new();
+    for (section, name) in sections.iter().zip(&names) {
+        let path = folder.join(name);
+        previous.push(if path.try_exists()? {
+            Some(read_preset(&path)?)
+        } else {
+            None
+        });
+        next.push(Some(export(*section, &current)?));
+    }
+    update_files(&folder, &names, &previous, &next)?;
+    Ok(folder)
+}
+
+pub fn save() -> Result<PathBuf> {
+    save_sections(directory()?, &SECTIONS)
+}
+
+pub fn save_section(section: Section) -> Result<()> {
+    save_sections(directory()?, &[section]).map(|_| ())
+}
+
+fn restore(dir: &Path, before: &Snapshot, after: &Snapshot) -> Result<()> {
+    atomic_write(&dir.join("before-restore.rgbtool"), &encode(before))?;
+    update_files(dir, FILES, before, after)
+}
+
+fn load_sections(dir: &Path) -> Result<()> {
+    let before = capture(dir)?;
+    let mut after = before.clone();
+    let mut found = false;
+    for section in SECTIONS {
+        let path = dir.join(PRESET_FOLDER).join(section.filename());
+        if path.try_exists()? {
+            let preset = Preset::parse(&read_preset(&path)?)?;
+            if preset.section != section {
+                return Err(
+                    format!("{} contains a different preset category", path.display()).into(),
+                );
+            }
+            preset.merge(&mut after)?;
+            found = true;
+        }
+    }
+    if !found {
+        after = legacy(dir)?;
+    }
+    restore(dir, &before, &after)
+}
+
+pub fn load() -> Result<()> {
+    load_sections(directory()?)
+}
+
+fn import_file(dir: &Path, preset: Preset) -> Result<()> {
+    let before = capture(dir)?;
+    let mut after = before.clone();
+    preset.merge(&mut after)?;
+    restore(dir, &before, &after)
+}
+
+pub fn import(window: super::HWND) -> Result<Option<Section>> {
+    use std::{
+        ffi::OsString,
+        os::windows::ffi::{OsStrExt, OsStringExt},
+    };
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let dir = directory()?;
+    let folder = dir.join(PRESET_FOLDER);
+    let initial: Vec<_> = (if folder.is_dir() {
+        folder.as_path()
+    } else {
+        dir
+    })
+    .as_os_str()
+    .encode_wide()
+    .chain([0])
+    .collect();
+    let filter = super::wide("Redline presets (*.redpreset)\0*.redpreset\0");
+    let title = super::wide("Import a Redline preset");
+    let mut path = vec![0u16; 32768];
+    let mut picker = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: window,
+        lpstrFilter: filter.as_ptr(),
+        lpstrTitle: title.as_ptr(),
+        lpstrInitialDir: initial.as_ptr(),
+        lpstrFile: path.as_mut_ptr(),
+        nMaxFile: path.len() as u32,
+        Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
+        ..Default::default()
+    };
+    if unsafe { GetOpenFileNameW(&mut picker) } == 0 {
+        let error = unsafe { CommDlgExtendedError() };
+        if error == 0 {
+            return Ok(None);
+        }
+        return Err(format!("Could not open the preset picker ({error:#x})").into());
+    }
+    let length = path
+        .iter()
+        .position(|&c| c == 0)
+        .ok_or("Invalid file name")?;
+    let path = PathBuf::from(OsString::from_wide(&path[..length]));
+    let preset = Preset::parse(&read_preset(&path)?)?;
+    let section = preset.section;
+    let prompt = super::wide(&format!(
+        "Replace your {} settings with the preset from {}?\n\nThis discards any unsaved editor changes.",
+        section.name(), path.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, IDYES, MB_ICONQUESTION, MB_YESNO,
+    };
+    if unsafe {
+        MessageBoxW(
+            window,
+            prompt.as_ptr(),
+            title.as_ptr(),
+            MB_YESNO | MB_ICONQUESTION,
+        )
+    } != IDYES
+    {
+        return Ok(None);
+    }
+    import_file(dir, preset)?;
+    Ok(Some(section))
 }
 
 #[cfg(test)]
@@ -147,5 +498,67 @@ mod tests {
         assert_eq!(decode(&legacy).unwrap().len(), LEGACY_FILE_COUNT);
         legacy.push(0);
         assert!(decode(&legacy).is_err());
+    }
+
+    #[test]
+    fn keyboard_preset_preserves_other_device_colors_and_settings() {
+        let mut shared = vec![None; FILES.len()];
+        let red = Some([255, 0, 0]);
+        shared[0] = Some(crate::encode_lighting([red; 7], [30; 3]).into_bytes());
+        shared[1] = Some(
+            crate::devices::encode_keys(&[[255, 0, 0]; crate::devices::KEY_COUNT]).into_bytes(),
+        );
+        shared[12] = Some(b"keys".to_vec());
+
+        let blue = Some([0, 0, 255]);
+        let mut current = vec![None; FILES.len()];
+        current[0] = Some(crate::encode_lighting([blue; 7], [90; 3]).into_bytes());
+        current[8] = Some(b"Test macro\t\t\tkey A".to_vec());
+        let before = current.clone();
+        Preset::parse(&export(Keyboard, &shared).unwrap())
+            .unwrap()
+            .merge(&mut current)
+            .unwrap();
+
+        let (colors, counts) = lighting(&current).unwrap();
+        assert_eq!(counts, [90; 3]);
+        assert_eq!(colors, [blue, red, blue, blue, blue, blue, blue]);
+        assert_eq!(current[1], shared[1]);
+        assert_eq!(current[12], shared[12]);
+        assert_eq!(current[8], before[8]);
+    }
+
+    #[test]
+    fn preset_folder_round_trips_and_imports_one_section() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("redline-presets-{}", std::process::id()));
+        let red = Some([255, 0, 0]);
+        let blue = Some([0, 0, 255]);
+        let original = crate::encode_lighting([red; 7], [50; 3]);
+        let updated = crate::encode_lighting([blue; 7], [60; 3]);
+        atomic_write(&dir.join(FILES[0]), original.as_bytes()).unwrap();
+        let folder = save_sections(&dir, &SECTIONS).unwrap();
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), SECTIONS.len());
+        atomic_write(&dir.join(FILES[0]), updated.as_bytes()).unwrap();
+        let mouse = Preset::parse(&fs::read(folder.join(MouseLight.filename())).unwrap()).unwrap();
+        import_file(&dir, mouse).unwrap();
+        let partial = capture(&dir).unwrap();
+        let (colors, counts) = lighting(&partial).unwrap();
+        assert_eq!(colors, [blue, blue, red, blue, blue, blue, blue]);
+        assert_eq!(counts, [60; 3]);
+        assert_eq!(
+            decode(&fs::read(dir.join("before-restore.rgbtool")).unwrap()).unwrap()[0],
+            Some(updated.into_bytes())
+        );
+        load_sections(&dir).unwrap();
+        assert_eq!(capture(&dir).unwrap()[0], Some(original.into_bytes()));
+        for section in SECTIONS {
+            fs::remove_file(folder.join(section.filename())).unwrap();
+        }
+        fs::remove_dir(folder).unwrap();
+        fs::remove_file(dir.join(FILES[0])).unwrap();
+        fs::remove_file(dir.join("before-restore.rgbtool")).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

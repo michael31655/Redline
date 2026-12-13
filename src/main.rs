@@ -324,13 +324,21 @@ fn profile_path() -> Result<std::path::PathBuf> {
 }
 
 fn save_profile(profile: Profile, counts: [u8; 3]) -> Result<()> {
+    settings::atomic_write(&profile_path()?, encode_lighting(profile, counts).as_bytes())
+}
+
+fn encode_lighting(profile: Profile, counts: [u8; 3]) -> String {
     let mut lines = profile.map(format_color).to_vec();
     lines.push(format!("{},{},{}", counts[0], counts[1], counts[2]));
-    settings::atomic_write(&profile_path()?, lines.join("\n").as_bytes())
+    lines.join("\n")
 }
 
 fn load_profile() -> Result<(Profile, [u8; 3])> {
     let text = std::fs::read_to_string(profile_path()?)?;
+    decode_lighting(&text)
+}
+
+fn decode_lighting(text: &str) -> Result<(Profile, [u8; 3])> {
     let mut lines = text.split('\n');
     let mut profile = [None; 7];
     for slot in &mut profile {
