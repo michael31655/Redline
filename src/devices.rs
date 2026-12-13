@@ -61,6 +61,7 @@ fn corsair_write(device: &HidDevice, data: &[u8]) -> Result<()> {
 }
 
 pub fn write_keys(device: &HidDevice, colors: &KeyColors) -> Result<()> {
+    let brightness = super::lighting_brightness();
     corsair_write(device, &[0x07, 0x05, 0x02])?;
     for plane in 0..3 {
         for (index, length) in [(1, 60), (2, 60), (3, 48)] {
@@ -68,7 +69,7 @@ pub fn write_keys(device: &HidDevice, colors: &KeyColors) -> Result<()> {
             packet[..3].copy_from_slice(&[0x7f, index, length]);
             let offset = usize::from(index - 1) * 60;
             for (position, color) in colors.iter().skip(offset).take(length.into()).enumerate() {
-                packet[4 + position] = color[plane];
+                packet[4 + position] = super::dim_color(*color, brightness)[plane];
             }
             corsair_write(device, &packet)?;
         }
@@ -97,13 +98,27 @@ pub fn parse_dpi(text: &str) -> Result<u16> {
 pub fn read_dpi() -> Result<[u16; 2]> {
     let api = HidApi::new()?;
     let mouse = device(&api, 0x1532, 0x0067)?;
-    let report = razer_exchange(&mouse, 0xff, 4, 0x85, &[0; 7])?;
+    let _report = super::lock_razer_reports()?;
+    read_dpi_locked(&mouse)
+}
+
+fn read_dpi_locked(mouse: &HidDevice) -> Result<[u16; 2]> {
+    let report = super::razer_exchange_locked(mouse, 0xff, 4, 0x85, &[0; 7])?;
     let x = u16::from_be_bytes([report[10], report[11]]);
     let y = u16::from_be_bytes([report[12], report[13]]);
     if !(100..=16_000).contains(&x) || !(100..=16_000).contains(&y) {
         return Err("Mouse returned an invalid DPI".into());
     }
     Ok([x, y])
+}
+
+#[cfg(windows)]
+pub fn try_read_dpi(mouse: &HidDevice) -> Result<Option<[u16; 2]>> {
+    match super::RAZER_REPORT_LOCK.try_lock() {
+        Ok(_report) => read_dpi_locked(mouse).map(Some),
+        Err(std::sync::TryLockError::WouldBlock) => Ok(None),
+        Err(_) => Err("Razer report access was interrupted.".into()),
+    }
 }
 
 pub fn apply_dpi([x, y]: [u16; 2]) -> Result<()> {
@@ -115,8 +130,9 @@ pub fn apply_dpi([x, y]: [u16; 2]) -> Result<()> {
     let [xh, xl] = x.to_be_bytes();
     let [yh, yl] = y.to_be_bytes();
     // Runtime changes, including hotkeys and sign-in, use volatile storage.
-    razer_exchange(&mouse, 0xff, 4, 5, &[0, xh, xl, yh, yl, 0, 0])?;
-    if read_dpi()? != [x, y] {
+    let _report = super::lock_razer_reports()?;
+    super::razer_exchange_locked(&mouse, 0xff, 4, 5, &[0, xh, xl, yh, yl, 0, 0])?;
+    if read_dpi_locked(&mouse)? != [x, y] {
         return Err("DPI did not match on readback".into());
     }
     Ok(())
@@ -306,6 +322,7 @@ fn naga_binding(mouse: &HidDevice, slot: u8, source: u8) -> Result<[u8; 10]> {
 }
 
 fn naga_set(mouse: &HidDevice, transaction: u8, class: u8, command: u8, args: &[u8]) -> Result<()> {
+    let _report = super::lock_razer_reports()?;
     mouse.send_feature_report(&super::razer_report(transaction, class, command, args))?;
     std::thread::sleep(std::time::Duration::from_millis(30));
     Ok(())
@@ -321,7 +338,11 @@ fn naga_write(mouse: &HidDevice, config: &NagaOnboard) -> Result<()> {
             return Err("Naga did not verify the written DPI stages".into());
         }
     }
-    for entry in &config.bindings {
+    write_naga_bindings(mouse, &config.bindings)
+}
+
+fn write_naga_bindings(mouse: &HidDevice, bindings: &[[u8; 10]]) -> Result<()> {
+    for entry in bindings {
         let end = 5 + usize::from(entry[4]);
         if naga_binding(mouse, entry[0], entry[1])?[..end] == entry[..end] {
             continue;
@@ -419,7 +440,191 @@ fn naga_assignable(source: u8) -> bool {
     matches!(source, 3..=5 | 0x0b..=0x0c | 0x34..=0x35 | 0x40..=0x4b | 0x50..=0x56)
 }
 
+#[cfg(windows)]
+const NAGA_REPLACEMENTS: &str = "naga-replacements.txt";
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+pub struct Replacement {
+    pub source: u8,
+    pub key: u8,
+    pub original_code: u32,
+    original: [[u8; 10]; 2],
+}
+
+#[cfg(windows)]
+fn replacement_file() -> Result<Option<(String, Vec<Replacement>)>> {
+    let path = profile_path()?.with_file_name(NAGA_REPLACEMENTS);
+    let file = match fs::read_to_string(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut lines = file.lines();
+    if lines.next() != Some("NAGAR1") { return Err("Unrecognized mouse recovery file".into()); }
+    let serial = lines.next().filter(|serial| !serial.trim().is_empty()).ok_or("Missing mouse identity")?;
+    let mut entries: Vec<Replacement> = Vec::new();
+    for line in lines {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [source, key, original_code, first, second] = fields.as_slice() else {
+            return Err("Invalid mouse replacement recovery data".into());
+        };
+        let source = source.parse::<u8>()?;
+        let key = key.parse::<u8>()?;
+        let original_code = original_code.parse::<u32>()?;
+        if !naga_assignable(source) || key >= 12 || original_code == 0
+            || entries.iter().any(|entry| entry.source == source || entry.key == key) {
+            return Err("Invalid or repeated mouse replacement".into());
+        }
+        let decode = |data: &str, slot| -> Result<[u8; 10]> {
+            if data.len() != 20 || !data.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err("Invalid mouse recovery packet".into());
+            }
+            let mut original = [0; 10];
+            for (byte, chunk) in original.iter_mut().zip(data.as_bytes().chunks_exact(2)) {
+                *byte = u8::from_str_radix(std::str::from_utf8(chunk)?, 16)?;
+            }
+            if original[..3] != [slot, source, 0] || original[4] > 5 {
+                return Err("Invalid mouse recovery packet".into());
+            }
+            Ok(original)
+        };
+        entries.push(Replacement { source, key, original_code, original: [decode(first, 2)?, decode(second, 1)?] });
+    }
+    Ok(Some((serial.to_owned(), entries)))
+}
+
+#[cfg(windows)]
+pub fn active_replacements() -> Result<Vec<Replacement>> {
+    let Some((serial, entries)) = replacement_file()? else { return Ok(Vec::new()) };
+    let api = HidApi::new()?;
+    let mouse = device(&api, 0x1532, 0x0067)?;
+    if naga_serial(&mouse)? != serial { return Err("Mouse replacement belongs to a different Naga".into()); }
+    Ok(entries)
+}
+
+#[cfg(windows)]
+pub fn replace_naga_button(source: u8, key: u8, original_code: u32) -> Result<()> {
+    if !naga_assignable(source) || key >= 12 || original_code == 0 {
+        return Err("Choose a supported mouse button.".into());
+    }
+    let api = HidApi::new()?;
+    let mouse = device(&api, 0x1532, 0x0067)?;
+    let serial = naga_serial(&mouse)?;
+    if let Ok(backup) = fs::read_to_string(profile_path()?.with_file_name(NAGA_BACKUP)) {
+        let saved = read_naga_backup(&backup, &serial)?;
+        if saved.bindings.iter().any(|entry| entry[1] == source) {
+            return Err("Restore the onboard DPI pair before replacing this button.".into());
+        }
+    }
+    let old = [naga_binding(&mouse, 2, source)?, naga_binding(&mouse, 1, source)?];
+    let prior = replacement_file()?;
+    let mut entries = match &prior {
+        Some((device, entries)) if device == &serial => entries.clone(),
+        Some(_) => return Err("The replacement recovery file belongs to another mouse.".into()),
+        None => Vec::new(),
+    };
+    let existing = entries.iter().find(|entry| entry.source == source || entry.key == key);
+    if existing.is_some_and(|entry| (entry.source, entry.key, entry.original_code) != (source, key, original_code)) {
+        return Err("This button or trigger already has a different replacement.".into());
+    }
+    let updated = existing.is_none();
+    if updated {
+        entries.push(Replacement { source, key, original_code, original: old });
+        save_replacements(&serial, &entries)?;
+    }
+    let converted = marker_bindings(source, key);
+    if let Err(error) = write_naga_bindings(&mouse, &converted) {
+        write_naga_bindings(&mouse, &old).map_err(|rollback| format!(
+            "{error}. Rollback could not be verified: {rollback}. The recovery file was kept."
+        ))?;
+        if updated {
+            match prior {
+                Some((serial, entries)) => save_replacements(&serial, &entries)?,
+                None => fs::remove_file(profile_path()?.with_file_name(NAGA_REPLACEMENTS))?,
+            };
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn marker_bindings(source: u8, key: u8) -> [[u8; 10]; 2] {
+    [2, 1].map(|slot| [slot, source, 0, 2, 2, 0, 0x68 + key, 0, 0, 0])
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn replacement_writes_the_same_reserved_key_to_both_mouse_slots() {
+    assert_eq!(marker_bindings(0x40, 0), [
+        [2, 0x40, 0, 2, 2, 0, 0x68, 0, 0, 0],
+        [1, 0x40, 0, 2, 2, 0, 0x68, 0, 0, 0],
+    ]);
+    assert_eq!(marker_bindings(0x4b, 11)[1][6], 0x73);
+}
+
+#[cfg(windows)]
+fn save_replacements(serial: &str, entries: &[Replacement]) -> Result<()> {
+    use std::fmt::Write;
+    let mut file = format!("NAGAR1\n{serial}\n");
+    for entry in entries {
+        write!(file, "{}\t{}\t{}", entry.source, entry.key, entry.original_code)?;
+        for packet in entry.original {
+            file.push('\t');
+            for byte in packet { write!(file, "{byte:02x}")?; }
+        }
+        file.push('\n');
+    }
+    put_file(NAGA_REPLACEMENTS, &file)?;
+    if fs::read_to_string(profile_path()?.with_file_name(NAGA_REPLACEMENTS))? != file {
+        return Err("Could not verify the mouse recovery file.".into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn restore_naga_replacements() -> Result<bool> {
+    let Some((serial, entries)) = replacement_file()? else { return Ok(false) };
+    let api = HidApi::new()?;
+    let mouse = device(&api, 0x1532, 0x0067)?;
+    if naga_serial(&mouse)? != serial { return Err("The replacement recovery file belongs to another mouse.".into()); }
+    let mut current = Vec::new();
+    for entry in &entries {
+        current.extend([naga_binding(&mouse, 2, entry.source)?, naga_binding(&mouse, 1, entry.source)?]);
+    }
+    let desired: Vec<_> = entries.iter().flat_map(|entry| entry.original).collect();
+    if let Err(error) = write_naga_bindings(&mouse, &desired) {
+        write_naga_bindings(&mouse, &current).map_err(|rollback| format!(
+            "{error}. Rollback could not be verified: {rollback}. The recovery file was kept."
+        ))?;
+        return Err(error);
+    }
+    fs::remove_file(profile_path()?.with_file_name(NAGA_REPLACEMENTS))?;
+    Ok(true)
+}
+
 const NAGA_BACKUP: &str = "naga-onboard-backup.txt";
+
+#[cfg(windows)]
+pub fn has_onboard_dpi_backup() -> bool {
+    profile_path().is_ok_and(|path| path.with_file_name(NAGA_BACKUP).is_file())
+}
+
+#[cfg(windows)]
+pub fn onboard_dpi_device() -> Result<Option<HidDevice>> {
+    let saved = fs::read_to_string(profile_path()?.with_file_name(NAGA_BACKUP))?;
+    let api = HidApi::new()?;
+    let mouse = device(&api, 0x1532, 0x0067)?;
+    let backup = read_naga_backup(&saved, &naga_serial(&mouse)?)?;
+    let previous = naga_binding(&mouse, 1, backup.bindings[0][1])?;
+    let next = naga_binding(&mouse, 1, backup.bindings[1][1])?;
+    if previous[3..6] == [6, 1, 2] && next[3..6] == [6, 1, 1] {
+        Ok(Some(mouse))
+    } else {
+        Ok(None)
+    }
+}
 
 fn naga_serial(mouse: &HidDevice) -> Result<String> {
     mouse.get_serial_number_string()?
@@ -439,6 +644,10 @@ fn read_naga_backup(text: &str, serial: &str) -> Result<NagaOnboard> {
 pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Result<()> {
     if previous == next || !naga_assignable(previous) || !naga_assignable(next) {
         return Err("Choose two different physical buttons".into());
+    }
+    #[cfg(windows)]
+    if replacement_file()?.is_some_and(|(_, entries)| entries.iter().any(|entry| [previous, next].contains(&entry.source))) {
+        return Err("Restore the replacement buttons before choosing this onboard DPI pair.".into());
     }
     profiles.current()?;
     if profiles.slots.iter().flatten().count() < 2 {

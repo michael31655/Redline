@@ -4,7 +4,10 @@ use windows_sys::Win32::{
     Foundation::{HANDLE, RECT},
     Graphics::Gdi::*,
     UI::{
-        Controls::SetWindowTheme,
+        Controls::{InitCommonControlsEx, SetWindowTheme, INITCOMMONCONTROLSEX, ICC_WIN95_CLASSES,
+            TOOLTIPS_CLASSW, TTTOOLINFOW, TTF_IDISHWND, TTF_SUBCLASS, TTS_ALWAYSTIP, TTS_NOPREFIX,
+            TTM_ADDTOOLW, TTM_SETDELAYTIME, TTM_SETMAXTIPWIDTH, TTM_SETTIPBKCOLOR, TTM_SETTIPTEXTCOLOR,
+            TTDT_INITIAL},
         WindowsAndMessaging::{
             GetClientRect, SendMessageW, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_PRINTCLIENT, WM_SETFONT,
         },
@@ -135,6 +138,66 @@ pub fn background() -> HBRUSH {
     unsafe { GetStockObject(BLACK_BRUSH) }
 }
 
+pub fn hover_tips(owner: HWND, items: &[(HWND, windows_sys::core::PCWSTR)]) -> HWND {
+    use windows_sys::Win32::{System::LibraryLoader::GetModuleHandleW, UI::WindowsAndMessaging::*};
+    unsafe {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+            dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+            dwICC: ICC_WIN95_CLASSES,
+        });
+        let popup = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, std::ptr::null(),
+            WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX, 0, 0, 0, 0, owner,
+            std::ptr::null_mut(), GetModuleHandleW(std::ptr::null()), std::ptr::null());
+        if popup.is_null() { return popup; }
+        let empty = windows_sys::core::w!("");
+        SetWindowTheme(popup, empty, empty);
+        SendMessageW(popup, TTM_SETDELAYTIME, TTDT_INITIAL as usize, 550);
+        SendMessageW(popup, TTM_SETMAXTIPWIDTH, 0, 295);
+        SendMessageW(popup, TTM_SETTIPBKCOLOR, FIELD as usize, 0);
+        SendMessageW(popup, TTM_SETTIPTEXTCOLOR, TEXT as usize, 0);
+        SendMessageW(popup, WM_SETFONT, font(), 0);
+        for &(control, label) in items {
+            let tool = TTTOOLINFOW {
+                cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as u32,
+                uFlags: TTF_IDISHWND | TTF_SUBCLASS,
+                hwnd: owner,
+                uId: control as usize,
+                lpszText: label.cast_mut(),
+                ..Default::default()
+            };
+            SendMessageW(popup, TTM_ADDTOOLW, 0, &tool as *const TTTOOLINFOW as isize);
+        }
+        popup
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn settings_help_uses_delayed_theme_colors() {
+    use windows_sys::Win32::UI::{
+        Controls::{TTM_GETDELAYTIME, TTM_GETTIPBKCOLOR, TTM_GETTIPTEXTCOLOR, TTM_GETTOOLCOUNT},
+        WindowsAndMessaging::*,
+    };
+    use windows_sys::core::w;
+    let null = std::ptr::null_mut();
+    unsafe {
+        let owner = CreateWindowExW(0, w!("STATIC"), w!(""), WS_POPUP,
+            0, 0, 200, 100, null, null, null, std::ptr::null());
+        let button = CreateWindowExW(0, w!("BUTTON"), w!("Load Profile"), WS_CHILD | WS_VISIBLE,
+            0, 0, 126, 26, owner, null, null, std::ptr::null());
+        assert!(!owner.is_null() && !button.is_null());
+        let tooltip = hover_tips(owner, &[(button, w!("Restores the saved profile."))]);
+        assert!(!tooltip.is_null());
+        assert_eq!(SendMessageW(tooltip, TTM_GETTOOLCOUNT, 0, 0), 1);
+        assert_eq!(SendMessageW(tooltip, TTM_GETDELAYTIME, TTDT_INITIAL as usize, 0), 550);
+        assert_eq!(SendMessageW(tooltip, TTM_GETTIPBKCOLOR, 0, 0), FIELD as isize);
+        assert_eq!(SendMessageW(tooltip, TTM_GETTIPTEXTCOLOR, 0, 0), TEXT as isize);
+        DestroyWindow(tooltip);
+        DestroyWindow(owner);
+        release_editor_resources();
+    }
+}
+
 pub fn paint_client(window: HWND, message: u32, dc: usize, draw: impl FnOnce(HDC)) -> isize {
     if message == WM_PRINTCLIENT {
         draw(dc as HDC);
@@ -189,6 +252,14 @@ pub fn data_font() -> usize {
     resources().data as usize
 }
 
+pub(super) fn title_font() -> usize {
+    resources().title as usize
+}
+
+pub(super) fn toast_label_font() -> usize {
+    resources().section as usize
+}
+
 fn text_size(dc: HDC, label: &str, font: usize) -> (i32, i32) {
     let label = wide(label);
     let mut size = Default::default();
@@ -231,7 +302,7 @@ pub fn paint(message: u32, dc: usize, control: HWND) -> isize {
         let id = windows_sys::Win32::UI::WindowsAndMessaging::GetDlgCtrlID(control) as usize;
         SetTextColor(
             dc,
-            if matches!(id, LABEL_MUTED | LABEL_CARD_MUTED) {
+            if matches!(id, LABEL_MUTED | LABEL_CARD_MUTED | super::game_profiles::STATUS) {
                 MUTED
             } else {
                 TEXT
@@ -242,7 +313,7 @@ pub fn paint(message: u32, dc: usize, control: HWND) -> isize {
             resources().field as isize
         } else {
             let (color, brush) = match id {
-                LABEL_CARD | LABEL_CARD_MUTED | LABEL_CARD_HEADING => (SURFACE, resources().card),
+                LABEL_CARD | LABEL_CARD_MUTED | LABEL_CARD_HEADING | super::game_profiles::STATUS => (SURFACE, resources().card),
                 LABEL_SIDEBAR => (SIDEBAR, resources().sidebar),
                 _ => (BACKGROUND, background()),
             };
@@ -323,7 +394,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
             resources().symbol as usize, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
-    let primary = matches!(id, 1 | 193 | 411 | 413 | 429 | 432 | 464 | 512);
+    let primary = matches!(id, 1 | 193 | 196 | 206 | 411 | 413 | 429 | 432 | 464 | 512);
     let hotspot = super::panels::naga::MAP_BUTTONS.contains(&(id as usize));
     let active_hotspot = super::panels::naga::active_hotspot(id as usize);
     let fill = match (primary, pressed) {
@@ -341,6 +412,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         || hotspot
         || (401..=412).contains(&id)
         || (160..=162).contains(&id)
+        || matches!(id as usize, super::SCENE_APPLY | super::SCENE_DIM | super::SCENE_PICK | super::game_profiles::SAVE | super::game_profiles::NEW | super::game_profiles::REMOVE)
         || id == 425
         || (434..=436).contains(&id)
     {
@@ -480,12 +552,12 @@ pub fn card(dc: HDC, bounds: [i32; 4]) {
     beveled(dc, bounds, SURFACE, OUTLINE, 12);
 }
 
-pub fn beveled(dc: HDC, [x, y, width, height]: [i32; 4], fill: u32, edge: u32, cut: i32) {
+pub(super) fn bevel_points([x, y, width, height]: [i32; 4], cut: i32) -> [windows_sys::Win32::Foundation::POINT; 6] {
     use windows_sys::Win32::Foundation::POINT;
     let cut = cut.min(width / 2).min(height / 2);
     let right = x + width - 1;
     let bottom = y + height - 1;
-    let path = [
+    [
         (x + cut, y),
         (right, y),
         (right, bottom - cut),
@@ -493,7 +565,11 @@ pub fn beveled(dc: HDC, [x, y, width, height]: [i32; 4], fill: u32, edge: u32, c
         (x, bottom),
         (x, y + cut),
     ]
-    .map(|(x, y)| POINT { x, y });
+    .map(|(x, y)| POINT { x, y })
+}
+
+pub fn beveled(dc: HDC, bounds: [i32; 4], fill: u32, edge: u32, cut: i32) {
+    let path = bevel_points(bounds, cut);
     unsafe {
         let pen = CreatePen(PS_SOLID, 1, edge);
         let brush = CreateSolidBrush(fill);

@@ -25,9 +25,12 @@ pub const PROFILE_FILES: &[&str] = &[
     "background-mode.txt",
     "keyboard-mode.txt",
     "cooling-plans.txt",
+    "lighting-brightness.txt",
+    "game-profiles.txt",
+    "cooler-lighting.txt",
 ];
 pub const PRESET_FOLDER: &str = "Presets";
-pub const PRESET_FILES: [&str; 9] = [
+pub const PRESET_FILES: [&str; 12] = [
     "System lighting.redpreset",
     "Keyboard lighting.redpreset",
     "Mouse lighting.redpreset",
@@ -37,6 +40,9 @@ pub const PRESET_FILES: [&str; 9] = [
     "Macros.redpreset",
     "Cooling.redpreset",
     "Preferences.redpreset",
+    "Lighting brightness.redpreset",
+    "Game profiles.redpreset",
+    "Cooler lighting.redpreset",
 ];
 
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
@@ -138,6 +144,7 @@ fn copy_settings(old: &Path, path: &Path, legacy: bool) -> Result<bool> {
     let mut copied = false;
     let files = PROFILE_FILES.iter().chain(&[
         "naga-onboard-backup.txt",
+        "naga-replacements.txt",
         "profile-backup.rgbtool",
         "Saved Profile.redline",
         "before-restore.rgbtool",

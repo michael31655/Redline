@@ -2,8 +2,8 @@ use super::{load_app_icon, wide};
 use crate::{devices, profile_path, Result};
 use std::{cell::Cell, ptr::null_mut};
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT},
-    System::LibraryLoader::GetModuleHandleW,
+    Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, POINT},
+    System::{Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS}, LibraryLoader::GetModuleHandleW},
     UI::{
         Shell::{
             Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
@@ -20,10 +20,13 @@ pub const CLOSE_TO_TRAY: usize = 188;
 pub const SAVE_PROFILE: usize = 189;
 pub const LOAD_PROFILE: usize = 190;
 pub const IMPORT_PRESET: usize = 192;
+pub const LAUNCH_AT_STARTUP: usize = 191;
 const FILE: &str = "background-mode.txt";
 const OPEN: usize = 1;
 const PAUSE: usize = 2;
 const QUIT: usize = 3;
+const REAPPLY: usize = 4;
+const FIRMWARE: usize = 5;
 
 thread_local! {
     static IN_TRAY: Cell<bool> = const { Cell::new(false) };
@@ -155,8 +158,11 @@ pub fn handle_icon(window: HWND, message: u32) {
             for (id, text) in [
                 (OPEN, "Open Redline"),
                 (PAUSE, pause),
+                (REAPPLY, "Reapply saved settings"),
+                (FIRMWARE, "Return fans to firmware"),
                 (QUIT, "Exit Redline"),
             ] {
+                if id == FIRMWARE && !super::cooling::controls_fans() { continue; }
                 AppendMenuW(menu, MF_STRING, id, wide(text).as_ptr());
             }
             let mut point = POINT::default();
@@ -176,6 +182,8 @@ pub fn handle_icon(window: HWND, message: u32) {
             match selection as usize {
                 OPEN => show(window),
                 PAUSE => PAUSED.set(!paused()),
+                REAPPLY => schedule_refresh(window),
+                FIRMWARE => super::cooling::stop_control(),
                 QUIT => {
                     DestroyWindow(window);
                 }
@@ -186,19 +194,58 @@ pub fn handle_icon(window: HWND, message: u32) {
 }
 
 pub fn schedule_refresh(window: HWND) {
-    if enabled() {
-        unsafe {
-            SetTimer(window, REFRESH_TIMER, 1400, None);
+    unsafe {
+        SetTimer(window, REFRESH_TIMER, 1400, None);
+    }
+}
+
+pub fn competing_apps() -> String {
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE { return String::new(); }
+        let mut process = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut found = [false; 3];
+        let mut more = Process32FirstW(snapshot, &mut process);
+        while more != 0 {
+            let end = process.szExeFile.iter().position(|&ch| ch == 0).unwrap_or(process.szExeFile.len());
+            let name = String::from_utf16_lossy(&process.szExeFile[..end]).to_ascii_lowercase();
+            match name.as_str() {
+                "icue.exe" | "corsair.service.exe" => found[0] = true,
+                "razer synapse 3.exe" | "razersynapse.exe" | "razer synapse service.exe" | "rzchromaappmanager.exe" => found[1] = true,
+                "armourycrate.exe" | "lightingservice.exe" => found[2] = true,
+                _ => {}
+            }
+            more = Process32NextW(snapshot, &mut process);
         }
+        CloseHandle(snapshot);
+        ["iCUE", "Synapse", "Aura"].into_iter().zip(found)
+            .filter_map(|(name, running)| running.then_some(name)).collect::<Vec<_>>().join(", ")
     }
 }
 
 pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
     let result = match selected {
         CLOSE_TO_TRAY => save(!enabled()).map(|()| String::new()),
-        SAVE_PROFILE => super::save_editor_profile()
-            .and_then(|()| super::profile_backup::save())
-            .map(|path| format!("Saved preset files to {}.", path.display())),
+        LAUNCH_AT_STARTUP => {
+            let enabled = !super::startup_enabled();
+            super::startup(enabled).map(|()| {
+                if enabled { "Redline will launch when you sign into Windows." }
+                else { "Redline startup disabled." }.into()
+            })
+        }
+        SAVE_PROFILE => {
+            let result = super::save_editor_profile()
+                .and_then(|()| super::profile_backup::save())
+                .map(|path| format!("Profile saved.\n\n{}", path.display()));
+            let (title, icon) = if result.is_ok() {
+                ("Profile saved", MB_ICONINFORMATION)
+            } else {
+                ("Could not save profile", MB_ICONERROR)
+            };
+            let detail = result.as_ref().map_or_else(|error| error.to_string(), Clone::clone);
+            unsafe { MessageBoxW(window, wide(&detail).as_ptr(), wide(title).as_ptr(), MB_OK | icon); }
+            result
+        }
         LOAD_PROFILE => {
             let answer = unsafe {
                 MessageBoxW(

@@ -23,7 +23,7 @@ use windows_sys::Win32::{
             TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGEMAX, TBM_SETRANGEMIN, TBS_NOTICKS,
         },
         Input::{
-            KeyboardAndMouse::{SendInput, INPUT},
+            KeyboardAndMouse::*,
             *,
         },
         WindowsAndMessaging::*,
@@ -47,6 +47,8 @@ const DPI_ONLY: usize = 427;
 const RESTORE_ONBOARD: usize = 428;
 const SAVE_DPI_SETTINGS: usize = 429;
 pub const SAVE_HOTKEY_SETTINGS: usize = 464;
+pub const REPLACE_INPUT: usize = 465;
+const MARKER_HOTKEY: i32 = 580;
 pub const MOUSE_COMMANDS: std::ops::RangeInclusive<usize> = DPI_TAB..=SAVE_DPI_SETTINGS;
 pub const MAP_VIEW: usize = 460;
 pub const APP_PROFILE: usize = 461;
@@ -56,7 +58,7 @@ pub const MAP_BUTTON: usize = 470;
 pub const MAP_BUTTONS: std::ops::Range<usize> = MAP_BUTTON..MAP_BUTTON + 12;
 const BINDINGS_FILE: &str = "naga-buttons.txt";
 const KEY_INPUT: u32 = 1 << 31;
-const APP_PROFILES: usize = 4;
+pub const APP_PROFILES: usize = 4;
 const DPI_FIELD: usize = 490;
 const DPI_SLIDER: usize = 495;
 const TBM_GETPOS: u32 = WM_USER;
@@ -151,7 +153,8 @@ impl BindingProfiles {
         INPUT_STATE.with(|state| {
             let mut state = state.borrow_mut();
             state.profile = self.active;
-            state.bindings = std::mem::take(&mut self.slots[self.active]);
+            let slot = state.game_profile.unwrap_or(self.active);
+            state.bindings = std::mem::take(&mut self.slots[slot]);
             let buttons: Vec<_> = state.bindings.keys().copied().collect();
             state.buttons.extend(buttons);
         });
@@ -163,6 +166,8 @@ enum Action {
     Next,
     Macro(String),
     Previous,
+    Disabled,
+    NextApp,
     Shortcut { text: String, events: Vec<INPUT> },
 }
 
@@ -172,6 +177,8 @@ impl Action {
             "" => Ok(None),
             "next" => Ok(Some(Self::Next)),
             "previous" => Ok(Some(Self::Previous)),
+            "disabled" => Ok(Some(Self::Disabled)),
+            "next-app" => Ok(Some(Self::NextApp)),
             value if value.starts_with("macro:") && value.len() > 6 => {
                 Ok(Some(Self::Macro(value.to_owned())))
             }
@@ -192,6 +199,8 @@ impl Action {
             Self::Next => "next",
             Self::Macro(name) => name,
             Self::Previous => "previous",
+            Self::Disabled => "disabled",
+            Self::NextApp => "next-app",
             Self::Shortcut { text, .. } => text,
         }
     }
@@ -201,6 +210,8 @@ impl Action {
             Self::Next => "Next DPI profile",
             Self::Macro(name) => name.strip_prefix("macro:").unwrap_or(name),
             Self::Previous => "Previous DPI profile",
+            Self::Disabled => "Disabled when replacing input",
+            Self::NextApp => "Next mouse profile",
             Self::Shortcut { text, .. } => text.strip_prefix("keys:").unwrap_or(text),
         }
     }
@@ -237,6 +248,8 @@ struct InputState {
     pressed: BTreeSet<u32>,
     bindings: BTreeMap<u32, Action>,
     profile: usize,
+    game_profile: Option<usize>,
+    replacements: Vec<devices::Replacement>,
     profiles: Option<DpiProfiles>,
 }
 
@@ -250,9 +263,46 @@ pub fn initialize(root: HWND) {
     if let Ok(profiles) = BindingProfiles::read() {
         profiles.activate();
     }
-    if INPUT_STATE.with(|state| !state.borrow().bindings.is_empty()) {
+    refresh_replacements(root);
+    if INPUT_STATE.with(|state| !state.borrow().bindings.is_empty() || !state.borrow().replacements.is_empty()) {
         let _ = start_input(root);
     }
+}
+
+pub fn is_reserved_hotkey(id: usize) -> bool {
+    (MARKER_HOTKEY as usize..(MARKER_HOTKEY + 12) as usize).contains(&id)
+}
+
+pub fn refresh_replacements(root: HWND) {
+    let entries = devices::active_replacements().unwrap_or_default();
+    let mut state_entries = Vec::new();
+    INPUT_STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        for old in &state.replacements {
+            if !entries.iter().any(|entry| entry.key == old.key) {
+                unsafe { UnregisterHotKey(root, MARKER_HOTKEY + i32::from(old.key)); }
+            }
+        }
+        for entry in entries {
+            if state.replacements.iter().any(|old| old.key == entry.key) || reserve_marker(root, entry.key) {
+                state_entries.push(entry);
+            } else {
+                crate::settings::log("mouse-remap", "Windows could not reserve the replacement function key.");
+            }
+        }
+        state.replacements = state_entries;
+        let originals: Vec<_> = state.replacements.iter().map(|entry| entry.original_code).collect();
+        state.buttons.extend(originals);
+    });
+    if INPUT_STATE.with(|state| !state.borrow().replacements.is_empty()) {
+        if let Err(error) = start_input(root) {
+            crate::settings::log("mouse-remap", &error.to_string());
+        }
+    }
+}
+
+fn reserve_marker(root: HWND, key: u8) -> bool {
+    unsafe { RegisterHotKey(root, MARKER_HOTKEY + i32::from(key), MOD_NOREPEAT, u32::from(VK_F13) + u32::from(key)) != 0 }
 }
 
 pub fn reload(root: HWND) {
@@ -430,24 +480,46 @@ pub fn raw_input(root: HWND, handle: HRAWINPUT) {
                 | (u32::from(key.Flags) & (RI_KEY_E0 | RI_KEY_E1)) << 24
                 | u32::from(key.MakeCode) << 8
                 | u32::from(key.VKey);
-            input_button(root, code, u32::from(key.Flags) & RI_KEY_BREAK == 0);
+            let replacement = u8::try_from(key.VKey.saturating_sub(VK_F13)).ok()
+                .filter(|_| key.VKey >= VK_F13)
+                .and_then(|key| INPUT_STATE.with(|state| state.borrow().replacements.iter()
+                    .find(|entry| entry.key == key).map(|entry| entry.original_code)));
+            let pressed = u32::from(key.Flags) & RI_KEY_BREAK == 0;
+            if let Some(button) = replacement {
+                input_action(root, button, pressed, true);
+            } else {
+                input_button(root, code, pressed);
+            }
         }
         _ => {}
     }
 }
 
 fn input_button(root: HWND, code: u32, pressed: bool) {
-    let (fresh, action) = INPUT_STATE.with(|state| {
+    input_action(root, code, pressed, false);
+}
+
+pub fn button_is_down(code: u32) -> bool {
+    INPUT_STATE.with(|state| state.borrow().pressed.contains(&code))
+}
+
+fn input_action(root: HWND, code: u32, pressed: bool, replaced: bool) {
+    let (fresh, released, action) = INPUT_STATE.with(|state| {
         let mut state = state.borrow_mut();
         if pressed {
             if !state.pressed.insert(code) {
-                return (false, None);
+                return (false, false, None);
             }
-            (state.buttons.insert(code), None)
+            (
+                state.buttons.insert(code),
+                false,
+                state.bindings.get(&code).filter(|action| matches!(action, Action::Macro(_))).cloned(),
+            )
         } else {
             let was_pressed = state.pressed.remove(&code);
             (
                 false,
+                was_pressed,
                 was_pressed
                     .then(|| state.bindings.get(&code).cloned())
                     .flatten(),
@@ -478,15 +550,20 @@ fn input_button(root: HWND, code: u32, pressed: bool) {
         }
         visible && unsafe { GetForegroundWindow() } == root
     });
-    if configuring || super::super::background::paused() {
+    if configuring || super::super::background::paused() || macros::recording_active() {
         return;
+    }
+    if replaced && released && action.is_none() {
+        replay_original(code);
     }
     if let Some(action) = action {
         let result = match action {
             Action::Next => shift_profile(true),
             Action::Previous => shift_profile(false),
+            Action::Disabled => Ok(()),
+            Action::NextApp => cycle_bindings(),
             Action::Macro(name) => {
-                macros::trigger_named(root, name.strip_prefix("macro:").unwrap_or(&name))
+                macros::trigger_named(root, name.strip_prefix("macro:").unwrap_or(&name), pressed.then_some(code))
             }
             Action::Shortcut { events, .. } => {
                 let sent = unsafe {
@@ -511,6 +588,45 @@ fn input_button(root: HWND, code: u32, pressed: bool) {
             });
         }
     }
+}
+
+fn cycle_bindings() -> Result<()> {
+    let mut profiles = BindingProfiles::read()?;
+    let current = INPUT_STATE.with(|state| state.borrow().game_profile.unwrap_or(profiles.active));
+    profiles.active = (current + 1) % APP_PROFILES;
+    profiles.save()?;
+    INPUT_STATE.with(|state| state.borrow_mut().game_profile = None);
+    profiles.activate();
+    Ok(())
+}
+
+fn replay_original(code: u32) {
+    if matches!(code, 8 | 9) {
+        let event = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 {
+            mi: MOUSEINPUT { dwFlags: MOUSEEVENTF_HWHEEL, mouseData: if code == 8 { (-120_i32) as u32 } else { 120 }, ..Default::default() }
+        }};
+        unsafe { SendInput(1, &event, size_of::<INPUT>() as i32); }
+        return;
+    }
+    let events: [INPUT; 2] = if code & KEY_INPUT != 0 {
+        let vk = (code & 0xff) as u16;
+        let flag = if (code >> 24) & RI_KEY_E0 != 0 { KEYEVENTF_EXTENDEDKEY } else { 0 };
+        [flag, flag | KEYEVENTF_KEYUP].map(|flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
+        })
+    } else {
+        let (down, up, data) = match code {
+            3 => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0),
+            4 => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 1),
+            5 => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 2),
+            _ => return,
+        };
+        [down, up].map(|flag| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 {
+            mi: MOUSEINPUT { dwFlags: flag, mouseData: data, ..Default::default() }
+        } })
+    };
+    unsafe { SendInput(events.len() as u32, events.as_ptr(), size_of::<INPUT>() as i32); }
 }
 
 fn button_name(code: u32) -> String {
@@ -564,7 +680,8 @@ fn profiles() -> Result<DpiProfiles> {
 
 fn apply_profiles(profiles: DpiProfiles) -> Result<()> {
     let dpi = profiles.current()?;
-    devices::apply_dpi([dpi; 2])?;
+    super::super::dpi_toast::apply([dpi; 2])?;
+    super::super::dpi_toast::show([dpi; 2]);
     INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(profiles));
     DPI_VIEW.with(|view| {
         if let Some((picker, status)) = *view.borrow() {
@@ -576,6 +693,23 @@ fn apply_profiles(profiles: DpiProfiles) -> Result<()> {
         }
     });
     profiles.save()
+}
+
+pub fn select_game_slot(root: HWND, slot: Option<usize>) -> Result<()> {
+    if INPUT_STATE.with(|state| state.borrow().game_profile == slot) {
+        return Ok(());
+    }
+    let bindings = BindingProfiles::read()?;
+    INPUT_STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        state.game_profile = slot;
+        state.pressed.clear();
+    });
+    bindings.activate();
+    if INPUT_STATE.with(|state| !state.borrow().bindings.is_empty()) {
+        start_input(root)?;
+    }
+    Ok(())
 }
 
 fn shift_profile(forward: bool) -> Result<()> {
@@ -630,6 +764,47 @@ struct ButtonView {
 }
 
 impl ButtonView {
+    fn replace_input(&self, window: HWND) -> Result<()> {
+        let (view, index) = self.target.get().ok_or("Select the physical control on the button map first.")?;
+        let source = match (view, index) {
+            (0, 2) => 3,
+            (0, 5) => 0x34,
+            (0, 6) => 0x35,
+            (1, 0..=1) => 4 + index as u8,
+            (2, 0..=6) => 0x50 + index as u8,
+            (3, 0..=11) => 0x40 + index as u8,
+            _ => return Err("Select a side button, wheel click, or wheel tilt. The DPI pair has its own controls.".into()),
+        };
+        if self.learning.get() { return Err("Identify the side button first.".into()); }
+        let original = self.chosen().ok_or("Identify this button before replacing its input.")?;
+        let root = unsafe { GetAncestor(window, GA_ROOT) };
+        let existing = INPUT_STATE.with(|state| state.borrow().replacements.iter()
+            .find(|entry| entry.source == source).copied());
+        if existing.is_none() && INPUT_STATE.with(|state| state.borrow().replacements.iter().any(|entry| entry.original_code == original)) {
+            return Err("Another replaced button uses the same original input. Restore the mouse before changing plates.".into());
+        }
+        let key = existing.map(|entry| entry.key).or_else(|| (0..12).find(|&key| INPUT_STATE.with(|state| state.borrow().replacements.iter().all(|entry| entry.key != key))))
+            .ok_or("All 12 replacement triggers are in use.")?;
+        if unsafe { MessageBoxW(window,
+            wide("Replace this mouse button’s original input and keep a recovery copy? Redline handles the replacement while it runs.").as_ptr(),
+            wide("Replace mouse input").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) } != IDOK
+        {
+            return Ok(());
+        }
+        self.save()?;
+        if existing.is_none() && !reserve_marker(root, key) {
+            return Err("Windows could not reserve the replacement trigger.".into());
+        }
+        let result = devices::replace_naga_button(source, key, existing.map_or(original, |entry| entry.original_code));
+        if existing.is_none() {
+            unsafe { UnregisterHotKey(root, MARKER_HOTKEY + i32::from(key)); }
+        }
+        refresh_replacements(root);
+        result?;
+        set_text(self.status, "Replacement saved and verified on the mouse.");
+        Ok(())
+    }
+
     fn select_code(&self, code: u32) {
         INPUT_STATE.with(|state| state.borrow_mut().buttons.insert(code));
         self.refresh(Some(code));
@@ -685,6 +860,8 @@ impl ButtonView {
             None => (0, String::new()),
             Some(Action::Previous) => (1, String::new()),
             Some(Action::Next) => (2, String::new()),
+            Some(Action::Disabled) => (5, String::new()),
+            Some(Action::NextApp) => (6, String::new()),
             Some(Action::Macro(name)) => {
                 (4, name.strip_prefix("macro:").unwrap_or(&name).to_owned())
             }
@@ -712,6 +889,8 @@ impl ButtonView {
             0 => None,
             1 => Some(Action::Previous),
             2 => Some(Action::Next),
+            5 => Some(Action::Disabled),
+            6 => Some(Action::NextApp),
             4 => {
                 let name = text(self.shortcut);
                 let name = name.trim();
@@ -940,13 +1119,15 @@ impl MousePage {
         );
         let action = combo(
             window,
-            [412, 347, 232, 160],
+            [412, 347, 232, 256],
             [
                 "Default action",
                 "Previous DPI profile",
                 "Next DPI profile",
                 "Keyboard shortcut",
                 "Run saved macro",
+                "Disable (with Replace input)",
+                "Next mouse profile",
             ]
             .map(String::from),
         );
@@ -1005,17 +1186,18 @@ impl MousePage {
                 "BUTTON",
                 "Identify",
                 WS_TABSTOP,
-                [412, 450, 88, 35],
+                [412, 450, 70, 35],
                 BUTTON_LEARN,
             ),
             control(
                 window,
                 "BUTTON",
-                "Save assignment",
+                "Save",
                 WS_TABSTOP,
-                [510, 450, 134, 35],
+                [488, 450, 57, 35],
                 BUTTON_SAVE,
             ),
+            control(window, "BUTTON", "Replace input", WS_TABSTOP, [551, 450, 103, 35], REPLACE_INPUT),
         ];
         let mut button_controls = vec![
             app_profile, map_view,
@@ -1027,7 +1209,7 @@ impl MousePage {
             onboard[0], onboard[1], onboard_status,
             control(window, "BUTTON", "Apply DPI-only", WS_TABSTOP, [422, 574, 126, 36], DPI_ONLY),
             control(window, "BUTTON", "Restore", WS_TABSTOP, [559, 574, 105, 36], RESTORE_ONBOARD),
-            caption(window, "Software assignments also send the original input.",
+            caption(window, "Use Replace input for a button that should only run its new action.",
                 [28, 670, 472, 35], appearance::LABEL_MUTED),
             control(window, "BUTTON", "Save Settings", WS_TABSTOP, [518, 661, 148, 36], SAVE_HOTKEY_SETTINGS),
         ];
@@ -1236,6 +1418,17 @@ impl MousePage {
             1 => (index < 2).then_some(4 + index as u32),
             _ => self.buttons.identified.borrow().get(&target).copied(),
         };
+        let source = match (view, index) {
+            (0, 2) => Some(3),
+            (0, 5) => Some(0x34),
+            (0, 6) => Some(0x35),
+            (1, 0..=1) => Some(4 + index as u8),
+            (2, 0..=6) => Some(0x50 + index as u8),
+            (3, 0..=11) => Some(0x40 + index as u8),
+            _ => None,
+        };
+        let known = source.and_then(|source| INPUT_STATE.with(|state| state.borrow().replacements.iter()
+            .find(|entry| entry.source == source).map(|entry| entry.original_code))).or(known);
         if let Some(code) = known {
             self.buttons.select_code(code);
             set_text(
@@ -1383,6 +1576,7 @@ impl MousePage {
                 );
             }
             BUTTON_SAVE => self.buttons.save()?,
+            REPLACE_INPUT => self.buttons.replace_input(self.window)?,
             DPI_ONLY => {
                 let choices = physical_buttons();
                 let sources = self.onboard.map(|control| {
@@ -1399,7 +1593,10 @@ impl MousePage {
                     wide("Apply DPI-only buttons").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2)
                 } == IDOK
                 {
-                    let result = devices::set_naga_dpi_only(previous, next, profiles()?);
+                    let profiles = profiles()?;
+                    super::super::dpi_toast::stop_monitor();
+                    let result = devices::set_naga_dpi_only(previous, next, profiles);
+                    super::super::dpi_toast::start_monitor(unsafe { GetAncestor(self.window, GA_ROOT) });
                     set_text(
                         self.onboard_status,
                         &result.map_or_else(
@@ -1416,7 +1613,15 @@ impl MousePage {
                 } != IDOK {
                     return Ok(());
                 }
-                let result = devices::restore_naga_buttons();
+                super::super::dpi_toast::stop_monitor();
+                let result = devices::restore_naga_replacements().and_then(|restored| {
+                    match devices::restore_naga_buttons() {
+                        Err(error) if restored && error.downcast_ref::<io::Error>().is_some_and(|error| error.kind() == io::ErrorKind::NotFound) => Ok(()),
+                        result => result,
+                    }
+                });
+                refresh_replacements(unsafe { GetAncestor(self.window, GA_ROOT) });
+                super::super::dpi_toast::start_monitor(unsafe { GetAncestor(self.window, GA_ROOT) });
                 set_text(
                     self.onboard_status,
                     &result.map_or_else(

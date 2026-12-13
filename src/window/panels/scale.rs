@@ -96,7 +96,7 @@ fn scale(value: i32, percent: i32) -> i32 {
     (value * percent + 50 * value.signum()) / 100
 }
 
-fn font_at(original: usize, percent: i32) -> usize {
+pub(crate) fn font_at(original: usize, percent: i32) -> usize {
     if original == 0 || percent == 100 {
         return original;
     }

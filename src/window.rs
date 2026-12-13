@@ -25,7 +25,9 @@ mod aura_firmware;
 mod background;
 mod color_picker;
 mod cooling;
+mod dpi_toast;
 mod fields;
+mod game_profiles;
 mod panels;
 mod profile_backup;
 
@@ -64,8 +66,13 @@ const SAVE_LOGO_EFFECT: usize = 187;
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const REFRESH: usize = 102;
-const STARTUP_PREVIEW: usize = 191;
 const SAVE_LIGHTING_SETTINGS: usize = 193;
+const SCENE_COLOR: usize = 194;
+const SCENE_BRIGHTNESS: usize = 195;
+const SCENE_APPLY: usize = 196;
+const SCENE_DIM: usize = 197;
+const SCENE_PICK: usize = 198;
+const SYNC_COOLER: usize = 211;
 const RESIZE_TIMER: usize = 945;
 const TILE_ORIGINS: [(i32, i32); 7] = [
     (247, 173), (247, 173), (247, 173), (247, 173),
@@ -147,6 +154,7 @@ enum Group {
     RootTitle,
     Lighting,
     Settings,
+    GameProfiles,
     System,
     SystemLighting,
     KeyboardLighting,
@@ -158,8 +166,9 @@ impl Group {
     fn visible(self, page: usize) -> bool {
         match self {
             Self::RootTitle => !is_editor_page(page),
-            Self::Lighting => !is_editor_page(page) && !matches!(page, COOLING | background::SETTINGS_ID),
+            Self::Lighting => !is_editor_page(page) && !matches!(page, COOLING | background::SETTINGS_ID | game_profiles::PAGE),
             Self::Settings => page == background::SETTINGS_ID,
+            Self::GameProfiles => page == game_profiles::PAGE,
             Self::System => matches!(page, LIGHTING | COOLING),
             Self::SystemLighting => page == LIGHTING,
             Self::KeyboardLighting => page == KEYBOARD_LIGHTING,
@@ -179,6 +188,7 @@ fn is_editor_page(page: usize) -> bool {
 
 fn selected_navigation() -> usize {
     match active_page() {
+        game_profiles::PAGE => background::SETTINGS_ID,
         COOLING => LIGHTING,
         KEYBOARD_LIGHTING => KEYBOARD,
         MOUSE_LIGHTING | MOUSEPAD => MOUSE,
@@ -193,6 +203,7 @@ thread_local! {
     static LIVE_RESIZE: Cell<bool> = const { Cell::new(false) };
     static RESIZE_PENDING: Cell<bool> = const { Cell::new(false) };
     static CONTROLS: RefCell<Option<Controls>> = const { RefCell::new(None) };
+    static SETTINGS_TIPS: Cell<HWND> = const { Cell::new(null_mut()) };
 }
 
 fn active_page() -> usize {
@@ -216,8 +227,8 @@ pub fn background_enabled() -> bool {
     background::enabled()
 }
 
-pub fn startup_retry(retry: bool) {
-    STARTUP_RETRY.set(retry);
+pub fn start_at_sign_in() {
+    STARTUP_RETRY.set(true);
 }
 
 pub fn run(hidden: bool) -> Result<()> {
@@ -337,6 +348,8 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             }
         }),
         WM_NCDESTROY => {
+            let popup = SETTINGS_TIPS.replace(null_mut());
+            if !popup.is_null() { unsafe { DestroyWindow(popup) }; }
             panels::scale::forget(window);
             unsafe { DefWindowProcW(window, message, w, l) }
         }
@@ -350,19 +363,23 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             if !HIDDEN_START.get() {
                 ensure_controls(window);
             }
+            game_profiles::reload();
             panels::install_saved_macros(window);
             panels::naga::initialize(window);
             background::watch_devices(window);
-            if STARTUP_RETRY.replace(false) {
+            if STARTUP_RETRY.get() {
                 background::schedule_refresh(window);
+            } else {
+                dpi_toast::start_monitor(window);
             }
             0
         }
         WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING | MOUSEPAD | COOLING | KEYBOARD_LIGHTING | MOUSE_LIGHTING
-            | SYSTEM_LIGHTING_TAB | KEYBOARD_EDITOR_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID) => {
+            | SYSTEM_LIGHTING_TAB | KEYBOARD_EDITOR_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK) => {
             let page = match w & 0xffff {
                 SYSTEM_LIGHTING_TAB => LIGHTING,
                 KEYBOARD_EDITOR_TAB => KEYBOARD,
+                game_profiles::BACK => background::SETTINGS_ID,
                 panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB => MOUSE,
                 page => page,
             };
@@ -396,6 +413,11 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                     controls.cooling.handle(w);
                 }
             });
+            0
+        }
+        WM_COMMAND if matches!(w & 0xffff, game_profiles::SAVE | game_profiles::REMOVE | game_profiles::NEW)
+            || (w & 0xffff == game_profiles::LIST && w >> 16 == LBN_SELCHANGE as usize) => {
+            game_profiles::handle(unsafe { GetParent(l as HWND) }, w & 0xffff);
             0
         }
         WM_COMMAND if w & 0xffff == SAVE_LOGO_EFFECT => {
@@ -454,6 +476,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_POWERBROADCAST if w == PBT_APMSUSPEND as usize => {
+            dpi_toast::stop_monitor();
+            dpi_toast::dismiss();
             cooling::stop_control();
             1
         }
@@ -465,22 +489,34 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             background::schedule_refresh(window);
             1
         }
+        WM_DEVICECHANGE if w == DBT_DEVICEREMOVECOMPLETE as usize => {
+            dpi_toast::stop_monitor();
+            dpi_toast::start_monitor(window);
+            panels::naga::refresh_replacements(window);
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow_mut().as_mut() {
+                    controls.refresh();
+                }
+            });
+            1
+        }
         WM_TIMER if w == background::REFRESH_TIMER => {
             unsafe { KillTimer(window, w) };
-            if background::enabled() {
-                if let Ok((profile, counts)) = load_profile() {
-                    let outcome = super::apply_saved_lighting(profile, counts);
-                    let report = outcome.as_ref().unwrap_or_else(|error| error);
-                    crate::settings::log("lighting-resume", report);
-                }
-            }
+            let sign_in = STARTUP_RETRY.replace(false);
+            panels::naga::refresh_replacements(window);
+            game_profiles::recover(window, sign_in);
+            dpi_toast::start_monitor(window);
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow_mut().as_mut() { controls.refresh(); }
+            });
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET) => {
+        WM_COMMAND if matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET) => {
             if let Some(message) = background::settings_command(window, w & 0xffff) {
                 CONTROLS.with(|stored| {
                     if let Some(controls) = stored.borrow().as_ref() {
                         set_text(controls.settings_feedback, &message);
+                        unsafe { SendMessageW(controls.startup, BM_SETCHECK, usize::from(startup_enabled()), 0); }
                     }
                 });
             }
@@ -490,6 +526,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             panels::naga::raw_input(window, l as _);
             unsafe { DefWindowProcW(window, message, w, l) }
         }
+        dpi_toast::DPI_READBACK => {
+            dpi_toast::readback(w, l as u32);
+            0
+        }
         WM_INPUT_DEVICE_CHANGE => {
             panels::naga::refresh_devices();
             if w == 1 {
@@ -498,13 +538,28 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_HOTKEY => {
-            if !background::paused() {
+            if w == panels::STOP_SHORTCUT {
+                panels::finish_recording();
+                panels::stop_playback(window);
+            } else if !background::paused() && !panels::naga::is_reserved_hotkey(w) {
                 panels::queue_macro(window, w);
             }
             0
         }
         panels::GAME_CHANGED => {
             panels::game_changed(window);
+            0
+        }
+        panels::RECORDING_DONE => {
+            panels::finish_recording();
+            0
+        }
+        WM_TIMER if w == panels::RECORDING_TIMER => {
+            panels::finish_recording();
+            0
+        }
+        WM_TIMER if w == game_profiles::TIMER => {
+            game_profiles::apply_pending(window);
             0
         }
         WM_TIMER if w == panels::MACRO_TIMER => {
@@ -555,6 +610,19 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             let index = (w & 0xffff) - PICK_COLOR;
             let field = unsafe { GetDlgItem(GetParent(l as HWND), (HEX_CONTROL + index) as i32) };
             color_picker::open(window, field, NAMES[index]);
+            0
+        }
+        WM_COMMAND if w & 0xffff == SCENE_PICK => {
+            let field = unsafe { GetDlgItem(GetParent(l as HWND), SCENE_COLOR as i32) };
+            color_picker::open(window, field, "Shared lighting");
+            0
+        }
+        WM_COMMAND if matches!(w & 0xffff, SCENE_APPLY | SCENE_DIM) => {
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() {
+                    controls.save_scene(w & 0xffff == SCENE_APPLY);
+                }
+            });
             0
         }
         WM_COMMAND if matches!(w & 0xffff, APPLY | REFRESH | SAVE_LIGHTING_SETTINGS) => {
@@ -616,7 +684,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_DESTROY => {
+            dpi_toast::stop_monitor();
+            dpi_toast::dismiss();
             cooling::stop_control();
+            game_profiles::restore_on_exit(window);
             panels::stop_watching_games(window);
             background::remove(window);
             CONTROLS.with(|stored| stored.replace(None));
@@ -633,9 +704,12 @@ fn save_editor_profile() -> Result<()> {
         let stored = stored.borrow();
         if let Some(controls) = stored.as_ref() {
             let colors = controls.editor_colors(None)?;
+            let brightness = unsafe { GetDlgItem(controls.dashboard, SCENE_BRIGHTNESS as i32) };
+            let brightness = super::parse_brightness(&text(brightness))?;
             controls.cooling.save_plan()?;
             panels::save_open_editors()?;
             save_profile(colors, controls.counts)?;
+            crate::devices::put_file(super::BRIGHTNESS_FILE, &brightness.to_string())?;
         }
         Ok(())
     })
@@ -644,6 +718,7 @@ fn save_editor_profile() -> Result<()> {
 fn reload_editor(window: HWND) {
     let page = active_page();
     release_controls(window);
+    game_profiles::reload();
     panels::install_saved_macros(window);
     panels::naga::reload(window);
     ensure_controls(window);
@@ -725,31 +800,36 @@ impl Controls {
 
         for (label, bounds, style) in [
             ("Background", [269, 144, 668, 25], appearance::LABEL_CARD_HEADING),
-            ("Keep Redline running in the notification area when you close the window.",
-                [299, 197, 624, 24], appearance::LABEL_CARD_MUTED),
-            ("Preview only",
-                [299, 260, 624, 24], appearance::LABEL_CARD_MUTED),
-            ("Profiles", [269, 334, 668, 25], appearance::LABEL_CARD_HEADING),
-            ("Save all presets, load your profile, or import a single preset file.",
-                [269, 363, 668, 24], appearance::LABEL_CARD_MUTED),
+            ("Profiles", [269, 302, 668, 25], appearance::LABEL_CARD_HEADING),
         ] {
             groups.push((control(window, "STATIC", label, 0, bounds, style), Group::Settings));
         }
         let close_to_tray = control(window, "BUTTON", "Close to Tray",
             WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 174, 666, 26], background::CLOSE_TO_TRAY);
         groups.push((close_to_tray, Group::Settings));
-        groups.push((control(window, "BUTTON", "Launch at startup",
-            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 237, 666, 26], STARTUP_PREVIEW), Group::Settings));
-        for (label, id, x) in [
-            ("Save Profile", background::SAVE_PROFILE, 269),
-            ("Load Profile", background::LOAD_PROFILE, 423),
-            ("Import Preset", background::IMPORT_PRESET, 577),
+        let startup = control(window, "BUTTON", "Launch at startup",
+            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 223, 666, 26], background::LAUNCH_AT_STARTUP);
+        groups.push((startup, Group::Settings));
+        let mut tooltips = vec![
+            (close_to_tray, windows_sys::core::w!("Keep Redline running by the clock after you close its window.")),
+            (startup, windows_sys::core::w!("Start Redline when you sign into Windows.")),
+        ];
+        for (label, id, x, tip) in [
+            ("Save Profile", background::SAVE_PROFILE, 269, windows_sys::core::w!("Save your settings as separate preset files in Redline’s Presets folder.")),
+            ("Load Profile", background::LOAD_PROFILE, 423, windows_sys::core::w!("Restore the saved settings in your Presets folder across the whole app.")),
+            ("Import Preset", background::IMPORT_PRESET, 577, windows_sys::core::w!("Choose one preset file. Redline replaces only the settings for that category.")),
+            ("Game Profiles", game_profiles::PAGE, 731, windows_sys::core::w!("Link a game to a lighting color, DPI, or mouse button profile.")),
         ] {
-            groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 400, 141, 36], id), Group::Settings));
+            let button = control(window, "BUTTON", label, WS_TABSTOP, [x, 343, 141, 36], id);
+            groups.push((button, Group::Settings));
+            tooltips.push((button, tip));
         }
         let settings_feedback = control(window, "STATIC", "", 0,
-            [269, 448, 664, 54], appearance::LABEL_CARD_MUTED);
+            [269, 397, 664, 54], appearance::LABEL_CARD_MUTED);
         groups.push((settings_feedback, Group::Settings));
+        groups.push((control(window, "BUTTON", "Settings", WS_TABSTOP,
+            [247, 112, 114, 32], game_profiles::BACK), Group::GameProfiles));
+        groups.extend(game_profiles::controls(window).into_iter().map(|widget| (widget, Group::GameProfiles)));
         groups.push((control(
             window,
             "BUTTON",
@@ -787,6 +867,27 @@ impl Controls {
             [247, 348, 350, 30],
             appearance::LABEL_SECTION,
         ), Group::SystemLighting));
+        for (class, label, style, rect, id) in [
+            ("STATIC", "Shared lighting", 0, [638, 186, 286, 25], appearance::LABEL_CARD_HEADING),
+            ("STATIC", "Hex color", 0, [638, 221, 91, 23], appearance::LABEL_CARD_MUTED),
+            ("EDIT", "#E12431", WS_TABSTOP | ES_AUTOHSCROLL as u32, [638, 246, 91, 27], SCENE_COLOR),
+            ("BUTTON", "Color wheel", WS_TABSTOP, [740, 244, 98, 31], SCENE_PICK),
+            ("STATIC", "Brightness %", 0, [850, 221, 95, 23], appearance::LABEL_CARD_MUTED),
+            ("EDIT", &super::lighting_brightness().to_string(), WS_TABSTOP | ES_NUMBER as u32, [850, 246, 86, 27], SCENE_BRIGHTNESS),
+            ("BUTTON", "Apply to all", WS_TABSTOP, [638, 292, 116, 32], SCENE_APPLY),
+            ("BUTTON", "Set brightness", WS_TABSTOP, [766, 292, 170, 32], SCENE_DIM),
+            ("BUTTON", "Sync cooler LEDs", WS_TABSTOP | BS_AUTOCHECKBOX as u32, [638, 327, 298, 31], SYNC_COOLER),
+        ] {
+            groups.push((control(window, class, label, style, rect, id), Group::SystemLighting));
+        }
+        unsafe { SendMessageW(GetDlgItem(window, SYNC_COOLER as i32), BM_SETCHECK, usize::from(cooling::saved_color().is_some()), 0); }
+        tooltips.extend([
+            (unsafe { GetDlgItem(window, SYNC_COOLER as i32) },
+                windows_sys::core::w!("Sync compatible pump and fan LEDs while Redline controls the cooler. Save with Apply to all or Set brightness.")),
+            (unsafe { GetDlgItem(window, SCENE_DIM as i32) },
+                windows_sys::core::w!("Adjust brightness and keep the colors you saved for each device.")),
+        ]);
+        SETTINGS_TIPS.set(appearance::hover_tips(window, &tooltips));
         for (index, name) in NAMES.into_iter().enumerate() {
             let tile = LightingTile::at(index);
             let group = Group::Tile(index);
@@ -842,15 +943,6 @@ impl Controls {
             appearance::LABEL_MUTED,
         );
         groups.push((summary, Group::SystemLighting));
-        let startup = control(
-            window,
-            "BUTTON",
-            "Apply saved colors at Windows sign-in",
-            WS_TABSTOP | BS_AUTOCHECKBOX as u32,
-            [251, 639, 370, 34],
-            0,
-        );
-        groups.push((startup, Group::Lighting));
         if startup_enabled() {
             unsafe { SendMessageW(startup, BM_SETCHECK, 1, 0) };
         }
@@ -907,6 +999,7 @@ impl Controls {
         }
         let (title, detail) = match page {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
+            game_profiles::PAGE => ("GAME PROFILES", "Use an executable name to link mouse settings and lighting."),
             COOLING => ("COOLING", "Select a sensor for live history or a fan preset to preview a plan."),
             KEYBOARD_LIGHTING => ("KEYBOARD LIGHTING", "Set a uniform color or use the per-key editor."),
             MOUSE_LIGHTING => ("MOUSE", "Set the mouse lighting color."),
@@ -917,6 +1010,10 @@ impl Controls {
         set_text(self.caption, detail);
         if page == background::SETTINGS_ID {
             unsafe { SendMessageW(self.close_to_tray, BM_SETCHECK, usize::from(background::enabled()), 0) };
+            unsafe { SendMessageW(self.startup, BM_SETCHECK, usize::from(startup_enabled()), 0) };
+        }
+        if page == game_profiles::PAGE {
+            game_profiles::refresh(self.dashboard, None);
         }
         self.cooling.show(page == COOLING);
     }
@@ -972,12 +1069,15 @@ impl Controls {
             set_text(*field, status);
             unsafe { InvalidateRect(*field, null(), 1) };
         }
-        let summary = if header_count > 0 {
-            "Connected means Aura detected a device or you confirmed it using Check."
+        let owners = background::competing_apps();
+        let summary = if !owners.is_empty() {
+            format!("Also running: {owners}. Their settings may override Redline.")
+        } else if header_count > 0 {
+            "Connected means Aura detected a device or you confirmed it using Check.".into()
         } else {
-            "ASUS Aura lighting interface is unavailable."
+            "ASUS Aura lighting interface is unavailable.".into()
         };
-        set_text(self.summary, summary);
+        set_text(self.summary, &summary);
     }
     fn editor_colors(&self, page: Option<usize>) -> Result<Profile> {
         let mut profile = [None; 7];
@@ -1004,10 +1104,6 @@ impl Controls {
                 }
             }
             save_profile(profile, self.counts)?;
-            let enabled = unsafe { SendMessageW(self.startup, BM_GETCHECK, 0, 0) } == 1;
-            if enabled != startup_enabled() {
-                startup(enabled)?;
-            }
             if page == KEYBOARD_LIGHTING && profile[1].is_some() {
                 crate::devices::put_file("keyboard-mode.txt", "solid")?;
             }
@@ -1035,6 +1131,46 @@ impl Controls {
                 set_text(self.feedback, &detail);
             }
         }
+    }
+
+    fn save_scene(&self, set_color: bool) {
+        let result = (|| -> Result<String> {
+            let field = |id| unsafe { GetDlgItem(self.dashboard, id as i32) };
+            let brightness = super::parse_brightness(&text(field(SCENE_BRIGHTNESS)))?;
+            let scene = if set_color {
+                Some(parse_color(&text(field(SCENE_COLOR)))?)
+            } else { None };
+            let (colors, counts) = match scene {
+                Some(color) => {
+                    let colors = [Some(color); 7];
+                    save_profile(colors, self.counts)?;
+                    crate::devices::put_file("keyboard-mode.txt", "solid")?;
+                    for field in self.colors { set_text(field, &format_color(Some(color))); }
+                    (colors, self.counts)
+                }
+                None => match load_profile() {
+                    Ok((colors, counts)) => (colors, counts),
+                    Err(error) if error.downcast_ref::<io::Error>().is_some_and(|error| error.kind() == io::ErrorKind::NotFound) => ([None; 7], self.counts),
+                    Err(error) => return Err(error),
+                },
+            };
+            crate::devices::put_file(super::BRIGHTNESS_FILE, &brightness.to_string())?;
+            let cooler = if unsafe { SendMessageW(field(SYNC_COOLER), BM_GETCHECK, 0, 0) } == 1 {
+                scene.or_else(|| cooling::saved_color()).or_else(|| colors.iter().copied().flatten().next())
+            } else {
+                None
+            };
+            crate::devices::put_file(cooling::LIGHTING_FILE, &format_color(cooler))?;
+            cooling::refresh_color(None);
+            Ok(match super::apply_saved_lighting(colors, counts) {
+                Ok(_) => format!("Shared lighting saved. Brightness {brightness}%."),
+                Err(report) => {
+                    crate::settings::log("shared-lighting", &report);
+                    "Shared lighting saved. Some devices could not apply it. See Logs.".into()
+                }
+            })
+        })();
+        set_text(self.feedback, &result.unwrap_or_else(|error| error.to_string()));
     }
 }
 
@@ -1120,9 +1256,17 @@ fn paint_shell(window: HWND, dc: HDC) {
 fn paint_dashboard(dc: HDC) {
     let page = active_page();
     if page == background::SETTINGS_ID {
-        appearance::card(dc, [247, 127, 713, 175]);
-        appearance::block(dc, [269, 226, 668, 1], appearance::OUTLINE);
-        appearance::card(dc, [247, 317, 713, 196]);
+        appearance::card(dc, [247, 127, 713, 145]);
+        appearance::block(dc, [269, 211, 668, 1], appearance::OUTLINE);
+        appearance::card(dc, [247, 287, 713, 181]);
+        return;
+    }
+    if page == game_profiles::PAGE {
+        appearance::card(dc, [247, 157, 713, 360]);
+        appearance::block(dc, [521, 174, 1, 282], appearance::OUTLINE);
+        for field in [[265, 205, 249, 227], [530, 202, 399, 33], [530, 275, 120, 33], [665, 275, 264, 33]] {
+            appearance::rounded(dc, appearance::rect(field), appearance::FIELD, Some(appearance::OUTLINE), 8);
+        }
         return;
     }
     if page == COOLING {
@@ -1135,6 +1279,12 @@ fn paint_dashboard(dc: HDC) {
     }
     if is_editor_page(page) {
         return;
+    }
+    if page == LIGHTING {
+        appearance::card(dc, [618, 173, 342, 195]);
+        for bounds in [[635, 243, 97, 33], [847, 243, 92, 33]] {
+            appearance::rounded(dc, appearance::rect(bounds), appearance::FIELD, Some(appearance::OUTLINE), 7);
+        }
     }
     appearance::block(dc, [247, 623, 713, 1], appearance::OUTLINE);
     for index in 0..TILE_ORIGINS.len() {

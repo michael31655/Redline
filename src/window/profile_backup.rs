@@ -11,7 +11,9 @@ const LEGACY_MAGIC: &[u8] = b"RGBTOOL\x01";
 const LEGACY_FILE_COUNT: usize = 11;
 const LEGACY_V2_MAGIC: &[u8] = b"RGBTOOL\x02";
 const LEGACY_V2_FILE_COUNT: usize = 13;
-const MAGIC: &[u8] = b"RGBTOOL\x03";
+const LEGACY_V3_MAGIC: &[u8] = b"RGBTOOL\x03";
+const LEGACY_V3_FILE_COUNT: usize = 14;
+const MAGIC: &[u8] = b"RGBTOOL\x04";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = 2 * 1024 * 1024;
 
@@ -61,6 +63,8 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
         (rest, LEGACY_FILE_COUNT)
     } else if let Some(rest) = bytes.strip_prefix(LEGACY_V2_MAGIC) {
         (rest, LEGACY_V2_FILE_COUNT)
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V3_MAGIC) {
+        (rest, LEGACY_V3_FILE_COUNT)
     } else {
         return Err("Unrecognized Redline profile".into());
     };
@@ -154,9 +158,12 @@ pub enum Section {
     Macros = 6,
     Cooling = 7,
     Preferences = 8,
+    Brightness = 9,
+    GameProfiles = 10,
+    CoolerLighting = 11,
 }
 use Section::*;
-const SECTIONS: [Section; 9] = [
+const SECTIONS: [Section; 12] = [
     System,
     Keyboard,
     MouseLight,
@@ -166,6 +173,9 @@ const SECTIONS: [Section; 9] = [
     Macros,
     Cooling,
     Preferences,
+    Brightness,
+    GameProfiles,
+    CoolerLighting,
 ];
 
 impl Section {
@@ -180,6 +190,9 @@ impl Section {
             Macros => "Macros",
             Cooling => "Cooling",
             Preferences => "Preferences",
+            Brightness => "Lighting brightness",
+            GameProfiles => "Game profiles",
+            CoolerLighting => "Cooler lighting",
         }
     }
     fn filename(self) -> &'static str {
@@ -203,6 +216,9 @@ impl Section {
             Macros => &[8, 9],
             Cooling => &[13],
             Preferences => &[10, 11],
+            Brightness => &[14],
+            GameProfiles => &[15],
+            CoolerLighting => &[16],
             _ => &[],
         }
     }
@@ -241,6 +257,9 @@ fn validate_setting(index: usize, file: &str) -> Result<()> {
             return Err("Invalid keyboard lighting mode".into())
         }
         13 if !super::cooling::valid_plans(file) => return Err("Invalid cooling profile".into()),
+        14 => { crate::parse_brightness(file)?; }
+        15 => super::game_profiles::validate(file)?,
+        16 if !file.is_empty() => { crate::parse_color(file)?; }
         _ => {}
     }
     Ok(())

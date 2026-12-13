@@ -5,11 +5,10 @@ Choose a device page or **System > Lighting**, then enter hex colors or
 use the color picker. **Save and apply** sends the colors for that page.
 Blank fields are skipped.
 
-Check **Apply saved colors at Windows sign-in** before saving to enable the
-startup run. At sign-in the executable applies the saved profile once and
-exits unless **Close to Tray** is enabled on the **Settings** page. Open it
-using the bottom-left gear. Keep the executable at a stable
-path. A portable executable can register as a Windows startup app.
+Turn on **Launch at startup** in **Settings** to start Redline at Windows
+sign-in and apply saved lighting. **Close to Tray** lets Redline start
+in the notification area and keeps it running when you close the editor.
+Keep the executable at a stable path.
 
 Redline stores settings under **Documents > Redline** and imports earlier
 settings on first use. If Windows blocks file creation or replacement,
@@ -21,7 +20,8 @@ shareable `.redpreset` file. **Save Profile** in Settings writes all preset
 files under **Documents > Redline > Presets**, or under the active storage
 folder if Redline uses its fallback. Keyboard lighting, mouse lighting,
 mousepad lighting, system lighting, DPI, hot keys, macros, cooling, and
-preferences have their own files.
+preferences have their own files, together with shared brightness, game
+profiles, and cooler lighting.
 
 **Import Preset** loads one file and replaces settings in its category.
 Save any open edits first. **Load Profile** loads the preset files in the
@@ -29,7 +29,6 @@ Presets folder and can still open a legacy `Saved Profile.redline` when there
 are no new preset files. Both operations keep a recovery copy. Redline reads
 the working settings at launch. Use the page's apply controls to send a saved
 lighting, DPI, or cooling change to hardware immediately.
-The **Launch at startup** checkbox on this page is a UI preview.
 Windows sign-in registration, device recovery files and active control
 sessions are separate. The **Logs** subfolder holds a rotating diagnostic
 log and one previous file, each about 256 KiB.
@@ -39,6 +38,9 @@ working set. Passive monitoring releases its USB handle after each sample.
 Closing the editor exits by default. With **Close to Tray** enabled, closing the
 editor releases the UI and keeps lighting, hotkeys, and macros available.
 Pages fit the window as it resizes. Long lists use the mouse wheel or arrow keys.
+Hover over the Settings buttons for a description. Save Profile confirms
+the folder it wrote to. The tray menu can reapply saved settings or return an
+active cooling session to firmware.
 
 ## Keyboard, DPI and macros
 
@@ -69,23 +71,44 @@ Pages fit the window as it resizes. Long lists use the mouse wheel or arrow keys
   before applying or restoring a memory profile, reads the changes back,
   and attempts rollback if verification fails. To change the stage list, save the new DPI
   profiles and apply DPI-only again.
+- For supported wheel and side buttons, select the physical button on the map,
+  identify its input if prompted, choose an action, and click **Replace input**.
+  This installs a verified onboard trigger in place of the original input and
+  saves a serial-specific recovery file. Redline reserves one function key
+  from F13–F24 per replacement while the mouse is connected. Software
+  actions require Redline to be running. **Restore** restores the original
+  onboard mappings and DPI settings.
 
 - **Macros** starts empty. Add named macros with an ordered list of keyboard,
   mouse, text, and delay steps. Delays are in milliseconds. Enter an
   optional keyboard shortcut, or choose **Run saved macro** in **Mouse >
   Hot Keys** and enter its name. Enter a game executable name to scope a
   macro to that game while it is in the foreground.
+- **Record** captures keyboard and mouse button edges and their delays in the
+  first other window you use. Press **Esc** or click **Stop** to add those
+  actions to the editable sequence, then save it. **While held** repeats a
+  sequence using a single-key shortcut or an assigned mouse button. Use
+  **Ctrl+Shift+F12** to stop playback when that shortcut is available.
+- **Settings > Game Profiles** links an executable to a DPI value, a color for
+  saved lighting zones, or one of the four mouse button profiles. Redline
+  restores your desktop settings when the game loses focus. Macros can use
+  the same executable name on the Macros page. Cooling stays on its own plan.
 ## System lighting and cooling
 
 The editor scans for the target HID interfaces and queries Aura for its available channels. A header shows Connected when the controller reports a Gen 2 device or you confirm a response using Check. Headers without confirmation show Unknown. Check sends a test color to one header and reapplies its saved color if available.
 For a solid color it sends a 120-pixel frame per selected header by default.
+**Shared lighting** applies one color to the supported devices. **Set
+brightness** scales your saved colors, including per-key keyboard lighting.
+The page also reports detected vendor apps that may be applying their own
+settings. Redline reapplies its current settings after a device reconnect
+or wake while it is running.
 
 **System > Cooling** lists detected USB fan controllers. Select a fan,
 pump or coolant sensor to inspect up to a minute of readings. A dash
 means the reading is unavailable. Passive monitoring stops when the
 page closes.
 
-**Save plan** keeps the preset selections, fixed targets and curve locally.
+**Save Settings** keeps the preset selections, fixed targets and curve locally.
 **Run fans** starts experimental software control on supported liquid
 coolers. Exit iCUE before taking control. The plan runs until you choose
 **Use firmware**, suspend Windows, or exit Redline. Control continues
@@ -93,6 +116,9 @@ while Redline is in the tray.
 To use an edited plan, return control to firmware and run the new plan.
 The controller's software mode can affect lighting. Fan commands omit
 the pump channel. Hardware speed changes still need physical validation.
+The optional **Sync cooler LEDs** setting sends shared lighting to detected
+LEDs on a compatible Commander controller during Redline's fan-control
+session. Cooler lighting also needs physical validation.
 
 Fixed RPM uses measured fan speeds to adjust duty. Fixed duty starts at
 30%. Zero RPM allows a stop at or below 30 °C coolant. All modes reach
@@ -132,6 +158,8 @@ its Documents folder without sending device commands.
 - [ckb-next](https://github.com/ckb-next/ckb-next) documents keyboard lighting protocols.
 - [OpenRazer](https://github.com/openrazer/openrazer) documents the Razer
   static-effect commands and response format.
+- [Razer Naga Trinity MACOS](https://github.com/cepheiden/Razer-Naga-Trinity-MACOS)
+  documents the Naga Trinity button mapping reports used for replacement triggers.
 - [OpenRGB](https://github.com/CalcProgrammer1/OpenRGB) covers a broader
   range of lighting devices and protocols.
 - [hidapi-rs](https://github.com/ruabmbua/hidapi-rs) provides the Rust-native

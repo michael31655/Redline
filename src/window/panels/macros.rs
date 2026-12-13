@@ -22,9 +22,15 @@ use windows_sys::Win32::{
     },
 };
 
+#[path = "recording.rs"]
+mod recording;
+
 pub const MACRO_TIMER: usize = 0x4d43;
 pub const GAME_CHANGED: u32 = WM_APP + 16;
-pub const COMMANDS: std::ops::RangeInclusive<usize> = 430..=440;
+pub const RECORDING_DONE: u32 = WM_APP + 17;
+pub const RECORDING_TIMER: usize = recording::TIMER;
+pub const STOP_SHORTCUT: usize = 597;
+pub const COMMANDS: std::ops::RangeInclusive<usize> = 430..=442;
 const PICK: usize = 430;
 const NEW: usize = 431;
 const SAVE: usize = 432;
@@ -36,6 +42,8 @@ const MOVE_UP: usize = 437;
 const MOVE_DOWN: usize = 438;
 const REMOVE_STEP: usize = 439;
 const STEP_KIND: usize = 440;
+const RECORD: usize = 441;
+const STOP: usize = 442;
 const FIRST_HOTKEY: i32 = 600;
 const FILE: &str = "macro-sequences.txt";
 
@@ -59,6 +67,7 @@ struct Definition {
     hotkey: Option<Hotkey>,
     steps: Vec<Step>,
     game: String,
+    repeat: bool,
 }
 
 impl Definition {
@@ -86,6 +95,7 @@ impl Definition {
             hotkey,
             steps: sequence(script)?,
             game,
+            repeat: false,
         })
     }
 }
@@ -96,6 +106,64 @@ struct Pending {
     foreground: HWND,
     release_deadline: Instant,
     resume: Instant,
+    held: Vec<(u32, u32, INPUT)>,
+    repeat: Option<(Hold, Vec<Step>)>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.release_held();
+    }
+}
+
+impl Pending {
+    fn release_held(&mut self) {
+        for (_, _, release) in self.held.drain(..).rev() {
+            unsafe { SendInput(1, &release, size_of::<INPUT>() as i32) };
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Hold {
+    Key(u16),
+    Mouse(u32),
+}
+
+impl Hold {
+    fn is_down(self) -> bool {
+        match self {
+            Self::Key(key) => unsafe { GetAsyncKeyState(i32::from(key)) < 0 },
+            Self::Mouse(code) => super::naga::button_is_down(code),
+        }
+    }
+}
+
+fn track_input(held: &mut Vec<(u32, u32, INPUT)>, input: INPUT) {
+    let (id, down, release) = unsafe {
+        match input.r#type {
+            INPUT_KEYBOARD => {
+                let key = input.Anonymous.ki;
+                let id = if key.dwFlags & KEYEVENTF_UNICODE != 0 { 0x10000 + u32::from(key.wScan) } else { u32::from(key.wVk) };
+                (id, key.dwFlags & KEYEVENTF_KEYUP == 0, event(key.wVk, key.wScan, key.dwFlags | KEYEVENTF_KEYUP))
+            }
+            INPUT_MOUSE => {
+                let mouse = input.Anonymous.mi;
+                let Some(&(down, up, data)) = MOUSE_BUTTONS.iter().find(|&&(down, up, data)|
+                    (mouse.dwFlags == down || mouse.dwFlags == up) && mouse.mouseData == data
+                ) else { return };
+                (up | data << 16, mouse.dwFlags == down, mouse_event(up, data))
+            }
+            _ => return,
+        }
+    };
+    if down {
+        if !held.iter().any(|&(kind, key, _)| kind == input.r#type && key == id) {
+            held.push((input.r#type, id, release));
+        }
+    } else {
+        held.retain(|&(kind, key, _)| kind != input.r#type || key != id);
+    }
 }
 
 #[derive(Default)]
@@ -109,6 +177,7 @@ thread_local! {
     static ACTIVE: RefCell<State> = RefCell::new(State::default());
     static GAME_HOOK: Cell<HWINEVENTHOOK> = const { Cell::new(null_mut()) };
     static ROOT: Cell<HWND> = const { Cell::new(null_mut()) };
+    static STOP_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 
 fn foreground_game() -> String {
@@ -171,10 +240,29 @@ fn watch_games(window: HWND, needed: bool) {
 
 pub fn stop_watching_games(window: HWND) {
     watch_games(window, false);
+    recording::cancel();
+    stop_playback(window);
+    if STOP_REGISTERED.replace(false) {
+        unsafe { UnregisterHotKey(window, STOP_SHORTCUT as i32); }
+    }
+}
+
+pub fn recording_done() -> Option<(HWND, Vec<String>)> {
+    recording::finish()
+}
+
+pub fn recording_active() -> bool {
+    recording::active()
+}
+
+pub fn stop_playback(window: HWND) {
+    ACTIVE.with(|state| { state.borrow_mut().pending = None; });
+    unsafe { KillTimer(window, MACRO_TIMER) };
 }
 
 pub fn game_changed(window: HWND) {
     let game = foreground_game();
+    super::super::game_profiles::changed(window, &game);
     ACTIVE.with(|state| {
         let mut state = state.borrow_mut();
         let desired: std::collections::HashSet<_> = state
@@ -222,11 +310,16 @@ fn read_definitions() -> Result<Vec<Definition>> {
 }
 
 fn parse_definition(line: &str) -> Result<Definition> {
-    let fields: Vec<_> = line.splitn(4, '\t').collect();
+    let fields: Vec<_> = line.split('\t').collect();
     match fields.as_slice() {
         [name, shortcut, script] => Definition::parse(name, shortcut, &unescape(script)?, ""),
         [name, shortcut, game, script] => {
             Definition::parse(name, shortcut, &unescape(script)?, game)
+        }
+        [name, shortcut, game, script, "repeat"] => {
+            let mut definition = Definition::parse(name, shortcut, &unescape(script)?, game)?;
+            configure_repeat(&mut definition, true)?;
+            Ok(definition)
         }
         _ => Err("Invalid saved macro".into()),
     }
@@ -284,7 +377,7 @@ pub fn install_saved_macros(window: HWND) {
     };
     watch_games(
         window,
-        definitions
+        super::super::game_profiles::enabled() || definitions
             .iter()
             .any(|entry| entry.hotkey.is_some() && !entry.game.is_empty()),
     );
@@ -294,6 +387,7 @@ pub fn install_saved_macros(window: HWND) {
         active.pending = None;
     });
     unsafe { KillTimer(window, MACRO_TIMER) };
+    update_stop_shortcut(window);
     game_changed(window);
 }
 
@@ -305,6 +399,17 @@ fn register(window: HWND, id: i32, hotkey: Hotkey) -> bool {
             hotkey.modifiers | MOD_NOREPEAT,
             hotkey.key.into(),
         ) != 0
+    }
+}
+
+fn update_stop_shortcut(window: HWND) {
+    let needed = ACTIVE.with(|active| !active.borrow().definitions.is_empty());
+    if needed && !STOP_REGISTERED.get() {
+        STOP_REGISTERED.set(register(window, STOP_SHORTCUT as i32, Hotkey {
+            modifiers: MOD_CONTROL | MOD_SHIFT, key: VK_F12,
+        }));
+    } else if !needed && STOP_REGISTERED.replace(false) {
+        unsafe { UnregisterHotKey(window, STOP_SHORTCUT as i32); }
     }
 }
 
@@ -323,7 +428,7 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
         }
     }
     let game = foreground_game();
-    let needs_hook = definitions
+    let needs_hook = super::super::game_profiles::enabled() || definitions
         .iter()
         .any(|entry| entry.hotkey.is_some() && !entry.game.is_empty());
     ACTIVE.with(|active| -> Result<()> {
@@ -361,11 +466,12 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
                 .iter()
                 .map(|entry| {
                     format!(
-                        "{}\t{}\t{}\t{}",
+                        "{}\t{}\t{}\t{}{}",
                         entry.name,
                         entry.shortcut,
                         entry.game,
-                        escape(&entry.script)
+                        escape(&entry.script),
+                        if entry.repeat { "\trepeat" } else { "" },
                     )
                 })
                 .collect::<Vec<_>>()
@@ -388,10 +494,12 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
         Ok(())
     })?;
     watch_games(window, needs_hook);
+    update_stop_shortcut(window);
     Ok(())
 }
 
 pub fn queue_macro(window: HWND, id: usize) {
+    if recording::active() { return; }
     ACTIVE.with(|state| {
         let mut state = state.borrow_mut();
         let hotkey = state
@@ -415,7 +523,8 @@ pub fn queue_macro(window: HWND, id: usize) {
                 .filter(|entry| entry.game.is_empty() || entry.game == game)
                 .max_by_key(|entry| !entry.game.is_empty())
             {
-                state.pending = Some(pending(&entry.steps, Some(hotkey.key)));
+                let hold = entry.repeat.then_some(Hold::Key(hotkey.key));
+                state.pending = Some(pending(&entry.steps, Some(hotkey.key), hold));
                 unsafe { SetTimer(window, MACRO_TIMER, 10, None) };
             }
         }
@@ -432,7 +541,8 @@ pub fn contains_macro(name: &str) -> bool {
     })
 }
 
-pub fn trigger_named(window: HWND, name: &str) -> Result<()> {
+pub fn trigger_named(window: HWND, name: &str, held_button: Option<u32>) -> Result<()> {
+    if recording::active() { return Ok(()); }
     ACTIVE.with(|state| {
         let mut state = state.borrow_mut();
         let matching = || {
@@ -455,20 +565,25 @@ pub fn trigger_named(window: HWND, name: &str) -> Result<()> {
         else {
             return Ok(());
         };
-        state.pending = Some(pending(&entry.steps, None));
+        if entry.repeat != held_button.is_some() {
+            return Ok(());
+        }
+        state.pending = Some(pending(&entry.steps, None, held_button.map(Hold::Mouse)));
         unsafe { SetTimer(window, MACRO_TIMER, 10, None) };
         Ok(())
     })
 }
 
-fn pending(steps: &[Step], trigger: Option<u16>) -> Pending {
+fn pending(steps: &[Step], trigger: Option<u16>, hold: Option<Hold>) -> Pending {
     let now = Instant::now();
     Pending {
         steps: steps.iter().cloned().collect(),
-        trigger,
+        trigger: if hold.is_some() { None } else { trigger },
         foreground: unsafe { GetForegroundWindow() },
         release_deadline: now + Duration::from_secs(2),
         resume: now,
+        held: Vec::new(),
+        repeat: hold.map(|hold| (hold, steps.to_vec())),
     }
 }
 
@@ -492,6 +607,9 @@ fn run_steps(pending: &mut Pending) -> bool {
     }
     let current = unsafe { GetForegroundWindow() };
     if current.is_null() || current != pending.foreground {
+        return false;
+    }
+    if pending.repeat.as_ref().is_some_and(|(hold, _)| !hold.is_down()) {
         return false;
     }
     let now = Instant::now();
@@ -522,11 +640,22 @@ fn run_steps(pending: &mut Pending) -> bool {
                         size_of::<INPUT>() as i32,
                     )
                 };
+                for &event in &events[..sent as usize] {
+                    track_input(&mut pending.held, event);
+                }
                 if sent != events.len() as u32 {
                     return false;
                 }
             }
         }
+    }
+    if pending.repeat.is_some() {
+        pending.release_held();
+        if let Some((_, steps)) = &pending.repeat {
+            pending.steps.extend(steps.iter().cloned());
+        }
+        pending.resume = Instant::now() + Duration::from_millis(25);
+        return true;
     }
     false
 }
@@ -553,6 +682,15 @@ fn sequence(script: &str) -> Result<Vec<Step>> {
                 )
             }
             "mouse" => Step::Input(mouse_click(argument.trim())?),
+            "key-down" | "key-up" => {
+                let key = virtual_key(&argument.trim().to_ascii_uppercase())?;
+                let edge = if command == "key-up" { KEYEVENTF_KEYUP } else { 0 };
+                Step::Input(vec![event(key, 0, extended_key(key) | edge)])
+            }
+            "mouse-down" | "mouse-up" => {
+                let (down, up, data) = mouse_button(argument.trim())?;
+                Step::Input(vec![mouse_event(if command == "mouse-up" { up } else { down }, data)])
+            }
             "wait" => {
                 let milliseconds: u64 = argument
                     .trim()
@@ -573,18 +711,32 @@ fn sequence(script: &str) -> Result<Vec<Step>> {
     Ok(steps)
 }
 
-fn mouse_click(button: &str) -> Result<Vec<INPUT>> {
-    let (down, up, data) = match button {
-        "left" => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, 0),
-        "right" => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, 0),
-        "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0),
-        "back" => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 1),
-        "forward" => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 2),
+const MOUSE_BUTTONS: [(u32, u32, u32); 5] = [
+    (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, 0),
+    (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, 0),
+    (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0),
+    (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 1),
+    (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 2),
+];
+
+fn mouse_button(button: &str) -> Result<(u32, u32, u32)> {
+    Ok(match button {
+        "left" => MOUSE_BUTTONS[0],
+        "right" => MOUSE_BUTTONS[1],
+        "middle" => MOUSE_BUTTONS[2],
+        "back" => MOUSE_BUTTONS[3],
+        "forward" => MOUSE_BUTTONS[4],
         _ => return Err("Mouse step must be left, right, middle, back, or forward".into()),
-    };
-    Ok([down, up]
-        .into_iter()
-        .map(|flag| INPUT {
+    })
+}
+
+fn mouse_click(button: &str) -> Result<Vec<INPUT>> {
+    let (down, up, data) = mouse_button(button)?;
+    Ok(vec![mouse_event(down, data), mouse_event(up, data)])
+}
+
+fn mouse_event(flag: u32, data: u32) -> INPUT {
+    INPUT {
             r#type: INPUT_MOUSE,
             Anonymous: INPUT_0 {
                 mi: MOUSEINPUT {
@@ -593,8 +745,7 @@ fn mouse_click(button: &str) -> Result<Vec<INPUT>> {
                     ..Default::default()
                 },
             },
-        })
-        .collect())
+    }
 }
 
 fn parse_hotkey(value: &str) -> Result<Hotkey> {
@@ -629,6 +780,7 @@ pub struct MacroPage {
     name: HWND,
     shortcut: HWND,
     game: HWND,
+    repeat: HWND,
     steps: HWND,
     step_type: HWND,
     value: HWND,
@@ -675,17 +827,21 @@ impl MacroPage {
         let shortcut = edit(window, "", [452, 158, 189, 24]);
         caption(
             window,
-            "Game executable (blank for all apps)",
-            [261, 195, 385, 22],
+            "Game executable (optional)",
+            [261, 195, 224, 22],
             appearance::LABEL_CARD_MUTED,
         );
-        let game = edit(window, "", [267, 224, 373, 24]);
+        let game = edit(window, "", [267, 224, 237, 24]);
+        let repeat = control(window, "BUTTON", "While held",
+            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [515, 218, 129, 32], 0);
         caption(
             window,
             "Sequence",
-            [261, 264, 225, 23],
+            [261, 264, 120, 23],
             appearance::LABEL_CARD_HEADING,
         );
+        button(window, "Record", [445, 257, 89, 30], RECORD);
+        button(window, "Stop", [542, 257, 103, 30], STOP);
         let steps = control(
             window,
             "LISTBOX",
@@ -702,7 +858,7 @@ impl MacroPage {
             [261, 448, 129, 159],
             STEP_KIND,
         );
-        for kind in ["Keyboard", "Mouse", "Delay (ms)", "Text"] {
+        for kind in STEP_LABELS {
             unsafe { SendMessageW(step_type, CB_ADDSTRING, 0, wide(kind).as_ptr() as isize) };
         }
         unsafe { SendMessageW(step_type, CB_SETCURSEL, 0, 0) };
@@ -722,6 +878,7 @@ impl MacroPage {
             name,
             shortcut,
             game,
+            repeat,
             steps,
             step_type,
             value,
@@ -777,6 +934,7 @@ impl MacroPage {
             .and_then(|index| ACTIVE.with(|state| state.borrow().definitions.get(index).cloned()));
         let mut draft = self.draft.borrow_mut();
         draft.clear();
+        unsafe { SendMessageW(self.repeat, BM_SETCHECK, usize::from(entry.as_ref().is_some_and(|entry| entry.repeat)), 0); }
         if let Some(entry) = entry {
             set_text(self.name, &entry.name);
             set_text(self.shortcut, &entry.shortcut);
@@ -805,7 +963,7 @@ impl MacroPage {
         unsafe { SendMessageW(self.steps, LB_RESETCONTENT, 0, 0) };
         for (index, line) in self.draft.borrow().iter().enumerate() {
             let (kind, value) = split_step(line);
-            let title = ["Keyboard", "Mouse", "Delay", "Text"][kind];
+            let title = STEP_LABELS[kind];
             let units = if kind == 2 { " ms" } else { "" };
             let display = format!("{:02}     {title}    {value}{units}", index + 1);
             unsafe {
@@ -845,15 +1003,15 @@ impl MacroPage {
     fn entered_step(&self, default: bool) -> Result<String> {
         let kind = usize::try_from(unsafe { SendMessageW(self.step_type, CB_GETCURSEL, 0, 0) })
             .ok()
-            .filter(|&index| index < 4)
+            .filter(|&index| index < STEP_COMMANDS.len())
             .unwrap_or(0);
         let entered = text(self.value);
         let value = if default && entered.is_empty() {
-            ["Ctrl+C", "left", "250", "Text"][kind]
+            ["Ctrl+C", "left", "250", "Text", "A", "A", "left", "left"][kind]
         } else {
             &entered
         };
-        let step = format!("{} {value}", ["key", "mouse", "wait", "text"][kind]);
+        let step = format!("{} {value}", STEP_COMMANDS[kind]);
         sequence(&step)?;
         Ok(step)
     }
@@ -882,17 +1040,31 @@ impl MacroPage {
     fn edit(&self, id: usize) -> Result<()> {
         let root = unsafe { GetAncestor(self.window, GA_ROOT) };
         match id {
+            RECORD => {
+                recording::start(root, self.window)?;
+                stop_playback(root);
+                set_text(self.status, "Recording other windows. Press Esc or Stop when finished.");
+            }
+            STOP => {
+                if let Some((_, steps)) = recording::finish() {
+                    self.append_recording(steps);
+                } else {
+                    stop_playback(root);
+                    set_text(self.status, "Playback stopped.");
+                }
+            }
             PICK => self.load_selected(),
             NEW => self.refresh(None),
             SAVE => {
                 let selected = self.selection();
                 let mut entries = ACTIVE.with(|state| state.borrow().definitions.clone());
-                let item = Definition::parse(
+                let mut item = Definition::parse(
                     &text(self.name),
                     &text(self.shortcut),
                     &self.draft.borrow().join("\n"),
                     &text(self.game),
                 )?;
+                configure_repeat(&mut item, unsafe { SendMessageW(self.repeat, BM_GETCHECK, 0, 0) } == 1)?;
                 let index = if let Some(index) = selected {
                     entries[index] = item;
                     index
@@ -958,19 +1130,35 @@ impl MacroPage {
         }
         Ok(())
     }
+
+    pub(super) fn append_recording(&self, steps: Vec<String>) {
+        if steps.is_empty() {
+            set_text(self.status, "Recording stopped. No input was captured.");
+            return;
+        }
+        let mut draft = self.draft.borrow_mut();
+        let first = draft.len();
+        draft.extend(steps);
+        drop(draft);
+        self.refresh_steps(Some(first));
+        set_text(self.status, "Recording added to the sequence. Save Settings to keep it.");
+    }
 }
+
+fn configure_repeat(entry: &mut Definition, repeat: bool) -> Result<()> {
+    if repeat && entry.hotkey.is_some_and(|key| key.modifiers != 0) {
+        return Err("While held uses a single key or a mouse button.".into());
+    }
+    entry.repeat = repeat;
+    Ok(())
+}
+
+const STEP_COMMANDS: [&str; 8] = ["key", "mouse", "wait", "text", "key-down", "key-up", "mouse-down", "mouse-up"];
+const STEP_LABELS: [&str; 8] = ["Keyboard", "Mouse", "Delay (ms)", "Text", "Key down", "Key up", "Button down", "Button up"];
 
 fn split_step(line: &str) -> (usize, &str) {
     let (kind, value) = line.trim_start().split_once(' ').unwrap_or((line, ""));
-    (
-        match kind {
-            "mouse" => 1,
-            "wait" => 2,
-            "text" => 3,
-            _ => 0,
-        },
-        value,
-    )
+    (STEP_COMMANDS.iter().position(|&command| command == kind).unwrap_or(0), value)
 }
 
 pub fn paint(dc: HDC) {
@@ -980,7 +1168,7 @@ pub fn paint(dc: HDC) {
         [40, 157, 201, 319],
         [261, 153, 178, 34],
         [447, 153, 199, 34],
-        [261, 219, 385, 34],
+        [261, 219, 247, 34],
         [261, 289, 385, 144],
         [399, 447, 160, 34],
     ] {
@@ -1025,22 +1213,7 @@ pub(super) fn compile(value: &str) -> Result<Option<Vec<INPUT>>> {
                 pressed.push(vk);
                 inputs.push(event(vk, 0, 0));
             }
-            let extended = if matches!(
-                key,
-                VK_LEFT
-                    | VK_RIGHT
-                    | VK_UP
-                    | VK_DOWN
-                    | VK_DELETE
-                    | VK_HOME
-                    | VK_END
-                    | VK_PRIOR
-                    | VK_NEXT
-            ) {
-                KEYEVENTF_EXTENDEDKEY
-            } else {
-                0
-            };
+            let extended = extended_key(key);
             inputs.push(event(key, 0, extended));
             inputs.push(event(key, 0, extended | KEYEVENTF_KEYUP));
             for modifier in pressed.into_iter().rev() {
@@ -1057,13 +1230,18 @@ pub(super) fn compile(value: &str) -> Result<Option<Vec<INPUT>>> {
 }
 
 fn virtual_key(key: &str) -> Result<u16> {
+    if let Some(hex) = key.strip_prefix("VK:") {
+        let value = u16::from_str_radix(hex, 16)?;
+        if (1..=254).contains(&value) { return Ok(value); }
+        return Err("Invalid virtual key".into());
+    }
     match key.as_bytes() {
         [letter] if letter.is_ascii_uppercase() || letter.is_ascii_digit() => {
             return Ok(u16::from(*letter))
         }
         [b'F', ..] => {
             if let Ok(index) = key[1..].parse::<u16>() {
-                if (1..=12).contains(&index) {
+                if (1..=24).contains(&index) {
                     return Ok(VK_F1 + index - 1);
                 }
             }
@@ -1087,6 +1265,15 @@ fn virtual_key(key: &str) -> Result<u16> {
         "DOWN" => VK_DOWN,
         _ => return Err(format!("Unknown key {key}").into()),
     })
+}
+
+fn extended_key(key: u16) -> u32 {
+    if matches!(key, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_INSERT | VK_DELETE | VK_HOME |
+        VK_END | VK_PRIOR | VK_NEXT | VK_RCONTROL | VK_RMENU | VK_DIVIDE | VK_LWIN | VK_RWIN) {
+        KEYEVENTF_EXTENDEDKEY
+    } else {
+        0
+    }
 }
 
 fn event(key: u16, scan: u16, flags: u32) -> INPUT {
@@ -1126,5 +1313,32 @@ mod tests {
         assert_eq!(unescape(&escape(script)).unwrap(), script);
         assert!(parse_hotkey("Ctrl+Alt+F12").is_ok());
         assert!(parse_hotkey("Ctrl+Ctrl+C").is_err());
+    }
+
+    #[test]
+    fn recorded_steps_keep_separate_press_release_and_delay() {
+        let steps = sequence("key-down VK:A2\nwait 127\nmouse-down left\nwait 20\nmouse-up left\nkey-up VK:A2").unwrap();
+        let mut held = Vec::new();
+        for step in &steps[..4] {
+            if let Step::Input(events) = step {
+                assert_eq!(events.len(), 1);
+                super::track_input(&mut held, events[0]);
+            }
+        }
+        assert_eq!(held.len(), 2);
+        assert!(matches!(steps[1], Step::Delay(delay) if delay == Duration::from_millis(127)));
+        for step in &steps[4..] {
+            if let Step::Input(events) = step {
+                super::track_input(&mut held, events[0]);
+            }
+        }
+        assert!(held.is_empty());
+    }
+
+    #[test]
+    fn repeat_flag_preserves_backward_compatibility() {
+        assert!(!super::parse_definition("A\tF9\t\tkey A").unwrap().repeat);
+        assert!(super::parse_definition("A\tF9\tgame.exe\tkey A\trepeat").unwrap().repeat);
+        assert!(super::parse_definition("A\tCtrl+F9\t\tkey A\trepeat").is_err());
     }
 }

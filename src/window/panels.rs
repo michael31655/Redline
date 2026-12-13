@@ -28,6 +28,18 @@ mod resize_preview;
 pub(super) mod scale;
 pub(crate) mod naga;
 pub use macros::{game_changed, install_saved_macros, play_pending, queue_macro, stop_watching_games, GAME_CHANGED, MACRO_TIMER};
+pub use macros::{stop_playback, RECORDING_DONE, RECORDING_TIMER, STOP_SHORTCUT};
+
+pub fn finish_recording() {
+    let Some((window, steps)) = macros::recording_done() else { return };
+    PANELS.with(|panels| {
+        if let Some(Panel { page: Page::Macros(page), .. }) =
+            panels.borrow().iter().find(|panel| panel.window == window)
+        {
+            page.append_recording(steps);
+        }
+    });
+}
 pub(super) use naga::active_tab as active_mouse_tab;
 
 const KEY_BASE: usize = 1000;
@@ -274,6 +286,7 @@ pub fn sidebar_width(client_width: i32) -> i32 {
 }
 
 pub fn release_view() {
+    finish_recording();
     naga::clear_view();
     let viewport = VIEWPORT.replace(null_mut());
     if !viewport.is_null() {
@@ -485,7 +498,7 @@ fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32) {
             return (layout.width, layout.height(), 100);
         }
         super::COOLING => (super::cooling::DESIGN_WIDTH, super::cooling::DESIGN_HEIGHT),
-        super::background::SETTINGS_ID => (DASHBOARD_WIDTH, 529),
+        super::background::SETTINGS_ID | super::game_profiles::PAGE => (DASHBOARD_WIDTH, 529),
         MOUSE | MACROS => (CONTENT_WIDTHS[kind - MOUSE], CONTENT_HEIGHTS[kind - MOUSE]),
         _ => (DASHBOARD_WIDTH, DASHBOARD_HEIGHT),
     };
@@ -753,7 +766,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             0
         }
         WM_COMMAND
-            if matches!(w & 0xffff, FILL..=SAVE_KEY_SETTINGS | KEY_BASE..=1143 | naga::SAVE_HOTKEY_SETTINGS)
+            if matches!(w & 0xffff, FILL..=SAVE_KEY_SETTINGS | KEY_BASE..=1143 | naga::SAVE_HOTKEY_SETTINGS | naga::REPLACE_INPUT)
                 || naga::MOUSE_COMMANDS.contains(&(w & 0xffff))
                 || naga::MAP_BUTTONS.contains(&(w & 0xffff))
                 || matches!(w & 0xffff, naga::OPEN_ASSIGNMENT | naga::CLOSE_ASSIGNMENT)

@@ -95,15 +95,15 @@ fn run() -> Result<()> {
         }
         Some("--startup") if args.len() == 1 => {
             #[cfg(windows)]
-            window::detach_private_console();
-            let outcome = load_profile().and_then(|(profile, counts)| apply_saved(profile, counts).map_err(|message| io::Error::other(message).into()));
-            settings::log("sign-in", &outcome.as_ref().map_or_else(|error| error.to_string(), String::clone));
-            #[cfg(windows)]
-            if window::background_enabled() {
-                window::startup_retry(outcome.is_err());
-                return window::run(true);
+            {
+                window::start_at_sign_in();
+                return window::run(window::background_enabled());
             }
-            outcome?;
+            #[cfg(not(windows))]
+            {
+                let (profile, counts) = load_profile()?;
+                apply_saved(profile, counts).map_err(io::Error::other)?;
+            }
         }
         #[cfg(windows)]
         None => window::run(false)?,
@@ -160,6 +160,8 @@ fn startup(_: bool) -> Result<()> {
 }
 
 fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, String> {
+    let brightness = lighting_brightness();
+    let scaled = profile.map(|color| color.map(|color| dim_color(color, brightness)));
     let api = HidApi::new().map_err(|error| error.to_string())?;
     let mut messages = Vec::new();
     let mut failed = false;
@@ -176,14 +178,14 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
                 .open_device(&api)
                 .map_err(Into::into)
                 .and_then(|device| match pid {
-                    0x19af => apply_aura(&device, profile, counts),
+                    0x19af => apply_aura(&device, scaled, counts),
                     0x1b49 => {
                         apply_keyboard(&device, color.expect("selected keyboard has a color"))
                     }
                     _ => apply_razer(
                         &device,
                         pid,
-                        color.expect("selected Razer device has a color"),
+                        scaled[index].expect("selected Razer device has a color"),
                     ),
                 }),
             (None, _) => Err("lighting interface unavailable".into()),
@@ -278,7 +280,24 @@ fn razer_send(device: &HidDevice, transaction: u8, command: u8, args: &[u8]) -> 
     razer_exchange(device, transaction, 0x0f, command, args).map(|_| ())
 }
 
+static RAZER_REPORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn razer_exchange(
+    device: &HidDevice,
+    transaction: u8,
+    class: u8,
+    command: u8,
+    args: &[u8],
+) -> Result<[u8; 91]> {
+    let _report = lock_razer_reports()?;
+    razer_exchange_locked(device, transaction, class, command, args)
+}
+
+fn lock_razer_reports() -> Result<std::sync::MutexGuard<'static, ()>> {
+    RAZER_REPORT_LOCK.lock().map_err(|_| "Razer report access was interrupted.".into())
+}
+
+fn razer_exchange_locked(
     device: &HidDevice,
     transaction: u8,
     class: u8,
@@ -321,6 +340,33 @@ fn apply_razer(device: &HidDevice, pid: u16, color: Color) -> Result<()> {
 
 fn profile_path() -> Result<std::path::PathBuf> {
     Ok(settings::directory()?.join("profile.txt"))
+}
+
+const BRIGHTNESS_FILE: &str = "lighting-brightness.txt";
+
+fn parse_brightness(text: &str) -> Result<u8> {
+    let percent = text.trim().parse::<u8>().ok().filter(|&percent| percent <= 100);
+    percent.ok_or_else(|| "Enter brightness from 0 to 100.".into())
+}
+
+fn lighting_brightness() -> u8 {
+    profile_path().ok()
+        .and_then(|path| std::fs::read_to_string(path.with_file_name(BRIGHTNESS_FILE)).ok())
+        .and_then(|text| parse_brightness(&text).ok())
+        .unwrap_or(100)
+}
+
+fn dim_color(color: Color, percent: u8) -> Color {
+    color.map(|channel| ((u16::from(channel) * u16::from(percent) + 50) / 100) as u8)
+}
+
+#[cfg(test)]
+#[test]
+fn shared_brightness_preserves_saved_color_at_full_output() {
+    assert_eq!(dim_color([255, 31, 1], 100), [255, 31, 1]);
+    assert_eq!(dim_color([255, 31, 1], 50), [128, 16, 1]);
+    assert_eq!(dim_color([255, 31, 1], 0), [0, 0, 0]);
+    assert!(parse_brightness("101").is_err());
 }
 
 fn save_profile(profile: Profile, counts: [u8; 3]) -> Result<()> {
@@ -391,6 +437,7 @@ fn aura_topology(device: &HidDevice) -> Result<AuraTopology> {
     })
 }
 
+#[cfg(not(windows))]
 fn apply_saved(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, String> {
     apply_saved_settings(profile, counts, true)
 }

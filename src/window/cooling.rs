@@ -54,6 +54,23 @@ pub fn stop_control() {
     }
 }
 
+pub fn controls_fans() -> bool {
+    drive::active()
+}
+
+pub const LIGHTING_FILE: &str = "cooler-lighting.txt";
+
+pub fn saved_color() -> Option<crate::Color> {
+    crate::profile_path().ok()
+        .and_then(|path| std::fs::read_to_string(path.with_file_name(LIGHTING_FILE)).ok())
+        .and_then(|hex| crate::parse_color(hex.trim()).ok())
+}
+
+pub fn refresh_color(game_color: Option<crate::Color>) {
+    let color = saved_color().map(|base| crate::dim_color(game_color.unwrap_or(base), crate::lighting_brightness()));
+    drive::set_color(color);
+}
+
 #[derive(Clone, Copy)]
 struct Plan {
     presets: [u8; 6],

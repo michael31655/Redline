@@ -187,7 +187,7 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
     let align = DT_VCENTER | DT_SINGLELINE;
     let font = unsafe { SendMessageW(control, WM_GETFONT, 0, 0) as usize };
     let settings_check = matches!(unsafe { GetDlgCtrlID(control) } as usize,
-        super::background::CLOSE_TO_TRAY | super::STARTUP_PREVIEW);
+        super::background::CLOSE_TO_TRAY | super::background::LAUNCH_AT_STARTUP | super::SYNC_COOLER);
     appearance::block(dc, [0, 0, width, height],
         if settings_check { appearance::SURFACE } else { appearance::BACKGROUND });
     if kind == 1 {
