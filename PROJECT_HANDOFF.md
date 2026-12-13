@@ -1,0 +1,19 @@
+# Redline project handoff
+
+Redline is a native Windows utility written in Rust. The goal is to replace the vendor controllers for lighting, keyboard profiles, mouse DPI and remaps, macros, cooling, and headset settings. Keep the startup and tray runtime small. The editor can use more memory while it is open and should release its UI resources when it closes to the tray.
+
+## Starting a session
+
+- Check the current branch, commit, and working tree. A local build may include work that has yet to reach GitHub. Update this file when a milestone ships or a hardware test changes what we know.
+- Build with `build.cmd`, or `build.cmd --windows-gnu` on a configured GNU toolchain. The canonical executable is `target/release/Redline.exe`. Run `cargo test --locked` with the matching Windows toolchain. Tests named `read_connected_*` are opt-in read-only hardware probes.
+- Keep profiles and user machine details out of Git. Normal profiles live under Windows Documents in `Redline`, with separate shareable files under `Presets`. Read `README.md` and `src/settings.rs` for storage and fallback behavior.
+
+## Current milestones
+
+- The lighting editor should use the same swatch and color picker for System, Keyboard, Mouse, and Mousepad. Preview color changes live. Save and apply should persist the current page, apply it, and confirm the result. The user chose to remove Shared lighting from System Lighting. Legacy presets may still contain a brightness or cooler-lighting setting.
+- Aura firmware can use different channel IDs for effect selection and direct RGB. Keep those IDs separate and select them using the controller firmware. A header with no reliable occupancy data should read **Unknown**. Validate that a physical ARGB header and the onboard logo can be controlled independently before calling this fixed on hardware. System lighting at Windows sign-in is separate from persistent firmware lighting. Leave broad boot and shutdown persistence until the rest of the application is stable. [Aura channel reference](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/AsusAuraUSBController/AsusAuraUSBController/AsusAuraMainboardController.cpp)
+- Treat vendor apps overwriting Redline as an ownership conflict. Keep Synapse, Armoury Crate, and iCUE installed and keep their startup settings until the user starts the official test pass and authorizes system changes. Test the Naga and mousepad colors without competing writers during that pass.
+- Keep the Virtuoso SE physical mic button under headset firmware control. The documented software RGB mode hands the button to the host. Custom headset logo and mic LED color therefore remain blocked under the current requirement. Do not add shortcuts to vendor apps. Receiver pairing needs a verified protocol and recovery path. A separate mic boost needs a supported gain stage beyond the normal microphone volume control. Redline can use Windows speech for connection and low-battery prompts. [Virtuoso USB research](https://github.com/AlejandroSocas/VirtuosoControl/blob/main/virtuoso_control.py)
+- The wireless headset tray gauge uses a charge-colored battery icon. Hover shows the percentage. The bundled Rust Windows EQ applies to the playback endpoint. Validate actual EQ playback and physical mute on a connected headset. No Equalizer APO installation is required. Test wired and wireless output separately, and keep all EQ registration away from microphone capture.
+- Cooling requires physical validation. Preserve the coolant, RPM, and firmware-recovery safeguards. Test fixed duty, fixed RPM, custom curves, and the transition back to firmware with a real controller. Motherboard fan-header control is out of scope.
+- Validate onboard mouse changes with identity, backups, readback, and recovery. Keyboard onboard writes and other firmware-level persistence need separate verification. Finish by checking resize behavior, tray icon rendering, and idle memory in a release build.
