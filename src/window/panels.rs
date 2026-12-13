@@ -249,8 +249,13 @@ impl KeyboardLayout {
 
     fn key(self, source: RECT) -> RECT {
         let grid = self.grid();
-        let x = |x| grid.left + (x - KEY_GRID.left) * (grid.right - grid.left) / (KEY_GRID.right - KEY_GRID.left);
-        let y = |y| grid.top + (y - KEY_GRID.top) * self.grid_height / (KEY_GRID.bottom - KEY_GRID.top);
+        // Leave a clickable gutter inside the grid at every window size.
+        let horizontal = 11;
+        let vertical = 8;
+        let width = (grid.right - grid.left - 2 * horizontal).max(0);
+        let height = (self.grid_height - 2 * vertical).max(0);
+        let x = |x| grid.left + horizontal + (x - KEY_GRID.left) * width / (KEY_GRID.right - KEY_GRID.left);
+        let y = |y| grid.top + vertical + (y - KEY_GRID.top) * height / (KEY_GRID.bottom - KEY_GRID.top);
         RECT { left: x(source.left), right: x(source.right), top: y(source.top), bottom: y(source.bottom) }
     }
 }
@@ -532,9 +537,9 @@ mod resize_tests {
             let layout = KeyboardLayout::new(width, height);
             let grid = layout.grid();
             let last_key = layout.key(RECT { left: 1087, right: 1132, top: 172, bottom: 204 });
-            assert!(last_key.right < grid.right);
+            assert!(last_key.right <= grid.right - 11);
             assert!(last_key.right - last_key.left >= 22);
-            assert!(last_key.bottom <= grid.bottom);
+            assert!(last_key.bottom <= grid.bottom - 8);
             assert!(last_key.bottom - last_key.top >= 17);
         }
     }
@@ -607,10 +612,12 @@ mod resize_tests {
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 );
                 let mut key = RECT::default();
+                let mut third = RECT::default();
                 let mut tint = 10;
                 with_keyboard(panel, |keyboard| {
                     keyboard.resize(layout);
                     key = keyboard.keys[0].bounds;
+                    third = keyboard.keys[2].bounds;
                     if keyboard.selected[0x7d] {
                         tint = 5;
                     }
@@ -655,13 +662,16 @@ mod resize_tests {
                     assert_eq!(keyboard.selection_count(), 1);
                     assert!(keyboard.selected[0x7d]);
                 });
+                let start = 4;
+                assert!(local.left > start && local.top > start);
+                let end = encode_point((third.left + third.right) / 2, (third.top + third.bottom) / 2);
+                SendMessageW(grid, WM_LBUTTONDOWN, 1, encode_point(start, start));
+                SendMessageW(panel, WM_MOUSEMOVE, 1, end);
+                SendMessageW(panel, WM_LBUTTONUP, 0, end);
+                with_keyboard(panel, |keyboard| {
+                    assert_eq!(keyboard.selection_count(), 3);
+                });
             }
-            SendMessageW(profile, WM_LBUTTONDOWN, 1, encode_point(6, 6));
-            SendMessageW(panel, WM_MOUSEMOVE, 1, encode_point(300, 184));
-            SendMessageW(panel, WM_LBUTTONUP, 0, encode_point(300, 184));
-            with_keyboard(panel, |keyboard| {
-                assert_eq!(keyboard.selection_count(), 3);
-            });
             SelectObject(memory, original);
             DeleteObject(bitmap);
             DeleteDC(memory);

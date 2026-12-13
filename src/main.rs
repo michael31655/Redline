@@ -48,6 +48,10 @@ fn run() -> Result<()> {
         Some("--install-headset-eq") if args.len() == 1 => return window::install_headset_eq(),
         #[cfg(windows)]
         Some("--install-headset-boost") if args.len() == 1 => return window::install_headset_boost(),
+        #[cfg(windows)]
+        Some("check-receiver") if args.len() == 1 => return window::check_receiver(),
+        #[cfg(windows)]
+        Some("check-ram-driver") if args.len() == 1 => return window::check_ram_driver(),
         Some("list") if args.len() == 1 => {
             let api = HidApi::new()?;
             for info in api.device_list() {
@@ -128,6 +132,11 @@ fn print_help() {
     println!("redline enable-startup RRGGBB [HEADER1,HEADER2,HEADER3]");
     println!("redline disable-startup");
     println!("redline check-storage");
+    #[cfg(windows)]
+    {
+        println!("redline check-receiver");
+        println!("redline check-ram-driver");
+    }
     println!("Each header takes its LED count (0 to skip, maximum 120).");
 }
 

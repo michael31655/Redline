@@ -1,10 +1,11 @@
-//! AMD PIIX4 SMBus transport. The installer supplies the signed, separately
-//! licensed PawnIO driver and module. Only this DIMM lighting protocol uses it.
+//! AMD PIIX4 SMBus transport for DIMM lighting with a pinned PawnIO module.
 
 use super::{installed_dimms, Dimm, RAM_LEDS};
 use crate::{Color, Result};
 use std::{
-    io,
+    fs::File,
+    io::{self, Read},
+    path::Path,
     ptr::{null, null_mut},
     thread,
     time::{Duration, Instant},
@@ -13,6 +14,7 @@ use windows_sys::Win32::{
     Foundation::{
         CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     },
+    Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE},
     Storage::FileSystem::{
         CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     },
@@ -27,6 +29,14 @@ const LOAD_SIGNED_MODULE: u32 = (41_394 << 16) | (0x821 << 2);
 const INVOKE_MODULE: u32 = (41_394 << 16) | (0x841 << 2);
 const BUSY: &str = "The SMBus is busy. Try again after other hardware tools release it.";
 const SLOT_ADDRESSES: [u8; 4] = [0x18, 0x19, 0x1a, 0x1b];
+const MODULE_FILE: &str = "SmbusPIIX4.bin";
+const MODULE_SIZE: u64 = 42_404;
+// Official signed PawnIO.Modules 0.2.12, matched to the portable build script.
+const MODULE_SHA256: [u8; 32] = [
+    0x91, 0xf9, 0xb4, 0xb1, 0xc3, 0x9e, 0x3d, 0x39, 0x9c, 0xe4, 0x84, 0x77, 0xa8, 0x9d,
+    0x8f, 0x6b, 0xd3, 0xe5, 0x8a, 0x22, 0x41, 0x06, 0x4a, 0x4d, 0xae, 0xc3, 0xa1, 0x51,
+    0x3d, 0xff, 0x56, 0xe5,
+];
 
 struct Handle(HANDLE);
 
@@ -34,6 +44,85 @@ impl Drop for Handle {
     fn drop(&mut self) {
         unsafe { CloseHandle(self.0) };
     }
+}
+
+fn sha256(image: &[u8]) -> Result<[u8; 32]> {
+    let mut digest = [0; 32];
+    let status = unsafe {
+        BCryptHash(
+            BCRYPT_SHA256_ALG_HANDLE,
+            null(),
+            0,
+            image.as_ptr(),
+            u32::try_from(image.len())?,
+            digest.as_mut_ptr(),
+            digest.len() as u32,
+        )
+    };
+    if status != 0 {
+        return Err(format!("Windows could not verify the SMBus module ({status:#x}).").into());
+    }
+    Ok(digest)
+}
+
+fn read_module(path: &Path) -> Result<Option<Vec<u8>>> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut image = Vec::with_capacity(MODULE_SIZE as usize);
+    file.take(MODULE_SIZE + 1).read_to_end(&mut image)?;
+    if image.len() as u64 != MODULE_SIZE || sha256(&image)? != MODULE_SHA256 {
+        return Err(format!("The signed SMBus module failed verification at {}.", path.display()).into());
+    }
+    Ok(Some(image))
+}
+
+fn verified_module() -> Result<Vec<u8>> {
+    let executable = std::env::current_exe()?;
+    let directory = executable.parent().ok_or("Redline's folder is unavailable.")?;
+    if let Some(module) = read_module(&directory.join("Ram Driver").join(MODULE_FILE))? {
+        return Ok(module);
+    }
+    let installed = super::super::headset::eq::install_directory()?
+        .join("Redline")
+        .join("Components")
+        .join(MODULE_FILE);
+    read_module(&installed)?.ok_or("Get the Redline test bundle with the signed RAM driver.".into())
+}
+
+fn open_driver() -> Result<Handle> {
+    let handle = unsafe {
+        CreateFileW(
+            windows_sys::core::w!(r"\\?\GLOBALROOT\Device\PawnIO"),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            null(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        let error = io::Error::last_os_error();
+        return Err(if error.kind() == io::ErrorKind::PermissionDenied {
+            "Windows denied access to the SMBus driver. Use an elevated Redline session during validation.".into()
+        } else if error.kind() == io::ErrorKind::NotFound {
+            "The signed PawnIO driver is unavailable. Run the official PawnIO setup from the test bundle.".into()
+        } else {
+            format!("Unable to open the signed PawnIO driver ({error}).").into()
+        });
+    }
+    Ok(Handle(handle))
+}
+
+pub(crate) fn check_ram_driver() -> Result<()> {
+    verified_module()?;
+    println!("Signed SMBus module verified against the official package.");
+    let _driver = open_driver()?;
+    println!("PawnIO device is accessible. No SMBus transactions were sent.");
+    Ok(())
 }
 
 struct BusLock(Handle);
@@ -72,36 +161,8 @@ struct Bus(Handle);
 
 impl Bus {
     fn open() -> Result<Self> {
-        let module = super::super::headset::eq::install_directory()?
-            .join("Redline")
-            .join("Components")
-            .join("SmbusPIIX4.bin");
-        let metadata = std::fs::symlink_metadata(&module)
-            .map_err(|_| "The signed Redline SMBus component is required for hardware output.")?;
-        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 1024 * 1024 {
-            return Err("The installed Redline SMBus module is invalid.".into());
-        }
-        let image = std::fs::read(module)?;
-        let handle = unsafe {
-            CreateFileW(
-                windows_sys::core::w!(r"\\?\GLOBALROOT\Device\PawnIO"),
-                GENERIC_READ | GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                null(),
-                OPEN_EXISTING,
-                FILE_ATTRIBUTE_NORMAL,
-                null_mut(),
-            )
-        };
-        if handle == INVALID_HANDLE_VALUE {
-            let error = io::Error::last_os_error();
-            return Err(if error.kind() == io::ErrorKind::PermissionDenied {
-                "Windows denied access to the SMBus driver. Use an elevated Redline session during validation.".into()
-            } else {
-                "The signed SMBus driver is unavailable.".into()
-            });
-        }
-        let bus = Self(Handle(handle));
+        let image = verified_module()?;
+        let bus = Self(open_driver()?);
         bus.request(LOAD_SIGNED_MODULE, &image, &mut [])?;
         let ids = bus.call::<3>(b"ioctl_identity", &[])?;
         if ids[2] as u16 != 0x1022 {

@@ -46,12 +46,31 @@ pub(super) struct Status {
     pub sleep: Option<(bool, u32)>,
 }
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(super) enum PairingEndpoint {
+    #[default]
+    Missing,
+    Ambiguous,
+    Unverified,
+    Verified,
+}
+
+impl PairingEndpoint {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Missing => "Not detected",
+            Self::Ambiguous => "Multiple matching devices",
+            Self::Unverified => "Detected but could not verify identity",
+            Self::Verified => "Identity verified",
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ReceiverStatus {
-    pub receiver: bool,
-    pub wired_headset: bool,
-    pub receiver_verified: bool,
-    pub headset_verified: bool,
+    pub receiver: PairingEndpoint,
+    pub wired_headset: PairingEndpoint,
+    pub wireless_link: bool,
 }
 
 fn interfaces(api: &HidApi, pid: u16) -> impl Iterator<Item = &DeviceInfo> {
@@ -66,35 +85,38 @@ fn interfaces(api: &HidApi, pid: u16) -> impl Iterator<Item = &DeviceInfo> {
 
 // Read identities only. Existing resources can include link keys and are not
 // accessed by the Device page or included in diagnostic output.
-pub(super) fn receiver_status() -> Result<ReceiverStatus> {
+pub(super) fn receiver_status(check_link: bool) -> Result<ReceiverStatus> {
     let api = HidApi::new()?;
-    let mut result = ReceiverStatus::default();
-    for (index, pid) in VIRTUOSO.into_iter().enumerate() {
+    let probe = |pid, wireless| {
         let mut devices = interfaces(&api, pid);
-        let Some(info) = devices.next() else { continue };
-        let unique = devices.next().is_none();
-        let verified = unique
-            && info.open_device(&api).ok().is_some_and(|hid| {
-                let device = Device {
-                    hid,
-                    wireless: index == 1,
-                    level: 0,
-                };
-                device.get(RECEIVER, DEVICE_VENDOR).ok() == Some(u32::from(CORSAIR))
-                    && device.get(RECEIVER, DEVICE_PRODUCT).ok() == Some(u32::from(pid))
-                    && device
-                        .get(RECEIVER, FIRMWARE)
-                        .is_ok_and(|version| version != 0)
-            });
-        if index == 0 {
-            result.wired_headset = true;
-            result.headset_verified = verified;
-        } else {
-            result.receiver = true;
-            result.receiver_verified = verified;
+        let Some(info) = devices.next() else {
+            return (PairingEndpoint::Missing, false);
+        };
+        if devices.next().is_some() {
+            return (PairingEndpoint::Ambiguous, false);
         }
-    }
-    Ok(result)
+        let Ok(hid) = info.open_device(&api) else {
+            return (PairingEndpoint::Unverified, false);
+        };
+        let device = Device { hid, wireless, level: 0 };
+        if device.get(RECEIVER, DEVICE_VENDOR).ok() != Some(u32::from(CORSAIR))
+            || device.get(RECEIVER, DEVICE_PRODUCT).ok() != Some(u32::from(pid))
+            || !device.get(RECEIVER, FIRMWARE).is_ok_and(|version| version != 0)
+        {
+            return (PairingEndpoint::Unverified, false);
+        }
+        let linked = wireless
+            && check_link
+            && device.get_headset(BATTERY).ok().and_then(valid_battery).is_some();
+        (PairingEndpoint::Verified, linked)
+    };
+    let (wired_headset, _) = probe(VIRTUOSO[0], false);
+    let (receiver, wireless_link) = probe(VIRTUOSO[1], true);
+    Ok(ReceiverStatus {
+        receiver,
+        wired_headset,
+        wireless_link,
+    })
 }
 
 pub(super) struct Device {

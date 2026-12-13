@@ -12,6 +12,7 @@ use windows_sys::Win32::{
 };
 
 mod ram_hardware;
+pub(crate) use ram_hardware::check_ram_driver;
 
 pub const RAM: usize = 178;
 pub const PUMP: usize = 179;
@@ -709,48 +710,20 @@ pub fn paint(dc: HDC, page: usize) {
 
 fn pump_position(count: usize, index: usize) -> (i32, i32) {
     let (x, y) = (474, 358);
-    if count == 29 {
-        // Indexed by controller LED address for the 29-LED Capellix layout.
-        const POSITIONS: [(i32, i32); 29] = [
-            (-1, -1),
-            (-1, 1),
-            (1, 1),
-            (1, -1),
-            (-1, 0),
-            (0, -1),
-            (1, 0),
-            (0, 1),
-            (0, 0),
-            (-2, 0),
-            (-2, 2),
-            (0, 2),
-            (2, 2),
-            (2, 0),
-            (2, -2),
-            (0, -2),
-            (-2, -2),
-            (-3, -1),
-            (-3, 1),
-            (-3, 3),
-            (-1, 3),
-            (1, 3),
-            (3, 3),
-            (3, 1),
-            (3, -1),
-            (3, -3),
-            (1, -3),
-            (-1, -3),
-            (-3, -3),
-        ];
-        let (dx, dy) = POSITIONS[index];
-        (x + dx * 39, y + dy * 39)
+    let (radius, degrees) = if count == 29 {
+        // Keep controller LED addresses stable while following the pump face.
+        const INNER_ANGLES: [f64; 8] = [-135., 135., 45., -45., 180., -90., 0., 90.];
+        match index {
+            0..=7 => (48., INNER_ANGLES[index]),
+            8 => return (x, y),
+            9..=16 => (86., 180. - (index - 9) as f64 * 45.),
+            _ => (132., 195. - (index - 17) as f64 * 30.),
+        }
     } else {
-        let angle = std::f64::consts::PI + (index as f64) * std::f64::consts::TAU / 24.0;
-        (
-            x + (128.0 * angle.cos()).round() as i32,
-            y + (128.0 * angle.sin()).round() as i32,
-        )
-    }
+        (128., 180. + index as f64 * 15.)
+    };
+    let angle = degrees.to_radians();
+    (x + (radius * angle.cos()).round() as i32, y + (radius * angle.sin()).round() as i32)
 }
 
 fn installed_dimms() -> Option<[Dimm; 4]> {
@@ -847,6 +820,23 @@ fn pump_default_selection_matches_the_twenty_one_visible_points() {
     assert!(!editor.selected[9..17].contains(&true));
     editor.select(ALL, false, true);
     assert!(editor.selected.iter().all(|&selected| selected));
+}
+
+#[cfg(test)]
+#[test]
+fn capellix_visible_points_have_the_offset_outer_ring_and_center_cluster() {
+    let center = pump_position(29, 8);
+    let radius = |index| {
+        let (x, y) = pump_position(29, index);
+        f64::from(x - center.0).hypot(f64::from(y - center.1))
+    };
+    assert!((0..8).all(|index| (radius(index) - 48.).abs() < 0.8));
+    assert!((17..29).all(|index| (radius(index) - 132.).abs() < 0.8));
+    let mut outer: Vec<_> = (17..29).map(|index| pump_position(29, index)).collect();
+    outer.sort_by_key(|&(_, y)| y);
+    assert_eq!(outer[0].1, outer[1].1);
+    assert_eq!(outer[0].0 + outer[1].0, center.0 * 2);
+    assert!(outer[1].1 < outer[2].1);
 }
 
 #[cfg(test)]

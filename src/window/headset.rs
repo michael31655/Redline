@@ -4,6 +4,7 @@ pub(super) mod eq;
 
 use super::{appearance, control, set_text, text, wide, HWND};
 use crate::Result;
+use device::PairingEndpoint;
 use std::{
     cell::{Cell, RefCell},
     ptr::{null, null_mut},
@@ -63,6 +64,21 @@ pub(crate) fn install_headset_eq() -> Result<()> {
 
 pub(crate) fn install_headset_boost() -> Result<()> {
     eq::install_dialog(crate::eq_shared::Effect::Capture)
+}
+
+pub(crate) fn check_receiver() -> Result<()> {
+    let status = device::receiver_status(true)?;
+    println!("Virtuoso SE wireless receiver: {}", status.receiver.label());
+    println!("Virtuoso SE USB headset: {}", status.wired_headset.label());
+    println!(
+        "Wireless link: {}",
+        if status.wireless_link {
+            "Headset responded through the receiver"
+        } else {
+            "No headset response verified"
+        }
+    );
+    Ok(())
 }
 
 pub fn is_page(page: usize) -> bool {
@@ -144,7 +160,7 @@ fn collect() -> Report {
         Ok(device) => report.device = device.status(),
         Err(error) => report.note = error.to_string(),
     }
-    report.receiver = device::receiver_status().unwrap_or_default();
+    report.receiver = device::receiver_status(false).unwrap_or_default();
     for (index, level) in report.levels.iter_mut().enumerate() {
         match audio::access(index == 1, None) {
             Ok(value) => *level = value,
@@ -433,11 +449,7 @@ fn battery_pixel(level: device::Battery, x: usize, y: usize) -> Option<[u8; 3]> 
     const OUTLINE: [u8; 3] = [237, 65, 83];
     const BACKGROUND: [u8; 3] = [19, 16, 19];
     if (14..=15).contains(&x) && (6..=9).contains(&y) {
-        return Some(if level.charging {
-            [255, 226, 228]
-        } else {
-            OUTLINE
-        });
+        return Some(OUTLINE);
     }
     let body = (1..=13).contains(&x) && (3..=12).contains(&y) && x + y >= 6 && x + y <= 23;
     if !body {
@@ -472,6 +484,8 @@ fn battery_icon_uses_charge_colors_and_redline_corners() {
     assert_eq!(battery_pixel(sample(85), 3, 7), Some([87, 211, 130]));
     assert_eq!(battery_pixel(sample(85), 1, 3), None);
     assert_eq!(battery_pixel(sample(85), 13, 12), None);
+    let charging = device::Battery { charging: true, ..sample(85) };
+    assert_eq!(battery_pixel(charging, 15, 7), battery_pixel(charging, 13, 7));
     assert_eq!(sample(29).label(), "29%");
 
     use windows_sys::Win32::Graphics::Gdi::*;
@@ -920,14 +934,20 @@ impl Controls {
         let receiver = &state.receiver;
         set_text(
             self.receiver,
-            if receiver.receiver_verified && receiver.headset_verified {
-                "Pairing devices verified."
-            } else if receiver.wired_headset && receiver.receiver {
-                "Both connected. Verifying…"
+            if receiver.receiver == PairingEndpoint::Ambiguous
+                || receiver.wired_headset == PairingEndpoint::Ambiguous
+            {
+                "Multiple matching devices."
+            } else if receiver.receiver == PairingEndpoint::Verified
+                && receiver.wired_headset == PairingEndpoint::Verified
+            {
+                "Both pairing devices verified."
             } else if state.device.wireless {
                 "Paired over wireless."
-            } else if receiver.receiver {
-                "Plug in the headset USB cable."
+            } else if receiver.receiver == PairingEndpoint::Verified {
+                "Receiver verified."
+            } else if receiver.receiver == PairingEndpoint::Unverified {
+                "Receiver identity unavailable."
             } else {
                 "Connect the wireless receiver."
             },
@@ -1245,8 +1265,9 @@ fn read_connected_headset() {
         report.device, report.levels, report.note
     );
     eprintln!(
-        "Receiver connected: {}; receiver verified: {}; wired headset connected: {}; wired headset verified: {}",
-        report.receiver.receiver, report.receiver.receiver_verified, report.receiver.wired_headset, report.receiver.headset_verified
+        "Receiver: {}; wired headset: {}",
+        report.receiver.receiver.label(),
+        report.receiver.wired_headset.label()
     );
     assert!(report.device.connected);
     assert!(report.device.battery.is_some());

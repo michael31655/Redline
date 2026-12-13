@@ -30,7 +30,8 @@ mod fields;
 mod game_profiles;
 mod headset;
 mod led_pages;
-pub(crate) use headset::{install_headset_boost, install_headset_eq};
+pub(crate) use headset::{check_receiver, install_headset_boost, install_headset_eq};
+pub(crate) use led_pages::check_ram_driver;
 mod panels;
 mod profile_backup;
 
@@ -826,13 +827,13 @@ impl Controls {
             [247, 112, 114, 32], game_profiles::BACK), Group::GameProfiles));
         groups.extend(game_profiles::controls(window).into_iter().map(|widget| (widget, Group::GameProfiles)));
         for (label, id, x, group) in [
-            ("Lighting", SYSTEM_LIGHTING_TAB, 247, Group::System),
-            ("Cooling", COOLING, 369, Group::System),
-            ("RAM lighting", led_pages::RAM, 491, Group::System),
-            ("Pump lighting", led_pages::PUMP, 613, Group::System),
+            ("Mobo Lighting", SYSTEM_LIGHTING_TAB, 247, Group::System),
+            ("Cooling", COOLING, 399, Group::System),
+            ("RAM lighting", led_pages::RAM, 521, Group::System),
+            ("Pump lighting", led_pages::PUMP, 643, Group::System),
             ("Per-key editor", KEYBOARD_EDITOR_TAB, 247, Group::KeyboardLighting),
         ] {
-            let width = if id == KEYBOARD_EDITOR_TAB { 146 } else { 114 };
+            let width = if matches!(id, KEYBOARD_EDITOR_TAB | SYSTEM_LIGHTING_TAB) { 146 } else { 114 };
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, width, 36], id), group));
         }
 
@@ -960,7 +961,7 @@ impl Controls {
             headset::AUDIO => ("HEADSET", "Corsair Virtuoso SE"),
             headset::LIGHTING => ("HEADSET", "Corsair Virtuoso SE"),
             headset::EQ => ("HEADSET", "Corsair Virtuoso SE"),
-            _ => ("SYSTEM", "Set motherboard and addressable-header colors."),
+            _ => ("MOBO LIGHTING", "Set motherboard and addressable-header colors."),
         };
         set_text(self.title, title);
         set_text(self.caption, detail);

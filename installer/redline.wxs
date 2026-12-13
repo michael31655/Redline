@@ -1,0 +1,36 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Redline" Manufacturer="Redline" Version="$(RedlineVersion)"
+           Scope="perMachine" UpgradeCode="B871C0A5-F1D8-4B2F-AC5B-B68B39BFF46F">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Redline is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="RedlineFolder" Name="Redline">
+        <Component Id="RedlineApp">
+          <File Id="RedlineExe" Source="$(RedlineExe)" KeyPath="yes">
+            <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Redline"
+                      Advertise="yes" WorkingDirectory="RedlineFolder" />
+          </File>
+        </Component>
+        <Directory Id="ComponentsFolder" Name="Components">
+          <Component Id="SmbusModule">
+            <File Source="$(SmbusModule)" />
+          </Component>
+          <Component Id="SmbusSource">
+            <File Source="$(SmbusSource)" />
+          </Component>
+          <Component Id="PawnIoNotice">
+            <File Source="$(PawnIoNotice)" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Redline" Title="Redline">
+      <ComponentRef Id="RedlineApp" />
+      <ComponentRef Id="SmbusModule" />
+      <ComponentRef Id="SmbusSource" />
+      <ComponentRef Id="PawnIoNotice" />
+    </Feature>
+  </Package>
+</Wix>

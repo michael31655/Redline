@@ -1,14 +1,15 @@
 # Redline
 
-A native Windows editor written in Rust. Open `target\release\Redline.exe`.
-Choose a device page or **System > Lighting**, then select **Choose color**.
+A native Windows editor written in Rust. Install with `Redline-Setup.exe` and
+open Redline from Start. For portable use, open `target\release\Redline.exe`.
+Choose a device page or **System > Mobo Lighting**, then select **Choose color**.
 The picker accepts hex and RGB and previews changes on supported devices.
 **Save and apply** keeps the colors for that page across launches.
 
 Turn on **Launch at startup** in **Settings** to start Redline at Windows
 sign-in and apply saved lighting. **Close to Tray** lets Redline start
 in the notification area and keeps it running when you close the editor.
-Keep the executable at a stable path.
+Keep the executable at a stable path when using the portable build.
 
 Redline stores settings under **Documents > Redline** and imports earlier
 settings on first use. If Windows blocks file creation or replacement,
@@ -44,7 +45,8 @@ active cooling session to firmware.
 
 ## Keyboard, DPI and macros
 
-- Select **Keyboard** in the sidebar, click or drag to select the keys to change, then choose a color. Hold Ctrl to extend the selection. Save and load up to
+- Select **Keyboard** in the sidebar, click keys or drag from the space around
+  the keyboard to select them, then choose a color. Hold Ctrl to extend the selection. Save and load up to
   three local profiles. **Save and apply** sends the current edits and saves
   them as the keyboard override for subsequent Redline runs. **Return to
   hardware playback** clears that per-key override and gives the keyboard
@@ -123,15 +125,23 @@ which hands off the physical mute button to the PC. Firmware lighting
 keeps the headset responsible for its mute button. See the project handoff
 for the remaining headset features and validation.
 
+`Redline.exe check-receiver` verifies the headset and receiver identities and
+checks for a live wireless link using read-only queries. Receiver pairing
+itself still requires protocol validation.
+
 ## System lighting and cooling
 
 **System > RAM lighting** edits six LEDs per DIMM across four slots. You can
 save colors for an empty slot. On supported AMD systems, live RAM output uses
-the signed PawnIO driver and the separately shipped `SmbusPIIX4.bin` module
-under `Program Files\Redline\Components`. The portable editor works with
-that Windows-installed component during testing. Only test RAM writes while
-the other RGB controllers are closed. The component is pending installer
-packaging and live hardware verification.
+the signed PawnIO driver and the signed `SmbusPIIX4.bin` module. Redline Setup
+includes the official driver installer and runs it on AMD PCs when PawnIO is
+absent. Existing PawnIO installations are kept, and uninstalling Redline
+keeps the shared driver available. Redline verifies the module from
+`Program Files\Redline\Components` or the portable bundle's `Ram Driver`
+folder. Live RAM control uses PawnIO's default administrator access.
+After building Redline, run `.\package-portable-test.ps1` to create the
+portable ZIP. See the [portable test instructions](PORTABLE-TEST.md). Hardware
+writes still need live verification.
 
 **System > Pump lighting** shows a selectable map and quick groups. The
 controller may expose extra addresses beyond the visible map. **Show extra
@@ -185,6 +195,17 @@ Rust's MSVC toolchain, run `.\build.cmd`.
 The script publishes each successful build to the same location,
 `target\release\Redline.exe`. Close the running editor before replacing
 the executable. This fixed path also keeps any Windows sign-in entry valid.
+
+After building the executable, run `.\package-installer.ps1` to create
+`target\setup\Redline-Setup.exe`. Packaging uses WiX 6.0.2. WiX is only needed
+on the build machine.
+
+```powershell
+dotnet tool install --global wix --version 6.0.2
+wix extension add -g WixToolset.Bal.wixext/6.0.2
+wix extension add -g WixToolset.Util.wixext/6.0.2
+.\package-installer.ps1
+```
 
 Use `& '.\target\release\Redline.exe' list` for HID diagnostics or
 `& '.\target\release\Redline.exe' --help` for the CLI.
