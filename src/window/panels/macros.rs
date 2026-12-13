@@ -870,7 +870,7 @@ impl MacroPage {
         button(window, "Remove", [557, 490, 88, 34], REMOVE_STEP);
         button(window, "New macro", [28, 554, 128, 37], NEW);
         button(window, "Delete", [169, 554, 91, 37], DELETE);
-        button(window, "Save Settings", [510, 554, 151, 37], SAVE);
+        button(window, "Save and apply", [510, 554, 151, 37], SAVE);
         let status = caption(window, "", [28, 610, 640, 34], appearance::LABEL_MUTED);
         let page = Self {
             window,
@@ -1027,7 +1027,7 @@ impl MacroPage {
         let result = if id == SAVE {
             use super::super::profile_backup::{save_section, Section};
             self.save_draft().and_then(|()| save_section(Section::Macros)).map(|()| {
-                set_text(self.status, "Macro settings and preset saved.");
+                set_text(self.status, "Macro saved and active.");
             })
         } else {
             self.edit(id)
@@ -1141,7 +1141,7 @@ impl MacroPage {
         draft.extend(steps);
         drop(draft);
         self.refresh_steps(Some(first));
-        set_text(self.status, "Recording added to the sequence. Save Settings to keep it.");
+        set_text(self.status, "Recording added. Save and apply to make it active.");
     }
 }
 

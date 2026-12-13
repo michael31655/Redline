@@ -28,9 +28,11 @@ pub const PROFILE_FILES: &[&str] = &[
     "lighting-brightness.txt",
     "game-profiles.txt",
     "cooler-lighting.txt",
+    "headset-preferences.txt",
+    "headset-eq.txt",
 ];
 pub const PRESET_FOLDER: &str = "Presets";
-pub const PRESET_FILES: [&str; 12] = [
+pub const PRESET_FILES: [&str; 14] = [
     "System lighting.redpreset",
     "Keyboard lighting.redpreset",
     "Mouse lighting.redpreset",
@@ -43,6 +45,8 @@ pub const PRESET_FILES: [&str; 12] = [
     "Lighting brightness.redpreset",
     "Game profiles.redpreset",
     "Cooler lighting.redpreset",
+    "Headset preferences.redpreset",
+    "Headset EQ.redpreset",
 ];
 
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();

@@ -344,7 +344,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let pressed = item.itemState & 1 != 0;
     let focus = item.itemState & 0x10 != 0;
     let label = super::text(item.hwndItem);
-    if (103..=106).contains(&id) {
+    if (103..=106).contains(&id) || id as usize == super::headset::DEVICE {
         block(item.hDC, [0, 0, width, height], SIDEBAR);
         let selected = id as usize == super::selected_navigation();
         if selected || pressed || focus {
@@ -383,6 +383,8 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         super::SYSTEM_LIGHTING_TAB => super::active_page() == super::LIGHTING,
         super::COOLING => super::active_page() == super::COOLING,
         super::MOUSE_LIGHTING | super::MOUSEPAD => super::active_page() == id as usize,
+        super::headset::DEVICE_TAB => super::active_page() == super::headset::DEVICE,
+        super::headset::AUDIO | super::headset::LIGHTING | super::headset::EQ => super::active_page() == id as usize,
         _ => mouse_tab && super::active_page() == super::MOUSE && super::panels::active_mouse_tab() == id as usize,
     };
     if id as usize == super::background::SETTINGS_ID {
@@ -394,14 +396,16 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
             resources().symbol as usize, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
-    let primary = matches!(id, 1 | 193 | 196 | 206 | 411 | 413 | 429 | 432 | 464 | 512);
+    let primary = matches!(id, 1 | 101 | 206 | 413 | 429 | 432 | 464 | 512)
+        || super::headset::primary_button(id as usize);
+    let selected = selected_tab || super::headset::eq_preset_selected(id as usize);
     let hotspot = super::panels::naga::MAP_BUTTONS.contains(&(id as usize));
     let active_hotspot = super::panels::naga::active_hotspot(id as usize);
     let fill = match (primary, pressed) {
         (true, false) => rgb(200, 30, 43),
         (true, true) => rgb(157, 17, 28),
         (false, false)
-            if selected_tab || active_hotspot =>
+            if selected || active_hotspot =>
         {
             rgb(52, 19, 22)
         }
@@ -411,10 +415,10 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let behind = if matches!(id as usize, super::panels::naga::OPEN_ASSIGNMENT | super::panels::naga::CLOSE_ASSIGNMENT)
         || hotspot
         || (401..=412).contains(&id)
-        || (160..=162).contains(&id)
-        || matches!(id as usize, super::SCENE_APPLY | super::SCENE_DIM | super::SCENE_PICK | super::game_profiles::SAVE | super::game_profiles::NEW | super::game_profiles::REMOVE)
+        || matches!(id as usize, super::SAVE_LOGO_EFFECT | super::game_profiles::SAVE | super::game_profiles::NEW | super::game_profiles::REMOVE)
         || id == 425
         || (434..=436).contains(&id)
+        || super::headset::button_on_card(id as usize)
     {
         SURFACE
     } else {
@@ -423,7 +427,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     block(item.hDC, [0, 0, width, height], behind);
     let edge = if focus || active_hotspot {
         ACCENT
-    } else if selected_tab {
+    } else if selected {
         rgb(93, 42, 46)
     } else if primary || mouse_tab {
         fill
@@ -435,7 +439,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         item.hDC,
         [4, 0, width - 8, height],
         &label,
-        if selected_tab {
+        if selected {
             rgb(255, 165, 172)
         } else {
             TEXT
@@ -446,6 +450,10 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
 }
 
 fn nav_icon(dc: HDC, id: u32, ink: u32, offset: i32) {
+    if id as usize == super::headset::DEVICE {
+        super::headset::nav_icon(dc, ink, offset);
+        return;
+    }
     if id as usize == super::LIGHTING {
         motherboard_icon(dc, ink, offset);
         return;

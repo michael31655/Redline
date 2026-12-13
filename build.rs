@@ -55,6 +55,25 @@ fn main() {
         include_bytes!("assets/SpaceGrotesk-OFL.txt"),
     );
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    for source in ["src/eq_apo.rs", "src/eq_dsp.rs", "src/eq_shared.rs"] {
+        println!("cargo:rerun-if-changed={source}");
+    }
+    let target = env::var("TARGET").expect("Windows target");
+    let effect = out.join("RedlineHeadsetEq.dll");
+    let mut compiler = Command::new(env::var_os("RUSTC").expect("Rust compiler"));
+    compiler
+        .args(["--edition=2021", "--crate-name=redline_headset_eq", "--crate-type=cdylib", "--target"])
+        .arg(&target)
+        .args(["-C", "opt-level=s", "-C", "panic=abort", "-C", "strip=symbols"])
+        .arg("src/eq_apo.rs").arg("-o").arg(&effect);
+    let linker = format!("CARGO_TARGET_{}_LINKER", target.replace('-', "_").to_ascii_uppercase());
+    println!("cargo:rerun-if-env-changed={linker}");
+    if let Ok(linker) = env::var(linker) {
+        compiler.arg("-C").arg(format!("linker={linker}"));
+    }
+    assert!(compiler.status().expect("compile the Redline audio effect").success(),
+        "Could not compile the Redline audio effect");
+    println!("cargo:rustc-env=REDLINE_EQ_DLL={}", effect.display());
     let resource_file = out.join("app-icon.res");
     fs::write(&resource_file, resources).expect("write app icon resource");
 

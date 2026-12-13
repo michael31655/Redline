@@ -13,7 +13,11 @@ const LEGACY_V2_MAGIC: &[u8] = b"RGBTOOL\x02";
 const LEGACY_V2_FILE_COUNT: usize = 13;
 const LEGACY_V3_MAGIC: &[u8] = b"RGBTOOL\x03";
 const LEGACY_V3_FILE_COUNT: usize = 14;
-const MAGIC: &[u8] = b"RGBTOOL\x04";
+const LEGACY_V4_MAGIC: &[u8] = b"RGBTOOL\x04";
+const LEGACY_V4_FILE_COUNT: usize = 17;
+const LEGACY_V5_MAGIC: &[u8] = b"RGBTOOL\x05";
+const LEGACY_V5_FILE_COUNT: usize = 18;
+const MAGIC: &[u8] = b"RGBTOOL\x06";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = 2 * 1024 * 1024;
 
@@ -65,6 +69,10 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
         (rest, LEGACY_V2_FILE_COUNT)
     } else if let Some(rest) = bytes.strip_prefix(LEGACY_V3_MAGIC) {
         (rest, LEGACY_V3_FILE_COUNT)
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V4_MAGIC) {
+        (rest, LEGACY_V4_FILE_COUNT)
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V5_MAGIC) {
+        (rest, LEGACY_V5_FILE_COUNT)
     } else {
         return Err("Unrecognized Redline profile".into());
     };
@@ -161,9 +169,11 @@ pub enum Section {
     Brightness = 9,
     GameProfiles = 10,
     CoolerLighting = 11,
+    Headset = 12,
+    HeadsetEq = 13,
 }
 use Section::*;
-const SECTIONS: [Section; 12] = [
+const SECTIONS: [Section; 14] = [
     System,
     Keyboard,
     MouseLight,
@@ -176,6 +186,8 @@ const SECTIONS: [Section; 12] = [
     Brightness,
     GameProfiles,
     CoolerLighting,
+    Headset,
+    HeadsetEq,
 ];
 
 impl Section {
@@ -193,6 +205,8 @@ impl Section {
             Brightness => "Lighting brightness",
             GameProfiles => "Game profiles",
             CoolerLighting => "Cooler lighting",
+            Headset => "Headset preferences",
+            HeadsetEq => "Headset EQ",
         }
     }
     fn filename(self) -> &'static str {
@@ -219,6 +233,8 @@ impl Section {
             Brightness => &[14],
             GameProfiles => &[15],
             CoolerLighting => &[16],
+            Headset => &[17],
+            HeadsetEq => &[18],
             _ => &[],
         }
     }
@@ -260,6 +276,8 @@ fn validate_setting(index: usize, file: &str) -> Result<()> {
         14 => { crate::parse_brightness(file)?; }
         15 => super::game_profiles::validate(file)?,
         16 if !file.is_empty() => { crate::parse_color(file)?; }
+        17 => super::headset::validate(file)?,
+        18 => { super::headset::eq::Profile::parse(file)?; }
         _ => {}
     }
     Ok(())

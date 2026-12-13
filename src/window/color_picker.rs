@@ -3,6 +3,8 @@ use crate::{format_color, parse_color, Color};
 use std::{
     cell::{Cell, RefCell},
     ptr::{null, null_mut},
+    sync::{Condvar, Mutex},
+    time::Duration,
 };
 use windows_sys::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
@@ -29,6 +31,53 @@ thread_local! {
     static SYNCING: Cell<bool> = const { Cell::new(false) };
     static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
     static WHEEL_PIXELS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    static CALLBACK: RefCell<Option<Callbacks>> = const { RefCell::new(None) };
+    static LAST_PREVIEW: Cell<Option<Color>> = const { Cell::new(None) };
+}
+
+pub struct Callbacks {
+    pub preview: Box<dyn Fn(Color)>,
+    pub finish: Box<dyn FnOnce(Option<Color>)>,
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+static QUEUE: Mutex<(bool, Option<Job>)> = Mutex::new((false, None));
+static IDLE: Condvar = Condvar::new();
+
+pub fn preview(job: impl FnOnce() + Send + 'static) {
+    let mut state = QUEUE.lock().unwrap();
+    state.1 = Some(Box::new(job));
+    if state.0 {
+        return;
+    }
+    state.0 = true;
+    let worker = std::thread::Builder::new()
+        .name("redline-color-preview".into())
+        .spawn(|| loop {
+            let mut state = QUEUE.lock().unwrap();
+            let Some(job) = state.1.take() else {
+                state.0 = false;
+                IDLE.notify_all();
+                break;
+            };
+            drop(state);
+            job();
+            std::thread::sleep(Duration::from_millis(35));
+        });
+    if worker.is_err() {
+        state.0 = false;
+        if let Some(job) = state.1.take() {
+            drop(state);
+            job();
+        }
+    }
+}
+
+pub fn settle() {
+    drop(
+        IDLE.wait_while(QUEUE.lock().unwrap(), |state| state.0)
+            .unwrap(),
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -99,7 +148,7 @@ pub fn handle_key(picker: HWND, message: &MSG) -> bool {
     true
 }
 
-pub fn open(owner: HWND, target: HWND, name: &str) {
+pub fn open(owner: HWND, target: HWND, name: &str, callbacks: Callbacks) {
     if !PICKER.get().is_null() {
         unsafe { SetForegroundWindow(PICKER.get()) };
         return;
@@ -137,6 +186,8 @@ pub fn open(owner: HWND, target: HWND, name: &str) {
         }
         TARGET.set(target);
         PICKER.set(window);
+        CALLBACK.replace(Some(callbacks));
+        LAST_PREVIEW.set(None);
         COLOR.set(Hsv::from_rgb(
             parse_color(&text(target)).unwrap_or([225, 36, 49]),
         ));
@@ -207,6 +258,25 @@ pub fn open(owner: HWND, target: HWND, name: &str) {
     }
 }
 
+fn send_preview() {
+    let color = COLOR.get().rgb();
+    if LAST_PREVIEW.replace(Some(color)) != Some(color) {
+        CALLBACK.with_borrow(|callbacks| {
+            if let Some(callbacks) = callbacks {
+                (callbacks.preview)(color);
+            }
+        });
+    }
+}
+
+fn finish(color: Option<Color>) {
+    if let Some(callbacks) = CALLBACK.take() {
+        if color.is_some() || LAST_PREVIEW.get().is_some() {
+            (callbacks.finish)(color);
+        }
+    }
+}
+
 fn sync_fields(window: HWND, source: i32) {
     let rgb = COLOR.get().rgb();
     SYNCING.set(true);
@@ -252,6 +322,7 @@ fn update_drag(window: HWND, drag: Drag, x: i32, y: i32) {
     }
     COLOR.set(color);
     sync_fields(window, 0);
+    send_preview();
 }
 
 fn paint(window: HWND, dc: HDC) {
@@ -352,6 +423,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
                 let entry = parse_color(&text(unsafe { GetDlgItem(window, HEX) })).ok();
                 if entry.is_some() && entry == read_rgb(window) {
                     set_text(TARGET.get(), &format_color(entry));
+                    finish(entry);
                     unsafe {
                         DestroyWindow(window);
                     }
@@ -379,6 +451,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
                 if let Some(color) = color {
                     COLOR.set(Hsv::from_rgb(color));
                     sync_fields(window, id);
+                    send_preview();
                 }
             }
             0
@@ -435,6 +508,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             0
         }
         WM_DESTROY => {
+            finish(None);
             TARGET.set(null_mut());
             PICKER.set(null_mut());
             DRAG.set(None);
@@ -447,5 +521,67 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             0
         }
         _ => unsafe { DefWindowProcW(window, message, w, l) },
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn picker_previews_valid_entries_and_commits_only_on_use_color() {
+    use std::rc::Rc;
+    unsafe {
+        let owner = CreateWindowExW(
+            0,
+            windows_sys::core::w!("STATIC"),
+            null(),
+            WS_POPUP,
+            -16_000,
+            -16_000,
+            704,
+            510,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!owner.is_null());
+        let field = control(owner, "EDIT", "#123456", 0, [0; 4], 70);
+        let events = Rc::new(RefCell::new(Vec::new()));
+        for accept in [false, true] {
+            let live = Rc::clone(&events);
+            let closed = Rc::clone(&events);
+            open(
+                owner,
+                field,
+                "Test color",
+                Callbacks {
+                    preview: Box::new(move |color| live.borrow_mut().push((false, Some(color)))),
+                    finish: Box::new(move |color| closed.borrow_mut().push((true, color))),
+                },
+            );
+            let picker = dialog_window();
+            assert!(!picker.is_null());
+            set_text(GetDlgItem(picker, HEX), "#A4");
+            assert!(events.borrow().is_empty());
+            set_text(GetDlgItem(picker, HEX), "#A4B5C6");
+            assert_eq!(
+                events.borrow().as_slice(),
+                &[(false, Some([164, 181, 198]))]
+            );
+            assert_eq!(text(field), "#123456");
+            SendMessageW(
+                picker,
+                WM_COMMAND,
+                if accept { IDOK } else { IDCANCEL } as usize,
+                0,
+            );
+            assert!(dialog_window().is_null());
+            assert_eq!(
+                events.borrow()[1],
+                (true, accept.then_some([164, 181, 198]))
+            );
+            assert_eq!(text(field), if accept { "#A4B5C6" } else { "#123456" });
+            events.borrow_mut().clear();
+        }
+        DestroyWindow(owner);
     }
 }

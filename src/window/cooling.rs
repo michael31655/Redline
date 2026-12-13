@@ -27,7 +27,6 @@ const VIEW: usize = 513;
 const RUN: usize = 514;
 const OPTIONS: usize = 550;
 const SELECT: usize = 510;
-const SCAN: usize = 511;
 const SAVE: usize = 512;
 const PRESETS: usize = 520;
 const FAN_CARDS: usize = 530;
@@ -228,7 +227,6 @@ pub struct Controls {
     window: HWND,
     widgets: Vec<HWND>,
     selector: HWND,
-    scan: HWND,
     monitor: RefCell<Option<sensors::Monitor>>,
     history: RefCell<VecDeque<(Instant, sensors::Sample)>>,
     pump: Cell<bool>,
@@ -291,14 +289,6 @@ impl Controls {
             WS_TABSTOP | CBS_DROPDOWNLIST as u32,
             [269, 203, 465, 200],
             SELECT,
-        );
-        let scan = control(
-            window,
-            "BUTTON",
-            "Scan again",
-            WS_TABSTOP,
-            [803, 199, 132, 35],
-            SCAN,
         );
         let options = std::array::from_fn(|index| {
             control(
@@ -397,12 +387,12 @@ impl Controls {
         let save = control(
             window,
             "BUTTON",
-            "Save Settings",
+            "Save and apply",
             WS_TABSTOP,
             [759, 670, 178, 36],
             SAVE,
         );
-        let run = control(window, "BUTTON", "Run fans", WS_TABSTOP, [0; 4], RUN);
+        let run = control(window, "BUTTON", "Use firmware", WS_TABSTOP, [0; 4], RUN);
         let message = control(
             window,
             "STATIC",
@@ -420,9 +410,8 @@ impl Controls {
         planner.extend(fixed);
         let controls = Self {
             window,
-            widgets: vec![selector, scan, detail],
+            widgets: vec![selector, detail],
             selector,
-            scan,
             monitor: RefCell::new(None),
             history: RefCell::new(VecDeque::new()),
             pump: Cell::new(false),
@@ -459,10 +448,8 @@ impl Controls {
         if visible {
             if !self.loaded.replace(true) {
                 self.plans.replace(load_plans());
-                self.refresh();
-            } else {
-                self.start_monitor();
             }
+            self.refresh();
         } else {
             self.stop_monitor();
         }
@@ -486,7 +473,7 @@ impl Controls {
             .set(source.controller.as_ref().is_some_and(|device| device.pump));
         if let Some(controller) = &source.controller {
             let active = drive::matches(controller);
-            set_text(self.run, if active { "Use firmware" } else { "Run fans" });
+            unsafe { ShowWindow(self.run, if active { SW_SHOWNA } else { SW_HIDE }) };
             set_text(
                 self.detail,
                 if active {
@@ -505,6 +492,10 @@ impl Controls {
     }
 
     pub fn tick(&self) {
+        if !self.has_hub.get() {
+            self.refresh();
+            return;
+        }
         if drive::finished() {
             let error = drive::stop().err().unwrap_or("Fan control stopped.");
             self.start_monitor();
@@ -512,13 +503,14 @@ impl Controls {
             return;
         }
         let monitor = self.monitor.borrow();
-        let reading = if let Some(monitor) = monitor.as_ref() {
-            match monitor.readings.try_recv() {
+        let reading = if let Some(source) = monitor.as_ref() {
+            match source.readings.try_recv() {
                 Ok(reading) => reading,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(_) => {
-                    unsafe { KillTimer(self.window, TIMER) };
-                    Err("Sensor connection lost. Scan again.")
+                    drop(monitor);
+                    self.refresh();
+                    return;
                 }
             }
         } else {
@@ -556,7 +548,6 @@ impl Controls {
     fn layout(&self) {
         for (item, bounds) in [
             (self.selector, [247, 168, RIGHT - 395, 190]),
-            (self.scan, [RIGHT - 132, 165, 132, 35]),
             (self.detail, [247, 205, RIGHT - 247, 26]),
             (self.chart_title, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
             (self.view, [RIGHT - 139, CHART_TOP + 7, 125, 32]),
@@ -641,7 +632,6 @@ impl Controls {
     pub fn handle(&self, command: usize) {
         let id = command & 0xffff;
         match id {
-            SCAN => self.refresh(),
             SELECT => self.show_source(),
             RUN => {
                 if let Err(error) = self.toggle_control() {
@@ -651,9 +641,25 @@ impl Controls {
             SAVE => {
                 use super::profile_backup::{save_section, Section};
                 let result = self.save_plan().and_then(|()| save_section(Section::Cooling));
-                let message = result
-                    .map_or_else(|error| error.to_string(), |()| "Cooling settings and preset saved.".into());
-                set_text(self.message, &message);
+                if let Err(error) = result {
+                    set_text(self.message, &error.to_string());
+                    return;
+                }
+                set_text(self.message, "Cooling plan saved.");
+                let index = unsafe { SendMessageW(self.selector, CB_GETCURSEL, 0, 0) };
+                let controller = self.sources.borrow().get(index as usize).and_then(|source| source.controller.clone());
+                if let Some(controller) = controller.filter(|device| device.pump) {
+                    let result = if drive::matches(&controller) {
+                        self.current_plan().and_then(|plan| Ok(drive::update_plan(&controller, plan)?)).map(|()| {
+                            set_text(self.message, "Cooling plan saved and applied.");
+                        })
+                    } else {
+                        self.toggle_control()
+                    };
+                    if let Err(error) = result {
+                        set_text(self.message, &format!("Plan saved. Apply failed: {error}"));
+                    }
+                }
             }
             VIEW => {
                 self.preview.set(!self.preview.get());
@@ -726,7 +732,7 @@ impl Controls {
             set_text(self.fixed[1], &plan.fixed_rpm.to_string());
             self.selected.set(0);
             self.preview.set(false);
-            set_text(self.message, "Save stores a local plan.");
+            set_text(self.message, "");
             self.show_planner(true);
             self.update_title();
         } else {
@@ -736,8 +742,9 @@ impl Controls {
             self.show_planner(true);
             set_text(
                 self.detail,
-                "No supported USB fan controller found. Connect a controller and scan again.",
+                "No supported USB fan controller detected.",
             );
+            unsafe { SetTimer(self.window, TIMER, 2_000, None) };
             unsafe { InvalidateRect(self.window, std::ptr::null(), 1) };
         }
     }
@@ -750,7 +757,11 @@ impl Controls {
             }
         }
         if visible && hub {
-            unsafe { ShowWindow(self.run, if self.pump.get() { SW_SHOWNA } else { SW_HIDE }) };
+            let active = self.sources.borrow().iter().any(|source| {
+                self.key.borrow().as_ref() == Some(&source.key)
+                    && source.controller.as_ref().is_some_and(drive::matches)
+            });
+            unsafe { ShowWindow(self.run, if active { SW_SHOWNA } else { SW_HIDE }) };
             for &card in &self.channels[6..] {
                 unsafe { ShowWindow(card, if self.pump.get() { SW_SHOWNA } else { SW_HIDE }) };
             }
@@ -1336,7 +1347,7 @@ fn position(item: HWND, [x, y, width, height]: [i32; 4]) {
 pub fn handles(command: usize) -> bool {
     let id = command & 0xffff;
     let event = command >> 16;
-    matches!(id, SCAN | SAVE | VIEW | RUN)
+    matches!(id, SAVE | VIEW | RUN)
         || owns_button(id)
         || ((id == SELECT || (PRESETS..PRESETS + 6).contains(&id))
             && event == CBN_SELCHANGE as usize)

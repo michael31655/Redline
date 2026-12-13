@@ -38,11 +38,8 @@ pub const MOUSE_TABS: [(&str, usize, [i32; 4]); 4] = [
     ("Lighting", super::super::MOUSE_LIGHTING, [253, 112, 110, 31]),
     ("Mousepad", super::super::MOUSEPAD, [371, 112, 110, 31]),
 ];
-const DPI_SAVE: usize = 422;
-const DPI_READ: usize = 423;
 const BUTTON_PICK: usize = 424;
 const BUTTON_LEARN: usize = 425;
-const BUTTON_SAVE: usize = 426;
 const DPI_ONLY: usize = 427;
 const RESTORE_ONBOARD: usize = 428;
 const SAVE_DPI_SETTINGS: usize = 429;
@@ -1036,23 +1033,7 @@ impl MousePage {
             label(window, "Active profile", [28, 451, 125, 26]),
             active,
             startup,
-            control(
-                window,
-                "BUTTON",
-                "Read current DPI",
-                WS_TABSTOP,
-                [28, 661, 165, 36],
-                DPI_READ,
-            ),
-            control(
-                window,
-                "BUTTON",
-                "Save and apply",
-                WS_TABSTOP,
-                [350, 661, 157, 36],
-                DPI_SAVE,
-            ),
-            control(window, "BUTTON", "Save Settings", WS_TABSTOP, [518, 661, 148, 36], SAVE_DPI_SETTINGS),
+            control(window, "BUTTON", "Save and apply", WS_TABSTOP, [518, 661, 148, 36], SAVE_DPI_SETTINGS),
         ]);
         let status = caption(
             window,
@@ -1189,14 +1170,6 @@ impl MousePage {
                 [412, 450, 70, 35],
                 BUTTON_LEARN,
             ),
-            control(
-                window,
-                "BUTTON",
-                "Save",
-                WS_TABSTOP,
-                [488, 450, 57, 35],
-                BUTTON_SAVE,
-            ),
             control(window, "BUTTON", "Replace input", WS_TABSTOP, [551, 450, 103, 35], REPLACE_INPUT),
         ];
         let mut button_controls = vec![
@@ -1211,7 +1184,7 @@ impl MousePage {
             control(window, "BUTTON", "Restore", WS_TABSTOP, [559, 574, 105, 36], RESTORE_ONBOARD),
             caption(window, "Use Replace input for a button that should only run its new action.",
                 [28, 670, 472, 35], appearance::LABEL_MUTED),
-            control(window, "BUTTON", "Save Settings", WS_TABSTOP, [518, 661, 148, 36], SAVE_HOTKEY_SETTINGS),
+            control(window, "BUTTON", "Save and apply", WS_TABSTOP, [518, 661, 148, 36], SAVE_HOTKEY_SETTINGS),
         ];
         button_controls.extend(hotspots);
         let buttons = ButtonView {
@@ -1504,25 +1477,19 @@ impl MousePage {
         match command {
             DPI_TAB => self.show_tab(false),
             BUTTONS_TAB => self.show_tab(true),
-            DPI_SAVE => apply_profiles(self.draft_profiles()?)?,
             SAVE_DPI_SETTINGS => {
-                self.save_dpi_settings(self.draft_profiles()?)?;
+                let profiles = self.draft_profiles()?;
+                self.save_dpi_settings(profiles)?;
                 super::super::profile_backup::save_section(super::super::profile_backup::Section::Dpi)?;
-                self.report("DPI settings and preset saved.");
+                match apply_profiles(profiles) {
+                    Ok(()) => self.report(&format!("DPI saved and applied · {} DPI", profiles.current()?)),
+                    Err(error) => self.report(&format!("DPI saved. Apply failed: {error}")),
+                }
             }
             SAVE_HOTKEY_SETTINGS => {
                 self.save_hotkey_draft()?;
                 super::super::profile_backup::save_section(super::super::profile_backup::Section::HotKeys)?;
-                self.report("Hot key settings and preset saved.");
-            }
-            DPI_READ => {
-                let [dpi, vertical] = devices::read_dpi()?;
-                let status = if dpi == vertical {
-                    format!("Current mouse DPI: {dpi}")
-                } else {
-                    format!("Current DPI: {dpi}. Apply a profile to synchronize both axes.")
-                };
-                set_text(self.status, &status);
+                self.report("Hot keys saved and applied.");
             }
             APP_PROFILE => {
                 let active = choose(self.app_profile, CB_GETCURSEL)
@@ -1575,7 +1542,6 @@ impl MousePage {
                     "Press the Naga button you want to identify.",
                 );
             }
-            BUTTON_SAVE => self.buttons.save()?,
             REPLACE_INPUT => self.buttons.replace_input(self.window)?,
             DPI_ONLY => {
                 let choices = physical_buttons();

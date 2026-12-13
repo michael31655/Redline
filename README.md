@@ -1,9 +1,9 @@
 # Redline
 
 A native Windows editor written in Rust. Open `target\release\Redline.exe`.
-Choose a device page or **System > Lighting**, then enter hex colors or
-use the color picker. **Save and apply** sends the colors for that page.
-Blank fields are skipped.
+Choose a device page or **System > Lighting**, then select **Choose color**.
+The picker accepts hex and RGB and previews changes on supported devices.
+**Save and apply** keeps the colors for that page across launches.
 
 Turn on **Launch at startup** in **Settings** to start Redline at Windows
 sign-in and apply saved lighting. **Close to Tray** lets Redline start
@@ -15,7 +15,7 @@ settings on first use. If Windows blocks file creation or replacement,
 Redline uses `%LOCALAPPDATA%\Redline` for this account across launches.
 Run `Redline.exe check-storage` to see the active folder.
 
-**Save Settings** on each customization page saves that page and writes a
+**Save and apply** on a customization page saves that page and writes a
 shareable `.redpreset` file. **Save Profile** in Settings writes all preset
 files under **Documents > Redline > Presets**, or under the active storage
 folder if Redline uses its fallback. Keyboard lighting, mouse lighting,
@@ -44,14 +44,12 @@ active cooling session to firmware.
 
 ## Keyboard, DPI and macros
 
-- Select **Keyboard** in the sidebar, click or drag to select the keys to change, then enter a hex color and select **Paint selection**. Hold Ctrl to extend the selection. Save and load up to
-  three local profiles. **Use profile** sends the current edits and saves
+- Select **Keyboard** in the sidebar, click or drag to select the keys to change, then choose a color. Hold Ctrl to extend the selection. Save and load up to
+  three local profiles. **Save and apply** sends the current edits and saves
   them as the keyboard override for subsequent Redline runs. **Return to
   hardware playback** clears that per-key override and gives the keyboard
-  back control of its presets. The main editor's hex field remains the
-  fallback for uniform keyboard lighting.
-- Keyboard profiles are stored locally. Use the vendor's utility for
-  onboard keyboard memory.
+  back control of its presets. The **Lighting** tab sets a uniform color.
+- Keyboard edits are stored locally. The physical Profile key selects the existing onboard slots.
 - **Mouse > Mousepad** controls mousepad lighting. **Mouse > Lighting** controls the mouse itself.
 - **Mouse > DPI** stores up to five DPI profiles (100–16000 DPI), with the same value on both axes.
   Choose the active profile and save. Leave a DPI field blank to skip a
@@ -60,7 +58,7 @@ active cooling session to firmware.
   Select a button on the map, or use **Detected inputs** and **Identify** to
   find the Windows input a side button emits. Assign
   **Previous DPI profile** to one button and **Next DPI profile** to another,
-  or assign a shortcut such as Ctrl+Shift+M. Save each button individually.
+  or assign a shortcut such as Ctrl+Shift+M. Select **Save and apply** to activate an assignment.
   Assignments run while Redline is open, minimized, or in the tray. The underlying
   button input also reaches Windows, and firmware-only buttons that emit no
   Windows input cannot be assigned here.
@@ -93,12 +91,40 @@ active cooling session to firmware.
   saved lighting zones, or one of the four mouse button profiles. Redline
   restores your desktop settings when the game loses focus. Macros can use
   the same executable name on the Macros page. Cooling stays on its own plan.
+## Headset
+
+The Virtuoso SE **Headset > Device** page automatically reads battery and charging state,
+receiver polling rate, logo brightness, and the sleep timer. Use **Save and
+apply** to keep the device settings. Enable voice prompts for wireless connection
+and low-battery alerts through the default Windows audio output. Enable the optional Windows
+notification-area battery gauge to check the level while Redline runs in
+the tray. It appears for a connected wireless headset, changes color
+with charge level and shows the exact percentage on hover. The gauge
+preference is included in **Save Profile**.
+
+**Headset > Audio** changes playback and microphone volume and mute on
+the Virtuoso SE Windows endpoints. **Headset > EQ** has ten adjustable
+playback bands and a bypass switch. **Enable Windows EQ** registers
+Redline’s bundled audio effect with the connected Virtuoso SE playback
+endpoint. Windows may ask for administrator approval. Choose a preset or
+adjust the bands, then select **Save and apply**. Redline saves the curve under
+Documents > Redline and shares its active values with Windows Audio.
+Wireless and USB playback endpoints require their own one-time registration.
+**Save Profile** includes a shareable Headset EQ preset. After loading a
+preset, select **Save and apply**.
+
+**Headset > Lighting** adjusts logo brightness. The Virtuoso SE has no
+onboard color presets. Streaming a custom color requires software mode,
+which hands off the physical mute button to the PC. Firmware lighting
+keeps the headset responsible for its mute button. See the project handoff
+for the remaining headset features and validation.
+
 ## System lighting and cooling
 
-The editor scans for the target HID interfaces and queries Aura for its available channels. A header shows Connected when the controller reports a Gen 2 device or you confirm a response using Check. Headers without confirmation show Unknown. Check sends a test color to one header and reapplies its saved color if available.
+The editor scans for the target HID interfaces and queries Aura for its available channels.
+A header shows **Connected** when the controller reports an attached device or
+**Unknown** when occupancy data is unavailable.
 For a solid color it sends a 120-pixel frame per selected header by default.
-**Shared lighting** applies one color to the supported devices. **Set
-brightness** scales your saved colors, including per-key keyboard lighting.
 The page also reports detected vendor apps that may be applying their own
 settings. Redline reapplies its current settings after a device reconnect
 or wake while it is running.
@@ -108,17 +134,15 @@ pump or coolant sensor to inspect up to a minute of readings. A dash
 means the reading is unavailable. Passive monitoring stops when the
 page closes.
 
-**Save Settings** keeps the preset selections, fixed targets and curve locally.
-**Run fans** starts experimental software control on supported liquid
-coolers. Exit iCUE before taking control. The plan runs until you choose
+**Save and apply** keeps the preset selections, fixed targets, and curve locally
+and activates the plan. Starting experimental software control on a supported
+liquid cooler asks for confirmation. Exit competing cooling software first. The plan runs until you choose
 **Use firmware**, suspend Windows, or exit Redline. Control continues
 while Redline is in the tray.
-To use an edited plan, return control to firmware and run the new plan.
 The controller's software mode can affect lighting. Fan commands omit
 the pump channel. Hardware speed changes still need physical validation.
-The optional **Sync cooler LEDs** setting sends shared lighting to detected
-LEDs on a compatible Commander controller during Redline's fan-control
-session. Cooler lighting also needs physical validation.
+Previously saved cooler colors remain available to compatible controllers during
+Redline control. Cooler lighting also needs physical validation.
 
 Fixed RPM uses measured fan speeds to adjust duty. Fixed duty starts at
 30%. Zero RPM allows a stop at or below 30 °C coolant. All modes reach
@@ -127,7 +151,7 @@ control and trigger an attempt to return to firmware.
 
 Redline can reapply lighting when Windows starts it, and on supported wake
 or reconnect events while it runs in the tray. On supported Aura USB
-firmware, **Save logo to firmware** sends a static logo color to the
+firmware, **Set boot color** sends a static logo color to the
 controller's startup and shutdown settings. Verify the result after a
 full shutdown and power-on. ARGB headers use Windows sign-in lighting.
 Their behavior before sign-in and when powered off depends on the board

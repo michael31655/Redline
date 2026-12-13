@@ -1,14 +1,22 @@
 use super::{wide, HWND};
-use crate::{aura_topology, devices, format_color, write, Color, Result};
-use hidapi::{HidApi, HidDevice};
+use crate::{
+    aura_argb_first, aura_topology_unlocked, devices, format_color, lock_aura_reports, write,
+    Color, Result,
+};
+use hidapi::HidApi;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub fn save_logo(window: HWND, color: Color) -> Result<()> {
     let api = HidApi::new()?;
     let device = devices::device(&api, 0x0b05, 0x19af)?;
-    let topology = aura_topology(&device)?;
-    let channel = effect_channel(&device, topology.headers)?;
-    let packets = logo_packets(channel, topology.onboard, color)?;
+    let packets = {
+        let _reports = lock_aura_reports()?;
+        let topology = aura_topology_unlocked(&device)?;
+        if !aura_argb_first(&device)? {
+            return Err("Firmware logo writes are unavailable for this Aura firmware.".into());
+        }
+        logo_packets(topology.logo_effect(true), topology.onboard, color)?
+    };
     let message = format!(
         "Store {} as the motherboard logo’s static startup and shutdown effect?\n\nThis changes the Aura controller’s saved logo effect. ARGB header colors are applied separately at Windows sign-in.",
         format_color(Some(color)),
@@ -25,8 +33,11 @@ pub fn save_logo(window: HWND, color: Color) -> Result<()> {
     {
         return Ok(());
     }
-    for report in packets {
-        write(&device, &report)?;
+    {
+        let _reports = lock_aura_reports()?;
+        for report in packets {
+            write(&device, &report)?;
+        }
     }
     crate::settings::log(
         "aura-firmware",
@@ -42,25 +53,6 @@ pub fn save_logo(window: HWND, color: Color) -> Result<()> {
         )
     };
     Ok(())
-}
-
-fn effect_channel(device: &HidDevice, headers: u8) -> Result<u8> {
-    let mut request = [0; 65];
-    request[..2].copy_from_slice(&[0xec, 0x82]);
-    write(device, &request)?;
-    let mut response = [0; 65];
-    let size = device.read_timeout(&mut response, 350)?;
-    let start = usize::from(response[0] == 0xec);
-    let reply = &response[start..size.max(start)];
-    let Some(version) = reply.strip_prefix(&[2]) else {
-        return Err("Could not identify Aura firmware.".into());
-    };
-    // The AR32 firmware lists effect channels for the addressable headers first.
-    if version.starts_with(b"AULA3-AR32") {
-        Ok(headers)
-    } else {
-        Err("Firmware logo writes are unavailable for this Aura firmware.".into())
-    }
 }
 
 // Effect RGB packs onboard LEDs into a 16-bit mask. Shutdown uses the

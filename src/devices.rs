@@ -61,6 +61,7 @@ fn corsair_write(device: &HidDevice, data: &[u8]) -> Result<()> {
 }
 
 pub fn write_keys(device: &HidDevice, colors: &KeyColors) -> Result<()> {
+    let _reports = KEYBOARD_REPORT_LOCK.lock().map_err(|_| "Keyboard report access was interrupted.")?;
     let brightness = super::lighting_brightness();
     corsair_write(device, &[0x07, 0x05, 0x02])?;
     for plane in 0..3 {
@@ -81,6 +82,8 @@ pub fn write_keys(device: &HidDevice, colors: &KeyColors) -> Result<()> {
     }
     Ok(())
 }
+
+static KEYBOARD_REPORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub const MIN_DPI: u16 = 100;
 pub const MAX_DPI: u16 = 16_000;
 
@@ -151,6 +154,7 @@ pub fn load_dpi() -> Result<[u16; 2]> {
 }
 
 pub fn hardware_playback() -> Result<()> {
+    let _reports = KEYBOARD_REPORT_LOCK.lock().map_err(|_| "Keyboard report access was interrupted.")?;
     let api = HidApi::new()?;
     let keyboard = device(&api, 0x1b1c, 0x1b49)?;
     corsair_write(&keyboard, &[0x07, 0x05, 0x01])?;

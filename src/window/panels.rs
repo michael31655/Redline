@@ -46,11 +46,11 @@ const KEY_BASE: usize = 1000;
 const FILL: usize = 401;
 const LOCAL_LOAD: usize = 402;
 const LOCAL_SAVE: usize = 403;
-const PREVIEW: usize = 404;
 const RESTORE_HARDWARE: usize = 410;
 const PAINT_SELECTION: usize = 411;
 const PICK_KEY_COLOR: usize = 412;
 const SAVE_KEY_SETTINGS: usize = 413;
+const PAINT_VALUE: i32 = 415;
 const KEYBOARD_DOWN: u32 = WM_APP + 1;
 const KEY_GRID_ID: i32 = 414;
 const KEY_GRID: RECT = RECT {
@@ -499,6 +499,7 @@ fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32) {
         }
         super::COOLING => (super::cooling::DESIGN_WIDTH, super::cooling::DESIGN_HEIGHT),
         super::background::SETTINGS_ID | super::game_profiles::PAGE => (DASHBOARD_WIDTH, 529),
+        page if super::headset::is_page(page) => (DASHBOARD_WIDTH, 635),
         MOUSE | MACROS => (CONTENT_WIDTHS[kind - MOUSE], CONTENT_HEIGHTS[kind - MOUSE]),
         _ => (DASHBOARD_WIDTH, DASHBOARD_HEIGHT),
     };
@@ -516,7 +517,8 @@ mod resize_tests {
             let viewport = client_width - sidebar_width(client_width);
             for page in [KEYBOARD, MOUSE, MACROS, super::super::LIGHTING, super::super::MOUSEPAD,
                 super::super::KEYBOARD_LIGHTING, super::super::MOUSE_LIGHTING, super::super::COOLING,
-                super::super::background::SETTINGS_ID] {
+                super::super::background::SETTINGS_ID, super::super::headset::DEVICE,
+                super::super::headset::AUDIO, super::super::headset::LIGHTING, super::super::headset::EQ] {
                 let (width, height, _) = page_extent(page, (viewport, client_height));
                 assert!(width <= viewport, "page {page} needs {width}px of {viewport}px");
                 assert!(height <= client_height, "page {page} needs {height}px of {client_height}px");
@@ -694,7 +696,9 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
         }
         WM_DRAWITEM if l != 0 => {
             let item = unsafe { &*(l as *const DRAWITEMSTRUCT) };
-            if !super::fields::draw_combo_item(item) {
+            if item.CtlID as usize == PICK_KEY_COLOR {
+                appearance::color_button(item, parse_color(&text(unsafe { GetDlgItem(window, PAINT_VALUE) })).ok());
+            } else if !super::fields::draw_combo_item(item) {
                 appearance::draw_button(item);
             }
             1
@@ -862,9 +866,9 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
         [30, 100, 315, 23],
         appearance::LABEL_MUTED,
     );
-    let paint = edit(window, &format_color(Some(base)), [488, 109, 96, 24]);
-    unsafe { SendMessageW(paint, WM_SETFONT, appearance::data_font(), 1) };
-    button(window, "Color wheel", [601, 104, 109, 35], PICK_KEY_COLOR);
+    let paint = control(window, "EDIT", &format_color(Some(base)), 0, [0; 4], PAINT_VALUE as usize);
+    unsafe { ShowWindow(paint, SW_HIDE) };
+    button(window, "Choose color", [601, 95, 130, 61], PICK_KEY_COLOR);
     button(
         window,
         "Paint selection",
@@ -942,7 +946,6 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
     let local = selector(window, [165, 454, 103, 140]);
     button(window, "Load", [283, 453, 90, 35], LOCAL_LOAD);
     button(window, "Save", [385, 453, 90, 35], LOCAL_SAVE);
-    button(window, "Use profile", [486, 453, 140, 35], PREVIEW);
     let onboard_label = caption(
         window,
         "Onboard presets",
@@ -957,19 +960,19 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
     );
     button(
         window,
-        "Save Settings",
+        "Save and apply",
         [997, 577, 146, 35],
         SAVE_KEY_SETTINGS,
     );
     let onboard_hint = caption(
         window,
-        "Use iCUE Device Memory Mode to edit the keyboard's stored slots.",
+        "Use the keyboard’s Profile key to switch onboard slots.",
         [420, 522, 649, 23],
         appearance::LABEL_CARD_MUTED,
     );
     let status = label(
         window,
-        "Use profile applies your key colors immediately.",
+        "",
         [27, 582, 864, 30],
     );
     Ok(Panel {
@@ -1101,6 +1104,15 @@ impl Panel {
     }
 }
 
+fn write_key_colors(colors: &KeyColors) -> Result<()> {
+    let api = HidApi::new()?;
+    devices::write_keys(&devices::device(&api, 0x1b1c, 0x1b49)?, colors)
+}
+
+fn preview_keys(colors: KeyColors) {
+    super::color_picker::preview(move || { let _ = write_key_colors(&colors); });
+}
+
 impl Keyboard {
     fn save_colors(&mut self) -> Result<()> {
         devices::save_keys(0, &self.colors)?;
@@ -1138,7 +1150,27 @@ impl Keyboard {
             }
             PICK_KEY_COLOR => {
                 let owner = unsafe { GetAncestor(self.paint, GA_ROOT) };
-                super::color_picker::open(owner, self.paint, "Keyboard color");
+                let colors = self.colors;
+                let selected = self.selected;
+                let panel = self.window as usize;
+                super::color_picker::open(owner, self.paint, "Keyboard color", super::color_picker::Callbacks {
+                    preview: Box::new(move |color| {
+                        if selected.contains(&true) {
+                            preview_keys(std::array::from_fn(|key| if selected[key] { color } else { colors[key] }));
+                        }
+                    }),
+                    finish: Box::new(move |choice| {
+                        let panel = panel as HWND;
+                        if choice.is_some() {
+                            unsafe { InvalidateRect(GetDlgItem(panel, PICK_KEY_COLOR as i32), null(), 0) };
+                            if selected.contains(&true) {
+                                unsafe { PostMessageW(panel, WM_COMMAND, PAINT_SELECTION, 0) };
+                            }
+                        } else if selected.contains(&true) {
+                            preview_keys(colors);
+                        }
+                    }),
+                });
                 return Ok(String::new());
             }
             FILL => {
@@ -1155,16 +1187,14 @@ impl Keyboard {
                 devices::save_keys(selected(self.local), &self.colors)?;
                 return Ok("Local profile saved.".into());
             }
-            PREVIEW => {
-                let api = HidApi::new()?;
-                devices::write_keys(&devices::device(&api, 0x1b1c, 0x1b49)?, &self.colors)?;
-                self.save_colors()?;
-                return Ok("Per-key profile applied and saved for sign-in.".into());
-            }
             SAVE_KEY_SETTINGS => {
-                if self.edited { self.save_colors()?; }
+                super::color_picker::settle();
+                self.save_colors()?;
                 super::profile_backup::save_section(super::profile_backup::Section::Keyboard)?;
-                return Ok("Keyboard settings and preset saved.".into());
+                return Ok(match write_key_colors(&self.colors) {
+                    Ok(()) => "Keyboard profile saved and applied.".into(),
+                    Err(error) => format!("Keyboard profile saved. Apply failed: {error}"),
+                });
             }
             RESTORE_HARDWARE => {
                 devices::hardware_playback()?;
@@ -1403,18 +1433,17 @@ impl Keyboard {
         place(self.help, [27, 95, layout.width - 148, 22]);
         place(self.counter, [layout.width - 118, 95, 100, 22]);
         for (hwnd, x, width) in [
-            (self.paint, 27, 80),
-            (button(PICK_KEY_COLOR), 116, 110),
-            (button(PAINT_SELECTION), 235, 142),
-            (button(FILL), 386, 120),
+            (button(PICK_KEY_COLOR), 27, 128),
+            (button(PAINT_SELECTION), 170, 142),
+            (button(FILL), 322, 120),
         ] {
             place(
                 hwnd,
                 [
                     x,
-                    if hwnd == self.paint { 127 } else { 121 },
+                    121,
                     width,
-                    if hwnd == self.paint { 24 } else { 34 },
+                    if hwnd == button(PICK_KEY_COLOR) { 45 } else { 34 },
                 ],
             );
         }
@@ -1433,7 +1462,6 @@ impl Keyboard {
             (self.local, 137, row + 2, 105, 140),
             (button(LOCAL_LOAD), 251, row, 63, 32),
             (button(LOCAL_SAVE), 322, row, 63, 32),
-            (button(PREVIEW), 393, row, 113, 32),
             (self.onboard_label, 28, row + 50, 137, 24),
             (button(RESTORE_HARDWARE), 172, row + 46, 181, 32),
             (self.onboard_hint, 28, row + 85, layout.width - 58, 23),

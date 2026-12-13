@@ -6,7 +6,7 @@ use windows_sys::Win32::{
     UI::{
         Controls::{
             BST_CHECKED, DRAWITEMSTRUCT, ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_SELECTED,
-            ODT_COMBOBOX, TBM_GETCHANNELRECT, TBM_GETTHUMBRECT, TBM_SETPOS,
+            ODT_COMBOBOX, TBM_GETCHANNELRECT, TBM_GETTHUMBRECT, TBM_SETPOS, TBS_VERT,
         },
         Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled},
         Shell::{DefSubclassProc, SetWindowSubclass},
@@ -187,7 +187,7 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
     let align = DT_VCENTER | DT_SINGLELINE;
     let font = unsafe { SendMessageW(control, WM_GETFONT, 0, 0) as usize };
     let settings_check = matches!(unsafe { GetDlgCtrlID(control) } as usize,
-        super::background::CLOSE_TO_TRAY | super::background::LAUNCH_AT_STARTUP | super::SYNC_COOLER);
+        super::background::CLOSE_TO_TRAY | super::background::LAUNCH_AT_STARTUP);
     appearance::block(dc, [0, 0, width, height],
         if settings_check { appearance::SURFACE } else { appearance::BACKGROUND });
     if kind == 1 {
@@ -272,19 +272,22 @@ fn draw_slider(control: HWND, dc: HDC, width: i32, height: i32, focused: bool) {
             (&mut thumb as *mut RECT) as isize,
         );
     }
-    let x = (thumb.left + thumb.right) / 2;
-    let y = height / 2;
     appearance::block(dc, [0, 0, width, height], appearance::SURFACE);
-    appearance::block(
-        dc,
-        [channel.left, y - 1, channel.right - channel.left, 3],
-        appearance::OUTLINE,
-    );
-    appearance::block(
-        dc,
-        [channel.left, y - 1, (x - channel.left).max(0), 3],
-        appearance::ACCENT,
-    );
+    let vertical = unsafe { GetWindowLongW(control, GWL_STYLE) as u32 } & TBS_VERT != 0;
+    let (x, y) = if vertical {
+        let x = width / 2;
+        let y = (thumb.top + thumb.bottom) / 2;
+        let center = (channel.top + channel.bottom) / 2;
+        appearance::block(dc, [x - 1, channel.top, 3, channel.bottom - channel.top], appearance::OUTLINE);
+        appearance::block(dc, [x - 1, center.min(y), 3, (y - center).abs()], appearance::ACCENT);
+        (x, y)
+    } else {
+        let x = (thumb.left + thumb.right) / 2;
+        let y = height / 2;
+        appearance::block(dc, [channel.left, y - 1, channel.right - channel.left, 3], appearance::OUTLINE);
+        appearance::block(dc, [channel.left, y - 1, (x - channel.left).max(0), 3], appearance::ACCENT);
+        (x, y)
+    };
     if focused {
         appearance::rounded(
             dc,

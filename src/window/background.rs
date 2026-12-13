@@ -210,8 +210,8 @@ pub fn competing_apps() -> String {
             let end = process.szExeFile.iter().position(|&ch| ch == 0).unwrap_or(process.szExeFile.len());
             let name = String::from_utf16_lossy(&process.szExeFile[..end]).to_ascii_lowercase();
             match name.as_str() {
-                "icue.exe" | "corsair.service.exe" => found[0] = true,
-                "razer synapse 3.exe" | "razersynapse.exe" | "razer synapse service.exe" | "rzchromaappmanager.exe" => found[1] = true,
+                "icue.exe" | "corsair.service.exe" | "corsairdevicecontrolservice.exe" => found[0] = true,
+                "razer synapse 3.exe" | "razersynapse.exe" | "razer synapse service.exe" | "rzchromaappmanager.exe" | "razerappengine.exe" => found[1] = true,
                 "armourycrate.exe" | "lightingservice.exe" => found[2] = true,
                 _ => {}
             }

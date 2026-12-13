@@ -22,6 +22,7 @@ struct Session {
     task: JoinHandle<Result<(), &'static str>>,
     latest: Arc<Mutex<Option<Reading>>>,
     color: Arc<Mutex<Option<Color>>>,
+    plan: Arc<Mutex<Plan>>,
 }
 
 thread_local! {
@@ -68,9 +69,7 @@ pub fn start(controller: Controller, plan: Plan) -> Result<(), &'static str> {
     if active() || !controller.pump {
         return Err("Select one supported liquid cooler.");
     }
-    if plan.presets.contains(&FIXED_PERCENT) && plan.fixed_percent < 30 {
-        return Err("Use at least 30% for fixed speed, or choose Zero RPM.");
-    }
+    validate_plan(plan)?;
     if icue_running() {
         return Err(OCCUPIED);
     }
@@ -79,9 +78,11 @@ pub fn start(controller: Controller, plan: Plan) -> Result<(), &'static str> {
     let sink = latest.clone();
     let color = Arc::new(Mutex::new(super::super::saved_color().map(|color| crate::dim_color(color, crate::lighting_brightness()))));
     let desired_color = color.clone();
+    let plan = Arc::new(Mutex::new(plan));
+    let desired_plan = plan.clone();
     let target = controller.clone();
     let task = std::thread::spawn(move || {
-        let result = run(target, plan, shutdown, sink, desired_color);
+        let result = run(target, desired_plan, shutdown, sink, desired_color);
         crate::settings::log(
             "cooling",
             result.err().unwrap_or("Returned control to firmware."),
@@ -95,9 +96,27 @@ pub fn start(controller: Controller, plan: Plan) -> Result<(), &'static str> {
             task,
             latest,
             color,
+            plan,
         }))
     });
     Ok(())
+}
+
+fn validate_plan(plan: Plan) -> Result<(), &'static str> {
+    if plan.presets.contains(&FIXED_PERCENT) && plan.fixed_percent < 30 {
+        return Err("Use at least 30% for fixed speed, or choose Zero RPM.");
+    }
+    Ok(())
+}
+
+pub fn update_plan(controller: &Controller, plan: Plan) -> Result<(), &'static str> {
+    validate_plan(plan)?;
+    ACTIVE.with(|slot| {
+        let active = slot.borrow();
+        let session = active.as_ref().filter(|session| session.controller.path == controller.path).ok_or(BUSY)?;
+        *session.plan.lock().map_err(|_| BUSY)? = plan;
+        Ok(())
+    })
 }
 
 fn icue_running() -> bool {
@@ -137,7 +156,7 @@ fn mode(device: &HidDevice) -> Result<u8, &'static str> {
 
 fn run(
     controller: Controller,
-    plan: Plan,
+    plan: Arc<Mutex<Plan>>,
     shutdown: mpsc::Receiver<()>,
     sink: Arc<Mutex<Option<Reading>>>,
     color: Arc<Mutex<Option<Color>>>,
@@ -168,7 +187,8 @@ fn run(
                 return Err(OCCUPIED);
             }
             let sample = controller.sensors(&device)?;
-            let next = demands(plan, sample, duty)?;
+            let current_plan = *plan.lock().map_err(|_| BUSY)?;
+            let next = demands(current_plan, sample, duty)?;
             for index in 0..6 {
                 if connected[index] && sample[index].is_none() {
                     return Err(UNHEALTHY);

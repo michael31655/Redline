@@ -1,0 +1,1283 @@
+mod audio;
+mod device;
+pub(super) mod eq;
+
+use super::{appearance, control, set_text, text, wide, HWND};
+use crate::Result;
+use std::{
+    cell::{Cell, RefCell},
+    ptr::{null, null_mut},
+    sync::mpsc::{self, Receiver},
+};
+use windows_sys::Win32::{
+    Foundation::{LPARAM, RECT},
+    Graphics::Gdi::{InvalidateRect, HDC},
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        Controls::{
+            InitCommonControlsEx, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, TBM_SETPOS,
+            TBM_SETRANGEMAX, TBS_NOTICKS, TBS_VERT,
+        },
+        Shell::{
+            Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
+            NIM_MODIFY, NIM_SETVERSION, NINF_KEY, NIN_SELECT, NOTIFYICONDATAW,
+            NOTIFYICON_VERSION_4,
+        },
+        WindowsAndMessaging::*,
+    },
+};
+
+pub const DEVICE: usize = 107;
+pub const AUDIO: usize = 580;
+pub const LIGHTING: usize = 581;
+pub const EQ: usize = 640;
+const EQ_ON: usize = 641;
+const APPLY_EQ: usize = 642;
+const EQ_SETUP: usize = 643;
+const EQ_PRESET: usize = 644;
+const EQ_BAND: usize = 650;
+const BRIGHTNESS: usize = 582;
+const SLEEP: usize = 583;
+const SLEEP_MINUTES: usize = 584;
+const GAUGE: usize = 585;
+const SAVE_DEVICE: usize = 586;
+const SAVE_LIGHTING: usize = 587;
+const PLAYBACK: usize = 588;
+const MICROPHONE: usize = 589;
+const MUTE_PLAYBACK: usize = 590;
+const MUTE_MICROPHONE: usize = 591;
+const SAVE_AUDIO: usize = 592;
+const VOICE_PROMPTS: usize = 593;
+pub const READY: u32 = WM_APP + 19;
+pub const TRAY: u32 = WM_APP + 20;
+pub const TIMER: usize = 0x4853;
+const GAUGE_ID: u32 = 2;
+const TBM_GETPOS: u32 = WM_USER;
+pub const PREFS: &str = "headset-preferences.txt";
+
+pub(crate) fn install_headset_eq() -> Result<()> {
+    eq::install_dialog()
+}
+
+pub fn is_page(page: usize) -> bool {
+    device_page(page) || page == EQ
+}
+
+fn device_page(page: usize) -> bool {
+    matches!(page, DEVICE | AUDIO | LIGHTING)
+}
+
+pub fn owns_command(id: usize) -> bool {
+    matches!(
+        id,
+        SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | APPLY_EQ | EQ_SETUP
+    ) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
+}
+
+pub fn button_on_card(id: usize) -> bool {
+    matches!(id, EQ_SETUP) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
+}
+
+pub fn eq_preset_selected(id: usize) -> bool {
+    (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
+        && CONTROLS_EQ_PRESET.get() == Some(id - EQ_PRESET)
+}
+
+pub fn primary_button(id: usize) -> bool {
+    matches!(id, SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | APPLY_EQ)
+}
+
+pub fn tray_activated(message: LPARAM) -> bool {
+    const KEY_SELECT: u32 = NIN_SELECT | NINF_KEY;
+    matches!(
+        message as u32 & 0xffff,
+        NIN_SELECT | KEY_SELECT | WM_LBUTTONUP | WM_LBUTTONDBLCLK
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Request {
+    Read,
+    Battery,
+    Device {
+        brightness: Option<u32>,
+        sleep: Option<(bool, u32)>,
+    },
+    Audio([Option<audio::Changes>; 2]),
+    Eq(eq::Profile),
+}
+
+#[derive(Default)]
+struct Report {
+    device: device::Status,
+    levels: [Option<audio::Level>; 2],
+    note: String,
+}
+
+enum Reply {
+    State(Report),
+    Battery(Option<device::Battery>),
+    Eq(&'static str),
+    Error(String),
+}
+
+thread_local! {
+    static TASK: RefCell<Option<Receiver<Reply>>> = const { RefCell::new(None) };
+    static BATTERY: Cell<Option<device::Battery>> = const { Cell::new(None) };
+    static GAUGE_ENABLED: Cell<bool> = const { Cell::new(false) };
+    static PROMPTS_ENABLED: Cell<bool> = const { Cell::new(false) };
+    static ICON: Cell<bool> = const { Cell::new(false) };
+    static FILLED_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
+    static CONTROLS_EQ_PRESET: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+fn collect() -> Report {
+    let mut report = Report::default();
+    match device::Device::open() {
+        Ok(device) => report.device = device.status(),
+        Err(error) => report.note = error.to_string(),
+    }
+    for (index, level) in report.levels.iter_mut().enumerate() {
+        match audio::access(index == 1, None) {
+            Ok(value) => *level = value,
+            Err(error) if report.note.is_empty() => report.note = error.to_string(),
+            Err(_) => {}
+        }
+    }
+    report
+}
+
+fn run(request: Request) -> Result<Reply> {
+    match request {
+        Request::Read => Ok(Reply::State(collect())),
+        Request::Battery => Ok(Reply::Battery(
+            device::Device::open().ok().map(|device| device.battery()),
+        )),
+        Request::Device { brightness, sleep } => {
+            let device = device::Device::open()?;
+            device.apply(brightness, sleep)?;
+            let mut report = collect();
+            if report.device.connected {
+                report.note = "Headset settings saved and applied.".into();
+            }
+            Ok(Reply::State(report))
+        }
+        Request::Audio(levels) => {
+            for (index, level) in levels.into_iter().enumerate() {
+                if let Some(level) = level {
+                    audio::access(index == 1, Some(level))?;
+                }
+            }
+            let mut report = collect();
+            report.note = "Windows audio levels saved and applied.".into();
+            Ok(Reply::State(report))
+        }
+        Request::Eq(profile) => Ok(Reply::Eq(eq::apply(profile)?)),
+    }
+}
+
+fn request(root: HWND, action: Request) -> Result<()> {
+    TASK.with(|task| {
+        let mut pending = task.borrow_mut();
+        if pending.is_some() {
+            return Err("Redline is still reading the headset. Try again in a moment.".into());
+        }
+        let (send, receive) = mpsc::channel();
+        let owner = root as usize;
+        std::thread::Builder::new()
+            .name("redline-headset".into())
+            .spawn(move || {
+                let reply = run(action).unwrap_or_else(|error| Reply::Error(error.to_string()));
+                if send.send(reply).is_ok() {
+                    unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
+                }
+            })?;
+        *pending = Some(receive);
+        Ok(())
+    })
+}
+
+pub fn complete(root: HWND, controls: Option<&Controls>) {
+    let Some(task) = TASK.with(|task| task.take()) else {
+        return;
+    };
+    let Ok(reply) = task.try_recv() else { return };
+    match reply {
+        Reply::State(state) => {
+            update_battery(state.device.battery);
+            if let Some(controls) = controls {
+                FILLED_WINDOW.set(controls.window);
+                controls.update(&state);
+            }
+        }
+        Reply::Battery(battery) => {
+            update_battery(battery);
+            if let Some(controls) = controls {
+                controls.battery(battery);
+                if device_page(super::active_page())
+                    && (FILLED_WINDOW.get() != controls.window
+                        || controls.present.get().connected != battery.is_some()
+                        || battery.is_some_and(|reading| {
+                            reading.wireless != controls.present.get().wireless
+                        }))
+                {
+                    let _ = request(root, Request::Read);
+                }
+            }
+        }
+        Reply::Eq(note) => {
+            if let Some(controls) = controls {
+                controls.feedback(note);
+            }
+        }
+        Reply::Error(error) => {
+            if let Some(controls) = controls {
+                controls.feedback(&error);
+            }
+        }
+    }
+    update_gauge(root);
+}
+
+fn update_battery(battery: Option<device::Battery>) {
+    let previous = BATTERY.replace(battery);
+    if let Some(reading) = battery.filter(|reading| reading.wireless && PROMPTS_ENABLED.get()) {
+        let was_low =
+            previous.is_some_and(|value| value.wireless && value.percent <= 15 && !value.charging);
+        let message = if reading.percent <= 15 && !reading.charging && !was_low {
+            Some("Headset battery is low.")
+        } else if !previous.is_some_and(|value| value.wireless) {
+            Some("Headset connected.")
+        } else {
+            None
+        };
+        if let Some(message) = message {
+            let _ = std::thread::Builder::new()
+                .name("redline-headset-voice".into())
+                .spawn(move || {
+                    if let Err(error) = audio::speak(message) {
+                        crate::settings::log("headset-voice", &error.to_string());
+                    }
+                });
+        }
+    }
+}
+
+pub fn initialize(root: HWND) {
+    let (gauge, prompts) = crate::profile_path()
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path.with_file_name(PREFS)).ok())
+        .and_then(|value| parse_preferences(&value).ok())
+        .unwrap_or((true, false));
+    GAUGE_ENABLED.set(gauge);
+    PROMPTS_ENABLED.set(prompts);
+    update_timer(root);
+    if gauge || prompts {
+        let _ = request(root, Request::Battery);
+    } else {
+        update_gauge(root);
+    }
+}
+
+pub fn validate(value: &str) -> Result<()> {
+    parse_preferences(value).map(|_| ())
+}
+
+fn parse_preferences(value: &str) -> Result<(bool, bool)> {
+    let mut fields = value.split_whitespace();
+    let flag = |value: Option<&str>| match value {
+        Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        _ => Err("Invalid headset preferences."),
+    };
+    let gauge = flag(fields.next())?;
+    let prompts = flag(fields.next().or(Some("0")))?;
+    if fields.next().is_some() {
+        return Err("Invalid headset preferences.".into());
+    }
+    Ok((gauge, prompts))
+}
+
+pub fn poll(root: HWND) {
+    if device_page(super::active_page()) || GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() {
+        let action = if device_page(super::active_page()) && FILLED_WINDOW.get().is_null() {
+            Request::Read
+        } else {
+            Request::Battery
+        };
+        let _ = request(root, action);
+    }
+}
+
+pub fn close_editor(root: HWND) {
+    FILLED_WINDOW.set(null_mut());
+    update_timer(root);
+}
+
+pub fn refresh_if_active(root: HWND) {
+    let action = if device_page(super::active_page()) {
+        Request::Read
+    } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() {
+        Request::Battery
+    } else {
+        return;
+    };
+    let _ = request(root, action);
+}
+
+pub fn stop(root: HWND) {
+    unsafe { KillTimer(root, TIMER) };
+    remove_gauge(root);
+}
+
+fn update_timer(root: HWND) {
+    unsafe {
+        if device_page(super::active_page()) {
+            SetTimer(root, TIMER, 4_000, None);
+        } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() {
+            SetTimer(root, TIMER, 20_000, None);
+        } else {
+            KillTimer(root, TIMER);
+        }
+    }
+}
+
+fn remove_gauge(root: HWND) {
+    if ICON.replace(false) {
+        let data = NOTIFYICONDATAW {
+            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: root,
+            uID: GAUGE_ID,
+            ..Default::default()
+        };
+        unsafe { Shell_NotifyIconW(NIM_DELETE, &data) };
+    }
+}
+
+fn update_gauge(root: HWND) {
+    let Some(battery) = BATTERY
+        .get()
+        .filter(|sample| sample.wireless && GAUGE_ENABLED.get())
+    else {
+        remove_gauge(root);
+        return;
+    };
+    let label = format!("Virtuoso SE · {}", battery.label());
+    let mut data = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: root,
+        uID: GAUGE_ID,
+        uFlags: NIF_ICON | NIF_TIP | NIF_SHOWTIP | NIF_MESSAGE,
+        uCallbackMessage: TRAY,
+        ..Default::default()
+    };
+    let label = wide(&label);
+    data.szTip[..label.len()].copy_from_slice(&label);
+    let icon = battery_icon(battery);
+    data.hIcon = icon;
+    unsafe {
+        if !icon.is_null() {
+            if !ICON.get() || Shell_NotifyIconW(NIM_MODIFY, &data) == 0 {
+                let added = Shell_NotifyIconW(NIM_ADD, &data) != 0;
+                ICON.set(added);
+                if added {
+                    data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+                    Shell_NotifyIconW(NIM_SETVERSION, &data);
+                }
+            }
+            DestroyIcon(icon);
+        }
+    }
+}
+
+fn battery_icon(level: device::Battery) -> HICON {
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 48) as usize;
+    create_battery_icon(level, size)
+}
+
+fn create_battery_icon(level: device::Battery, size: usize) -> HICON {
+    let stride = size.div_ceil(16) * 2;
+    let mut mask = vec![0xff; stride * size];
+    let mut pixels = vec![0; size * size * 4];
+    for y in 0..size {
+        for x in 0..size {
+            if let Some([red, green, blue]) = battery_pixel(level, x * 16 / size, y * 16 / size) {
+                mask[y * stride + x / 8] &= !(0x80 >> (x % 8));
+                let offset = (y * size + x) * 4;
+                pixels[offset..offset + 4].copy_from_slice(&[blue, green, red, 0xff]);
+            }
+        }
+    }
+    unsafe {
+        CreateIcon(
+            GetModuleHandleW(null()),
+            size as i32,
+            size as i32,
+            1,
+            32,
+            mask.as_ptr(),
+            pixels.as_ptr(),
+        )
+    }
+}
+
+fn battery_pixel(level: device::Battery, x: usize, y: usize) -> Option<[u8; 3]> {
+    const OUTLINE: [u8; 3] = [237, 65, 83];
+    const BACKGROUND: [u8; 3] = [19, 16, 19];
+    if (14..=15).contains(&x) && (6..=9).contains(&y) {
+        return Some(if level.charging {
+            [255, 226, 228]
+        } else {
+            OUTLINE
+        });
+    }
+    let body = (1..=13).contains(&x) && (3..=12).contains(&y) && x + y >= 6 && x + y <= 23;
+    if !body {
+        return None;
+    }
+    let fill = match level.percent {
+        0..=15 => [246, 57, 68],
+        16..=40 => [242, 168, 57],
+        _ => [87, 211, 130],
+    };
+    if x == 1 || x == 13 || y == 3 || y == 12 || matches!(x + y, 6 | 23) {
+        return Some(OUTLINE);
+    }
+    let width = (level.percent.min(100) as usize * 9).div_ceil(100);
+    Some(if (3..3 + width).contains(&x) && (5..=10).contains(&y) {
+        fill
+    } else {
+        BACKGROUND
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn battery_icon_uses_charge_colors_and_redline_corners() {
+    let sample = |percent| device::Battery {
+        percent,
+        charging: false,
+        wireless: true,
+    };
+    assert_eq!(battery_pixel(sample(10), 3, 7), Some([246, 57, 68]));
+    assert_eq!(battery_pixel(sample(29), 3, 7), Some([242, 168, 57]));
+    assert_eq!(battery_pixel(sample(85), 3, 7), Some([87, 211, 130]));
+    assert_eq!(battery_pixel(sample(85), 1, 3), None);
+    assert_eq!(battery_pixel(sample(85), 13, 12), None);
+    assert_eq!(sample(29).label(), "29%");
+
+    use windows_sys::Win32::Graphics::Gdi::*;
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: 16,
+            biHeight: -16,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    unsafe {
+        let icon = create_battery_icon(sample(29), 16);
+        assert!(!icon.is_null());
+        let dc = CreateCompatibleDC(null_mut());
+        assert!(!dc.is_null());
+        let mut bits = null_mut();
+        let bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        assert!(!bitmap.is_null());
+        assert!(!bits.is_null());
+        let old = SelectObject(dc, bitmap);
+        assert_ne!(
+            DrawIconEx(dc, 0, 0, icon, 16, 16, 0, null_mut(), DI_NORMAL),
+            0
+        );
+        GdiFlush();
+        let pixels = std::slice::from_raw_parts(bits.cast::<[u8; 4]>(), 16 * 16);
+        let rendered = |x: usize, y: usize| {
+            let [blue, green, red, _] = pixels[y * 16 + x];
+            [red, green, blue]
+        };
+        assert_eq!(rendered(3, 7), [242, 168, 57]);
+        assert_eq!(rendered(1, 3), [0, 0, 0]);
+        assert_eq!(rendered(1, 12), [237, 65, 83]);
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        DestroyIcon(icon);
+    }
+}
+
+pub struct Controls {
+    window: HWND,
+    children: Vec<(HWND, usize)>,
+    status: HWND,
+    connection: HWND,
+    battery: HWND,
+    rate: HWND,
+    brightness: [HWND; 2],
+    brightness_value: [HWND; 2],
+    save_brightness: [HWND; 2],
+    sleep: HWND,
+    sleep_minutes: HWND,
+    sleep_unit: HWND,
+    gauge: HWND,
+    prompts: HWND,
+    sliders: [HWND; 2],
+    volumes: [HWND; 2],
+    mute: [HWND; 2],
+    audio_save: HWND,
+    audio_levels: Cell<[Option<audio::Level>; 2]>,
+    eq_check: HWND,
+    eq_sliders: [HWND; 10],
+    eq_values: [HWND; 10],
+    present: Cell<device::Status>,
+}
+
+impl Controls {
+    pub fn new(window: HWND) -> Self {
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+                dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
+                dwICC: ICC_BAR_CLASSES,
+            });
+        }
+        let mut children = Vec::new();
+        let mut add = |page, class, label, style, bounds, id| {
+            let handle = control(window, class, label, style, bounds, id);
+            children.push((handle, page));
+            handle
+        };
+        let label =
+            |add: &mut dyn FnMut(
+                usize,
+                &'static str,
+                &'static str,
+                u32,
+                [i32; 4],
+                usize,
+            ) -> HWND,
+             page,
+             title,
+             bounds| add(page, "STATIC", title, 0, bounds, appearance::LABEL_CARD);
+        let heading = |add: &mut dyn FnMut(
+            usize,
+            &'static str,
+            &'static str,
+            u32,
+            [i32; 4],
+            usize,
+        ) -> HWND,
+                       page,
+                       title,
+                       bounds| {
+            add(
+                page,
+                "STATIC",
+                title,
+                0,
+                bounds,
+                appearance::LABEL_CARD_HEADING,
+            )
+        };
+        for (tab, name, x) in [
+            (DEVICE, "Device", 247),
+            (AUDIO, "Audio", 369),
+            (LIGHTING, "Lighting", 491),
+            (EQ, "EQ", 613),
+        ] {
+            let id = if tab == DEVICE { DEVICE_TAB } else { tab };
+            add(0, "BUTTON", name, WS_TABSTOP, [x, 117, 114, 36], id);
+        }
+        let status = add(
+            0,
+            "STATIC",
+            "",
+            0,
+            [247, 571, 533, 39],
+            appearance::LABEL_MUTED,
+        );
+
+        heading(&mut add, DEVICE, "Connection", [269, 180, 298, 26]);
+        label(&mut add, DEVICE, "Connection mode", [269, 221, 162, 24]);
+        let connection = label(&mut add, DEVICE, "Detecting…", [435, 221, 141, 24]);
+        label(&mut add, DEVICE, "Status / battery", [269, 259, 162, 24]);
+        let battery = label(&mut add, DEVICE, "Reading…", [435, 259, 141, 24]);
+        label(&mut add, DEVICE, "Polling rate", [269, 297, 165, 24]);
+        let rate = label(&mut add, DEVICE, "—", [435, 297, 141, 24]);
+        let check = WS_TABSTOP | BS_AUTOCHECKBOX as u32;
+        let gauge = add(
+            DEVICE,
+            "BUTTON",
+            "Show battery gauge in tray",
+            check,
+            [269, 337, 308, 27],
+            GAUGE,
+        );
+        let prompts = add(
+            DEVICE,
+            "BUTTON",
+            "Voice prompts",
+            check,
+            [269, 384, 308, 27],
+            VOICE_PROMPTS,
+        );
+        label(
+            &mut add,
+            DEVICE,
+            "Connection and low battery alerts",
+            [269, 414, 289, 24],
+        );
+        heading(&mut add, DEVICE, "On-device settings", [640, 180, 284, 26]);
+        label(&mut add, DEVICE, "Logo brightness", [640, 220, 194, 24]);
+        let primary_brightness = add(
+            DEVICE,
+            "msctls_trackbar32",
+            "",
+            WS_TABSTOP | TBS_NOTICKS,
+            [635, 250, 240, 28],
+            BRIGHTNESS,
+        );
+        let primary_percent = label(&mut add, DEVICE, "—", [886, 251, 49, 24]);
+        let sleep = add(
+            DEVICE,
+            "BUTTON",
+            "Sleep mode",
+            check,
+            [640, 297, 176, 27],
+            SLEEP,
+        );
+        let sleep_minutes = add(
+            DEVICE,
+            "EDIT",
+            "",
+            WS_TABSTOP | ES_NUMBER as u32 | ES_CENTER as u32,
+            [641, 337, 54, 26],
+            SLEEP_MINUTES,
+        );
+        let sleep_unit = label(
+            &mut add,
+            DEVICE,
+            "minutes of inactivity",
+            [709, 337, 222, 24],
+        );
+        let save_device = add(
+            DEVICE,
+            "BUTTON",
+            "Save and apply",
+            WS_TABSTOP,
+            [801, 571, 157, 42],
+            SAVE_DEVICE,
+        );
+        let mut sliders = [null_mut(); 2];
+        let mut volumes = [null_mut(); 2];
+        let mut mute = [null_mut(); 2];
+        for (index, (x, title, subtitle, slider, mute_id)) in [
+            (
+                269,
+                "Playback",
+                "Headset earphones",
+                PLAYBACK,
+                MUTE_PLAYBACK,
+            ),
+            (
+                640,
+                "Microphone",
+                "Headset microphone",
+                MICROPHONE,
+                MUTE_MICROPHONE,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            heading(&mut add, AUDIO, title, [x, 180, 280, 26]);
+            label(&mut add, AUDIO, subtitle, [x, 220, 260, 24]);
+            sliders[index] = add(
+                AUDIO,
+                "msctls_trackbar32",
+                "",
+                WS_TABSTOP | TBS_NOTICKS,
+                [x - 5, 258, 238, 28],
+                slider,
+            );
+            volumes[index] = label(&mut add, AUDIO, "—", [x + 244, 259, 50, 24]);
+            mute[index] = add(AUDIO, "BUTTON", "Mute", check, [x, 306, 179, 27], mute_id);
+        }
+        let audio_save = add(
+            AUDIO,
+            "BUTTON",
+            "Save and apply",
+            WS_TABSTOP,
+            [801, 571, 157, 42],
+            SAVE_AUDIO,
+        );
+        heading(&mut add, LIGHTING, "Logo lighting", [269, 180, 298, 26]);
+        label(&mut add, LIGHTING, "Brightness", [269, 220, 209, 24]);
+        let secondary_brightness = add(
+            LIGHTING,
+            "msctls_trackbar32",
+            "",
+            WS_TABSTOP | TBS_NOTICKS,
+            [264, 254, 240, 28],
+            BRIGHTNESS,
+        );
+        let secondary_percent = label(&mut add, LIGHTING, "—", [513, 255, 50, 24]);
+        let save_lighting = add(
+            LIGHTING,
+            "BUTTON",
+            "Save and apply",
+            WS_TABSTOP,
+            [801, 571, 157, 42],
+            SAVE_LIGHTING,
+        );
+        heading(&mut add, EQ, "10-band playback EQ", [269, 180, 347, 26]);
+        let eq_check = add(EQ, "BUTTON", "Enable EQ", check, [771, 181, 165, 27], EQ_ON);
+        for (index, (name, _)) in eq::PRESETS.into_iter().enumerate() {
+            let x = 269 + index as i32 * 142;
+            add(
+                EQ,
+                "BUTTON",
+                name,
+                WS_TABSTOP,
+                [x, 226, 128, 32],
+                EQ_PRESET + index,
+            );
+        }
+        let mut eq_sliders = [null_mut(); 10];
+        let mut eq_values = [null_mut(); 10];
+        let centered = windows_sys::Win32::System::SystemServices::SS_CENTER
+            | windows_sys::Win32::System::SystemServices::SS_CENTERIMAGE;
+        for (index, title) in eq::FREQUENCIES.into_iter().enumerate() {
+            let x = 269 + index as i32 * 67;
+            eq_values[index] = add(
+                EQ,
+                "STATIC",
+                "",
+                centered,
+                [x, 273, 55, 24],
+                appearance::LABEL_CARD,
+            );
+            let slider = add(
+                EQ,
+                "msctls_trackbar32",
+                "",
+                WS_TABSTOP | TBS_NOTICKS | TBS_VERT,
+                [x + 8, 302, 39, 124],
+                EQ_BAND + index,
+            );
+            unsafe { SendMessageW(slider, TBM_SETRANGEMAX, 0, 24) };
+            eq_sliders[index] = slider;
+            add(
+                EQ,
+                "STATIC",
+                title,
+                centered,
+                [x, 429, 55, 24],
+                appearance::LABEL_CARD_MUTED,
+            );
+        }
+        label(&mut add, EQ, "Frequencies in Hz", [269, 460, 230, 24]);
+        add(
+            EQ,
+            "BUTTON",
+            "Enable Windows EQ",
+            WS_TABSTOP,
+            [269, 507, 194, 34],
+            EQ_SETUP,
+        );
+        add(
+            EQ,
+            "BUTTON",
+            "Save and apply",
+            WS_TABSTOP,
+            [801, 571, 157, 42],
+            APPLY_EQ,
+        );
+
+        let brightness = [primary_brightness, secondary_brightness];
+        for handle in brightness.into_iter().chain(sliders) {
+            unsafe { SendMessageW(handle, TBM_SETRANGEMAX, 0, 100) };
+        }
+
+        let controls = Self {
+            window,
+            children,
+            status,
+            connection,
+            battery,
+            rate,
+            brightness,
+            brightness_value: [primary_percent, secondary_percent],
+            save_brightness: [save_device, save_lighting],
+            sleep,
+            sleep_minutes,
+            sleep_unit,
+            gauge,
+            prompts,
+            sliders,
+            volumes,
+            mute,
+            audio_save,
+            audio_levels: Cell::new([None; 2]),
+            eq_check,
+            eq_sliders,
+            eq_values,
+            present: Cell::new(device::Status::default()),
+        };
+        controls.update(&Report::default());
+        controls.load_eq(eq::Profile::read().unwrap_or_default());
+        for &(widget, _) in &controls.children {
+            unsafe { ShowWindow(widget, SW_HIDE) };
+        }
+        controls
+    }
+
+    pub fn show(&self, root: HWND, page: usize) {
+        let shown = is_page(page);
+        for &(widget, tab) in &self.children {
+            unsafe {
+                ShowWindow(
+                    widget,
+                    if shown && (tab == 0 || tab == page) {
+                        SW_SHOWNA
+                    } else {
+                        SW_HIDE
+                    },
+                )
+            };
+        }
+        if shown {
+            if device_page(page) && FILLED_WINDOW.get() != self.window {
+                set_checked(self.gauge, GAUGE_ENABLED.get());
+                set_checked(self.prompts, PROMPTS_ENABLED.get());
+                self.feedback("Reading headset…");
+                let _ = request(root, Request::Read);
+            }
+        }
+        update_timer(root);
+    }
+
+    fn feedback(&self, note: &str) {
+        set_text(self.status, note);
+    }
+
+    fn battery(&self, reading: Option<device::Battery>) {
+        set_text(
+            self.battery,
+            &reading.map_or_else(|| "Unavailable".into(), device::Battery::label),
+        );
+    }
+
+    fn update(&self, state: &Report) {
+        self.present.set(state.device);
+        self.feedback(&state.note);
+        self.battery(state.device.battery);
+        set_text(
+            self.connection,
+            match (state.device.connected, state.device.wireless) {
+                (true, true) => "Slipstream",
+                (true, false) => "USB cable",
+                (false, _) => "Unavailable",
+            },
+        );
+        set_text(
+            self.rate,
+            &state
+                .device
+                .polling_hz
+                .map_or_else(|| "Unavailable".to_owned(), |rate| format!("{rate} Hz")),
+        );
+        for (index, handle) in self.brightness.iter().copied().enumerate() {
+            set_slider(
+                handle,
+                self.brightness_value[index],
+                state.device.brightness,
+            );
+        }
+        enabled(self.save_brightness[1], state.device.brightness.is_some());
+        enabled(self.sleep, state.device.sleep.is_some());
+        if let Some((on, minutes)) = state.device.sleep {
+            set_checked(self.sleep, on);
+            set_text(self.sleep_minutes, &minutes.to_string());
+        } else {
+            set_checked(self.sleep, false);
+            set_text(self.sleep_minutes, "");
+        }
+        self.update_sleep();
+        for (index, level) in state.levels.iter().copied().enumerate() {
+            self.level(index, level);
+        }
+    }
+
+    fn update_sleep(&self) {
+        let on = self.present.get().sleep.is_some() && checked(self.sleep);
+        enabled(self.sleep_minutes, on);
+        enabled(self.sleep_unit, on);
+    }
+
+    fn level(&self, index: usize, level: Option<audio::Level>) {
+        set_slider(
+            self.sliders[index],
+            self.volumes[index],
+            level.map(|level| u32::from(level.percent)),
+        );
+        set_checked(self.mute[index], level.is_some_and(|value| value.muted));
+        enabled(self.mute[index], level.is_some());
+        let mut levels = self.audio_levels.get();
+        levels[index] = level;
+        self.audio_levels.set(levels);
+        enabled(self.audio_save, levels.iter().any(Option::is_some));
+    }
+
+    pub fn slide(&self, slider: HWND) {
+        if self.brightness.contains(&slider) {
+            let amount = slider_value(slider);
+            for (index, handle) in self.brightness.iter().copied().enumerate() {
+                set_slider(handle, self.brightness_value[index], Some(amount));
+            }
+        } else if let Some(index) = self.sliders.iter().position(|&handle| handle == slider) {
+            set_text(self.volumes[index], &format!("{}%", slider_value(slider)));
+        } else if let Some(index) = self.eq_sliders.iter().position(|&handle| handle == slider) {
+            self.eq_readout(index);
+            self.update_eq_selection();
+        }
+    }
+
+    fn load_eq(&self, profile: eq::Profile) {
+        set_checked(self.eq_check, profile.enabled);
+        for (index, gain) in profile.bands.into_iter().enumerate() {
+            unsafe { SendMessageW(self.eq_sliders[index], TBM_SETPOS, 1, 12 - gain as isize) };
+            self.eq_readout(index);
+        }
+        self.update_eq_selection();
+    }
+
+    fn draft_eq(&self) -> eq::Profile {
+        eq::Profile {
+            enabled: checked(self.eq_check),
+            bands: self
+                .eq_sliders
+                .map(|slider| 12 - slider_value(slider).min(24) as i8),
+        }
+    }
+
+    fn eq_readout(&self, index: usize) {
+        let gain = 12 - slider_value(self.eq_sliders[index]).min(24) as i8;
+        let value = if gain == 0 {
+            "0 dB".into()
+        } else {
+            format!("{gain:+} dB")
+        };
+        set_text(self.eq_values[index], &value);
+    }
+
+    fn update_eq_selection(&self) {
+        let bands = self.draft_eq().bands;
+        CONTROLS_EQ_PRESET.set(eq::PRESETS.iter().position(|(_, preset)| *preset == bands));
+        for id in EQ_PRESET..EQ_PRESET + eq::PRESETS.len() {
+            unsafe { InvalidateRect(GetDlgItem(self.window, id as i32), null(), 0) };
+        }
+    }
+
+    pub fn command(&self, root: HWND, id: usize) {
+        let result = self.perform(root, id);
+        if let Err(error) = result {
+            self.feedback(&error.to_string());
+        }
+    }
+
+    fn perform(&self, root: HWND, id: usize) -> Result<()> {
+        let action = match id {
+            APPLY_EQ => Request::Eq(self.draft_eq()),
+            EQ_SETUP => {
+                let note = eq::request_install(root)?;
+                return Ok(self.feedback(note));
+            }
+            id if (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id) => {
+                self.load_eq(eq::Profile {
+                    enabled: true,
+                    bands: eq::PRESETS[id - EQ_PRESET].1,
+                });
+                return Ok(());
+            }
+            SLEEP => return Ok(self.update_sleep()),
+            SAVE_DEVICE | SAVE_LIGHTING => {
+                let present = self.present.get();
+                let amount = slider_value(self.brightness[usize::from(id == SAVE_LIGHTING)]);
+                let brightness = present
+                    .brightness
+                    .filter(|&value| value != amount)
+                    .map(|_| amount);
+                let sleep = if id == SAVE_DEVICE {
+                    present
+                        .sleep
+                        .map(|(_, current)| {
+                            let on = checked(self.sleep);
+                            let minutes = if on {
+                                text(self.sleep_minutes)
+                                    .trim()
+                                    .parse::<u32>()
+                                    .ok()
+                                    .filter(|value| (1..=device::MAX_SLEEP_MINUTES).contains(value))
+                                    .ok_or("Enter a sleep time from 1 to 90 minutes.")?
+                            } else {
+                                current
+                            };
+                            Ok::<_, &str>((on, minutes))
+                        })
+                        .transpose()?
+                } else {
+                    None
+                };
+                let sleep = sleep.filter(|draft| Some(*draft) != present.sleep);
+                if id == SAVE_DEVICE {
+                    let gauge = checked(self.gauge);
+                    let prompts = checked(self.prompts);
+                    crate::devices::put_file(
+                        PREFS,
+                        &format!("{} {}", u8::from(gauge), u8::from(prompts)),
+                    )?;
+                    super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
+                    GAUGE_ENABLED.set(gauge);
+                    PROMPTS_ENABLED.set(prompts);
+                    update_timer(root);
+                    update_gauge(root);
+                }
+                if brightness.is_none() && sleep.is_none() {
+                    return Ok(self.feedback("Headset settings saved."));
+                }
+                Request::Device { brightness, sleep }
+            }
+            SAVE_AUDIO => Request::Audio(std::array::from_fn(|index| {
+                self.audio_levels.get()[index].and_then(|previous| {
+                    audio::Changes::between(
+                        previous,
+                        audio::Level {
+                            percent: slider_value(self.sliders[index]) as u8,
+                            muted: checked(self.mute[index]),
+                        },
+                    )
+                })
+            })),
+            _ => return Ok(()),
+        };
+        request(root, action)?;
+        self.feedback("Working…");
+        Ok(())
+    }
+}
+
+pub const DEVICE_TAB: usize = 596;
+
+pub fn paint(dc: HDC, page: usize) {
+    match page {
+        DEVICE => {
+            appearance::card(dc, [247, 166, 343, 304]);
+            appearance::card(dc, [618, 166, 343, 359]);
+            appearance::block(dc, [269, 376, 292, 1], appearance::OUTLINE);
+            appearance::block(dc, [640, 431, 294, 1], appearance::OUTLINE);
+        }
+        AUDIO => {
+            appearance::card(dc, [247, 166, 343, 245]);
+            appearance::card(dc, [618, 166, 343, 245]);
+        }
+        LIGHTING => {
+            appearance::card(dc, [247, 166, 714, 205]);
+        }
+        EQ => {
+            appearance::card(dc, [247, 166, 714, 394]);
+            appearance::block(dc, [269, 494, 667, 1], appearance::OUTLINE);
+        }
+        _ => {}
+    }
+}
+
+pub fn nav_icon(dc: HDC, ink: u32, x: i32) {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    unsafe {
+        let pen = CreatePen(PS_SOLID, 2, ink);
+        let old = SelectObject(dc, pen);
+        Arc(dc, x + 12, 10, x + 32, 31, x + 31, 21, x + 12, 21);
+        SelectObject(dc, old);
+        DeleteObject(pen);
+    }
+    appearance::rounded(
+        dc,
+        RECT {
+            left: x + 11,
+            top: 20,
+            right: x + 16,
+            bottom: 29,
+        },
+        ink,
+        None,
+        3,
+    );
+    appearance::rounded(
+        dc,
+        RECT {
+            left: x + 28,
+            top: 20,
+            right: x + 33,
+            bottom: 29,
+        },
+        ink,
+        None,
+        3,
+    );
+    appearance::block(dc, [x + 23, 29, 8, 2], ink);
+}
+
+fn checked(handle: HWND) -> bool {
+    unsafe { SendMessageW(handle, BM_GETCHECK, 0, 0) == 1 }
+}
+
+fn set_checked(handle: HWND, value: bool) {
+    unsafe {
+        SendMessageW(handle, BM_SETCHECK, usize::from(value), 0);
+    }
+}
+
+fn enabled(handle: HWND, value: bool) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+    unsafe {
+        EnableWindow(handle, i32::from(value));
+    }
+}
+
+fn slider_value(slider: HWND) -> u32 {
+    unsafe { SendMessageW(slider, TBM_GETPOS, 0, 0) as u32 }
+}
+
+fn set_slider(slider: HWND, label: HWND, value: Option<u32>) {
+    enabled(slider, value.is_some());
+    unsafe {
+        SendMessageW(slider, TBM_SETPOS, 1, value.unwrap_or(0) as LPARAM);
+        InvalidateRect(slider, null(), 0);
+    }
+    set_text(
+        label,
+        &value.map_or_else(|| "—".into(), |amount| format!("{amount}%")),
+    );
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "uses the local headset, sends only read requests"]
+fn read_connected_headset() {
+    let report = collect();
+    eprintln!(
+        "Headset: {:?}; audio: {:?}; {}",
+        report.device, report.levels, report.note
+    );
+    assert!(report.device.connected);
+    assert!(report.device.battery.is_some());
+    assert!(report.levels.iter().all(Option::is_some));
+    assert!(audio::is_guid(&audio::render_guid().unwrap()));
+}
+
+#[cfg(test)]
+#[test]
+fn headset_controls_fit_at_the_minimum_window_size() {
+    use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*};
+    unsafe {
+        let root = CreateWindowExW(
+            0,
+            windows_sys::core::w!("STATIC"),
+            null(),
+            WS_POPUP,
+            -16000,
+            -16000,
+            704,
+            510,
+            null_mut(),
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        );
+        assert!(!root.is_null());
+        let window = super::panels::create_dashboard(root).unwrap();
+        let controls = Controls::new(window);
+        controls.update(&Report {
+            device: device::Status {
+                connected: true,
+                wireless: true,
+                battery: Some(device::Battery {
+                    percent: 100,
+                    charging: true,
+                    wireless: true,
+                }),
+                polling_hz: Some(1000),
+                brightness: Some(100),
+                sleep: Some((true, 30)),
+            },
+            levels: [Some(audio::Level {
+                percent: 100,
+                muted: false,
+            }); 2],
+            note: "Headset settings applied.".into(),
+        });
+        FILLED_WINDOW.set(window);
+        super::panels::scale::capture_children(window);
+        for tab in [DEVICE, AUDIO, LIGHTING, EQ] {
+            super::ACTIVE_PAGE.set(tab);
+            super::panels::show(root, tab, [225, 36, 49]).unwrap();
+            super::panels::layout(root, tab);
+            controls.show(root, tab);
+            let mut view = RECT::default();
+            GetClientRect(window, &mut view);
+            let dc = GetDC(window);
+            for &(widget, page) in &controls.children {
+                let visible = GetWindowLongW(widget, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+                assert_eq!(visible, page == 0 || page == tab);
+                if !visible {
+                    continue;
+                }
+                let mut rect = RECT::default();
+                GetWindowRect(widget, &mut rect);
+                MapWindowPoints(
+                    null_mut(),
+                    window,
+                    (&mut rect as *mut RECT).cast::<POINT>(),
+                    2,
+                );
+                let value = text(widget);
+                assert!(
+                    rect.left >= 0
+                        && rect.right <= view.right
+                        && rect.top >= 0
+                        && rect.bottom <= view.bottom,
+                    "{value} is outside its page"
+                );
+                if value.is_empty() {
+                    continue;
+                }
+                let old = SelectObject(dc, SendMessageW(widget, WM_GETFONT, 0, 0) as HFONT);
+                let value = wide(&value);
+                let mut size = Default::default();
+                GetTextExtentPoint32W(dc, value.as_ptr(), (value.len() - 1) as i32, &mut size);
+                SelectObject(dc, old);
+                let inset = if widget == controls.gauge { 24 } else { 4 };
+                assert!(
+                    size.cx + inset <= rect.right - rect.left,
+                    "text clips in {}: needs {} px, has {} px",
+                    text(widget),
+                    size.cx + inset,
+                    rect.right - rect.left
+                );
+            }
+            ReleaseDC(window, dc);
+        }
+        controls.command(root, EQ_PRESET + 1);
+        assert_eq!(controls.draft_eq().bands, eq::PRESETS[1].1);
+        SendMessageW(controls.eq_sliders[0], TBM_SETPOS, 1, 0);
+        controls.slide(controls.eq_sliders[0]);
+        assert_eq!(controls.draft_eq().bands[0], 12);
+        assert_eq!(text(controls.eq_values[0]), "+12 dB");
+        super::ACTIVE_PAGE.set(super::LIGHTING);
+        close_editor(root);
+        stop(root);
+        DestroyWindow(root);
+    }
+}

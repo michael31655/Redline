@@ -28,6 +28,8 @@ mod cooling;
 mod dpi_toast;
 mod fields;
 mod game_profiles;
+mod headset;
+pub(crate) use headset::install_headset_eq;
 mod panels;
 mod profile_backup;
 
@@ -60,19 +62,10 @@ pub(super) const MOUSE_LIGHTING: usize = 175;
 const SYSTEM_LIGHTING_TAB: usize = 176;
 const KEYBOARD_EDITOR_TAB: usize = 177;
 const HEX_CONTROL: usize = 150;
-const CHECK_HEADER: usize = 160;
 const PICK_COLOR: usize = 180;
 const SAVE_LOGO_EFFECT: usize = 187;
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
-const REFRESH: usize = 102;
-const SAVE_LIGHTING_SETTINGS: usize = 193;
-const SCENE_COLOR: usize = 194;
-const SCENE_BRIGHTNESS: usize = 195;
-const SCENE_APPLY: usize = 196;
-const SCENE_DIM: usize = 197;
-const SCENE_PICK: usize = 198;
-const SYNC_COOLER: usize = 211;
 const RESIZE_TIMER: usize = 945;
 const TILE_ORIGINS: [(i32, i32); 7] = [
     (247, 173), (247, 173), (247, 173), (247, 173),
@@ -91,10 +84,8 @@ const NAMES: [&str; 7] = [
 struct LightingTile {
     card: [i32; 4],
     name: [i32; 4],
-    color: [i32; 4],
     preview: [i32; 4],
     status: [i32; 4],
-    check: Option<[i32; 4]>,
 }
 
 impl LightingTile {
@@ -102,34 +93,21 @@ impl LightingTile {
         let (x, y) = TILE_ORIGINS[index];
         if index < 4 {
             Self {
-                card: [x, y, 349, 129],
-                name: [x + 59, y + 13, 273, 27],
-                color: [x + 20, y + 93, 118, 25],
-                preview: [x + 224, y + 44, 109, 69],
-                status: [x + 59, y + 40, 162, 26],
-                check: None,
+                card: [x, y, 713, 129],
+                name: [x + 59, y + 13, 252, 27],
+                preview: [x + 324, y + 23, 214, 82],
+                status: [x + 19, y + 73, 154, 26],
             }
         } else {
             Self {
                 card: [x, y, 229, 139],
                 name: [x + 15, y + 12, 130, 27],
-                color: [x + 19, y + 99, 78, 25],
-                preview: [x + 112, y + 68, 103, 60],
+                preview: [x + 15, y + 69, 199, 59],
                 status: [x + 15, y + 40, 199, 27],
-                check: Some([x + 148, y + 12, 67, 29]),
             }
         }
     }
 
-    fn color_frame(&self) -> [i32; 4] {
-        let [x, y, width, height] = self.color;
-        [x - 3, y - 4, width + 6, height + 8]
-    }
-
-    fn color_label(&self) -> [i32; 4] {
-        let [x, y, width, _] = self.color;
-        [x - 2, y - 25, width, 23]
-    }
 }
 
 struct Controls {
@@ -141,11 +119,11 @@ struct Controls {
     summary: HWND,
     feedback: HWND,
     counts: [u8; 3],
-    confirmed_headers: u8,
     groups: Vec<(HWND, Group)>,
     title: HWND,
     caption: HWND,
     cooling: cooling::Controls,
+    headset: headset::Controls,
     dashboard: HWND,
 }
 
@@ -166,7 +144,7 @@ impl Group {
     fn visible(self, page: usize) -> bool {
         match self {
             Self::RootTitle => !is_editor_page(page),
-            Self::Lighting => !is_editor_page(page) && !matches!(page, COOLING | background::SETTINGS_ID | game_profiles::PAGE),
+            Self::Lighting => !is_editor_page(page) && !headset::is_page(page) && !matches!(page, COOLING | background::SETTINGS_ID | game_profiles::PAGE),
             Self::Settings => page == background::SETTINGS_ID,
             Self::GameProfiles => page == game_profiles::PAGE,
             Self::System => matches!(page, LIGHTING | COOLING),
@@ -192,6 +170,7 @@ fn selected_navigation() -> usize {
         COOLING => LIGHTING,
         KEYBOARD_LIGHTING => KEYBOARD,
         MOUSE_LIGHTING | MOUSEPAD => MOUSE,
+        headset::AUDIO | headset::LIGHTING | headset::EQ => headset::DEVICE,
         page => page,
     }
 }
@@ -311,7 +290,7 @@ pub fn run(hidden: bool) -> Result<()> {
 
 fn ensure_controls(window: HWND) {
     if CONTROLS.with(|stored| stored.borrow().is_none()) {
-        let Ok(mut controls) = Controls::new(window) else { return };
+        let Ok(controls) = Controls::new(window) else { return };
         controls.refresh();
         controls.set_page(active_page());
         CONTROLS.with(|stored| stored.replace(Some(controls)));
@@ -330,7 +309,7 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             });
             0
         }
-        WM_COMMAND | WM_DRAWITEM | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
+        WM_COMMAND | WM_HSCROLL | WM_VSCROLL | WM_DRAWITEM | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
             unsafe { SendMessageW(GetAncestor(window, GA_ROOT), message, w, l) }
         }
         WM_ERASEBKGND => 1,
@@ -367,6 +346,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             panels::install_saved_macros(window);
             panels::naga::initialize(window);
             background::watch_devices(window);
+            headset::initialize(window);
             if STARTUP_RETRY.get() {
                 background::schedule_refresh(window);
             } else {
@@ -375,11 +355,13 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING | MOUSEPAD | COOLING | KEYBOARD_LIGHTING | MOUSE_LIGHTING
-            | SYSTEM_LIGHTING_TAB | KEYBOARD_EDITOR_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK) => {
+            | SYSTEM_LIGHTING_TAB | KEYBOARD_EDITOR_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK
+            | headset::DEVICE | headset::DEVICE_TAB | headset::AUDIO | headset::LIGHTING | headset::EQ) => {
             let page = match w & 0xffff {
                 SYSTEM_LIGHTING_TAB => LIGHTING,
                 KEYBOARD_EDITOR_TAB => KEYBOARD,
                 game_profiles::BACK => background::SETTINGS_ID,
+                headset::DEVICE_TAB => headset::DEVICE,
                 panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB => MOUSE,
                 page => page,
             };
@@ -429,41 +411,41 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
-        WM_COMMAND if (CHECK_HEADER..CHECK_HEADER + 3).contains(&(w & 0xffff)) => {
-            let index = (w & 0xffff) - CHECK_HEADER;
-            let settings = CONTROLS.with(|stored| {
-                stored
-                    .borrow()
-                    .as_ref()
-                    .map(|controls| (controls.counts[index], controls.confirmed_headers))
-            });
-            if let Some((count, confirmed)) = settings {
-                match check_header(window, index, count, confirmed) {
-                    Ok(Some(value)) => CONTROLS.with(|stored| {
-                        if let Some(controls) = stored.borrow_mut().as_mut() {
-                            controls.confirmed_headers = value;
-                            controls.refresh();
-                        }
-                    }),
-                    Ok(None) => {}
-                    Err(error) => unsafe {
-                        MessageBoxW(
-                            window,
-                            wide(&error.to_string()).as_ptr(),
-                            wide("Check ARGB header").as_ptr(),
-                            MB_OK | MB_ICONERROR,
-                        );
-                    },
-                }
-            }
-            0
-        }
         background::REOPEN => {
             background::show(window);
             0
         }
         background::TRAY_CALLBACK => {
             background::handle_icon(window, l as u32);
+            0
+        }
+        headset::TRAY => {
+            if headset::tray_activated(l) {
+                background::show(window);
+                let _ = show_page(window, headset::DEVICE, [225, 36, 49]);
+            }
+            0
+        }
+        headset::READY => {
+            CONTROLS.with(|stored| headset::complete(window, stored.borrow().as_ref().map(|view| &view.headset)));
+            0
+        }
+        WM_TIMER if w == headset::TIMER => {
+            headset::poll(window);
+            0
+        }
+        WM_HSCROLL | WM_VSCROLL if l != 0 && headset::is_page(active_page()) => {
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() { controls.headset.slide(l as HWND); }
+            });
+            0
+        }
+        WM_COMMAND if w >> 16 == BN_CLICKED as usize && headset::owns_command(w & 0xffff) => {
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() {
+                    controls.headset.command(window, w & 0xffff);
+                }
+            });
             0
         }
         WM_CLOSE if background::enabled() => {
@@ -492,6 +474,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_DEVICECHANGE if w == DBT_DEVICEREMOVECOMPLETE as usize => {
             dpi_toast::stop_monitor();
             dpi_toast::start_monitor(window);
+            headset::refresh_if_active(window);
             panels::naga::refresh_replacements(window);
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow_mut().as_mut() {
@@ -506,6 +489,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             panels::naga::refresh_replacements(window);
             game_profiles::recover(window, sign_in);
             dpi_toast::start_monitor(window);
+            headset::refresh_if_active(window);
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow_mut().as_mut() { controls.refresh(); }
             });
@@ -609,30 +593,24 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_COMMAND if (PICK_COLOR..PICK_COLOR + 7).contains(&(w & 0xffff)) => {
             let index = (w & 0xffff) - PICK_COLOR;
             let field = unsafe { GetDlgItem(GetParent(l as HWND), (HEX_CONTROL + index) as i32) };
-            color_picker::open(window, field, NAMES[index]);
+            let counts = CONTROLS.with_borrow(|stored| stored.as_ref().map(|view| view.counts));
+            if let Some(counts) = counts {
+                let original = parse_color(&text(field)).ok();
+                color_picker::open(window, field, NAMES[index], color_picker::Callbacks {
+                    preview: Box::new(move |color| preview_tile(index, color, counts)),
+                    finish: Box::new(move |choice| {
+                        if let Some(color) = choice.or(original) {
+                            preview_tile(index, color, counts);
+                        }
+                    }),
+                });
+            }
             0
         }
-        WM_COMMAND if w & 0xffff == SCENE_PICK => {
-            let field = unsafe { GetDlgItem(GetParent(l as HWND), SCENE_COLOR as i32) };
-            color_picker::open(window, field, "Shared lighting");
-            0
-        }
-        WM_COMMAND if matches!(w & 0xffff, SCENE_APPLY | SCENE_DIM) => {
-            CONTROLS.with(|stored| {
-                if let Some(controls) = stored.borrow().as_ref() {
-                    controls.save_scene(w & 0xffff == SCENE_APPLY);
-                }
-            });
-            0
-        }
-        WM_COMMAND if matches!(w & 0xffff, APPLY | REFRESH | SAVE_LIGHTING_SETTINGS) => {
-            CONTROLS.with(|stored| {
-                if let Some(controls) = stored.borrow_mut().as_mut() {
-                    match w & 0xffff {
-                        APPLY => controls.save_lighting(true),
-                        SAVE_LIGHTING_SETTINGS => controls.save_lighting(false),
-                        _ => controls.refresh(),
-                    }
+        WM_COMMAND if w & 0xffff == APPLY => {
+            CONTROLS.with_borrow(|stored| {
+                if let Some(controls) = stored.as_ref() {
+                    controls.save_lighting();
                 }
             });
             0
@@ -686,6 +664,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_DESTROY => {
             dpi_toast::stop_monitor();
             dpi_toast::dismiss();
+            headset::stop(window);
             cooling::stop_control();
             game_profiles::restore_on_exit(window);
             panels::stop_watching_games(window);
@@ -704,12 +683,9 @@ fn save_editor_profile() -> Result<()> {
         let stored = stored.borrow();
         if let Some(controls) = stored.as_ref() {
             let colors = controls.editor_colors(None)?;
-            let brightness = unsafe { GetDlgItem(controls.dashboard, SCENE_BRIGHTNESS as i32) };
-            let brightness = super::parse_brightness(&text(brightness))?;
             controls.cooling.save_plan()?;
             panels::save_open_editors()?;
             save_profile(colors, controls.counts)?;
-            crate::devices::put_file(super::BRIGHTNESS_FILE, &brightness.to_string())?;
         }
         Ok(())
     })
@@ -717,6 +693,7 @@ fn save_editor_profile() -> Result<()> {
 
 fn reload_editor(window: HWND) {
     let page = active_page();
+    headset::initialize(window);
     release_controls(window);
     game_profiles::reload();
     panels::install_saved_macros(window);
@@ -732,6 +709,7 @@ fn release_controls(window: HWND) {
     panels::release_view();
     CONTROLS.with(|stored| stored.replace(None));
     ACTIVE_PAGE.set(LIGHTING);
+    headset::close_editor(window);
     unsafe {
         loop {
             let child = GetWindow(window, GW_CHILD);
@@ -764,7 +742,7 @@ impl Controls {
         let caption = control(
             window,
             "STATIC",
-            "Enter a hex code or choose a color from the wheel.",
+            "Choose a color to preview it on the device.",
             0,
             [251, 81, 638, 23],
             appearance::LABEL_MUTED,
@@ -782,6 +760,7 @@ impl Controls {
             ("System", LIGHTING),
             ("Keyboard", KEYBOARD),
             ("Mouse", MOUSE),
+            ("Headset", headset::DEVICE),
             ("Macros", MACROS),
         ]
         .into_iter()
@@ -830,15 +809,6 @@ impl Controls {
         groups.push((control(window, "BUTTON", "Settings", WS_TABSTOP,
             [247, 112, 114, 32], game_profiles::BACK), Group::GameProfiles));
         groups.extend(game_profiles::controls(window).into_iter().map(|widget| (widget, Group::GameProfiles)));
-        groups.push((control(
-            window,
-            "BUTTON",
-            "Refresh devices",
-            WS_TABSTOP,
-            [816, 44, 142, 37],
-            REFRESH,
-        ), Group::Lighting));
-
         for (label, id, x, group) in [
             ("Lighting", SYSTEM_LIGHTING_TAB, 247, Group::System),
             ("Cooling", COOLING, 369, Group::System),
@@ -854,9 +824,9 @@ impl Controls {
         groups.push((control(
             window,
             "BUTTON",
-            "Save logo to firmware",
+            "Set boot color",
             WS_TABSTOP,
-            [247, 309, 187, 32],
+            [800, 221, 145, 38],
             SAVE_LOGO_EFFECT,
         ), Group::SystemLighting));
         groups.push((control(
@@ -867,26 +837,6 @@ impl Controls {
             [247, 348, 350, 30],
             appearance::LABEL_SECTION,
         ), Group::SystemLighting));
-        for (class, label, style, rect, id) in [
-            ("STATIC", "Shared lighting", 0, [638, 186, 286, 25], appearance::LABEL_CARD_HEADING),
-            ("STATIC", "Hex color", 0, [638, 221, 91, 23], appearance::LABEL_CARD_MUTED),
-            ("EDIT", "#E12431", WS_TABSTOP | ES_AUTOHSCROLL as u32, [638, 246, 91, 27], SCENE_COLOR),
-            ("BUTTON", "Color wheel", WS_TABSTOP, [740, 244, 98, 31], SCENE_PICK),
-            ("STATIC", "Brightness %", 0, [850, 221, 95, 23], appearance::LABEL_CARD_MUTED),
-            ("EDIT", &super::lighting_brightness().to_string(), WS_TABSTOP | ES_NUMBER as u32, [850, 246, 86, 27], SCENE_BRIGHTNESS),
-            ("BUTTON", "Apply to all", WS_TABSTOP, [638, 292, 116, 32], SCENE_APPLY),
-            ("BUTTON", "Set brightness", WS_TABSTOP, [766, 292, 170, 32], SCENE_DIM),
-            ("BUTTON", "Sync cooler LEDs", WS_TABSTOP | BS_AUTOCHECKBOX as u32, [638, 327, 298, 31], SYNC_COOLER),
-        ] {
-            groups.push((control(window, class, label, style, rect, id), Group::SystemLighting));
-        }
-        unsafe { SendMessageW(GetDlgItem(window, SYNC_COOLER as i32), BM_SETCHECK, usize::from(cooling::saved_color().is_some()), 0); }
-        tooltips.extend([
-            (unsafe { GetDlgItem(window, SYNC_COOLER as i32) },
-                windows_sys::core::w!("Sync compatible pump and fan LEDs while Redline controls the cooler. Save with Apply to all or Set brightness.")),
-            (unsafe { GetDlgItem(window, SCENE_DIM as i32) },
-                windows_sys::core::w!("Adjust brightness and keep the colors you saved for each device.")),
-        ]);
         SETTINGS_TIPS.set(appearance::hover_tips(window, &tooltips));
         for (index, name) in NAMES.into_iter().enumerate() {
             let tile = LightingTile::at(index);
@@ -899,19 +849,10 @@ impl Controls {
                 tile.name,
                 appearance::LABEL_CARD_HEADING,
             ), group));
-            groups.push((control(window, "STATIC", "Hex code", SS_CENTERIMAGE, tile.color_label(), appearance::LABEL_CARD_MUTED), group));
-            colors[index] = control(
-                window,
-                "EDIT",
-                &format_color(profile[index]),
-                WS_TABSTOP | ES_AUTOHSCROLL as u32,
-                tile.color,
-                HEX_CONTROL + index,
-            );
-            unsafe {
-                SendMessageW(colors[index], 0x00d3, 3, 4 | (4 << 16));
-            }
-            groups.push((colors[index], group));
+            let field = control(window, "EDIT", &format_color(profile[index]), 0,
+                [0, 0, 0, 0], HEX_CONTROL + index);
+            colors[index] = field;
+            unsafe { ShowWindow(field, SW_HIDE) };
             groups.push((control(window, "BUTTON", &format!("Choose color for {name}"), WS_TABSTOP, tile.preview, PICK_COLOR + index), group));
             availability[index] = control(
                 window,
@@ -922,16 +863,6 @@ impl Controls {
                 appearance::LABEL_STATUS,
             );
             groups.push((availability[index], group));
-            if let Some(bounds) = tile.check {
-                groups.push((control(
-                    window,
-                    "BUTTON",
-                    "Check",
-                    WS_TABSTOP,
-                    bounds,
-                    CHECK_HEADER + index - 4,
-                ), group));
-            }
         }
 
         let summary = control(
@@ -942,7 +873,7 @@ impl Controls {
             [247, 589, 706, 25],
             appearance::LABEL_MUTED,
         );
-        groups.push((summary, Group::SystemLighting));
+        groups.push((summary, Group::Lighting));
         if startup_enabled() {
             unsafe { SendMessageW(startup, BM_SETCHECK, 1, 0) };
         }
@@ -951,17 +882,15 @@ impl Controls {
             "BUTTON",
             "Save and apply",
             WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
-            [634, 635, 156, 42],
+            [801, 635, 157, 42],
             APPLY,
         ), Group::Lighting));
-        groups.push((control(window, "BUTTON", "Save Settings", WS_TABSTOP,
-            [801, 635, 157, 42], SAVE_LIGHTING_SETTINGS), Group::Lighting));
         let feedback = control(
             window,
             "STATIC",
             "",
             0,
-            [251, 682, 706, 35],
+            [251, 635, 524, 42],
             appearance::LABEL_MUTED,
         );
         groups.push((feedback, Group::Lighting));
@@ -974,6 +903,7 @@ impl Controls {
             }
         }
         let cooling = cooling::Controls::new(window);
+        let headset = headset::Controls::new(window);
         panels::scale::capture_children(window);
         Ok(Self {
             colors,
@@ -984,11 +914,11 @@ impl Controls {
             summary,
             feedback,
             counts,
-            confirmed_headers: load_header_confirmations(),
             groups,
             title,
             caption,
             cooling,
+            headset,
             dashboard: window,
         })
     }
@@ -1004,6 +934,10 @@ impl Controls {
             KEYBOARD_LIGHTING => ("KEYBOARD LIGHTING", "Set a uniform color or use the per-key editor."),
             MOUSE_LIGHTING => ("MOUSE", "Set the mouse lighting color."),
             MOUSEPAD => ("MOUSE", "Set the mousepad lighting color."),
+            headset::DEVICE => ("HEADSET", "Corsair Virtuoso SE"),
+            headset::AUDIO => ("HEADSET", "Corsair Virtuoso SE"),
+            headset::LIGHTING => ("HEADSET", "Corsair Virtuoso SE"),
+            headset::EQ => ("HEADSET", "Corsair Virtuoso SE"),
             _ => ("SYSTEM", "Set motherboard and addressable-header colors."),
         };
         set_text(self.title, title);
@@ -1016,9 +950,10 @@ impl Controls {
             game_profiles::refresh(self.dashboard, None);
         }
         self.cooling.show(page == COOLING);
+        self.headset.show(unsafe { GetAncestor(self.dashboard, GA_ROOT) }, page);
     }
 
-    fn refresh(&mut self) {
+    fn refresh(&self) {
         let api = match HidApi::new() {
             Ok(api) => api,
             Err(error) => {
@@ -1045,8 +980,6 @@ impl Controls {
                             if let Some(topology) = topology {
                                 header_count = topology.headers;
                                 detected = topology.connected;
-                            } else {
-                                header_count = 3;
                             }
                         }
                         "Ready"
@@ -1061,7 +994,7 @@ impl Controls {
         for (index, field) in self.availability[4..].iter().enumerate() {
             let status = if index >= usize::from(header_count) {
                 "Unavailable"
-            } else if detected[index] || self.confirmed_headers & (1 << index) != 0 {
+            } else if detected[index] {
                 "Connected"
             } else {
                 "Unknown"
@@ -1070,10 +1003,16 @@ impl Controls {
             unsafe { InvalidateRect(*field, null(), 1) };
         }
         let owners = background::competing_apps();
-        let summary = if !owners.is_empty() {
-            format!("Also running: {owners}. Their settings may override Redline.")
+        let page = active_page();
+        let relevant: Vec<_> = owners.split(", ").filter(|owner| {
+            matches!((page, *owner), (LIGHTING, "Aura") | (KEYBOARD_LIGHTING, "iCUE") | (MOUSE_LIGHTING | MOUSEPAD, "Synapse"))
+        }).collect();
+        let summary = if !relevant.is_empty() {
+            format!("{} is running and may overwrite this lighting.", relevant.join(", "))
+        } else if page != LIGHTING {
+            String::new()
         } else if header_count > 0 {
-            "Connected means Aura detected a device or you confirmed it using Check.".into()
+            "Connected means Aura reported an attached device. Unknown can include older strips.".into()
         } else {
             "ASUS Aura lighting interface is unavailable.".into()
         };
@@ -1093,7 +1032,8 @@ impl Controls {
         Ok(profile)
     }
 
-    fn save_lighting(&self, apply: bool) {
+    fn save_lighting(&self) {
+        color_picker::settle();
         let result = (|| -> Result<String> {
             let page = active_page();
             let draft = self.editor_colors(Some(page))?;
@@ -1107,7 +1047,7 @@ impl Controls {
             if page == KEYBOARD_LIGHTING && profile[1].is_some() {
                 crate::devices::put_file("keyboard-mode.txt", "solid")?;
             }
-            if !apply {
+            {
                 use profile_backup::Section;
                 profile_backup::save_section(match page {
                     KEYBOARD_LIGHTING => Section::Keyboard,
@@ -1115,12 +1055,15 @@ impl Controls {
                     MOUSEPAD => Section::Mousepad,
                     _ => Section::System,
                 })?;
-                return Ok("Lighting settings and preset saved.".into());
             }
             let selected = std::array::from_fn(|index| if tile_visible(page, index) { profile[index] } else { None });
             Ok(match super::apply(selected, self.counts) {
-                Ok(report) => format!("Saved. {}", report.replace('\n', "  |  ")),
-                Err(report) => format!("Saved. Check devices: {}", report.replace('\n', "  |  ")),
+                Ok(_) if selected.iter().any(Option::is_some) => "Lighting saved and applied.".into(),
+                Ok(_) => "Lighting saved.".into(),
+                Err(report) => {
+                    crate::settings::log("lighting-apply", &report);
+                    "Lighting saved. Some devices could not apply it. See Logs.".into()
+                }
             })
         })();
         match result {
@@ -1133,45 +1076,14 @@ impl Controls {
         }
     }
 
-    fn save_scene(&self, set_color: bool) {
-        let result = (|| -> Result<String> {
-            let field = |id| unsafe { GetDlgItem(self.dashboard, id as i32) };
-            let brightness = super::parse_brightness(&text(field(SCENE_BRIGHTNESS)))?;
-            let scene = if set_color {
-                Some(parse_color(&text(field(SCENE_COLOR)))?)
-            } else { None };
-            let (colors, counts) = match scene {
-                Some(color) => {
-                    let colors = [Some(color); 7];
-                    save_profile(colors, self.counts)?;
-                    crate::devices::put_file("keyboard-mode.txt", "solid")?;
-                    for field in self.colors { set_text(field, &format_color(Some(color))); }
-                    (colors, self.counts)
-                }
-                None => match load_profile() {
-                    Ok((colors, counts)) => (colors, counts),
-                    Err(error) if error.downcast_ref::<io::Error>().is_some_and(|error| error.kind() == io::ErrorKind::NotFound) => ([None; 7], self.counts),
-                    Err(error) => return Err(error),
-                },
-            };
-            crate::devices::put_file(super::BRIGHTNESS_FILE, &brightness.to_string())?;
-            let cooler = if unsafe { SendMessageW(field(SYNC_COOLER), BM_GETCHECK, 0, 0) } == 1 {
-                scene.or_else(|| cooling::saved_color()).or_else(|| colors.iter().copied().flatten().next())
-            } else {
-                None
-            };
-            crate::devices::put_file(cooling::LIGHTING_FILE, &format_color(cooler))?;
-            cooling::refresh_color(None);
-            Ok(match super::apply_saved_lighting(colors, counts) {
-                Ok(_) => format!("Shared lighting saved. Brightness {brightness}%."),
-                Err(report) => {
-                    crate::settings::log("shared-lighting", &report);
-                    "Shared lighting saved. Some devices could not apply it. See Logs.".into()
-                }
-            })
-        })();
-        set_text(self.feedback, &result.unwrap_or_else(|error| error.to_string()));
-    }
+}
+
+fn preview_tile(index: usize, color: crate::Color, counts: [u8; 3]) {
+    color_picker::preview(move || {
+        let mut selected = [None; 7];
+        selected[index] = Some(color);
+        let _ = super::apply(selected, counts);
+    });
 }
 
 fn control(parent: HWND, class: &str, text: &str, style: u32, rect: [i32; 4], id: usize) -> HWND {
@@ -1255,6 +1167,10 @@ fn paint_shell(window: HWND, dc: HDC) {
 
 fn paint_dashboard(dc: HDC) {
     let page = active_page();
+    if headset::is_page(page) {
+        headset::paint(dc, page);
+        return;
+    }
     if page == background::SETTINGS_ID {
         appearance::card(dc, [247, 127, 713, 145]);
         appearance::block(dc, [269, 211, 668, 1], appearance::OUTLINE);
@@ -1280,12 +1196,6 @@ fn paint_dashboard(dc: HDC) {
     if is_editor_page(page) {
         return;
     }
-    if page == LIGHTING {
-        appearance::card(dc, [618, 173, 342, 195]);
-        for bounds in [[635, 243, 97, 33], [847, 243, 92, 33]] {
-            appearance::rounded(dc, appearance::rect(bounds), appearance::FIELD, Some(appearance::OUTLINE), 7);
-        }
-    }
     appearance::block(dc, [247, 623, 713, 1], appearance::OUTLINE);
     for index in 0..TILE_ORIGINS.len() {
         if !tile_visible(page, index) { continue; }
@@ -1295,13 +1205,6 @@ fn paint_dashboard(dc: HDC) {
         if index < 4 {
             appearance::device_icon(dc, x + 15, y + 17, index);
         }
-        appearance::rounded(
-            dc,
-            appearance::rect(tile.color_frame()),
-            appearance::FIELD,
-            Some(appearance::OUTLINE),
-            12,
-        );
     }
 }
 
@@ -1320,7 +1223,7 @@ fn relayout(window: HWND) {
         }
         let nav_x = if compact { (sidebar - 48) / 2 } else { 17 };
         let nav_width = if compact { 48 } else { sidebar - 36 };
-        for (index, id) in [LIGHTING, KEYBOARD, MOUSE, MACROS].into_iter().enumerate() {
+        for (index, id) in [LIGHTING, KEYBOARD, MOUSE, headset::DEVICE, MACROS].into_iter().enumerate() {
             let nav = GetDlgItem(window, id as i32);
             SetWindowPos(nav, null_mut(), nav_x, 105 + 50 * index as i32, nav_width, 41, flags);
         }
@@ -1338,8 +1241,11 @@ fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
     CONTROLS.with(|stored| {
         if let Some(controls) = stored.borrow().as_ref() {
             controls.set_page(page);
+            if matches!(page, LIGHTING | KEYBOARD_LIGHTING | MOUSE_LIGHTING | MOUSEPAD) {
+                controls.refresh();
+            }
             unsafe {
-                for id in [SYSTEM_LIGHTING_TAB, COOLING, MOUSE_LIGHTING, MOUSEPAD] {
+                for id in [SYSTEM_LIGHTING_TAB, COOLING, MOUSE_LIGHTING, MOUSEPAD, headset::DEVICE_TAB, headset::AUDIO, headset::LIGHTING, headset::EQ] {
                     InvalidateRect(GetDlgItem(controls.dashboard, id as i32), null(), 1);
                 }
                 InvalidateRect(controls.dashboard, null(), 1);
@@ -1347,79 +1253,12 @@ fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
         }
     });
     unsafe {
-        for id in [KEYBOARD, MOUSE, MACROS, LIGHTING, background::SETTINGS_ID] {
+        for id in [KEYBOARD, MOUSE, headset::DEVICE, MACROS, LIGHTING, background::SETTINGS_ID] {
             InvalidateRect(GetDlgItem(window, id as i32), null(), 1);
         }
     }
     relayout(window);
     Ok(())
-}
-
-const HEADER_CONFIRMATIONS: &str = "argb-confirmed.txt";
-
-fn load_header_confirmations() -> u8 {
-    super::profile_path()
-        .ok()
-        .and_then(|path| std::fs::read_to_string(path.with_file_name(HEADER_CONFIRMATIONS)).ok())
-        .and_then(|text| text.trim().parse::<u8>().ok())
-        .unwrap_or_default()
-        & 7
-}
-
-fn check_header(window: HWND, index: usize, count: u8, confirmed: u8) -> Result<Option<u8>> {
-    let saved = load_profile()
-        .ok()
-        .and_then(|(profile, _)| profile[index + 4]);
-    let label = wide(&format!("Check ARGB header {}", index + 1));
-    let details = if saved.is_some() {
-        "Send a test color to this header? The saved color will be reapplied afterward."
-    } else {
-        "Send a test color to this header? Without a saved color, the test color stays until you change it."
-    };
-    if unsafe {
-        MessageBoxW(
-            window,
-            wide(details).as_ptr(),
-            label.as_ptr(),
-            MB_OKCANCEL | MB_ICONQUESTION,
-        )
-    } != IDOK
-    {
-        return Ok(None);
-    }
-    let api = HidApi::new()?;
-    let aura = super::devices::device(&api, 0x0b05, 0x19af)?;
-    if aura_topology(&aura).is_ok_and(|topology| index >= usize::from(topology.headers)) {
-        return Err("This header is unavailable.".into());
-    }
-    let mut profile = [None; 7];
-    let mut counts = [0; 3];
-    counts[index] = if count == 0 { 120 } else { count };
-    profile[index + 4] = Some(if saved == Some([0, 160, 255]) {
-        [255, 80, 0]
-    } else {
-        [0, 160, 255]
-    });
-    super::apply_aura(&aura, profile, counts)?;
-    let response = unsafe {
-        MessageBoxW(
-            window,
-            wide("Did any lights connected to this header change color?").as_ptr(),
-            label.as_ptr(),
-            MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2,
-        )
-    };
-    if let Some(color) = saved {
-        profile[index + 4] = Some(color);
-        super::apply_aura(&aura, profile, counts)?;
-    }
-    let value = match response {
-        IDYES => confirmed | (1 << index),
-        IDNO => confirmed & !(1 << index),
-        _ => return Ok(None),
-    };
-    super::devices::put_file(HEADER_CONFIRMATIONS, &value.to_string())?;
-    Ok(Some(value))
 }
 
 unsafe fn load_app_icon(

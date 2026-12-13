@@ -317,11 +317,11 @@ fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
                 summary: null_mut(),
                 feedback: null_mut(),
                 counts: [120; 3],
-                confirmed_headers: 0,
                 groups: Vec::new(),
                 title: null_mut(),
                 caption: null_mut(),
                 cooling,
+                headset: app::headset::Controls::new(dashboard),
                 dashboard,
             }))
         });

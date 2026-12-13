@@ -1,0 +1,286 @@
+use crate::Result;
+use hidapi::{HidApi, HidDevice};
+use std::time::{Duration, Instant};
+
+const CORSAIR: u16 = 0x1b1c;
+const VIRTUOSO: [u16; 2] = [0x0a3d, 0x0a3e];
+const HEADSET: u8 = 9;
+const RECEIVER: u8 = 8;
+const GET: u8 = 2;
+const SET: u8 = 1;
+const MODE: u8 = 3;
+const BRIGHTNESS: u8 = 2;
+const SLEEP: u8 = 0x0d;
+const SLEEP_MS: u8 = 0x0e;
+const BATTERY: u8 = 0x0f;
+const CHARGE: u8 = 0x10;
+pub const MAX_SLEEP_MINUTES: u32 = 90;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Battery {
+    pub percent: u32,
+    pub charging: bool,
+    pub wireless: bool,
+}
+
+impl Battery {
+    pub fn label(self) -> String {
+        format!(
+            "{}%{}",
+            self.percent,
+            if self.charging { " · Charging" } else { "" }
+        )
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(super) struct Status {
+    pub connected: bool,
+    pub wireless: bool,
+    pub battery: Option<Battery>,
+    pub polling_hz: Option<u32>,
+    pub brightness: Option<u32>,
+    pub sleep: Option<(bool, u32)>,
+}
+
+pub(super) struct Device {
+    hid: HidDevice,
+    wireless: bool,
+    level: u32,
+}
+
+impl Device {
+    pub fn open() -> Result<Self> {
+        // Bragi framing and the Virtuoso SE's interface are documented by
+        // https://github.com/Sapd/HeadsetControl/pull/570 .
+        let api = HidApi::new()?;
+        let mut problem = None;
+        for (index, pid) in VIRTUOSO.into_iter().enumerate() {
+            let mut candidates = api.device_list().filter(|info| {
+                info.vendor_id() == CORSAIR
+                    && info.product_id() == pid
+                    && info.interface_number() == 3
+                    && info.usage_page() == 0xff42
+                    && info.usage() == 1
+            });
+            let Some(info) = candidates.next() else {
+                continue;
+            };
+            if candidates.next().is_some() {
+                return Err("More than one matching Virtuoso SE is connected.".into());
+            }
+            let result = (|| -> Result<Self> {
+                let mut device = Self {
+                    hid: info.open_device(&api)?,
+                    wireless: index == 1,
+                    level: 0,
+                };
+                device.level = device.get(HEADSET, BATTERY)?;
+                valid_battery(device.level)
+                    .ok_or("The headset returned an invalid battery level.")?;
+                Ok(device)
+            })();
+            match result {
+                Ok(device) => return Ok(device),
+                Err(error) => problem = Some(error),
+            }
+        }
+        Err(problem.unwrap_or_else(|| "Connect or power on your Virtuoso SE.".into()))
+    }
+
+    pub fn battery(&self) -> Battery {
+        Battery {
+            percent: self.level / 10,
+            charging: self.get(HEADSET, CHARGE).ok() == Some(1),
+            wireless: self.wireless,
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        let battery = Some(self.battery());
+        let polling_hz = self
+            .wireless
+            .then(|| self.get(RECEIVER, 1).ok())
+            .flatten()
+            .and_then(polling_hz);
+        let brightness = self
+            .get(HEADSET, BRIGHTNESS)
+            .ok()
+            .filter(|value| *value <= 1000)
+            .map(|value| (value + 5) / 10);
+        let sleep = (|| -> Option<_> {
+            let enabled = self.get(HEADSET, SLEEP).ok()?;
+            let timeout = self.get(HEADSET, SLEEP_MS).ok()?;
+            let minutes = timeout.div_ceil(60_000);
+            (enabled <= 1 && minutes <= MAX_SLEEP_MINUTES)
+                .then_some((enabled != 0, if minutes == 0 { 30 } else { minutes }))
+        })();
+        Status {
+            connected: true,
+            wireless: self.wireless,
+            battery,
+            polling_hz,
+            brightness,
+            sleep,
+        }
+    }
+
+    pub fn apply(&self, brightness: Option<u32>, sleep: Option<(bool, u32)>) -> Result<()> {
+        if brightness.is_some_and(|value| value > 100)
+            || sleep.is_some_and(|(_, minutes)| !(1..=MAX_SLEEP_MINUTES).contains(&minutes))
+        {
+            return Err("Brightness must be 0–100% and sleep must be 1–90 minutes.".into());
+        }
+        let mut changes = Vec::with_capacity(3);
+        if let Some(value) = brightness {
+            changes.push((BRIGHTNESS, value * 10));
+        }
+        if let Some((enabled, minutes)) = sleep {
+            if enabled {
+                changes.push((SLEEP_MS, minutes * 60_000));
+            }
+            changes.push((SLEEP, u32::from(enabled)));
+        }
+        let changes = changes
+            .into_iter()
+            .map(|(property, value)| {
+                let prior = self.get(HEADSET, property)?;
+                Ok((property, prior, value))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let changes: Vec<_> = changes
+            .into_iter()
+            .filter(|(_, prior, value)| prior != value)
+            .collect();
+        if changes.is_empty() {
+            return Ok(());
+        }
+        if self.get(HEADSET, MODE)? != 1 {
+            return Err("Headset firmware control is unavailable. Close any app controlling the headset and retry.".into());
+        }
+        for (index, &(property, _, value)) in changes.iter().enumerate() {
+            if let Err(error) = self.write_verified(property, value) {
+                let mut restored = true;
+                for &(property, prior, _) in changes[..=index].iter().rev() {
+                    restored &= self
+                        .get(HEADSET, property)
+                        .is_ok_and(|value| value == prior)
+                        || self.write_verified(property, prior).is_ok();
+                }
+                return Err(if restored {
+                    error
+                } else {
+                    format!("{error} Previous headset settings could not be verified.").into()
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn write_verified(&self, property: u8, value: u32) -> Result<()> {
+        self.set(property, value)?;
+        if self.get(HEADSET, property)? != value {
+            return Err("The headset did not confirm the saved value.".into());
+        }
+        Ok(())
+    }
+
+    fn get(&self, target: u8, property: u8) -> Result<u32> {
+        self.exchange(target, GET, property, None)
+    }
+
+    fn set(&self, property: u8, value: u32) -> Result<()> {
+        self.exchange(HEADSET, SET, property, Some(value))
+            .map(|_| ())
+    }
+
+    fn exchange(&self, target: u8, command: u8, property: u8, value: Option<u32>) -> Result<u32> {
+        let mut reply = [0; 128];
+        for _ in 0..16 {
+            if self.hid.read_timeout(&mut reply, 0)? == 0 {
+                break;
+            }
+        }
+        let report = packet(target, command, property, value);
+        if self.hid.write(&report)? < report.len() {
+            return Err("Windows sent an incomplete headset report.".into());
+        }
+        let until = Instant::now() + Duration::from_millis(270);
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            let length = self
+                .hid
+                .read_timeout(&mut reply, left.as_millis().max(1) as i32)?;
+            if let Some(value) = decode(&reply[..length], target, command)? {
+                return Ok(value);
+            }
+        }
+        Err("The headset did not respond. Check its power and wireless connection.".into())
+    }
+}
+
+fn valid_battery(raw: u32) -> Option<u32> {
+    (raw <= 1000).then_some(raw)
+}
+
+fn polling_hz(code: u32) -> Option<u32> {
+    // Bragi uses an enum rather than a USB interval in milliseconds.
+    match code {
+        1 => Some(125),
+        2 => Some(250),
+        3 => Some(500),
+        4 => Some(1000),
+        _ => None,
+    }
+}
+
+fn packet(target: u8, command: u8, property: u8, value: Option<u32>) -> [u8; 64] {
+    let mut report = [0; 64];
+    report[..4].copy_from_slice(&[2, target, command, property]);
+    if let Some(value) = value {
+        report[5..9].copy_from_slice(&value.to_le_bytes());
+    }
+    report
+}
+
+fn decode(bytes: &[u8], target: u8, command: u8) -> Result<Option<u32>> {
+    if bytes.len() < 8 || bytes[..3] != [1, target & 1, command] {
+        return Ok(None);
+    }
+    if bytes[3] != 0 {
+        return Err(format!("Headset command was rejected ({:#04x}).", bytes[3]).into());
+    }
+    Ok(Some(u32::from_le_bytes(bytes[4..8].try_into().unwrap())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timed_sleep_uses_little_endian_milliseconds() {
+        let report = packet(HEADSET, SET, SLEEP_MS, Some(30 * 60_000));
+        assert_eq!(&report[..9], &[2, 9, 1, 0x0e, 0, 0x40, 0x77, 0x1b, 0]);
+    }
+
+    #[test]
+    fn polling_rate_property_is_a_bragi_enum() {
+        assert_eq!(
+            [1, 2, 3, 4, 8].map(polling_hz),
+            [Some(125), Some(250), Some(500), Some(1000), None]
+        );
+    }
+
+    #[test]
+    fn battery_ignores_receiver_replies_and_rejects_invalid_values() {
+        assert_eq!(
+            decode(&[1, 0, GET, 0, 0x84, 3, 0, 0], HEADSET, GET).unwrap(),
+            None
+        );
+        let level = decode(&[1, 1, GET, 0, 0x84, 3, 0, 0], HEADSET, GET)
+            .unwrap()
+            .unwrap();
+        assert_eq!(valid_battery(level), Some(900));
+        assert_eq!(valid_battery(1001), None);
+        assert!(decode(&[1, 1, GET, 5, 0, 0, 0, 0], HEADSET, GET).is_err());
+    }
+}
