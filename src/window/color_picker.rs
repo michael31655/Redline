@@ -61,15 +61,17 @@ pub fn preview(job: impl FnOnce() + Send + 'static) {
                 break;
             };
             drop(state);
-            job();
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+                crate::settings::log("lighting-preview", "A preview task stopped before it could finish.");
+            }
             std::thread::sleep(Duration::from_millis(35));
         });
     if worker.is_err() {
         state.0 = false;
-        if let Some(job) = state.1.take() {
-            drop(state);
-            job();
-        }
+        state.1 = None;
+        IDLE.notify_all();
+        drop(state);
+        crate::settings::log("lighting-preview", "Windows could not start the preview worker.");
     }
 }
 

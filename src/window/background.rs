@@ -199,28 +199,42 @@ pub fn schedule_refresh(window: HWND) {
     }
 }
 
-pub fn competing_apps() -> String {
+pub(super) fn visit_processes(mut visit: impl FnMut(u32, &str)) -> std::io::Result<()> {
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snapshot == INVALID_HANDLE_VALUE { return String::new(); }
-        let mut process = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut found = [false; 3];
-        let mut more = Process32FirstW(snapshot, &mut process);
-        while more != 0 {
-            let end = process.szExeFile.iter().position(|&ch| ch == 0).unwrap_or(process.szExeFile.len());
-            let name = String::from_utf16_lossy(&process.szExeFile[..end]).to_ascii_lowercase();
-            match name.as_str() {
-                "icue.exe" | "corsair.service.exe" | "corsairdevicecontrolservice.exe" => found[0] = true,
-                "razer synapse 3.exe" | "razersynapse.exe" | "razer synapse service.exe" | "rzchromaappmanager.exe" | "razerappengine.exe" => found[1] = true,
-                "armourycrate.exe" | "lightingservice.exe" => found[2] = true,
-                _ => {}
-            }
-            more = Process32NextW(snapshot, &mut process);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
         }
-        CloseHandle(snapshot);
-        ["iCUE", "Synapse", "Aura"].into_iter().zip(found)
-            .filter_map(|(name, running)| running.then_some(name)).collect::<Vec<_>>().join(", ")
+        let mut process = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snapshot, &mut process) == 0 {
+            let error = std::io::Error::last_os_error();
+            CloseHandle(snapshot);
+            return Err(error);
+        }
+        loop {
+            let end = process.szExeFile.iter().position(|&ch| ch == 0).unwrap_or(process.szExeFile.len());
+            visit(process.th32ProcessID, &String::from_utf16_lossy(&process.szExeFile[..end]));
+            if Process32NextW(snapshot, &mut process) == 0 {
+                CloseHandle(snapshot);
+                return Ok(());
+            }
+        }
     }
+}
+
+pub fn competing_apps() -> String {
+    let mut found = [false; 3];
+    let _ = visit_processes(|_, name| match name.to_ascii_lowercase().as_str() {
+        "icue.exe" | "corsair.service.exe" | "corsairdevicecontrolservice.exe" => found[0] = true,
+        "razer synapse 3.exe" | "razersynapse.exe" | "razer synapse service.exe" | "rzchromaappmanager.exe" | "razerappengine.exe" => found[1] = true,
+        "armourycrate.exe" | "lightingservice.exe" => found[2] = true,
+        _ => {}
+    });
+    ["iCUE", "Synapse", "Aura"].into_iter().zip(found)
+        .filter_map(|(name, running)| running.then_some(name)).collect::<Vec<_>>().join(", ")
 }
 
 pub fn settings_command(window: HWND, selected: usize) -> Option<String> {

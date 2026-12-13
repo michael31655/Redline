@@ -1,7 +1,9 @@
 use super::audio;
+mod equalizer_apo;
 use crate::{
-    eq_dsp::Curve,
-    eq_shared::{Effect, SharedCurve},
+    eq_dsp::{Curve, Playback},
+    eq_parametric::Parametric,
+    eq_shared::{Effect, SharedCurve, SharedParametric},
     Result,
 };
 use std::{
@@ -58,10 +60,11 @@ const PLAYBACK_SLOTS: [Slot; 2] = [
     },
 ];
 
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Profile {
     pub enabled: bool,
     pub bands: [i8; 10],
+    pub parametric: Option<Parametric>,
 }
 
 impl Profile {
@@ -75,6 +78,13 @@ impl Profile {
             "0" => false,
             _ => return Err("Invalid headset EQ switch value.".into()),
         };
+        if let Some((mode, config)) = values.split_once('\n') {
+            if mode.trim_end_matches('\r') == "parametric" {
+                let mut profile = Parametric::parse_config(config)?;
+                profile.enabled = enabled;
+                return Ok(Self { enabled, parametric: Some(profile), ..Self::default() });
+            }
+        }
         let mut items = values.split_whitespace();
         let mut bands = [0; 10];
         for band in &mut bands {
@@ -87,7 +97,7 @@ impl Profile {
         if items.next().is_some() {
             return Err("A headset EQ preset needs exactly ten bands.".into());
         }
-        Ok(Self { enabled, bands })
+        Ok(Self { enabled, bands, parametric: None })
     }
 
     pub fn read() -> Result<Self> {
@@ -99,28 +109,118 @@ impl Profile {
     }
 
     fn save(self) -> Result<()> {
-        let bands = self.bands.map(|gain| gain.to_string()).join(" ");
-        crate::devices::put_file(FILE, &format!("{}\n{bands}\n", u8::from(self.enabled)))
+        let values = self.parametric.map_or_else(
+            || self.bands.map(|gain| gain.to_string()).join(" "),
+            |profile| format!("parametric\n{}", profile.config()),
+        );
+        crate::devices::put_file(FILE, &format!("{}\n{values}\n", u8::from(self.enabled)))
     }
 
     fn signal(self) -> u64 {
         Curve {
-            enabled: self.enabled,
+            enabled: self.enabled && self.parametric.is_none(),
             bands: self.bands,
         }
         .pack()
     }
+
+    pub fn playback(self) -> Playback {
+        self.parametric.map_or(Playback::Graphic(Curve { enabled: self.enabled, bands: self.bands }),
+            |mut profile| {
+                profile.enabled = self.enabled;
+                Playback::Parametric(profile)
+            })
+    }
+
+    pub fn from_config(text: &str) -> Result<Self> {
+        Ok(Self { enabled: true, parametric: Some(Parametric::parse_config(text)?), ..Self::default() })
+    }
+}
+
+pub const AUTOEQ_PRESETS: [&str; 3] = ["RTINGS parametric", "RTINGS fixed bands", "RTINGS gentle correction"];
+
+pub fn virtuoso_autoeq(index: usize) -> Result<Profile> {
+    let source = match index {
+        0 | 2 => include_str!("../../../assets/autoeq-virtuoso-se.txt"),
+        1 => include_str!("../../../assets/autoeq-virtuoso-se-fixed.txt"),
+        _ => return Err("Unknown Virtuoso SE preset.".into()),
+    };
+    let mut profile = Profile::from_config(source)?;
+    if index == 2 {
+        if let Some(parametric) = profile.parametric.as_mut() {
+            parametric.preamp *= 0.65;
+            for filter in parametric.filters.iter_mut().flatten() {
+                filter.db *= 0.65;
+            }
+        }
+    }
+    Ok(profile)
+}
+
+pub fn import_config(owner: HWND) -> Result<Option<Profile>> {
+    use windows_sys::Win32::UI::Controls::Dialogs::*;
+    let mut path = vec![0u16; 32_768];
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner,
+        lpstrFilter: windows_sys::core::w!("Equalizer presets (*.txt)\0*.txt\0"),
+        lpstrTitle: windows_sys::core::w!("Import an AutoEq or Equalizer APO preset"),
+        lpstrFile: path.as_mut_ptr(),
+        nMaxFile: path.len() as u32,
+        Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
+        ..Default::default()
+    };
+    if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
+        let error = unsafe { CommDlgExtendedError() };
+        return if error == 0 { Ok(None) } else { Err(format!("Windows could not open the EQ preset picker ({error:#x}).").into()) };
+    }
+    let end = path.iter().position(|&unit| unit == 0).ok_or("Invalid EQ file path.")?;
+    let path = std::ffi::OsString::from_wide(&path[..end]);
+    const LIMIT: u64 = 64 * 1024;
+    let mut input = Vec::new();
+    fs::File::open(path)?.take(LIMIT + 1).read_to_end(&mut input)?;
+    if input.len() as u64 > LIMIT {
+        return Err("The EQ preset is larger than 64 KiB.".into());
+    }
+    let input = if let Some(bytes) = input.strip_prefix(&[0xff, 0xfe]) {
+        let (words, tail) = bytes.as_chunks::<2>();
+        if !tail.is_empty() {
+            return Err("The EQ preset has an incomplete UTF-16 character.".into());
+        }
+        String::from_utf16(&words.iter().map(|&word| u16::from_le_bytes(word)).collect::<Vec<_>>())?
+    } else {
+        String::from_utf8(input)?
+    };
+    Profile::from_config(&input).map(Some)
 }
 
 pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
     profile.save()?;
     super::super::profile_backup::save_section(super::super::profile_backup::Section::HeadsetEq)?;
+    if let Some(installation) = equalizer_apo::Installation::find()? {
+        return installation.apply(profile);
+    }
     SharedCurve::publish(Effect::Playback, profile.signal())?;
+    SharedParametric::publish(profile.parametric.map(|mut parametric| {
+        parametric.enabled = profile.enabled;
+        parametric
+    }))?;
     if !profile.enabled {
         return Ok("EQ saved and bypassed.");
     }
     let guid = audio::endpoint_guid(false).map_err(|error| format!("EQ saved. {error}"))?;
-    if !linked(Effect::Playback, &guid)? {
+    let linked = linked(Effect::Playback, &guid)?;
+    if profile.parametric.is_some() && linked {
+        let directory = install_directory()?.join("Redline");
+        if check_registration(Effect::Playback, &directory, Some(DLL)).is_err() {
+            if directory.join("Components").join("RedlineAudio.dll").try_exists()? {
+                return Err("EQ saved. Install the matching Redline Setup build to use parametric presets.".into());
+            }
+            request_binding(owner, Effect::Playback)?;
+            return Ok("EQ saved. Approve Windows access to update the headset effect.");
+        }
+    }
+    if !linked {
         request_binding(owner, Effect::Playback).map_err(|error| format!("EQ saved. {error}"))?;
         return Ok("EQ saved. Approve Windows access for this headset output.");
     }
@@ -364,12 +464,18 @@ pub(crate) fn export_component(path: &Path) -> Result<()> {
 }
 
 pub(crate) fn attach_installed_audio() -> Result<()> {
+    if !crate::hardware::Device::Headset.enabled() {
+        return Ok(());
+    }
     if super::device::Device::open().is_err() {
         return Ok(());
     }
     let directory = install_directory()?.join("Redline");
     let mut first_error = None;
     for effect in [Effect::Playback, Effect::Capture] {
+        if matches!(effect, Effect::Playback) && equalizer_apo::Installation::find()?.is_some() {
+            continue;
+        }
         let result = check_registration(effect, &directory, Some(DLL))
             .and_then(|()| audio::connected_endpoint_guid(matches!(effect, Effect::Capture)))
             .and_then(|guid| match guid {
@@ -681,6 +787,24 @@ mod tests {
         assert_eq!(Curve::unpack(profile.signal()).bands, profile.bands);
         assert!(Profile::parse("1\n0 0 0 0 0 0 0 0 0 13").is_err());
         assert!(Profile::parse("1\n0 0 0 0 0 0 0 0 0").is_err());
+    }
+
+    #[test]
+    fn virtuoso_autoeq_preserves_shelves_preamp_and_bypass_in_the_profile() {
+        use crate::eq_parametric::Shape;
+        let profile = virtuoso_autoeq(0).unwrap();
+        let data = profile.parametric.unwrap();
+        assert_eq!(data.preamp, -6.5);
+        assert_eq!(data.filters.iter().flatten().count(), 10);
+        assert_eq!(data.filters[0].unwrap().shape, Shape::LowShelf);
+        assert_eq!(data.filters[9].unwrap().shape, Shape::HighShelf);
+        let active = crate::eq_dsp::response(profile.playback(), 48_000.0, [0.0, 432.0, 24_000.0]);
+        assert!((active[0] + 2.1).abs() < 0.001);
+        assert!(active[1] > active[0]);
+        assert!((active[2] + 4.1).abs() < 0.001);
+        let settings = Profile::parse(&format!("0\nparametric\n{}", data.config())).unwrap();
+        assert!(!settings.parametric.unwrap().enabled);
+        assert_eq!(crate::eq_dsp::response(settings.playback(), 48_000.0, [20.0, 1000.0, 16_000.0]), [0.0; 3]);
     }
 
     #[test]

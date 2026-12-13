@@ -7,8 +7,14 @@ use std::{
     sync::mpsc,
 };
 use windows_sys::Win32::{
+    Foundation::{LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::*,
-    UI::{Controls::DRAWITEMSTRUCT, WindowsAndMessaging::*},
+    UI::{
+        Controls::DRAWITEMSTRUCT,
+        Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetFocus},
+        Shell::{DefSubclassProc, SetWindowSubclass},
+        WindowsAndMessaging::*,
+    },
 };
 
 mod ram_hardware;
@@ -26,6 +32,7 @@ const RAM_LED: usize = 1320;
 const PUMP_LED29: usize = 1360;
 const PUMP_LED24: usize = 1400;
 pub const TIMER: usize = 950;
+pub const POINTER_DOWN: u32 = WM_APP + 46;
 const RAM_FILE: &str = "ram-leds.txt";
 const PUMP_FILE: &str = "pump-leds.txt";
 const OFF: Color = [0; 3];
@@ -95,6 +102,43 @@ struct Editor {
     colors: Vec<Color>,
     selected: Vec<bool>,
     preview: Option<Color>,
+}
+
+struct LedDrag {
+    origin: POINT,
+    original: Vec<bool>,
+    widgets: Vec<(usize, HWND, RECT)>,
+    additive: bool,
+    marquee: Option<RECT>,
+}
+
+fn pointer(l: LPARAM) -> POINT {
+    POINT { x: i32::from(l as i16), y: i32::from((l >> 16) as i16) }
+}
+
+fn inside(rect: RECT, point: POINT) -> bool {
+    (rect.left..rect.right).contains(&point.x) && (rect.top..rect.bottom).contains(&point.y)
+}
+
+fn intersects(a: RECT, b: RECT) -> bool {
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+unsafe extern "system" fn led_pointer(
+    window: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, parent: usize,
+) -> LRESULT {
+    if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+        let dashboard = parent as HWND;
+        let mut point = pointer(l);
+        unsafe {
+            SetFocus(window);
+            MapWindowPoints(window, dashboard, &mut point, 1);
+            let l = ((u32::from(point.y as u16) << 16) | u32::from(point.x as u16)) as LPARAM;
+            SendMessageW(dashboard, POINTER_DOWN, w, l)
+        }
+    } else {
+        unsafe { DefSubclassProc(window, message, w, l) }
+    }
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -182,12 +226,18 @@ pub struct Controls {
     ram_live: Cell<bool>,
     extra: HWND,
     extra_open: Cell<bool>,
+    drag: RefCell<Option<LedDrag>>,
 }
 
 impl Controls {
     pub fn new(dashboard: HWND) -> Self {
         let button =
             |name: &str, bounds, id| control(dashboard, "BUTTON", name, WS_TABSTOP, bounds, id);
+        let led_button = |name: &str, bounds, id| {
+            let widget = button(name, bounds, id);
+            unsafe { SetWindowSubclass(widget, Some(led_pointer), 1, dashboard as usize) };
+            widget
+        };
         let label =
             |name: &str, bounds, style| control(dashboard, "STATIC", name, 0, bounds, style);
         let hardware = label("", [269, 558, 670, 42], appearance::LABEL_MUTED);
@@ -238,7 +288,7 @@ impl Controls {
         });
         let ram_leds = (0..RAM_LEDS)
             .map(|index| {
-                button(
+                led_button(
                     &format!("DIMM {}, LED {}", index / 6 + 1, index % 6 + 1),
                     [
                         319 + (index / 6) as i32 * 97,
@@ -254,7 +304,7 @@ impl Controls {
             (0..count)
                 .map(|index| {
                     let (x, y) = pump_position(count, index);
-                    button(
+                    led_button(
                         &format!("Pump LED {}", index + 1),
                         [x - 14, y - 14, 28, 28],
                         start + index,
@@ -290,6 +340,7 @@ impl Controls {
             ram_live: Cell::new(false),
             extra,
             extra_open: Cell::new(false),
+            drag: RefCell::new(None),
         };
         controls.visible(0);
         controls
@@ -330,6 +381,7 @@ impl Controls {
     }
 
     pub fn show(&self, page: usize) {
+        self.cancel_drag();
         self.visible(page);
         unsafe { KillTimer(self.dashboard, TIMER) };
         if !is_page(page) {
@@ -366,6 +418,8 @@ impl Controls {
                         .is_ok()
                     {
                         self.probe.replace(Some(receive));
+                    } else {
+                        set_text(self.hardware, "Could not start pump detection. Reopen this page to retry.");
                     }
                 }
             }
@@ -379,6 +433,7 @@ impl Controls {
             Ok(layout) if matches!(layout.ports[0], 24 | 29) => {
                 let count = layout.ports[0];
                 if self.pump_count.replace(count) != count {
+                    self.cancel_drag();
                     let saved = load_pump().unwrap_or_default();
                     self.pump.replace(Editor::new(
                         if saved.len() == count {
@@ -420,12 +475,18 @@ impl Controls {
                 .borrow()
                 .as_ref()
                 .map(mpsc::Receiver::try_recv);
-            if let Some(Ok(result)) = reply {
+            let result = match reply {
+                Some(Ok(result)) => Some(result),
+                Some(Err(mpsc::TryRecvError::Disconnected)) =>
+                    Some(Err("The RAM lighting task stopped. Try Save and apply again.".into())),
+                _ => None,
+            };
+            if let Some(result) = result {
                 self.ram_apply.replace(None);
                 unsafe { KillTimer(self.dashboard, TIMER) };
                 match result {
                     Ok(count) => {
-                        self.ram_live.set(true);
+                        self.ram_live.set(count > 0);
                         set_text(
                             self.status,
                             &format!("RAM lighting saved and sent to {count} DIMMs."),
@@ -457,9 +518,16 @@ impl Controls {
             }
         }
         let probe = self.probe.borrow().as_ref().map(mpsc::Receiver::try_recv);
-        if let Some(Ok(result)) = probe {
-            self.probe.replace(None);
-            self.detected(result);
+        match probe {
+            Some(Ok(result)) => {
+                self.probe.replace(None);
+                self.detected(result);
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.probe.replace(None);
+                self.detected(Err("Pump detection stopped. Reopen this page to retry."));
+            }
+            _ => {}
         }
         if self.probe.borrow().is_none() && self.pending.get().is_none() {
             unsafe { KillTimer(self.dashboard, TIMER) };
@@ -471,6 +539,117 @@ impl Controls {
             &self.ram
         } else {
             &self.pump
+        }
+    }
+
+    fn map_bounds(&self) -> RECT {
+        super::panels::scale::rect(
+            self.dashboard,
+            super::panels::SIDEBAR_WIDTH,
+            appearance::rect(MAP),
+        )
+    }
+
+    pub fn begin_drag(&self, page: usize, w: WPARAM, l: LPARAM) -> bool {
+        let origin = pointer(l);
+        if !inside(self.map_bounds(), origin) {
+            return false;
+        }
+        let leds = match (page, self.pump_count.get()) {
+            (RAM, _) => &self.ram_leds,
+            (_, 24) => &self.pump24,
+            _ => &self.pump29,
+        };
+        let widgets = leds.iter().enumerate().filter_map(|(index, &widget)| unsafe {
+            if GetWindowLongW(widget, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
+                return None;
+            }
+            let mut bounds = RECT::default();
+            (GetWindowRect(widget, &mut bounds) != 0).then(|| {
+                MapWindowPoints(null_mut(), self.dashboard, (&mut bounds as *mut RECT).cast(), 2);
+                (index, widget, bounds)
+            })
+        }).collect();
+        self.drag.replace(Some(LedDrag {
+            origin,
+            original: self.editor(page).borrow().selected.clone(),
+            widgets,
+            additive: w & 8 != 0, // MK_CONTROL
+            marquee: None,
+        }));
+        true
+    }
+
+    pub fn update_drag(&self, page: usize, l: LPARAM, finished: bool) -> bool {
+        let mut state = self.drag.borrow_mut();
+        let Some(drag) = state.as_mut() else { return false };
+        let point = pointer(l);
+        let moved = drag.marquee.is_some() || (point.x - drag.origin.x).abs() >= 4
+            || (point.y - drag.origin.y).abs() >= 4;
+        if !moved && !finished {
+            return true;
+        }
+        let mut editor = self.editor(page).borrow_mut();
+        let before = editor.selected.iter().filter(|&&selected| selected).count();
+        let previous = drag.marquee;
+        if moved {
+            let map = self.map_bounds();
+            let area = RECT {
+                left: point.x.min(drag.origin.x).max(map.left),
+                right: (point.x.max(drag.origin.x) + 1).min(map.right),
+                top: point.y.min(drag.origin.y).max(map.top),
+                bottom: (point.y.max(drag.origin.y) + 1).min(map.bottom),
+            };
+            for &(index, widget, bounds) in &drag.widgets {
+                let selected = intersects(area, bounds) || drag.additive && drag.original[index];
+                if selected != editor.selected[index] {
+                    editor.selected[index] = selected;
+                    unsafe { InvalidateRect(widget, null(), 0) };
+                }
+            }
+            drag.marquee = (!finished).then_some(area);
+        } else if let Some(&(index, widget, _)) = drag.widgets.iter().find(|entry| inside(entry.2, drag.origin)) {
+            editor.selected[index] = !drag.original[index];
+            unsafe { InvalidateRect(widget, null(), 0) };
+        } else if !drag.additive {
+            for &(index, widget, _) in &drag.widgets {
+                if editor.selected[index] {
+                    editor.selected[index] = false;
+                    unsafe { InvalidateRect(widget, null(), 0) };
+                }
+            }
+        }
+        for area in [previous, drag.marquee].into_iter().flatten() {
+            unsafe { InvalidateRect(self.dashboard, &area, 0) };
+        }
+        let count = editor.selected.iter().filter(|&&selected| selected).count();
+        if finished {
+            *state = None;
+        }
+        drop(editor);
+        drop(state);
+        if count != before {
+            set_text(self.selection, &format!("{count} LEDs selected"));
+        }
+        true
+    }
+
+    pub fn cancel_drag(&self) {
+        if let Some(area) = self.drag.take().and_then(|drag| drag.marquee) {
+            unsafe { InvalidateRect(self.dashboard, &area, 0) };
+        }
+        if unsafe { GetCapture() } == self.dashboard {
+            unsafe { ReleaseCapture() };
+        }
+    }
+
+    pub fn paint_drag(&self, dc: HDC) {
+        let Some(RECT { left, top, right, bottom }) = self.drag.borrow().as_ref().and_then(|drag| drag.marquee) else {
+            return;
+        };
+        for edge in [[left, top, right - left, 1], [left, bottom - 1, right - left, 1],
+            [left, top, 1, bottom - top], [right - 1, top, 1, bottom - top]] {
+            appearance::block(dc, edge, appearance::ACCENT);
         }
     }
 
@@ -892,6 +1071,15 @@ fn lighting_widgets_fit_the_resized_dashboard() {
                 } else {
                     21
                 }
+            );
+            let bounds = controls.map_bounds();
+            let position = |x: i32, y: i32| ((y << 16) | (x & 0xffff)) as LPARAM;
+            assert!(controls.begin_drag(page, 0, position(bounds.left + 2, bounds.top + 2)));
+            assert!(controls.update_drag(page, position(bounds.right - 2, bounds.bottom - 2), true));
+            assert_eq!(
+                controls.editor(page).borrow().selected.iter().filter(|&&value| value).count(),
+                leds,
+                "drag selection includes exactly the visible LEDs"
             );
         }
         DestroyWindow(root);

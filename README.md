@@ -2,8 +2,9 @@
 
 A native Windows editor written in Rust. Install with `Redline-Setup.exe` and
 open Redline from Start. For portable use, open `target\release\Redline.exe`.
-Setup installs the supported RAM driver and registers Redline’s headset audio
-effects in the same installation.
+Setup lets you select which hardware Redline controls. It installs the supported
+RAM driver and registers Redline’s headset audio effects when you select those
+devices. Run `Redline.exe list-modules` to see the active choices.
 Choose a device page or **System > Mobo Lighting**, then select **Choose color**.
 The picker accepts hex and RGB and previews changes on supported devices.
 **Save and apply** keeps the colors for that page across launches.
@@ -94,8 +95,10 @@ active cooling session to firmware.
   actions to the editable sequence, then save it. **While held** repeats a
   sequence using a single-key shortcut or an assigned mouse button. Use
   **Ctrl+Shift+F12** to stop playback when that shortcut is available.
-- **Settings > Game Profiles** links an executable to a DPI value, a color for
-  saved lighting zones, or one of the four mouse button profiles. Redline
+- **Settings > Game Profiles** lists running programs when you open the picker.
+  Choose a program to link a DPI value, a color for saved lighting zones, or
+  one of the four mouse button profiles. Existing profiles can be edited when
+  their program is closed. Redline
   restores your desktop settings when the game loses focus. Macros can use
   the same executable name on the Macros page. Cooling stays on its own plan.
 ## Headset
@@ -114,7 +117,14 @@ the Virtuoso SE Windows endpoints. **Save and apply** saves an optional
 boost from 0 to +18 dB. The capture effect amplifies the signal Windows receives
 and keeps silent buffers silent. The physical mute button remains under headset
 firmware control. **Headset > EQ** has ten adjustable
-playback bands and a bypass switch. Setup registers both effects and tries to
+playback bands, a response graph, and a bypass switch. **Virtuoso AutoEq**
+loads the RTINGS correction for the Corsair Virtuoso RGB Wireless SE, including
+its original preamp. **Import EQ** loads `Preamp` and peaking, low-shelf, or
+high-shelf filters with explicit Q from an Equalizer APO parametric `.txt`
+preset. Up to ten active filters are supported. Redline runs those filters in
+its own playback effect. [AutoEq Virtuoso SE preset](https://github.com/jaakkopasanen/AutoEq/tree/master/results/Rtings/HMS%20II.3%20over-ear/Corsair%20Virtuoso%20RGB%20Wireless%20SE).
+
+Setup registers both effects and tries to
 connect them to the available Virtuoso SE endpoints. If a headset is connected
 later or changes between wireless and USB, **Save and apply** connects its new
 endpoint when you first use the effect. Windows may ask for administrator
@@ -136,7 +146,8 @@ itself still requires protocol validation.
 
 ## System lighting and cooling
 
-**System > RAM lighting** edits six LEDs per DIMM across four slots. You can
+**System > RAM lighting** edits six LEDs per DIMM across four slots. Click an
+LED or drag across a group. Hold Ctrl while dragging to keep the current selection. You can
 save colors for an empty slot. On supported AMD systems, live RAM output uses
 the signed PawnIO driver and the signed `SmbusPIIX4.bin` module. Redline Setup
 includes the official driver installer and runs it on AMD PCs when PawnIO is
@@ -148,7 +159,7 @@ After building Redline, run `.\package-portable-test.ps1` to create the
 portable ZIP. See the [portable test instructions](PORTABLE-TEST.md). Hardware
 writes still need live verification.
 
-**System > Pump lighting** shows a selectable map and quick groups. The
+**System > Pump lighting** shows a selectable map with drag selection and quick groups. The
 controller may expose extra addresses beyond the visible map. **Show extra
 channels** makes them available for verification. Output uses Redline's
 active cooling session on compatible Commander firmware and does not change

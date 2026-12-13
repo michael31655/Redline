@@ -1,11 +1,18 @@
 use super::{control, set_text, text, wide, Result, HWND};
 use crate::{devices, format_color, load_profile, parse_color, profile_path, Color};
-use std::{cell::RefCell, collections::BTreeMap, fs, io};
-use windows_sys::Win32::UI::WindowsAndMessaging::*;
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+};
+use windows_sys::Win32::{
+    System::{RemoteDesktop::ProcessIdToSessionId, Threading::GetCurrentProcessId},
+    UI::WindowsAndMessaging::*,
+};
 
 pub const PAGE: usize = 199;
 pub const LIST: usize = 201;
-const EXE: usize = 202;
+pub const PROGRAM: usize = 202;
 const DPI: usize = 203;
 const COLOR: usize = 204;
 const MOUSE: usize = 205;
@@ -37,7 +44,7 @@ thread_local! {
 }
 
 fn executable(name: &str) -> Result<String> {
-    let name = name.trim().to_ascii_lowercase();
+    let name = name.trim().to_lowercase();
     if name.len() <= 4
         || name.len() > 260
         || !name.ends_with(".exe")
@@ -45,7 +52,7 @@ fn executable(name: &str) -> Result<String> {
             ch.is_control() || matches!(ch, '\\' | '/' | ':' | '"' | '<' | '>' | '|' | '?' | '*')
         })
     {
-        return Err("Enter the executable name, such as game.exe.".into());
+        return Err("Invalid game or app executable name.".into());
     }
     Ok(name)
 }
@@ -274,18 +281,18 @@ pub(super) fn controls(window: HWND) -> Vec<HWND> {
         control(
             window,
             "STATIC",
-            "Executable name",
+            "Running program",
             0,
             [533, 176, 386, 24],
             LABEL_CARD_MUTED,
         ),
         control(
             window,
-            "EDIT",
+            "COMBOBOX",
             "",
-            WS_TABSTOP | ES_AUTOHSCROLL as u32,
-            [533, 205, 393, 27],
-            EXE,
+            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST as u32,
+            [530, 202, 399, 234],
+            PROGRAM,
         ),
         control(
             window,
@@ -350,6 +357,7 @@ pub(super) fn controls(window: HWND) -> Vec<HWND> {
         SendMessageW(mouse, CB_SETCURSEL, 0, 0);
     }
     widgets.push(mouse);
+    fill_programs(item(window, PROGRAM), BTreeSet::new(), None);
     for (label, x, width, id) in [
         ("New", 269, 107, NEW),
         ("Remove", 403, 107, REMOVE),
@@ -377,12 +385,100 @@ fn selected(window: HWND) -> Option<String> {
     STATE.with(|state| state.borrow().rules.keys().nth(index).cloned())
 }
 
+fn current_program(picker: HWND) -> Option<String> {
+    let index = unsafe { SendMessageW(picker, CB_GETCURSEL, 0, 0) };
+    (index > 0)
+        .then(|| super::fields::combo_text(picker, index as usize))
+        .and_then(|name| executable(&name).ok())
+}
+
+fn choose_program(picker: HWND, name: Option<&str>) {
+    let index = name.map_or(0, |name| unsafe {
+        let name = wide(name);
+        let index = SendMessageW(
+            picker,
+            CB_FINDSTRINGEXACT,
+            usize::MAX,
+            name.as_ptr() as isize,
+        );
+        if index == CB_ERR as isize {
+            SendMessageW(picker, CB_ADDSTRING, 0, name.as_ptr() as isize)
+        } else {
+            index
+        }
+    });
+    unsafe { SendMessageW(picker, CB_SETCURSEL, index.max(0) as usize, 0) };
+}
+
+fn fill_programs(picker: HWND, mut programs: BTreeSet<String>, selected: Option<&str>) {
+    if let Some(selected) = selected {
+        programs.insert(selected.to_owned());
+    }
+    unsafe {
+        SendMessageW(picker, CB_RESETCONTENT, 0, 0);
+        SendMessageW(
+            picker,
+            CB_ADDSTRING,
+            0,
+            windows_sys::core::w!("Choose a running program") as isize,
+        );
+        for program in programs {
+            SendMessageW(picker, CB_ADDSTRING, 0, wide(&program).as_ptr() as isize);
+        }
+    }
+    choose_program(picker, selected);
+}
+
+fn running_programs() -> io::Result<BTreeSet<String>> {
+    let own_pid = unsafe { GetCurrentProcessId() };
+    let mut session = 0;
+    if unsafe { ProcessIdToSessionId(own_pid, &mut session) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut programs = BTreeSet::new();
+    super::background::visit_processes(|pid, name| {
+        let mut app_session = 0;
+        if pid != own_pid
+            && unsafe { ProcessIdToSessionId(pid, &mut app_session) } != 0
+            && app_session == session
+        {
+            if let Ok(name) = executable(name) {
+                programs.insert(name);
+            }
+        }
+    })?;
+    Ok(programs)
+}
+
+pub(super) fn refresh_programs(window: HWND) {
+    let picker = item(window, PROGRAM);
+    match running_programs() {
+        Ok(programs) => {
+            let note = if programs.is_empty() {
+                "Open your game, then reopen this list."
+            } else {
+                ""
+            };
+            let selected = current_program(picker);
+            fill_programs(picker, programs, selected.as_deref());
+            set_text(item(window, STATUS), note);
+        }
+        Err(error) => {
+            crate::settings::log("game-profile", &error.to_string());
+            set_text(
+                item(window, STATUS),
+                "Could not list running programs. Reopen the list to retry.",
+            );
+        }
+    }
+}
+
 fn fill(window: HWND, name: Option<&str>) {
     let name = name.unwrap_or_default();
     let rule = STATE
         .with(|state| state.borrow().rules.get(name).copied())
         .unwrap_or_default();
-    set_text(item(window, EXE), name);
+    choose_program(item(window, PROGRAM), (!name.is_empty()).then_some(name));
     set_text(
         item(window, DPI),
         &rule.dpi.map_or_else(String::new, |dpi| dpi.to_string()),
@@ -433,7 +529,8 @@ pub(super) fn handle(window: HWND, command: usize) {
         }
         let mut rules = STATE.with(|state| state.borrow().rules.clone());
         let name = if command == SAVE {
-            let exe = executable(&text(item(window, EXE)))?;
+            let exe = current_program(item(window, PROGRAM))
+                .ok_or("Choose a running program first. Open your game if it is not listed.")?;
             let slot = unsafe { SendMessageW(item(window, MOUSE), CB_GETCURSEL, 0, 0) };
             let rule = parse_rule(
                 &text(item(window, DPI)),
@@ -511,6 +608,40 @@ mod tests {
             "game.exe\t\t\t",
         ] {
             assert!(decode(file).is_err(), "{file}");
+        }
+    }
+
+    #[test]
+    fn program_picker_keeps_a_saved_entry_when_the_game_is_closed() {
+        unsafe {
+            let parent = CreateWindowExW(
+                0,
+                windows_sys::core::w!("STATIC"),
+                std::ptr::null(),
+                WS_POPUP,
+                0,
+                0,
+                700,
+                600,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            assert!(!parent.is_null());
+            controls(parent);
+            let picker = item(parent, PROGRAM);
+            assert_eq!(current_program(picker), None);
+            let running = ["running.exe", "secondary.exe"]
+                .map(str::to_owned)
+                .into_iter()
+                .collect();
+            fill_programs(picker, running, Some("closed-game.exe"));
+            assert_eq!(current_program(picker).as_deref(), Some("closed-game.exe"));
+            assert_eq!(SendMessageW(picker, CB_GETCOUNT, 0, 0), 4);
+            choose_program(picker, Some("running.exe"));
+            assert_eq!(current_program(picker).as_deref(), Some("running.exe"));
+            DestroyWindow(parent);
         }
     }
 }

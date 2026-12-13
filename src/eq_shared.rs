@@ -1,7 +1,8 @@
+use crate::eq_parametric::Parametric;
 use std::{
     ffi::c_void,
     fs::{self, OpenOptions},
-    io::{self, Write},
+    io,
     os::windows::{ffi::OsStringExt, io::AsRawHandle},
     path::PathBuf,
     ptr::{null, null_mut, NonNull},
@@ -69,6 +70,7 @@ extern "system" {
     fn FlushViewOfFile(address: *const c_void, size: usize) -> i32;
     fn UnmapViewOfFile(address: *const c_void) -> i32;
     fn CloseHandle(handle: Handle) -> i32;
+    fn LockFile(file: Handle, offset: u32, offset_high: u32, count: u32, count_high: u32) -> i32;
 }
 
 #[link(name = "shell32")]
@@ -86,7 +88,7 @@ extern "system" {
     fn CoTaskMemFree(data: *mut c_void);
 }
 
-fn control_path(effect: Effect) -> io::Result<PathBuf> {
+fn control_path(file: &str) -> io::Result<PathBuf> {
     // FOLDERID_PublicDocuments resolves to the same directory for Redline
     // and the Windows audio engine, which normally runs as Local Service.
     const PUBLIC_DOCUMENTS: [u32; 4] = [0xed4824af, 0x45a8_dce4, 0x79fc_e281, 0x3436_0865];
@@ -115,29 +117,35 @@ fn control_path(effect: Effect) -> io::Result<PathBuf> {
             "Windows returned an invalid audio settings directory.",
         ));
     }
-    Ok(folder.join("Redline").join(effect.state_file()))
+    Ok(folder.join("Redline").join(file))
 }
 
-pub struct SharedCurve(NonNull<AtomicU64>);
+struct Mapping<const N: usize>(NonNull<[AtomicU64; N]>);
 
-impl SharedCurve {
-    fn map(effect: Effect, write: bool) -> io::Result<Self> {
-        let path = control_path(effect)?;
+impl<const N: usize> Mapping<N> {
+    const BYTES: usize = N * 8;
+
+    fn file(name: &str, write: bool) -> io::Result<fs::File> {
+        let path = control_path(name)?;
         if write {
             fs::create_dir_all(path.parent().expect("control file has a parent"))?;
             match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(mut file) => file.write_all(&0u64.to_le_bytes())?,
+                Ok(file) => file.set_len(Self::BYTES as u64)?,
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
                 Err(error) => return Err(error),
             }
         }
         let file = OpenOptions::new().read(true).write(write).open(path)?;
-        if file.metadata()?.len() != 8 {
+        if file.metadata()?.len() != Self::BYTES as u64 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "The shared Redline EQ file has an invalid size.",
             ));
         }
+        Ok(file)
+    }
+
+    fn map(file: &fs::File, write: bool) -> io::Result<Self> {
         let mapping = unsafe {
             CreateFileMappingW(
                 file.as_raw_handle(),
@@ -157,7 +165,7 @@ impl SharedCurve {
                 if write { FILE_MAP_WRITE } else { FILE_MAP_READ },
                 0,
                 0,
-                8,
+                Self::BYTES,
             )
         };
         let result = NonNull::new(address.cast())
@@ -167,29 +175,91 @@ impl SharedCurve {
         result
     }
 
-    #[allow(dead_code)]
-    pub fn reader(effect: Effect) -> io::Result<Self> {
-        Self::map(effect, false)
+    fn words(&self) -> &[AtomicU64; N] {
+        unsafe { self.0.as_ref() }
     }
 
-    #[allow(dead_code)]
-    pub fn publish(effect: Effect, bits: u64) -> io::Result<()> {
-        let mapping = Self::map(effect, true)?;
-        unsafe { mapping.0.as_ref() }.store(bits, Ordering::Release);
-        if unsafe { FlushViewOfFile(mapping.0.as_ptr().cast(), 8) } == 0 {
+    fn flush(&self) -> io::Result<()> {
+        if unsafe { FlushViewOfFile(self.0.as_ptr().cast(), Self::BYTES) } == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(())
     }
+}
 
-    #[allow(dead_code)]
-    pub fn read(&self) -> u64 {
-        unsafe { self.0.as_ref() }.load(Ordering::Acquire)
+impl<const N: usize> Drop for Mapping<N> {
+    fn drop(&mut self) {
+        unsafe { UnmapViewOfFile(self.0.as_ptr().cast()) };
     }
 }
 
-impl Drop for SharedCurve {
-    fn drop(&mut self) {
-        unsafe { UnmapViewOfFile(self.0.as_ptr().cast()) };
+pub struct SharedCurve(Mapping<1>);
+
+impl SharedCurve {
+    #[allow(dead_code)]
+    pub fn reader(effect: Effect) -> io::Result<Self> {
+        let file = Mapping::<1>::file(effect.state_file(), false)?;
+        Ok(Self(Mapping::map(&file, false)?))
+    }
+
+    #[allow(dead_code)]
+    pub fn publish(effect: Effect, bits: u64) -> io::Result<()> {
+        let file = Mapping::<1>::file(effect.state_file(), true)?;
+        let mapping: Mapping<1> = Mapping::map(&file, true)?;
+        mapping.words()[0].store(bits, Ordering::Release);
+        mapping.flush()
+    }
+
+    #[allow(dead_code)]
+    pub fn read(&self) -> u64 {
+        self.0.words()[0].load(Ordering::Acquire)
+    }
+}
+
+pub struct SharedParametric(Mapping<22>);
+
+impl SharedParametric {
+    const FILE: &'static str = "playback-parametric-v1.bin";
+
+    #[allow(dead_code)]
+    pub fn reader() -> io::Result<Self> {
+        let file = Mapping::<22>::file(Self::FILE, false)?;
+        Ok(Self(Mapping::map(&file, false)?))
+    }
+
+    #[allow(dead_code)]
+    pub fn publish(setting: Option<Parametric>) -> io::Result<()> {
+        let file = Mapping::<22>::file(Self::FILE, true)?;
+        // Serialize publishers, including across account switches. The file
+        // handle releases the lock if the process ends mid-update.
+        if unsafe { LockFile(file.as_raw_handle(), 0, 0, Mapping::<22>::BYTES as u32, 0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mapping: Mapping<22> = Mapping::map(&file, true)?;
+        let (version, data) = mapping.words().split_first().unwrap();
+        let writing = version.load(Ordering::SeqCst) | 1;
+        version.store(writing, Ordering::SeqCst);
+        for (word, value) in data.iter().zip(setting.map_or([0; 21], Parametric::encode)) {
+            word.store(value, Ordering::SeqCst);
+        }
+        version.store(writing.wrapping_add(1), Ordering::SeqCst);
+        mapping.flush()
+    }
+
+    #[allow(dead_code)]
+    pub fn update(&self, version: &mut u64, setting: &mut Option<Parametric>) {
+        let (sequence, data) = self.0.words().split_first().unwrap();
+        let before = sequence.load(Ordering::SeqCst);
+        if before == *version || before & 1 != 0 {
+            return;
+        }
+        let mut snapshot = [0; 21];
+        for (target, word) in snapshot.iter_mut().zip(data) {
+            *target = word.load(Ordering::SeqCst);
+        }
+        if sequence.load(Ordering::SeqCst) == before {
+            *setting = Parametric::decode(snapshot);
+            *version = before;
+        }
     }
 }

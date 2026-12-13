@@ -1,3 +1,5 @@
+use crate::eq_parametric::{Filter, Parametric, Shape, MAX_FILTERS};
+
 pub const FREQUENCIES: [f64; 10] = [
     32.0, 64.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
 ];
@@ -7,6 +9,18 @@ pub const MAX_CHANNELS: usize = 8;
 pub struct Curve {
     pub enabled: bool,
     pub bands: [i8; 10],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Playback {
+    Graphic(Curve),
+    Parametric(Parametric),
+}
+
+impl From<Curve> for Playback {
+    fn from(curve: Curve) -> Self {
+        Self::Graphic(curve)
+    }
 }
 
 impl Curve {
@@ -53,23 +67,56 @@ impl Coefficients {
         a2: 0.0,
     };
 
-    fn peak(hz: f64, rate: f64, gain: i8) -> Self {
-        if gain == 0 || hz >= rate * 0.475 {
-            return Self::IDENTITY;
-        }
-        // RBJ peaking biquad, with adjacent bands one octave apart.
-        let omega = std::f64::consts::TAU * hz / rate;
+    fn from_filter(filter: Filter, rate: f64) -> Self {
+        // RBJ biquads. The shelf Q sets the slope at the center frequency.
+        let omega = std::f64::consts::TAU * f64::from(filter.hz) / rate;
         let (sine, cosine) = omega.sin_cos();
-        let alpha = sine / (2.0 * std::f64::consts::SQRT_2);
-        let amplitude = 10.0_f64.powf(f64::from(gain) / 40.0);
-        let denominator = 1.0 + alpha / amplitude;
+        let alpha = sine / (2.0 * f64::from(filter.q));
+        let amplitude = 10.0_f64.powf(f64::from(filter.db) / 40.0);
+        let plus = amplitude + 1.0;
+        let minus = amplitude - 1.0;
+        let slope = 2.0 * alpha * amplitude.sqrt();
+        let [b0, b1, b2, a0, a1, a2] = match filter.shape {
+            Shape::Peak => [
+                1.0 + alpha * amplitude,
+                -2.0 * cosine,
+                1.0 - alpha * amplitude,
+                1.0 + alpha / amplitude,
+                -2.0 * cosine,
+                1.0 - alpha / amplitude,
+            ],
+            Shape::LowShelf => [
+                amplitude * (plus - minus * cosine + slope),
+                2.0 * amplitude * (minus - plus * cosine),
+                amplitude * (plus - minus * cosine - slope),
+                plus + minus * cosine + slope,
+                -2.0 * (minus + plus * cosine),
+                plus + minus * cosine - slope,
+            ],
+            Shape::HighShelf => [
+                amplitude * (plus + minus * cosine + slope),
+                -2.0 * amplitude * (minus + plus * cosine),
+                amplitude * (plus + minus * cosine - slope),
+                plus - minus * cosine + slope,
+                2.0 * (minus - plus * cosine),
+                plus - minus * cosine - slope,
+            ],
+        };
         Self {
-            b0: (1.0 + alpha * amplitude) / denominator,
-            b1: -2.0 * cosine / denominator,
-            b2: (1.0 - alpha * amplitude) / denominator,
-            a1: -2.0 * cosine / denominator,
-            a2: (1.0 - alpha / amplitude) / denominator,
+            b0: b0 / a0,
+            b1: b1 / a0,
+            b2: b2 / a0,
+            a1: a1 / a0,
+            a2: a2 / a0,
         }
+    }
+
+    fn magnitude_db(self, omega: f64) -> f64 {
+        let (sin, cos) = omega.sin_cos();
+        let (sin2, cos2) = (2.0 * omega).sin_cos();
+        let num = (self.b0 + self.b1 * cos + self.b2 * cos2).hypot(self.b1 * sin + self.b2 * sin2);
+        let den = (1.0 + self.a1 * cos + self.a2 * cos2).hypot(self.a1 * sin + self.a2 * sin2);
+        20.0 * (num / den).log10()
     }
 }
 
@@ -80,40 +127,64 @@ struct History {
 }
 
 struct Bank {
-    filter: [Coefficients; 10],
-    history: [[History; 10]; MAX_CHANNELS],
+    filter: [Coefficients; MAX_FILTERS],
+    count: usize,
+    history: [[History; MAX_FILTERS]; MAX_CHANNELS],
     preamp: f64,
-    active: bool,
 }
 
 impl Bank {
-    fn new(rate: f64, curve: Curve) -> Self {
-        let active = curve.enabled && curve.bands.iter().any(|&gain| gain != 0);
-        let mut filter = [Coefficients::IDENTITY; 10];
-        let max_boost = curve.bands.into_iter().max().unwrap_or(0).max(0);
-        if active {
-            for (index, slot) in filter.iter_mut().enumerate() {
-                *slot = Coefficients::peak(FREQUENCIES[index], rate, curve.bands[index]);
+    fn new(rate: f64, profile: Playback) -> Self {
+        let mut bank = Self {
+            filter: [Coefficients::IDENTITY; MAX_FILTERS],
+            count: 0,
+            history: [[History::default(); MAX_FILTERS]; MAX_CHANNELS],
+            preamp: 1.0,
+        };
+        let preamp = match profile {
+            Playback::Graphic(curve) if curve.enabled => {
+                for (hz, db) in FREQUENCIES.into_iter().zip(curve.bands) {
+                    bank.push(
+                        rate,
+                        Filter {
+                            hz: hz as f32,
+                            db: f32::from(db),
+                            q: std::f32::consts::SQRT_2,
+                            shape: Shape::Peak,
+                        },
+                    );
+                }
+                -f64::from(curve.bands.into_iter().max().unwrap_or(0).max(0))
             }
-        }
-        Self {
-            filter,
-            history: [[History::default(); 10]; MAX_CHANNELS],
-            preamp: if active {
-                10.0_f64.powf(-f64::from(max_boost) / 20.0)
-            } else {
-                1.0
-            },
-            active,
+            Playback::Parametric(curve) if curve.enabled => {
+                for filter in curve.filters.into_iter().flatten() {
+                    bank.push(rate, filter);
+                }
+                f64::from(curve.preamp)
+            }
+            _ => 0.0,
+        };
+        bank.preamp = 10.0_f64.powf(preamp / 20.0);
+        bank
+    }
+
+    fn push(&mut self, rate: f64, filter: Filter) {
+        if filter.db != 0.0 && f64::from(filter.hz) < rate * 0.475 {
+            self.filter[self.count] = Coefficients::from_filter(filter, rate);
+            self.count += 1;
         }
     }
 
+    fn active(&self) -> bool {
+        self.count != 0 || self.preamp != 1.0
+    }
+
     fn sample(&mut self, channel: usize, sample: f32) -> f32 {
-        if !self.active {
-            return sample;
-        }
         let mut next = f64::from(sample) * self.preamp;
-        for (coefficients, history) in self.filter.iter().zip(&mut self.history[channel]) {
+        for (coefficients, history) in self.filter[..self.count]
+            .iter()
+            .zip(&mut self.history[channel])
+        {
             let output = coefficients.b0 * next + history.x;
             let x = coefficients.b1 * next - coefficients.a1 * output + history.y;
             let y = coefficients.b2 * next - coefficients.a2 * output;
@@ -125,21 +196,35 @@ impl Bank {
     }
 }
 
+pub fn response<const N: usize>(profile: Playback, rate: f64, hz: [f64; N]) -> [f64; N] {
+    let bank = Bank::new(rate, profile);
+    let preamp_db = 20.0 * bank.preamp.log10();
+    hz.map(|frequency| {
+        let omega = std::f64::consts::TAU * frequency / rate;
+        preamp_db
+            + bank.filter[..bank.count]
+                .iter()
+                .map(|filter| filter.magnitude_db(omega))
+                .sum::<f64>()
+    })
+}
+
 pub struct Processor {
     current: Bank,
     previous: Option<Bank>,
     rate: f64,
     channels: usize,
-    profile: Curve,
+    profile: Playback,
     fade_remaining: usize,
     fade_frames: usize,
 }
 
 impl Processor {
-    pub fn new(rate: f64, channels: usize, profile: Curve) -> Option<Self> {
+    pub fn new(rate: f64, channels: usize, profile: impl Into<Playback>) -> Option<Self> {
         if !(8_000.0..=384_000.0).contains(&rate) || !(1..=MAX_CHANNELS).contains(&channels) {
             return None;
         }
+        let profile = profile.into();
         Some(Self {
             current: Bank::new(rate, profile),
             previous: None,
@@ -151,7 +236,8 @@ impl Processor {
         })
     }
 
-    pub fn set_curve(&mut self, profile: Curve) {
+    pub fn set_curve(&mut self, profile: impl Into<Playback>) {
+        let profile = profile.into();
         if self.profile == profile || self.fade_remaining != 0 {
             return;
         }
@@ -164,13 +250,13 @@ impl Processor {
     }
 
     pub fn reset(&mut self) {
-        self.current.history = [[History::default(); 10]; MAX_CHANNELS];
+        self.current.history = [[History::default(); MAX_FILTERS]; MAX_CHANNELS];
         self.previous = None;
         self.fade_remaining = 0;
     }
 
     pub fn is_bypassed(&self) -> bool {
-        !self.current.active && self.previous.is_none()
+        !self.current.active() && self.previous.is_none()
     }
 
     pub fn process(&mut self, interleaved: &mut [f32]) {
@@ -189,7 +275,7 @@ impl Processor {
                 if self.fade_remaining == 0 {
                     self.previous = None
                 }
-            } else if self.current.active {
+            } else if self.current.active() {
                 for (channel, sample) in frame.iter_mut().enumerate() {
                     let dry = if sample.is_finite() { *sample } else { 0.0 };
                     *sample = self.current.sample(channel, dry);

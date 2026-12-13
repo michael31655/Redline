@@ -1,9 +1,11 @@
 // Built as Redline's in-process Windows audio effect, separate from the editor.
 mod eq_dsp;
+mod eq_parametric;
 mod eq_shared;
 
-use eq_dsp::{Curve, MicGain, Processor, MAX_CHANNELS};
-use eq_shared::{Effect, SharedCurve, CAPTURE_CLSID_VALUE, CLSID_VALUE};
+use eq_dsp::{Curve, MicGain, Playback, Processor, MAX_CHANNELS};
+use eq_parametric::Parametric;
+use eq_shared::{Effect, SharedCurve, SharedParametric, CAPTURE_CLSID_VALUE, CLSID_VALUE};
 use std::{
     cell::UnsafeCell,
     ffi::c_void,
@@ -216,27 +218,35 @@ struct Runtime {
 }
 
 enum Processing {
-    Playback(Box<Processor>),
+    Playback(Box<PlaybackState>),
     Capture(MicGain),
+}
+
+struct PlaybackState {
+    processor: Processor,
+    mapping: Option<SharedParametric>,
+    parametric: Option<Parametric>,
+    version: u64,
 }
 
 impl Processing {
     fn reset(&mut self) {
         match self {
-            Self::Playback(processor) => processor.reset(),
+            Self::Playback(playback) => playback.processor.reset(),
             Self::Capture(gain) => gain.reset(),
         }
     }
 
     fn apply(&mut self, samples: &mut [f32], channels: usize, setting: Option<u64>) {
         match self {
-            Self::Playback(processor) => {
-                if let Some(setting) = setting {
-                    processor.set_curve(Curve::unpack(setting));
+            Self::Playback(playback) => {
+                if let Some(mapping) = &playback.mapping {
+                    mapping.update(&mut playback.version, &mut playback.parametric);
                 }
-                if !processor.is_bypassed() {
-                    processor.process(samples);
-                }
+                let profile = playback.parametric.map(Playback::Parametric)
+                    .unwrap_or_else(|| Playback::Graphic(Curve::unpack(setting.unwrap_or(0))));
+                playback.processor.set_curve(profile);
+                playback.processor.process(samples);
             }
             Self::Capture(gain) => gain.process(samples, channels, setting),
         }
@@ -504,12 +514,20 @@ unsafe extern "system" fn lock(
     let channels = format.channels as usize;
     let processor = match effect {
         Effect::Playback => {
+            let mapping = SharedParametric::reader().ok();
+            let mut parametric = None;
+            let mut version = 0;
+            if let Some(mapping) = &mapping {
+                mapping.update(&mut version, &mut parametric);
+            }
+            let profile = parametric.map(Playback::Parametric)
+                .unwrap_or_else(|| Playback::Graphic(Curve::unpack(setting)));
             let Some(processor) =
-                Processor::new(f64::from(format.rate), channels, Curve::unpack(setting))
+                Processor::new(f64::from(format.rate), channels, profile)
             else {
                 return FORMAT_UNSUPPORTED;
             };
-            Processing::Playback(Box::new(processor))
+            Processing::Playback(Box::new(PlaybackState { processor, mapping, parametric, version }))
         }
         Effect::Capture => Processing::Capture(MicGain::new(format.rate, setting)),
     };

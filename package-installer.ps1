@@ -23,6 +23,57 @@ $build = Join-Path $output 'build'
 New-Item -ItemType Directory -Path $build -Force | Out-Null
 $pawnIo = Get-PawnIoAssets
 
+$moduleFolder = Join-Path $build 'hardware'
+New-Item -ItemType Directory -Path $moduleFolder -Force | Out-Null
+$catalog = Join-Path $moduleFolder 'catalog-v1'
+Set-Content -LiteralPath $catalog -Value '1' -Encoding ascii
+$features = @()
+$variables = @()
+$properties = @()
+$checkboxes = @()
+$row = 0
+foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt'))) {
+    if ($entry -notmatch '^([a-z]+)\|([^|]+)$') { throw "Invalid hardware catalog entry $entry" }
+    $id = $Matches[1]
+    $name = [Security.SecurityElement]::Escape($Matches[2])
+    $property = 'MODULE_' + $id.ToUpperInvariant()
+    $marker = Join-Path $moduleFolder "$id.module"
+    Set-Content -LiteralPath $marker -Value $id -Encoding ascii
+    $file = [Security.SecurityElement]::Escape($marker)
+    $extra = switch ($id) {
+        'ram' { '<ComponentRef Id="SmbusModule" /><ComponentRef Id="SmbusSource" /><ComponentRef Id="PawnIoNotice" />' }
+        'headset' { '<?include audio-registration.wxi ?><ComponentRef Id="AudioLibraryComponent" />' }
+        'firefly' { '<ComponentRef Id="FireflyBackend" />' }
+        default { '' }
+    }
+    $features += @"
+<Feature Id="Device_$id" Title="$name">
+  <Level Value="0" Condition='$property = "0"' />
+  <Component Id="Marker_$id" Directory="HardwareFolder"><File Source="$file" /></Component>
+  $extra
+</Feature>
+"@
+    $variables += "<Variable Name=`"Module_$id`" Type=`"numeric`" Value=`"1`" Persisted=`"yes`" bal:Overridable=`"yes`" />"
+    $properties += "<MsiProperty Name=`"$property`" Value=`"[Module_$id]`" />"
+    $y = 105 + 23 * $row
+    $checkboxes += "<Checkbox Name=`"Module_$id`" X=`"18`" Y=`"$y`" Width=`"447`" Height=`"21`" TabStop=`"yes`" FontId=`"0`">$name</Checkbox>"
+    $row++
+}
+$includeNamespace = 'http://wixtoolset.org/schemas/v4/wxs'
+$featurePath = Join-Path $moduleFolder 'features.wxi'
+$variablePath = Join-Path $moduleFolder 'variables.wxi'
+$propertiesPath = Join-Path $moduleFolder 'properties.wxi'
+Set-Content -LiteralPath $featurePath -Value "<Include xmlns=`"$includeNamespace`">$features</Include>" -Encoding UTF8
+Set-Content -LiteralPath $variablePath -Value "<Include xmlns=`"$includeNamespace`" xmlns:bal=`"$includeNamespace/bal`">$variables</Include>" -Encoding UTF8
+Set-Content -LiteralPath $propertiesPath -Value "<Include xmlns=`"$includeNamespace`">$properties</Include>" -Encoding UTF8
+$themePath = Join-Path $moduleFolder 'theme.xml'
+$theme = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'installer/device-theme.xml')
+Set-Content -LiteralPath $themePath -Value $theme.Replace('<!-- devices -->', ($checkboxes -join "`r`n")) -Encoding UTF8
+$firefly = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineFirefly.dll'
+if (-not (Test-Path -LiteralPath $firefly -PathType Leaf)) {
+    throw 'Build the hardware modules with build.cmd before packaging.'
+}
+
 function Invoke-Wix {
     if ([System.IO.Path]::GetExtension($WixPath) -eq '.dll') {
         & dotnet $WixPath @args
@@ -44,6 +95,8 @@ try {
         throw "Redline could not export its audio component (exit code $LASTEXITCODE)."
     }
     Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
+        -i (Join-Path $PSScriptRoot 'installer') `
+        -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" -d "FireflyBackend=$firefly" `
         -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "RedlineAudio=$audio" `
         -d "SmbusModule=$($pawnIo.Module)" -d "SmbusSource=$($pawnIo.Source)" `
         -d ("PawnIoNotice=" + (Join-Path $PSScriptRoot 'PAWNIO-NOTICE.md')) `
@@ -55,6 +108,7 @@ try {
 }
 Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'bundle') `
     -ext $BootstrapperExtension -ext $UtilExtension `
+    -d "DeviceTheme=$themePath" -d "DeviceVariables=$variablePath" -d "DeviceProperties=$propertiesPath" `
     -d "RedlineVersion=$version" -d "PawnIoSetup=$($pawnIo.Installer)" `
     -d "RedlineMsi=$msi" -d ("RedlineIcon=" + (Join-Path $PSScriptRoot 'assets/app.ico')) `
     -out $stagedSetup (Join-Path $PSScriptRoot 'installer/bundle.wxs')

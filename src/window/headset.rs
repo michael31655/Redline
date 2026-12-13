@@ -15,13 +15,14 @@ use std::{
     sync::mpsc::{self, Receiver},
 };
 use windows_sys::Win32::{
-    Foundation::{LPARAM, RECT},
-    Graphics::Gdi::{InvalidateRect, HDC},
+    Foundation::{LPARAM, POINT, RECT},
+    Graphics::Gdi::{CreatePen, DeleteObject, InvalidateRect, Polyline, SelectObject, DT_CENTER,
+        DT_LEFT, DT_RIGHT, DT_SINGLELINE, HDC, PS_SOLID},
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         Controls::{
             InitCommonControlsEx, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, TBM_SETPOS,
-            TBM_SETRANGEMAX, TBS_NOTICKS, TBS_VERT,
+            TBM_SETLINESIZE, TBM_SETPAGESIZE, TBM_SETRANGEMAX, TBS_NOTICKS, TBS_VERT,
         },
         Shell::{
             Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE,
@@ -41,6 +42,10 @@ const APPLY_EQ: usize = 642;
 const BOOST_SLIDER: usize = 649;
 const EQ_PRESET: usize = 644;
 const EQ_BAND: usize = 650;
+pub const EQ_AUTOEQ: usize = 660;
+pub const EQ_IMPORT: usize = 661;
+pub const EQ_PREAMP: usize = 662;
+const EQ_RESPONSE: [i32; 4] = [269, 484, 666, 63];
 const BRIGHTNESS: usize = 582;
 const SLEEP: usize = 583;
 const SLEEP_MINUTES: usize = 584;
@@ -53,6 +58,7 @@ const MUTE_PLAYBACK: usize = 590;
 const MUTE_MICROPHONE: usize = 591;
 const SAVE_AUDIO: usize = 592;
 const VOICE_PROMPTS: usize = 593;
+const WINDOWS_SONIC: usize = 594;
 pub const READY: u32 = WM_APP + 19;
 pub const TRAY: u32 = WM_APP + 20;
 pub const TIMER: usize = 0x4853;
@@ -94,12 +100,12 @@ fn device_page(page: usize) -> bool {
 pub fn owns_command(id: usize) -> bool {
     matches!(
         id,
-        SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | APPLY_EQ
+        SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | WINDOWS_SONIC | APPLY_EQ | EQ_ON
     ) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
 pub fn button_on_card(id: usize) -> bool {
-    (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
+    id == EQ_IMPORT || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
 pub fn eq_preset_selected(id: usize) -> bool {
@@ -122,12 +128,13 @@ pub fn tray_activated(message: LPARAM) -> bool {
 #[derive(Clone, Copy)]
 enum Request {
     Read,
-    Battery,
+    Battery { audio_page: bool },
     Device {
         brightness: Option<u32>,
         sleep: Option<(bool, u32)>,
     },
     Audio([Option<audio::Changes>; 2], u8),
+    Spatial(Option<bool>),
     Eq(eq::Profile),
 }
 
@@ -136,12 +143,14 @@ struct Report {
     device: device::Status,
     receiver: device::ReceiverStatus,
     levels: [Option<audio::Level>; 2],
+    spatial: Option<audio::spatial::State>,
     note: String,
 }
 
 enum Reply {
     State(Report),
-    Battery(Option<device::Battery>),
+    Battery(Option<device::Battery>, bool, Option<audio::spatial::State>),
+    Spatial(Option<audio::spatial::State>, &'static str),
     Eq(&'static str),
     Error(String),
 }
@@ -154,6 +163,7 @@ thread_local! {
     static ICON: Cell<bool> = const { Cell::new(false) };
     static FILLED_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
     static CONTROLS_EQ_PRESET: Cell<Option<usize>> = const { Cell::new(None) };
+    static EQ_PREVIEW: Cell<Option<eq::Profile>> = const { Cell::new(None) };
 }
 
 fn collect() -> Report {
@@ -170,14 +180,17 @@ fn collect() -> Report {
             Err(_) => {}
         }
     }
+    report.spatial = audio::spatial::state().ok();
     report
 }
 
 fn run(request: Request, owner: HWND) -> Result<Reply> {
     match request {
         Request::Read => Ok(Reply::State(collect())),
-        Request::Battery => Ok(Reply::Battery(
+        Request::Battery { audio_page } => Ok(Reply::Battery(
             device::Device::open().ok().map(|device| device.battery()),
+            audio_page,
+            if audio_page { audio::spatial::state().ok() } else { None },
         )),
         Request::Device { brightness, sleep } => {
             let device = device::Device::open()?;
@@ -197,6 +210,21 @@ fn run(request: Request, owner: HWND) -> Result<Reply> {
             let mut report = collect();
             report.note = eq::apply_boost(boost, owner)?.into();
             Ok(Reply::State(report))
+        }
+        Request::Spatial(Some(on)) => {
+            use audio::spatial::State;
+            let state = audio::spatial::set(on)?;
+            let note = match state {
+                State::Sonic => "Windows Sonic is on.",
+                State::Off => "Windows Sonic is off.",
+                State::Other => "Another spatial sound format is active.",
+                State::WindowsSettings => "Use Windows sound settings to change the spatial format.",
+            };
+            Ok(Reply::Spatial(Some(state), note))
+        }
+        Request::Spatial(None) => {
+            audio::spatial::open_settings(owner)?;
+            Ok(Reply::Spatial(None, "Choose a spatial sound format in Windows Settings."))
         }
         Request::Eq(profile) => Ok(Reply::Eq(eq::apply(profile, owner)?)),
     }
@@ -236,10 +264,13 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
                 controls.update(&state);
             }
         }
-        Reply::Battery(battery) => {
+        Reply::Battery(battery, audio_page, spatial) => {
             update_battery(battery);
             if let Some(controls) = controls {
                 controls.battery(battery);
+                if audio_page {
+                    controls.update_spatial(spatial);
+                }
                 if device_page(super::active_page())
                     && (FILLED_WINDOW.get() != controls.window
                         || controls.present.get().connected != battery.is_some()
@@ -249,6 +280,14 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
                 {
                     let _ = request(root, Request::Read);
                 }
+            }
+        }
+        Reply::Spatial(state, note) => {
+            if let Some(controls) = controls {
+                if state.is_some() {
+                    controls.update_spatial(state);
+                }
+                controls.feedback(note);
             }
         }
         Reply::Eq(note) => {
@@ -299,7 +338,7 @@ pub fn initialize(root: HWND) {
     PROMPTS_ENABLED.set(prompts);
     update_timer(root);
     if gauge || prompts {
-        let _ = request(root, Request::Battery);
+        let _ = request(root, Request::Battery { audio_page: false });
     } else {
         update_gauge(root);
     }
@@ -329,7 +368,7 @@ pub fn poll(root: HWND) {
         let action = if device_page(super::active_page()) && FILLED_WINDOW.get().is_null() {
             Request::Read
         } else {
-            Request::Battery
+            Request::Battery { audio_page: super::active_page() == AUDIO }
         };
         let _ = request(root, action);
     }
@@ -337,6 +376,7 @@ pub fn poll(root: HWND) {
 
 pub fn close_editor(root: HWND) {
     FILLED_WINDOW.set(null_mut());
+    EQ_PREVIEW.set(None);
     update_timer(root);
 }
 
@@ -344,7 +384,7 @@ pub fn refresh_if_active(root: HWND) {
     let action = if device_page(super::active_page()) {
         Request::Read
     } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() {
-        Request::Battery
+        Request::Battery { audio_page: false }
     } else {
         return;
     };
@@ -552,12 +592,19 @@ pub struct Controls {
     volumes: [HWND; 2],
     mute: [HWND; 2],
     audio_save: HWND,
+    spatial_action: HWND,
+    spatial_status: HWND,
+    spatial: Cell<Option<audio::spatial::State>>,
     boost: HWND,
     boost_value: HWND,
     audio_levels: Cell<[Option<audio::Level>; 2]>,
     eq_check: HWND,
     eq_sliders: [HWND; 10],
     eq_values: [HWND; 10],
+    eq_frequency: [HWND; 10],
+    eq_filter: [HWND; 10],
+    eq_preamp: HWND,
+    eq_parametric: Cell<Option<crate::eq_parametric::Parametric>>,
     present: Cell<device::Status>,
 }
 
@@ -733,6 +780,22 @@ impl Controls {
             volumes[index] = label(&mut add, AUDIO, "—", [x + 244, 259, 50, 24]);
             mute[index] = add(AUDIO, "BUTTON", "Mute", check, [x, 306, 179, 27], mute_id);
         }
+        heading(&mut add, AUDIO, "Spatial sound", [269, 350, 280, 26]);
+        let spatial_action = add(
+            AUDIO,
+            "BUTTON",
+            "Turn on Windows Sonic",
+            WS_TABSTOP,
+            [269, 385, 224, 32],
+            WINDOWS_SONIC,
+        );
+        let spatial_status = label(
+            &mut add,
+            AUDIO,
+            "Connect the headset playback device",
+            [269, 426, 310, 25],
+        );
+        enabled(spatial_action, false);
         label(&mut add, AUDIO, "Mic boost", [640, 350, 170, 24]);
         let boost = add(
             AUDIO,
@@ -780,21 +843,33 @@ impl Controls {
             [801, 571, 157, 42],
             SAVE_LIGHTING,
         );
-        heading(&mut add, EQ, "10-band playback EQ", [269, 180, 347, 26]);
-        let eq_check = add(EQ, "BUTTON", "Enable EQ", check, [771, 181, 165, 27], EQ_ON);
+        heading(&mut add, EQ, "Playback equalizer", [269, 180, 326, 26]);
+        label(&mut add, EQ, "Preamp (dB)", [606, 182, 108, 23]);
+        let eq_preamp = add(EQ, "EDIT", "", WS_TABSTOP | (ES_CENTER | ES_AUTOHSCROLL) as u32,
+            [718, 178, 70, 27], EQ_PREAMP);
+        let eq_check = add(EQ, "BUTTON", "Enable EQ", check, [801, 181, 137, 27], EQ_ON);
         for (index, (name, _)) in eq::PRESETS.into_iter().enumerate() {
-            let x = 269 + index as i32 * 142;
+            let x = 269 + index as i32 * 104;
             add(
                 EQ,
                 "BUTTON",
                 name,
                 WS_TABSTOP,
-                [x, 226, 128, 32],
+                [x, 226, 99, 32],
                 EQ_PRESET + index,
             );
         }
+        let autoeq = add(EQ, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32,
+            [685, 226, 163, 145], EQ_AUTOEQ);
+        for label in std::iter::once("AutoEq presets").chain(eq::AUTOEQ_PRESETS) {
+            unsafe { SendMessageW(autoeq, CB_ADDSTRING, 0, wide(label).as_ptr() as isize) };
+        }
+        unsafe { SendMessageW(autoeq, CB_SETCURSEL, 0, 0) };
+        add(EQ, "BUTTON", "Import EQ", WS_TABSTOP, [856, 226, 79, 32], EQ_IMPORT);
         let mut eq_sliders = [null_mut(); 10];
         let mut eq_values = [null_mut(); 10];
+        let mut eq_frequency = [null_mut(); 10];
+        let mut eq_filter = [null_mut(); 10];
         let centered = windows_sys::Win32::System::SystemServices::SS_CENTER
             | windows_sys::Win32::System::SystemServices::SS_CENTERIMAGE;
         for (index, title) in eq::FREQUENCIES.into_iter().enumerate() {
@@ -812,21 +887,26 @@ impl Controls {
                 "msctls_trackbar32",
                 "",
                 WS_TABSTOP | TBS_NOTICKS | TBS_VERT,
-                [x + 8, 302, 39, 124],
+                [x + 8, 299, 39, 121],
                 EQ_BAND + index,
             );
             unsafe { SendMessageW(slider, TBM_SETRANGEMAX, 0, 24) };
             eq_sliders[index] = slider;
-            add(
+            eq_frequency[index] = add(
                 EQ,
                 "STATIC",
                 title,
                 centered,
-                [x, 429, 55, 24],
+                [x, 421, 55, 22],
+                appearance::LABEL_CARD_MUTED,
+            );
+            eq_filter[index] = add(
+                EQ, "STATIC", "", centered,
+                [x, 444, 55, 22],
                 appearance::LABEL_CARD_MUTED,
             );
         }
-        label(&mut add, EQ, "Frequencies in Hz", [269, 460, 230, 24]);
+        label(&mut add, EQ, "Response at 48 kHz", [269, 466, 183, 17]);
         add(
             EQ,
             "BUTTON",
@@ -861,12 +941,19 @@ impl Controls {
             volumes,
             mute,
             audio_save,
+            spatial_action,
+            spatial_status,
+            spatial: Cell::new(None),
             boost,
             boost_value,
             audio_levels: Cell::new([None; 2]),
             eq_check,
             eq_sliders,
             eq_values,
+            eq_frequency,
+            eq_filter,
+            eq_preamp,
+            eq_parametric: Cell::new(None),
             present: Cell::new(device::Status::default()),
         };
         controls.update(&Report::default());
@@ -891,13 +978,11 @@ impl Controls {
                 )
             };
         }
-        if shown {
-            if device_page(page) && FILLED_WINDOW.get() != self.window {
-                set_checked(self.gauge, GAUGE_ENABLED.get());
-                set_checked(self.prompts, PROMPTS_ENABLED.get());
-                self.feedback("Reading headset…");
-                let _ = request(root, Request::Read);
-            }
+        if shown && device_page(page) && FILLED_WINDOW.get() != self.window {
+            set_checked(self.gauge, GAUGE_ENABLED.get());
+            set_checked(self.prompts, PROMPTS_ENABLED.get());
+            self.feedback("Reading headset…");
+            let _ = request(root, Request::Read);
         }
         update_timer(root);
     }
@@ -973,6 +1058,24 @@ impl Controls {
         for (index, level) in state.levels.iter().copied().enumerate() {
             self.level(index, level);
         }
+        self.update_spatial(state.spatial);
+    }
+
+    fn update_spatial(&self, state: Option<audio::spatial::State>) {
+        use audio::spatial::State;
+        if self.spatial.replace(state) == state {
+            return;
+        }
+        let (action, status) = match state {
+            Some(State::Off) => ("Turn on Windows Sonic", "Off"),
+            Some(State::Sonic) => ("Turn off Windows Sonic", "On · Windows Sonic for Headphones"),
+            Some(State::Other) => ("Use Windows Sonic", "Another spatial format is active"),
+            Some(State::WindowsSettings) => ("Windows sound settings", "Change the spatial format in Windows"),
+            None => ("Turn on Windows Sonic", "Connect the headset playback device"),
+        };
+        enabled(self.spatial_action, state.is_some());
+        set_text(self.spatial_action, action);
+        set_text(self.spatial_status, status);
     }
 
     fn update_sleep(&self) {
@@ -1012,24 +1115,72 @@ impl Controls {
     }
 
     fn load_eq(&self, profile: eq::Profile) {
+        self.eq_parametric.set(profile.parametric);
         set_checked(self.eq_check, profile.enabled);
+        let preamp = profile.parametric.map_or("Auto".into(), |curve| curve.preamp.to_string());
+        set_text(self.eq_preamp, &preamp);
+        enabled(self.eq_preamp, profile.parametric.is_some());
         for (index, gain) in profile.bands.into_iter().enumerate() {
-            unsafe { SendMessageW(self.eq_sliders[index], TBM_SETPOS, 1, 12 - gain as isize) };
+            let filter = profile.parametric.and_then(|curve| curve.filters[index]);
+            let (position, max, step) = if profile.parametric.is_some() {
+                (filter.map_or(240, |filter| 240 - (filter.db * 10.0).round() as isize), 480, 10)
+            } else {
+                (12 - gain as isize, 24, 1)
+            };
+            let slider = self.eq_sliders[index];
+            enabled(slider, profile.parametric.is_none() || filter.is_some());
+            unsafe {
+                SendMessageW(slider, TBM_SETRANGEMAX, 0, max);
+                SendMessageW(slider, TBM_SETLINESIZE, 0, step);
+                SendMessageW(slider, TBM_SETPAGESIZE, 0, step * 2);
+                SendMessageW(slider, TBM_SETPOS, 1, position);
+            };
+            let hz = profile.parametric.map_or_else(|| eq::FREQUENCIES[index].to_owned(),
+                |_| filter.map_or("—".into(), |filter| if filter.hz >= 1000.0 {
+                    format!("{:.2}k", filter.hz / 1000.0)
+                } else {
+                    format!("{:.0} Hz", filter.hz)
+                }));
+            set_text(self.eq_frequency[index], &hz);
+            set_text(self.eq_filter[index], &filter.map_or(String::new(), |filter| format!("{} {:.2}", filter.shape.code(), filter.q)));
             self.eq_readout(index);
         }
         self.update_eq_selection();
     }
 
     fn draft_eq(&self) -> eq::Profile {
+        let enabled = checked(self.eq_check);
+        let parametric = self.eq_parametric.get().map(|mut profile| {
+            profile.enabled = enabled;
+            if let Some(preamp) = crate::eq_parametric::parse_preamp(&text(self.eq_preamp)) {
+                profile.preamp = preamp;
+            }
+            for (index, filter) in profile.filters.iter_mut().enumerate() {
+                if let Some(filter) = filter {
+                    let position = slider_value(self.eq_sliders[index]).min(480) as i32;
+                    if position != 240 - (filter.db * 10.0).round() as i32 {
+                        filter.db = (240 - position) as f32 / 10.0;
+                    }
+                }
+            }
+            profile
+        });
         eq::Profile {
-            enabled: checked(self.eq_check),
+            enabled,
             bands: self
                 .eq_sliders
                 .map(|slider| 12 - slider_value(slider).min(24) as i8),
+            parametric,
         }
     }
 
     fn eq_readout(&self, index: usize) {
+        if self.eq_parametric.get().is_some() {
+            let gain = self.draft_eq().parametric.and_then(|profile| profile.filters[index])
+                .map_or("—".into(), |filter| format!("{:+.1} dB", filter.db));
+            set_text(self.eq_values[index], &gain);
+            return;
+        }
         let gain = 12 - slider_value(self.eq_sliders[index]).min(24) as i8;
         let value = if gain == 0 {
             "0 dB".into()
@@ -1039,12 +1190,18 @@ impl Controls {
         set_text(self.eq_values[index], &value);
     }
 
-    fn update_eq_selection(&self) {
-        let bands = self.draft_eq().bands;
-        CONTROLS_EQ_PRESET.set(eq::PRESETS.iter().position(|(_, preset)| *preset == bands));
+    pub fn update_eq_selection(&self) {
+        let draft = self.draft_eq();
+        EQ_PREVIEW.set(Some(draft));
+        CONTROLS_EQ_PRESET.set(draft.parametric.is_none()
+            .then(|| eq::PRESETS.iter().position(|(_, preset)| *preset == draft.bands))
+            .flatten());
         for id in EQ_PRESET..EQ_PRESET + eq::PRESETS.len() {
             unsafe { InvalidateRect(GetDlgItem(self.window, id as i32), null(), 0) };
         }
+        let graph = super::panels::scale::rect(self.window, super::panels::SIDEBAR_WIDTH,
+            appearance::rect(EQ_RESPONSE));
+        unsafe { InvalidateRect(self.window, &graph, 0) };
     }
 
     pub fn command(&self, root: HWND, id: usize) {
@@ -1054,17 +1211,59 @@ impl Controls {
         }
     }
 
+    pub fn eq_imported(&self, result: Result<Option<eq::Profile>>) {
+        match result {
+            Ok(Some(profile)) => {
+                self.load_eq(profile);
+                self.feedback("EQ preset imported. Save and apply when ready.");
+            }
+            Ok(None) => (),
+            Err(error) => self.feedback(&error.to_string()),
+        }
+    }
+
+    pub fn autoeq_selected(&self, control: HWND) {
+        let selected = unsafe { SendMessageW(control, CB_GETCURSEL, 0, 0) };
+        if selected < 1 {
+            return;
+        }
+        let index = (selected - 1) as usize;
+        match eq::virtuoso_autoeq(index) {
+            Ok(profile) => {
+                self.load_eq(profile);
+                self.feedback(&format!("{} ready to apply.", eq::AUTOEQ_PRESETS[index]));
+            }
+            Err(error) => self.feedback(&error.to_string()),
+        }
+        unsafe { SendMessageW(control, CB_SETCURSEL, 0, 0) };
+    }
+
     fn perform(&self, root: HWND, id: usize) -> Result<()> {
         let action = match id {
-            APPLY_EQ => Request::Eq(self.draft_eq()),
+            APPLY_EQ => {
+                if self.eq_parametric.get().is_some()
+                    && crate::eq_parametric::parse_preamp(&text(self.eq_preamp)).is_none()
+                {
+                    return Err("Enter a preamp from −24 to +24 dB.".into());
+                }
+                Request::Eq(self.draft_eq())
+            }
+            EQ_ON => {
+                self.update_eq_selection();
+                return Ok(());
+            }
             id if (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id) => {
                 self.load_eq(eq::Profile {
                     enabled: true,
                     bands: eq::PRESETS[id - EQ_PRESET].1,
+                    parametric: None,
                 });
                 return Ok(());
             }
-            SLEEP => return Ok(self.update_sleep()),
+            SLEEP => {
+                self.update_sleep();
+                return Ok(());
+            }
             SAVE_DEVICE | SAVE_LIGHTING => {
                 let present = self.present.get();
                 let amount = slider_value(self.brightness[usize::from(id == SAVE_LIGHTING)]);
@@ -1108,7 +1307,8 @@ impl Controls {
                     update_gauge(root);
                 }
                 if brightness.is_none() && sleep.is_none() {
-                    return Ok(self.feedback("Headset settings saved."));
+                    self.feedback("Headset settings saved.");
+                    return Ok(());
                 }
                 Request::Device { brightness, sleep }
             }
@@ -1126,6 +1326,15 @@ impl Controls {
                 }),
                 slider_value(self.boost) as u8,
             ),
+            WINDOWS_SONIC => {
+                use audio::spatial::State;
+                match self.spatial.get() {
+                    Some(State::Sonic) => Request::Spatial(Some(false)),
+                    Some(State::Off | State::Other) => Request::Spatial(Some(true)),
+                    Some(State::WindowsSettings) => Request::Spatial(None),
+                    None => return Ok(()),
+                }
+            }
             _ => return Ok(()),
         };
         request(root, action)?;
@@ -1157,9 +1366,39 @@ pub fn paint(dc: HDC, page: usize) {
         }
         EQ => {
             appearance::card(dc, [247, 166, 714, 394]);
-            appearance::block(dc, [269, 494, 667, 1], appearance::OUTLINE);
+            paint_eq_response(dc);
         }
         _ => {}
+    }
+}
+
+fn paint_eq_response(dc: HDC) {
+    let [x, y, width, height] = EQ_RESPONSE;
+    appearance::rounded(dc, appearance::rect(EQ_RESPONSE), appearance::FIELD, Some(appearance::OUTLINE), 8);
+    let plot_height = height - 18;
+    let axis_y = y + plot_height / 2;
+    appearance::block(dc, [x + 9, axis_y, width - 18, 1], appearance::OUTLINE);
+    for (index, value) in [(0, "20 Hz"), (1, "200 Hz"), (2, "2 kHz"), (3, "20 kHz")] {
+        let marker = x + 9 + (width - 18) * index / 3;
+        appearance::block(dc, [marker, y + 5, 1, plot_height - 6], appearance::OUTLINE);
+        let align = match index { 0 => DT_LEFT, 3 => DT_RIGHT, _ => DT_CENTER };
+        appearance::draw_text(dc, [(marker - 40).clamp(x + 6, x + width - 86), y + plot_height, 80, 16],
+            value, appearance::MUTED, appearance::font_for("STATIC", appearance::LABEL_MUTED),
+            align | DT_SINGLELINE);
+    }
+    let Some(profile) = EQ_PREVIEW.get() else { return };
+    let frequencies: [f64; 81] = std::array::from_fn(|i| 20.0 * 1000.0_f64.powf(i as f64 / 80.0));
+    let response = crate::eq_dsp::response(profile.playback(), 48_000.0, frequencies);
+    let points: [POINT; 81] = std::array::from_fn(|i| POINT {
+        x: x + 9 + (width - 18) * i as i32 / 80,
+        y: axis_y - (response[i].clamp(-24.0, 24.0) * f64::from(plot_height - 10) / 48.0).round() as i32,
+    });
+    unsafe {
+        let pen = CreatePen(PS_SOLID, 2, appearance::ACCENT);
+        let previous = SelectObject(dc, pen);
+        Polyline(dc, points.as_ptr(), points.len() as i32);
+        SelectObject(dc, previous);
+        DeleteObject(pen);
     }
 }
 
@@ -1292,6 +1531,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 percent: 100,
                 muted: false,
             }); 2],
+            spatial: Some(audio::spatial::State::Sonic),
             note: "Headset settings applied.".into(),
             receiver: device::ReceiverStatus::default(),
         });

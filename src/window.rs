@@ -1,5 +1,5 @@
 use super::{
-    aura_topology, format_color, lighting_interface, load_profile, parse_color, save_profile,
+    aura_topology, format_color, hardware, lighting_interface, load_profile, parse_color, save_profile,
     startup, Profile, Result, DEVICES,
 };
 use hidapi::HidApi;
@@ -17,7 +17,7 @@ use windows_sys::Win32::{
         SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX},
         Threading::{GetCurrentProcess, SetProcessWorkingSetSize},
     },
-    UI::WindowsAndMessaging::*,
+    UI::{Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, WindowsAndMessaging::*},
 };
 
 mod appearance;
@@ -69,12 +69,22 @@ const KEYBOARD_EDITOR_TAB: usize = 177;
 const HEX_CONTROL: usize = 150;
 const PICK_COLOR: usize = 180;
 const SAVE_LOGO_EFFECT: usize = 187;
-const PICK_LOGO_EFFECT: usize = 188;
-const LOGO_EFFECT_COLOR: usize = 189;
+const PICK_LOGO_EFFECT: usize = 195;
+const LOGO_EFFECT_COLOR: usize = 196;
 const FIRMWARE_CARD: [i32; 4] = [612, 173, 348, 151];
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const RESIZE_TIMER: usize = 945;
+
+#[cfg(test)]
+#[test]
+fn firmware_controls_do_not_share_settings_ids() {
+    let settings = [background::CLOSE_TO_TRAY, background::LAUNCH_AT_STARTUP,
+        background::SAVE_PROFILE, background::LOAD_PROFILE, background::IMPORT_PRESET];
+    for firmware in [SAVE_LOGO_EFFECT, PICK_LOGO_EFFECT, LOGO_EFFECT_COLOR] {
+        assert!(!settings.contains(&firmware));
+    }
+}
 const TILE_ORIGINS: [(i32, i32); 7] = [
     (247, 173), (247, 173), (247, 173), (247, 173),
     (247, 389), (489, 389), (731, 389),
@@ -205,6 +215,43 @@ fn active_page() -> usize {
     ACTIVE_PAGE.get()
 }
 
+fn system_pages() -> [(usize, hardware::Device); 4] {
+    [
+        (LIGHTING, hardware::Device::Aura),
+        (led_pages::PUMP, hardware::Device::Pump),
+        (led_pages::RAM, hardware::Device::Ram),
+        (COOLING, hardware::Device::Cooling),
+    ]
+}
+
+fn first_system_page() -> Option<usize> {
+    system_pages().into_iter().find_map(|(page, device)| device.enabled().then_some(page))
+}
+
+fn page_installed(page: usize) -> bool {
+    use hardware::Device;
+    if let Some((_, device)) = system_pages().into_iter().find(|&(candidate, _)| candidate == page) {
+        return device.enabled();
+    }
+    match page {
+        KEYBOARD | KEYBOARD_LIGHTING => Device::Keyboard.enabled(),
+        MOUSE | MOUSE_LIGHTING => Device::Mouse.enabled(),
+        MOUSEPAD => Device::Firefly.enabled(),
+        page if headset::is_page(page) => Device::Headset.enabled(),
+        _ => true,
+    }
+}
+
+fn navigation() -> impl Iterator<Item = (&'static str, usize)> {
+    [
+        ("System", LIGHTING, first_system_page().is_some()),
+        ("Keyboard", KEYBOARD, page_installed(KEYBOARD)),
+        ("Mouse", MOUSE, page_installed(MOUSE) || page_installed(MOUSEPAD)),
+        ("Headset", headset::DEVICE, page_installed(headset::DEVICE)),
+        ("Macros", MACROS, true),
+    ].into_iter().filter_map(|(label, page, enabled)| enabled.then_some((label, page)))
+}
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
@@ -228,6 +275,7 @@ pub fn start_at_sign_in() {
 
 pub fn run(hidden: bool) -> Result<()> {
     detach_private_console();
+    ACTIVE_PAGE.set(first_system_page().unwrap_or(background::SETTINGS_ID));
     // All windows, controls, and message dispatch live on this thread.
     unsafe {
         use windows_sys::Win32::UI::HiDpi::{
@@ -329,6 +377,33 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             CONTROLS.with_borrow(|stored| { if let Some(controls) = stored.as_ref() { controls.leds.tick(); } });
             0
         }
+        WM_LBUTTONDOWN | led_pages::POINTER_DOWN if led_pages::is_page(active_page()) => {
+            let started = CONTROLS.with_borrow(|stored| {
+                stored.as_ref().is_some_and(|view| view.leds.begin_drag(active_page(), w, l))
+            });
+            if started {
+                unsafe { SetCapture(window) };
+            }
+            0
+        }
+        WM_MOUSEMOVE | WM_LBUTTONUP if led_pages::is_page(active_page()) => {
+            let finished = message == WM_LBUTTONUP;
+            let handled = CONTROLS.with_borrow(|stored| {
+                stored.as_ref().is_some_and(|view| view.leds.update_drag(active_page(), l, finished))
+            });
+            if finished && handled {
+                unsafe { ReleaseCapture() };
+            }
+            0
+        }
+        WM_CAPTURECHANGED => {
+            CONTROLS.with(|stored| {
+                if let Ok(view) = stored.try_borrow() {
+                    if let Some(view) = view.as_ref() { view.leds.cancel_drag(); }
+                }
+            });
+            0
+        }
         WM_COMMAND | WM_HSCROLL | WM_VSCROLL | WM_DRAWITEM | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
             unsafe { SendMessageW(GetAncestor(window, GA_ROOT), message, w, l) }
         }
@@ -339,6 +414,11 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
                 unsafe { GetClientRect(window, &mut bounds) };
                 appearance::block(dc, [0, 0, bounds.right, bounds.bottom], appearance::BACKGROUND);
                 panels::scale::paint(window, dc, panels::SIDEBAR_WIDTH, || paint_dashboard(dc));
+                if led_pages::is_page(active_page()) {
+                    CONTROLS.with_borrow(|stored| {
+                        if let Some(view) = stored.as_ref() { view.leds.paint_drag(dc); }
+                    });
+                }
             };
             if active_page() == COOLING || led_pages::is_page(active_page()) {
                 appearance::paint_buffered(window, dc, draw);
@@ -364,12 +444,16 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             game_profiles::reload();
             panels::install_saved_macros(window);
-            panels::naga::initialize(window);
+            if page_installed(MOUSE) {
+                panels::naga::initialize(window);
+            }
             background::watch_devices(window);
-            headset::initialize(window);
+            if page_installed(headset::DEVICE) {
+                headset::initialize(window);
+            }
             if STARTUP_RETRY.get() {
                 background::schedule_refresh(window);
-            } else {
+            } else if page_installed(MOUSE) {
                 dpi_toast::start_monitor(window);
             }
             0
@@ -378,6 +462,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             | SYSTEM_LIGHTING_TAB | KEYBOARD_EDITOR_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK
             | headset::DEVICE | headset::DEVICE_TAB | headset::AUDIO | headset::LIGHTING | headset::EQ | led_pages::RAM | led_pages::PUMP) => {
             let page = match w & 0xffff {
+                LIGHTING => first_system_page().unwrap_or(background::SETTINGS_ID),
+                MOUSE if !page_installed(MOUSE) && page_installed(MOUSEPAD) => MOUSEPAD,
                 SYSTEM_LIGHTING_TAB => LIGHTING,
                 KEYBOARD_EDITOR_TAB => KEYBOARD,
                 game_profiles::BACK => background::SETTINGS_ID,
@@ -385,7 +471,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB => MOUSE,
                 page => page,
             };
-            if page == active_page() {
+            if page == active_page() || !page_installed(page) {
                 return 0;
             }
             let base = CONTROLS.with(|stored| {
@@ -409,7 +495,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
-        WM_COMMAND if cooling::handles(w) => {
+        WM_COMMAND if active_page() == COOLING && cooling::handles(w) => {
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.cooling.handle(w);
@@ -423,12 +509,19 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             });
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, game_profiles::SAVE | game_profiles::REMOVE | game_profiles::NEW)
-            || (w & 0xffff == game_profiles::LIST && w >> 16 == LBN_SELCHANGE as usize) => {
+        WM_COMMAND if active_page() == game_profiles::PAGE
+            && w & 0xffff == game_profiles::PROGRAM && w >> 16 == CBN_DROPDOWN as usize => {
+            game_profiles::refresh_programs(unsafe { GetParent(l as HWND) });
+            0
+        }
+        WM_COMMAND if active_page() == game_profiles::PAGE
+            && (matches!(w & 0xffff, game_profiles::SAVE | game_profiles::REMOVE | game_profiles::NEW)
+            || (w & 0xffff == game_profiles::LIST && w >> 16 == LBN_SELCHANGE as usize)) => {
             game_profiles::handle(unsafe { GetParent(l as HWND) }, w & 0xffff);
             0
         }
-        WM_COMMAND if w & 0xffff == SAVE_LOGO_EFFECT => {
+        WM_COMMAND if active_page() == LIGHTING && w >> 16 == BN_CLICKED as usize
+            && w & 0xffff == SAVE_LOGO_EFFECT => {
             let field = unsafe { GetDlgItem(GetParent(l as HWND), LOGO_EFFECT_COLOR as i32) };
             let result = parse_color(&text(field))
                 .map_err(|_| "Choose a startup and shutdown color first.".into())
@@ -452,7 +545,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             });
             0
         }
-        WM_COMMAND if w & 0xffff == PICK_LOGO_EFFECT => {
+        WM_COMMAND if active_page() == LIGHTING && w >> 16 == BN_CLICKED as usize
+            && w & 0xffff == PICK_LOGO_EFFECT => {
             let swatch = l as HWND;
             let field = unsafe { GetDlgItem(GetParent(swatch), LOGO_EFFECT_COLOR as i32) };
             color_picker::open(window, field, "Startup & shutdown color", color_picker::Callbacks {
@@ -490,7 +584,34 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             });
             0
         }
-        WM_COMMAND if w >> 16 == BN_CLICKED as usize && headset::owns_command(w & 0xffff) => {
+        WM_COMMAND if active_page() == headset::EQ && w & 0xffff == headset::EQ_PREAMP
+            && w >> 16 == EN_CHANGE as usize => {
+            CONTROLS.with(|stored| {
+                if let Ok(value) = stored.try_borrow() {
+                    if let Some(controls) = value.as_ref() { controls.headset.update_eq_selection(); }
+                }
+            });
+            0
+        }
+        WM_COMMAND if active_page() == headset::EQ && w & 0xffff == headset::EQ_IMPORT
+            && w >> 16 == BN_CLICKED as usize => {
+            let profile = headset::eq::import_config(window);
+            CONTROLS.with_borrow(|stored| {
+                if let Some(view) = stored.as_ref() { view.headset.eq_imported(profile); }
+            });
+            0
+        }
+        WM_COMMAND if active_page() == headset::EQ && w & 0xffff == headset::EQ_AUTOEQ
+            && w >> 16 == CBN_SELCHANGE as usize => {
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() {
+                    controls.headset.autoeq_selected(l as HWND);
+                }
+            });
+            0
+        }
+        WM_COMMAND if headset::is_page(active_page()) && w >> 16 == BN_CLICKED as usize
+            && headset::owns_command(w & 0xffff) => {
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.headset.command(window, w & 0xffff);
@@ -545,12 +666,16 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             });
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET) => {
+        WM_COMMAND if active_page() == background::SETTINGS_ID && w >> 16 == BN_CLICKED as usize
+            && matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET) => {
             if let Some(message) = background::settings_command(window, w & 0xffff) {
                 CONTROLS.with(|stored| {
                     if let Some(controls) = stored.borrow().as_ref() {
                         set_text(controls.settings_feedback, &message);
-                        unsafe { SendMessageW(controls.startup, BM_SETCHECK, usize::from(startup_enabled()), 0); }
+                        unsafe {
+                            SendMessageW(controls.startup, BM_SETCHECK, usize::from(startup_enabled()), 0);
+                            SendMessageW(controls.close_to_tray, BM_SETCHECK, usize::from(background::enabled()), 0);
+                        }
                     }
                 });
             }
@@ -750,7 +875,9 @@ fn save_editor_profile() -> Result<()> {
 
 fn reload_editor(window: HWND) {
     let page = active_page();
-    headset::initialize(window);
+    if page_installed(headset::DEVICE) {
+        headset::initialize(window);
+    }
     release_controls(window);
     game_profiles::reload();
     panels::install_saved_macros(window);
@@ -813,15 +940,7 @@ impl Controls {
             [66, 34, 122, 26],
             appearance::LABEL_SIDEBAR,
         );
-        for (index, (title, id)) in [
-            ("System", LIGHTING),
-            ("Keyboard", KEYBOARD),
-            ("Mouse", MOUSE),
-            ("Headset", headset::DEVICE),
-            ("Macros", MACROS),
-        ]
-        .into_iter()
-        .enumerate()
+        for (index, (title, id)) in navigation().enumerate()
         {
             control(
                 owner,
@@ -866,18 +985,34 @@ impl Controls {
         groups.push((control(window, "BUTTON", "Settings", WS_TABSTOP,
             [247, 112, 114, 32], game_profiles::BACK), Group::GameProfiles));
         groups.extend(game_profiles::controls(window).into_iter().map(|widget| (widget, Group::GameProfiles)));
-        for (label, id, x, group) in [
-            ("Mobo Lighting", SYSTEM_LIGHTING_TAB, 247, Group::System),
-            ("Cooling", COOLING, 399, Group::System),
-            ("RAM lighting", led_pages::RAM, 521, Group::System),
-            ("Pump lighting", led_pages::PUMP, 643, Group::System),
-            ("Per-key editor", KEYBOARD_EDITOR_TAB, 247, Group::KeyboardLighting),
+        let mut system_x = 247;
+        for (label, id, group) in [
+            ("Mobo Lighting", SYSTEM_LIGHTING_TAB, Group::System),
+            ("Pump lighting", led_pages::PUMP, Group::System),
+            ("RAM lighting", led_pages::RAM, Group::System),
+            ("Cooling", COOLING, Group::System),
+            ("Per-key editor", KEYBOARD_EDITOR_TAB, Group::KeyboardLighting),
         ] {
+            let target = match id {
+                SYSTEM_LIGHTING_TAB => LIGHTING,
+                KEYBOARD_EDITOR_TAB => KEYBOARD,
+                id => id,
+            };
+            if !page_installed(target) {
+                continue;
+            }
             let width = if matches!(id, KEYBOARD_EDITOR_TAB | SYSTEM_LIGHTING_TAB) { 146 } else { 114 };
+            let x = if id == KEYBOARD_EDITOR_TAB { 247 } else { system_x };
+            system_x += width + 8;
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, width, 36], id), group));
         }
 
         for (label, id, [x, y, width, height]) in panels::naga::MOUSE_TABS {
+            let target = if matches!(id, panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB) { MOUSE } else { id };
+            if !page_installed(target) {
+                continue;
+            }
+            let x = if !page_installed(MOUSE) { 30 } else { x };
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x + panels::SIDEBAR_WIDTH, y, width, height], id), Group::MouseLighting));
         }
         let firmware_color = control(window, "EDIT", &format_color(aura_firmware::saved_color()), 0,
@@ -1001,7 +1136,7 @@ impl Controls {
         }
         let (title, detail) = match page {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
-            game_profiles::PAGE => ("GAME PROFILES", "Use an executable name to link mouse settings and lighting."),
+            game_profiles::PAGE => ("GAME PROFILES", "Open a game or app, then select it from the list."),
             COOLING => ("COOLING", "Select a sensor for live history or a fan preset to preview a plan."),
             led_pages::RAM => ("RAM LIGHTING", "Select LEDs on any of the four DIMM slots."),
             led_pages::PUMP => ("PUMP LIGHTING", "Set a color for individual LEDs or select a group."),
@@ -1042,6 +1177,23 @@ impl Controls {
         let mut header_count = 0;
         let mut detected = [false; 3];
         for (index, &(vid, pid, _)) in DEVICES[..4].iter().enumerate() {
+            if !hardware::Device::LIGHTING[index].enabled() {
+                continue;
+            }
+            if pid == 0x0c04 {
+                match hardware::firefly::dispatch(None) {
+                    Ok(Some(())) => {
+                        set_text(self.availability[index], "Ready");
+                        continue;
+                    }
+                    Err(error) => {
+                        let status = if error.to_string().contains("disconnected") { "Disconnected" } else { "Unavailable" };
+                        set_text(self.availability[index], status);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             let mut matches = api.device_list().filter(|device| {
                 device.vendor_id() == vid
                     && device.product_id() == pid
@@ -1259,7 +1411,7 @@ fn paint_dashboard(dc: HDC) {
     if page == game_profiles::PAGE {
         appearance::card(dc, [247, 157, 713, 360]);
         appearance::block(dc, [521, 174, 1, 282], appearance::OUTLINE);
-        for field in [[265, 205, 249, 227], [530, 202, 399, 33], [530, 275, 120, 33], [665, 275, 264, 33]] {
+        for field in [[265, 205, 249, 227], [530, 275, 120, 33], [665, 275, 264, 33]] {
             appearance::rounded(dc, appearance::rect(field), appearance::FIELD, Some(appearance::OUTLINE), 8);
         }
         return;
@@ -1305,7 +1457,7 @@ fn relayout(window: HWND) {
         }
         let nav_x = if compact { (sidebar - 48) / 2 } else { 17 };
         let nav_width = if compact { 48 } else { sidebar - 36 };
-        for (index, id) in [LIGHTING, KEYBOARD, MOUSE, headset::DEVICE, MACROS].into_iter().enumerate() {
+        for (index, (_, id)) in navigation().enumerate() {
             let nav = GetDlgItem(window, id as i32);
             SetWindowPos(nav, null_mut(), nav_x, 105 + 50 * index as i32, nav_width, 41, flags);
         }

@@ -317,7 +317,7 @@ fn stroke(dc: HDC, points: [(i32, i32); 3], ink: u32) {
     }
 }
 
-fn combo_text(control: HWND, index: usize) -> String {
+pub(super) fn combo_text(control: HWND, index: usize) -> String {
     let len = unsafe { SendMessageW(control, CB_GETLBTEXTLEN, index, 0) };
     let Ok(len) = usize::try_from(len) else {
         return String::new();

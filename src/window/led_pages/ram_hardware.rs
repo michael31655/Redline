@@ -161,6 +161,9 @@ struct Bus(Handle);
 
 impl Bus {
     fn open() -> Result<Self> {
+        if !crate::hardware::Device::Ram.enabled() {
+            return Err("The RAM lighting module was omitted during setup.".into());
+        }
         let image = verified_module()?;
         let bus = Self(open_driver()?);
         bus.request(LOAD_SIGNED_MODULE, &image, &mut [])?;
@@ -197,8 +200,8 @@ impl Bus {
     fn call<const N: usize>(&self, operation: &[u8], input: &[u64]) -> Result<[u64; N]> {
         let mut request = [0; 72];
         request[..operation.len()].copy_from_slice(operation);
-        for (word, value) in request[32..].chunks_exact_mut(8).zip(input) {
-            word.copy_from_slice(&value.to_le_bytes());
+        for (word, value) in request[32..].as_chunks_mut::<8>().0.iter_mut().zip(input) {
+            *word = value.to_le_bytes();
         }
         let mut output = [0u64; N];
         let bytes = unsafe { std::slice::from_raw_parts_mut(output.as_mut_ptr().cast(), N * 8) };
@@ -332,12 +335,10 @@ pub(super) fn apply(frame: &[Color], requested: [bool; 4]) -> Result<usize> {
         let mut matched = None;
         for port in [0, 1] {
             bus.select(port)?;
-            if SLOT_ADDRESSES.map(|address| bus.supported(address)) == expected {
-                if matched.replace(port).is_some() {
-                    return Err(
-                        "Two SMBus ports matched the DIMMs. Port identity is ambiguous.".into(),
-                    );
-                }
+            if SLOT_ADDRESSES.map(|address| bus.supported(address)) == expected
+                && matched.replace(port).is_some()
+            {
+                return Err("Two SMBus ports matched the DIMMs. Port identity is ambiguous.".into());
             }
         }
         bus.select(matched.ok_or("The DIMM addresses do not match the physical slots.")?)?;

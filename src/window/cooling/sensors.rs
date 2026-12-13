@@ -175,7 +175,7 @@ fn parse_light_ports(data: &[u8]) -> Result<[usize; 7], &'static str> {
         return Err("Unrecognized cooler LED topology.");
     }
     let mut ports = [0; 7];
-    for (port, entry) in ports.iter_mut().zip(data[1..].chunks_exact(4)) {
+    for (port, entry) in ports.iter_mut().zip(data[1..].as_chunks::<4>().0) {
         if u16::from_le_bytes([entry[0], entry[1]]) == 2 {
             *port = usize::from(u16::from_le_bytes([entry[2], entry[3]]));
             if *port > 128 {

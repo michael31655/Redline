@@ -311,17 +311,10 @@ fn run(
 }
 
 fn led_count(ports: &[u8]) -> Result<usize, &'static str> {
-    let Some((&channels, entries)) = ports.split_first() else { return Err("Missing cooler LED topology."); };
-    if channels != 7 || entries.len() < 28 {
-        return Err("Unrecognized cooler LED topology.");
+    if ports.is_empty() {
+        return Err("Missing cooler LED topology.");
     }
-    let mut count = 0;
-    for entry in entries.chunks_exact(4).take(7) {
-        if u16::from_le_bytes([entry[0], entry[1]]) != 2 { continue; }
-        let leds = usize::from(u16::from_le_bytes([entry[2], entry[3]]));
-        if leds > 128 { return Err("Cooler reported an unsupported LED count."); }
-        count += leds;
-    }
+    let count = super::parse_light_ports(ports)?.into_iter().sum();
     if !(1..=256).contains(&count) { return Err("No supported cooler LEDs detected."); }
     Ok(count)
 }

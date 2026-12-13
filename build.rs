@@ -15,6 +15,7 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/app.ico");
     println!("cargo:rerun-if-changed=assets/Oxanium-OFL.txt");
     println!("cargo:rerun-if-changed=assets/SpaceGrotesk-OFL.txt");
+    println!("cargo:rerun-if-changed=assets/AutoEq-MIT.txt");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -54,8 +55,9 @@ fn main() {
         103,
         include_bytes!("assets/SpaceGrotesk-OFL.txt"),
     );
+    resource(&mut resources, 10, 104, include_bytes!("assets/AutoEq-MIT.txt"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
-    for source in ["src/eq_apo.rs", "src/eq_dsp.rs", "src/eq_shared.rs"] {
+    for source in ["src/eq_apo.rs", "src/eq_dsp.rs", "src/eq_parametric.rs", "src/eq_shared.rs"] {
         println!("cargo:rerun-if-changed={source}");
     }
     let target = env::var("TARGET").expect("Windows target");

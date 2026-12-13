@@ -1,0 +1,8 @@
+aura|ASUS Aura motherboard
+pump|Corsair Elite Capellix XT pump lighting
+ram|Corsair Vengeance DDR5 RGB
+cooling|Corsair Commander ST cooling
+keyboard|Corsair K70 RGB MK.2
+mouse|Razer Naga Trinity
+firefly|Razer Firefly V2
+headset|Corsair Virtuoso SE

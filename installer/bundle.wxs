@@ -6,8 +6,10 @@
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense" LicenseUrl=""
                                               SuppressOptionsUI="yes"
+                                              ThemeFile="$(DeviceTheme)"
                                               LaunchTarget="[ProgramFiles64Folder]Redline\Redline.exe" />
     </BootstrapperApplication>
+    <?include $(DeviceVariables) ?>
 
     <util:RegistrySearch Variable="ProcessorVendor" Root="HKLM"
                          Key="HARDWARE\DESCRIPTION\System\CentralProcessor\0"
@@ -26,12 +28,14 @@
            leave the installed driver available when Redline is removed. -->
       <ExePackage Id="PawnIO" DisplayName="PawnIO driver for RAM lighting"
                   SourceFile="$(PawnIoSetup)" InstallArguments="-install -silent"
-                  InstallCondition='ProcessorVendor = "AuthenticAMD"'
+                  InstallCondition='Module_ram AND ProcessorVendor = "AuthenticAMD"'
                   DetectCondition="PawnIoService OR PawnIoRegistered64 OR PawnIoRegistered32"
                   PerMachine="yes" Permanent="yes">
         <ExitCode Value="3010" Behavior="scheduleReboot" />
       </ExePackage>
-      <MsiPackage Id="RedlineApp" SourceFile="$(RedlineMsi)" />
+      <MsiPackage Id="RedlineApp" SourceFile="$(RedlineMsi)">
+        <?include $(DeviceProperties) ?>
+      </MsiPackage>
     </Chain>
   </Bundle>
 </Wix>

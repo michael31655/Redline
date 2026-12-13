@@ -19,6 +19,8 @@ use windows_sys::{
     },
 };
 
+pub(super) mod spatial;
+
 const ENUMERATOR: GUID = GUID::from_u128(0xa95664d2_9614_4f35_a746_de8db63617e6);
 const VOLUME: GUID = GUID::from_u128(0x5cdf2c82_841e_4546_9722_0cf74078229a);
 const SPEECH_CLASS: GUID = GUID::from_u128(0x96749377_3391_11d2_9ee3_00c04f797396);
@@ -272,6 +274,19 @@ pub(super) fn endpoint_guid(capture: bool) -> Result<String> {
 }
 
 pub(super) fn connected_endpoint_guid(capture: bool) -> Result<Option<String>> {
+    let Some(id) = connected_endpoint_id(capture)? else {
+        return Ok(None);
+    };
+    let (_, guid) = id
+        .rsplit_once('.')
+        .ok_or("Windows returned an unknown headset endpoint ID.")?;
+    if !is_guid(guid) {
+        return Err("Windows returned an invalid headset endpoint GUID.".into());
+    }
+    Ok(Some(guid.to_ascii_lowercase()))
+}
+
+fn connected_endpoint_id(capture: bool) -> Result<Option<String>> {
     let _apartment = Apartment::enter()?;
     let Some(entry) = endpoint(capture)? else {
         return Ok(None);
@@ -289,13 +304,7 @@ pub(super) fn connected_endpoint_guid(capture: bool) -> Result<Option<String>> {
         CoTaskMemFree(id.cast());
         value
     };
-    let (_, guid) = id
-        .rsplit_once('.')
-        .ok_or("Windows returned an unknown headset endpoint ID.")?;
-    if !is_guid(guid) {
-        return Err("Windows returned an invalid headset endpoint GUID.".into());
-    }
-    Ok(Some(guid.to_ascii_lowercase()))
+    Ok(Some(id))
 }
 
 pub(super) fn is_guid(value: &str) -> bool {

@@ -948,6 +948,9 @@ impl MousePage {
             appearance::LABEL_MUTED,
         );
         for (label, id, bounds) in MOUSE_TABS {
+            if id == super::super::MOUSEPAD && !crate::hardware::Device::Firefly.enabled() {
+                continue;
+            }
             button(window, label, bounds, id);
         }
         let config = profiles();

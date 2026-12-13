@@ -26,16 +26,21 @@
             <File Source="$(PawnIoNotice)" />
           </Component>
         </Directory>
+        <Directory Id="HardwareFolder" Name="Hardware">
+          <Component Id="DeviceCatalog">
+            <File Source="$(DeviceCatalog)" Name="catalog-v1" />
+          </Component>
+          <Component Id="FireflyBackend">
+            <File Source="$(FireflyBackend)" Name="RedlineFirefly.dll" />
+          </Component>
+        </Directory>
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
     <Feature Id="Redline" Title="Redline">
-      <?include audio-registration.wxi ?>
       <ComponentRef Id="RedlineApp" />
-      <ComponentRef Id="AudioLibraryComponent" />
-      <ComponentRef Id="SmbusModule" />
-      <ComponentRef Id="SmbusSource" />
-      <ComponentRef Id="PawnIoNotice" />
+      <ComponentRef Id="DeviceCatalog" />
+      <?include $(DeviceFeatures) ?>
     </Feature>
     <!-- Bind only after files and registration are ready. Setup can still
          finish when the headset is absent or a vendor has taken the slots. -->

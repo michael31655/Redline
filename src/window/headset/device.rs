@@ -143,6 +143,9 @@ impl Device {
     }
 
     pub fn open() -> Result<Self> {
+        if !crate::hardware::Device::Headset.enabled() {
+            return Err("The headset module was omitted during setup.".into());
+        }
         // Bragi framing and the Virtuoso SE's interface are documented by
         // https://github.com/Sapd/HeadsetControl/pull/570 .
         let api = HidApi::new()?;
