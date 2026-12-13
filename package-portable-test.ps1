@@ -2,7 +2,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'pawnio-assets.ps1')
 
 $release = Join-Path $PSScriptRoot 'target/release/Redline.exe'
-if (-not (Test-Path -LiteralPath $release -PathType Leaf)) {
+$firefly = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineFirefly.dll'
+if (-not (Test-Path -LiteralPath $release -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $firefly -PathType Leaf)) {
     throw 'Build Redline with build.cmd before packaging.'
 }
 $output = Join-Path $PSScriptRoot 'target/portable-test'
@@ -18,6 +20,7 @@ try {
             [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($package, $File, $Entry) | Out-Null
         }
         Add-BundleFile $release 'Redline.exe'
+        Add-BundleFile $firefly 'Hardware/RedlineFirefly.dll'
         Add-BundleFile (Join-Path $PSScriptRoot 'PORTABLE-TEST.md') 'Read Me.md'
         Add-BundleFile $pawnIo.Installer 'Ram Driver/PawnIO_setup.exe'
         Add-BundleFile $pawnIo.Module 'Ram Driver/SmbusPIIX4.bin'

@@ -940,11 +940,11 @@ pub struct MousePage {
 
 impl MousePage {
     pub fn new(window: HWND) -> Self {
-        appearance::title(label(window, "MOUSE", [30, 25, 600, 48]));
+        appearance::title(label(window, "MOUSE", [super::HEADER_X, super::HEADER_Y, 600, 48]));
         caption(
             window,
             "Razer Naga Trinity",
-            [28, 77, 600, 23],
+            [super::HEADER_X, super::CAPTION_Y, 600, 21],
             appearance::LABEL_MUTED,
         );
         for (label, id, bounds) in MOUSE_TABS {

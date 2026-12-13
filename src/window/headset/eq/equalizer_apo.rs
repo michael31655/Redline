@@ -142,6 +142,10 @@ fn update(original: &str, guid: Option<&str>, profile: Profile) -> Result<String
     if let Some(parametric) = profile.parametric {
         block.push_str(&parametric.config());
     } else {
+        let headroom = profile.bands.into_iter().max().unwrap_or(0).max(0);
+        if headroom != 0 {
+            writeln!(block, "Preamp: {} dB", -headroom)?;
+        }
         for (hz, db) in FREQUENCIES.into_iter().zip(profile.bands) {
             if db != 0 {
                 writeln!(block, "Filter: ON PK Fc {hz} Hz Gain {db} dB Q 1.41421356")?;

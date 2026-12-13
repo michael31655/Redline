@@ -220,6 +220,8 @@ struct Keyboard {
     paint: HWND,
     local: HWND,
     layout: KeyboardLayout,
+    header_scale: i32,
+    header_fonts: [usize; 2],
     help: HWND,
     title: HWND,
     subtitle: HWND,
@@ -292,6 +294,10 @@ const CONTENT_WIDTHS: [i32; 2] = [710, 710];
 const CONTENT_HEIGHTS: [i32; 2] = [725, 655];
 const DASHBOARD_WIDTH: i32 = 760;
 const DASHBOARD_HEIGHT: i32 = 725;
+const WORKSPACE_WIDTH: i32 = 1368;
+pub(super) const HEADER_X: i32 = 30;
+pub(super) const HEADER_Y: i32 = 25;
+pub(super) const CAPTION_Y: i32 = 76;
 
 pub fn sidebar_width(client_width: i32) -> i32 {
     (72 + (client_width - 790).max(0) / 2).min(SIDEBAR_WIDTH)
@@ -454,8 +460,7 @@ pub fn layout(owner: HWND, kind: usize) {
             return;
         }
         let gutter = if editor { 0 } else { SIDEBAR_WIDTH };
-        let (width, height, percent) = page_extent(kind, available);
-        let page_x = (available.0 - width) / 2;
+        let (page_x, width, height, percent) = page_extent(kind, available);
         let cooling = kind == super::COOLING;
         if cooling && super::LIVE_RESIZE.get()
             && resize_preview::arrange(viewport, active, page_x, width, height)
@@ -474,7 +479,7 @@ pub fn layout(owner: HWND, kind: usize) {
 
         if kind == KEYBOARD {
             with_keyboard(active, |keyboard| {
-                keyboard.resize(KeyboardLayout::new(width, height))
+                keyboard.resize(KeyboardLayout::new(width, height), percent)
             });
         } else {
             let positions = if kind == MOUSE {
@@ -503,11 +508,16 @@ pub fn showing_resize_preview() -> bool {
     resize_preview::active()
 }
 
-fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32) {
+fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32, i32) {
+    let workspace = width.min(WORKSPACE_WIDTH);
+    let left = (width - workspace) / 2;
+    let percent = (workspace * 100 / super::cooling::DESIGN_WIDTH)
+        .min(height * 100 / DASHBOARD_HEIGHT.max(super::cooling::DESIGN_HEIGHT))
+        .clamp(1, 100);
     let (base_width, base_height) = match kind {
         KEYBOARD => {
-            let layout = KeyboardLayout::new(width.min(1368), height);
-            return (layout.width, layout.height(), 100);
+            let layout = KeyboardLayout::new(workspace, height);
+            return (left, layout.width, layout.height(), percent);
         }
         super::COOLING => (super::cooling::DESIGN_WIDTH, super::cooling::DESIGN_HEIGHT),
         super::background::SETTINGS_ID | super::game_profiles::PAGE => (DASHBOARD_WIDTH, 529),
@@ -515,8 +525,7 @@ fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32) {
         MOUSE | MACROS => (CONTENT_WIDTHS[kind - MOUSE], CONTENT_HEIGHTS[kind - MOUSE]),
         _ => (DASHBOARD_WIDTH, DASHBOARD_HEIGHT),
     };
-    let percent = (width * 100 / base_width).min(height * 100 / base_height).clamp(1, 118);
-    ((base_width * percent + 99) / 100, (base_height * percent + 99) / 100, percent)
+    (left, (base_width * percent + 99) / 100, (base_height * percent + 99) / 100, percent)
 }
 
 #[cfg(test)]
@@ -531,9 +540,11 @@ mod resize_tests {
                 super::super::KEYBOARD_LIGHTING, super::super::MOUSE_LIGHTING, super::super::COOLING,
                 super::super::background::SETTINGS_ID, super::super::headset::DEVICE,
                 super::super::headset::AUDIO, super::super::headset::LIGHTING, super::super::headset::EQ] {
-                let (width, height, _) = page_extent(page, (viewport, client_height));
-                assert!(width <= viewport, "page {page} needs {width}px of {viewport}px");
+                let (left, width, height, percent) = page_extent(page, (viewport, client_height));
+                assert!(left + width <= viewport, "page {page} needs {width}px of {viewport}px");
                 assert!(height <= client_height, "page {page} needs {height}px of {client_height}px");
+                let (keyboard_left, _, _, keyboard_percent) = page_extent(KEYBOARD, (viewport, client_height));
+                assert_eq!((left, percent), (keyboard_left, keyboard_percent), "page {page}");
             }
         }
     }
@@ -622,7 +633,7 @@ mod resize_tests {
                 let mut third = RECT::default();
                 let mut tint = 10;
                 with_keyboard(panel, |keyboard| {
-                    keyboard.resize(layout);
+                    keyboard.resize(layout, 100);
                     key = keyboard.keys[0].bounds;
                     third = keyboard.keys[2].bounds;
                     if keyboard.selected[0x7d] {
@@ -863,12 +874,12 @@ fn selector(window: HWND, bounds: [i32; 4]) -> HWND {
 }
 
 fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> {
-    let title = label(window, "KEYBOARD", [30, 25, 280, 48]);
+    let title = label(window, "KEYBOARD", [HEADER_X, HEADER_Y, 280, 48]);
     appearance::title(title);
     let subtitle = caption(
         window,
         "Corsair K70 RGB MK.2",
-        [28, 73, 280, 21],
+        [HEADER_X, CAPTION_Y, 280, 21],
         appearance::LABEL_MUTED,
     );
     button(
@@ -1007,6 +1018,8 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
             paint,
             local,
             layout: KeyboardLayout::new(0, 0),
+            header_scale: 100,
+            header_fonts: [title, subtitle].map(|hwnd| unsafe { SendMessageW(hwnd, WM_GETFONT, 0, 0) as usize }),
             help,
             title,
             subtitle,
@@ -1431,8 +1444,8 @@ impl Keyboard {
         });
     }
 
-    fn resize(&mut self, layout: KeyboardLayout) {
-        if self.layout == layout {
+    fn resize(&mut self, layout: KeyboardLayout, header_scale: i32) {
+        if self.layout == layout && self.header_scale == header_scale {
             return;
         }
         self.layout = layout;
@@ -1441,8 +1454,15 @@ impl Keyboard {
         let mut moves = Vec::with_capacity(20);
         let mut place = |hwnd, bounds| moves.push((hwnd, bounds));
         let button = |id| unsafe { GetDlgItem(self.window, id as i32) };
-        place(self.title, [30, 25, 280, 48]);
-        place(self.subtitle, [28, 73, layout.width - 56, 21]);
+        let s = |value| (value * header_scale + 50) / 100;
+        place(self.title, [s(HEADER_X), s(HEADER_Y), s(280), s(HEADER_Y + 48) - s(HEADER_Y)]);
+        place(self.subtitle, [s(HEADER_X), s(CAPTION_Y), layout.width - 60, s(CAPTION_Y + 21) - s(CAPTION_Y)]);
+        if self.header_scale != header_scale {
+            for (control, font) in [self.title, self.subtitle].into_iter().zip(self.header_fonts) {
+                unsafe { SendMessageW(control, WM_SETFONT, scale::font_at(font, header_scale), 0) };
+            }
+            self.header_scale = header_scale;
+        }
         place(
             button(super::KEYBOARD_LIGHTING),
             [layout.width - 126, 34, 108, 35],

@@ -790,11 +790,11 @@ pub struct MacroPage {
 
 impl MacroPage {
     pub fn new(window: HWND) -> Self {
-        appearance::title(label(window, "MACROS", [30, 25, 625, 48]));
+        appearance::title(label(window, "MACROS", [super::HEADER_X, super::HEADER_Y, 625, 48]));
         caption(
             window,
             "Build a sequence and trigger it with one shortcut or a mouse button.",
-            [28, 77, 655, 23],
+            [super::HEADER_X, super::CAPTION_Y, 655, 21],
             appearance::LABEL_MUTED,
         );
         caption(

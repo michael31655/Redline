@@ -918,7 +918,7 @@ impl Controls {
             "STATIC",
             "SYSTEM",
             0,
-            [247, 25, 430, 49],
+            [panels::SIDEBAR_WIDTH + panels::HEADER_X, panels::HEADER_Y, 430, 48],
             0,
         );
         appearance::title(title);
@@ -928,7 +928,7 @@ impl Controls {
             "STATIC",
             "Choose a color to preview it on the device.",
             0,
-            [251, 81, 638, 23],
+            [panels::SIDEBAR_WIDTH + panels::HEADER_X, panels::CAPTION_Y, 638, 21],
             appearance::LABEL_MUTED,
         );
         groups.push((caption, Group::RootTitle));
