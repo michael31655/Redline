@@ -1,5 +1,10 @@
 <Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <?foreach Effect in Playback;Capture ?>
+  <?ifdef PrivateAudioRuntime ?>
+    <?define RedlineEffects = "Capture" ?>
+  <?else ?>
+    <?define RedlineEffects = "Playback;Capture" ?>
+  <?endif ?>
+  <?foreach Effect in $(RedlineEffects) ?>
     <?if $(Effect) = Playback ?>
       <?define ClassId = "{D4C85F81-DA92-4E13-93AD-3C06F86A91B5}" ?>
       <?define EffectName = "Redline Headset EQ" ?>

@@ -2,7 +2,7 @@ mod audio;
 mod device;
 pub(super) mod eq;
 pub(crate) use eq::{
-    attach_installed_audio, check_headset_audio, detach_installed_audio,
+    apply_private_audio, attach_installed_audio, check_headset_audio, detach_installed_audio, detach_private_audio,
     export_component as export_audio_component,
 };
 

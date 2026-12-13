@@ -1,0 +1,42 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Property Id="PRIVATE_AUDIO_CONSENT" Secure="yes" />
+  <Property Id="MODULE_HEADSET" Secure="yes" />
+  <Property Id="EXISTING_EQUALIZER_PATH">
+    <RegistrySearch Id="EXISTING_EQUALIZER_PATH" Root="HKLM" Bitness="always64"
+                    Key="SOFTWARE\EqualizerAPO" Name="InstallPath" Type="raw" />
+  </Property>
+  <Property Id="EXISTING_EQUALIZER_CLASS">
+    <RegistrySearch Id="EXISTING_EQUALIZER_CLASS" Root="HKLM" Bitness="always64"
+                    Key="SOFTWARE\Classes\CLSID\{EC1CC9CE-FAED-4822-828A-82A81A6F018F}\InprocServer32"
+                    Type="raw" />
+  </Property>
+  <Property Id="EXISTING_EQUALIZER_CONFIG">
+    <RegistrySearch Id="EXISTING_EQUALIZER_CONFIG" Root="HKLM" Bitness="always64"
+                    Key="SOFTWARE\EqualizerAPO" Name="ConfigPath" Type="raw" />
+  </Property>
+  <Property Id="REDLINE_PRIVATE_ENGINE">
+    <RegistrySearch Id="REDLINE_PRIVATE_ENGINE" Root="HKLM" Bitness="always64"
+                    Key="SOFTWARE\Redline\PrivateEq" Name="InstallPath" Type="raw" />
+  </Property>
+  <Property Id="REDLINE_PRIVATE_ENGINE_DLL">
+    <RegistrySearch Id="REDLINE_PRIVATE_ENGINE_DLL" Root="HKLM" Bitness="always64"
+                    Key="SOFTWARE\Redline\PrivateEq" Name="LibraryPath" Type="raw" />
+  </Property>
+  <Property Id="REDLINE_PRIVATE_ENGINE_CONFIG">
+    <RegistrySearch Id="REDLINE_PRIVATE_ENGINE_CONFIG" Root="HKLM" Bitness="always64"
+                    Key="SOFTWARE\Redline\PrivateEq" Name="ConfigPath" Type="raw" />
+  </Property>
+  <Property Id="UNSIGNED_AUDIO_SETTING">
+    <RegistrySearch Id="UNSIGNED_AUDIO_SETTING" Root="HKLM" Bitness="always64"
+                    Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Audio"
+                    Name="DisableProtectedAudioDG" Type="raw" />
+  </Property>
+  <Property Id="REDLINE_OWNS_UNSIGNED_AUDIO">
+    <RegistrySearch Id="REDLINE_OWNS_UNSIGNED_AUDIO" Root="HKLM" Bitness="always64"
+                    Key="SOFTWARE\Redline\PrivateEq" Name="OwnsUnsignedAudio" Type="raw" />
+  </Property>
+  <Launch Condition='(Installed AND REMOVE ~= "ALL") OR MODULE_HEADSET = "0" OR (NOT EXISTING_EQUALIZER_PATH AND NOT EXISTING_EQUALIZER_CLASS AND NOT EXISTING_EQUALIZER_CONFIG) OR (REDLINE_PRIVATE_ENGINE AND REDLINE_PRIVATE_ENGINE_DLL AND REDLINE_PRIVATE_ENGINE_CONFIG AND EXISTING_EQUALIZER_PATH ~= REDLINE_PRIVATE_ENGINE AND EXISTING_EQUALIZER_CLASS ~= REDLINE_PRIVATE_ENGINE_DLL AND EXISTING_EQUALIZER_CONFIG ~= REDLINE_PRIVATE_ENGINE_CONFIG)'
+          Message="Windows already has a different Equalizer APO registration. Use it with regular Redline Setup to preserve that installation." />
+  <Launch Condition='(Installed AND REMOVE ~= "ALL") OR MODULE_HEADSET = "0" OR UNSIGNED_AUDIO_SETTING = "#1" OR (NOT UNSIGNED_AUDIO_SETTING AND PRIVATE_AUDIO_CONSENT = "1")'
+          Message="The private headset effect needs Windows to allow unsigned audio effects. Select the option in Setup to approve it. Setup preserves an explicit Windows setting that blocks unsigned effects." />
+</Include>

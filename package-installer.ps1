@@ -1,11 +1,13 @@
 param(
     [string] $WixPath = 'wix',
     [string] $BootstrapperExtension = 'WixToolset.Bal.wixext',
-    [string] $UtilExtension = 'WixToolset.Util.wixext'
+    [string] $UtilExtension = 'WixToolset.Util.wixext',
+    [switch] $PrivateAudio
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'pawnio-assets.ps1')
+. (Join-Path $PSScriptRoot 'private-audio-assets.ps1')
 
 $release = Join-Path $PSScriptRoot 'target/release/Redline.exe'
 if (-not (Test-Path -LiteralPath $release -PathType Leaf)) {
@@ -18,7 +20,7 @@ if ($version.Matches.Count -ne 1) {
     throw 'Cargo.toml must contain a three-part Redline release version.'
 }
 $version = $version.Matches[0].Groups[1].Value
-$output = Join-Path $PSScriptRoot 'target/setup'
+$output = Join-Path $PSScriptRoot $(if ($PrivateAudio) { 'target/private-audio/setup' } else { 'target/setup' })
 $build = Join-Path $output 'build'
 New-Item -ItemType Directory -Path $build -Force | Out-Null
 $pawnIo = Get-PawnIoAssets
@@ -42,7 +44,10 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/
     $file = [Security.SecurityElement]::Escape($marker)
     $extra = switch ($id) {
         'ram' { '<ComponentRef Id="SmbusModule" /><ComponentRef Id="SmbusSource" /><ComponentRef Id="PawnIoNotice" />' }
-        'headset' { '<?include audio-registration.wxi ?><ComponentRef Id="AudioLibraryComponent" />' }
+        'headset' {
+            '<?include audio-registration.wxi ?><ComponentRef Id="AudioLibraryComponent" />'
+            if ($PrivateAudio) { '<ComponentGroupRef Id="PrivatePlayback" />' }
+        }
         'firefly' { '<ComponentRef Id="FireflyBackend" />' }
         'keyboard' { '<ComponentRef Id="KeyboardBackend" />' }
         default { '' }
@@ -60,6 +65,12 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/
     $checkboxes += "<Checkbox Name=`"Module_$id`" X=`"18`" Y=`"$y`" Width=`"447`" Height=`"21`" TabStop=`"yes`" FontId=`"0`">$name</Checkbox>"
     $row++
 }
+if ($PrivateAudio) {
+    $variables += '<Variable Name="AllowUnsignedAudio" Type="numeric" Value="0" bal:Overridable="yes" />'
+    $properties += '<MsiProperty Name="PRIVATE_AUDIO_CONSENT" Value="[AllowUnsignedAudio]" />'
+    $checkboxes += '<Checkbox Name="AllowUnsignedAudio" X="18" Y="298" Width="447" Height="24" TabStop="yes" FontId="0">Allow unsigned Windows audio effects for private headset EQ</Checkbox>'
+    $checkboxes += '<Label X="18" Y="326" Width="447" Height="36" FontId="0">Required for this playback engine. It may affect protected audio.</Label>'
+}
 $includeNamespace = 'http://wixtoolset.org/schemas/v4/wxs'
 $featurePath = Join-Path $moduleFolder 'features.wxi'
 $variablePath = Join-Path $moduleFolder 'variables.wxi'
@@ -69,6 +80,9 @@ Set-Content -LiteralPath $variablePath -Value "<Include xmlns=`"$includeNamespac
 Set-Content -LiteralPath $propertiesPath -Value "<Include xmlns=`"$includeNamespace`">$properties</Include>" -Encoding UTF8
 $themePath = Join-Path $moduleFolder 'theme.xml'
 $theme = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'installer/device-theme.xml')
+if ($PrivateAudio) {
+    $theme = $theme.Replace('Height="375"', 'Height="425"').Replace('Caption="Redline Setup"', 'Caption="Redline Private Audio Setup"')
+}
 Set-Content -LiteralPath $themePath -Value $theme.Replace('<!-- devices -->', ($checkboxes -join "`r`n")) -Encoding UTF8
 $firefly = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineFirefly.dll'
 $keyboard = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineKeyboard.dll'
@@ -89,8 +103,14 @@ function Invoke-Wix {
 }
 
 $msi = Join-Path $build 'Redline.msi'
-$setup = Join-Path $output 'Redline-Setup.exe'
-$stagedSetup = Join-Path $build 'Redline-Setup.exe'
+$setupName = if ($PrivateAudio) { 'Redline-Private-Audio-Setup.exe' } else { 'Redline-Setup.exe' }
+$setup = Join-Path $output $setupName
+$stagedSetup = Join-Path $build $setupName
+$privateArgs = @()
+if ($PrivateAudio) {
+    $runtime = Get-PrivateAudioAssets
+    $privateArgs = @('-d', "PrivateAudioRuntime=$runtime")
+}
 $audio = Join-Path $build ('RedlineAudio-' + [guid]::NewGuid() + '.dll')
 try {
     & $release --export-audio-component $audio
@@ -98,6 +118,7 @@ try {
         throw "Redline could not export its audio component (exit code $LASTEXITCODE)."
     }
     Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
+        @privateArgs `
         -i (Join-Path $PSScriptRoot 'installer') `
         -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" -d "FireflyBackend=$firefly" `
         -d "KeyboardBackend=$keyboard" `

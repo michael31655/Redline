@@ -1,5 +1,7 @@
 use super::audio;
 mod equalizer_apo;
+mod private_audio;
+pub(crate) use private_audio::{apply_elevated as apply_private_audio, detach as detach_private_audio};
 use crate::{
     eq_dsp::{Curve, Playback},
     eq_parametric::Parametric,
@@ -108,12 +110,16 @@ impl Profile {
         }
     }
 
-    fn save(self) -> Result<()> {
+    fn encode(self) -> String {
         let values = self.parametric.map_or_else(
             || self.bands.map(|gain| gain.to_string()).join(" "),
             |profile| format!("parametric\n{}", profile.config()),
         );
-        crate::devices::put_file(FILE, &format!("{}\n{values}\n", u8::from(self.enabled)))
+        format!("{}\n{values}\n", u8::from(self.enabled))
+    }
+
+    fn save(self) -> Result<()> {
+        crate::devices::put_file(FILE, &self.encode())
     }
 
     fn signal(self) -> u64 {
@@ -197,6 +203,9 @@ pub fn import_config(owner: HWND) -> Result<Option<Profile>> {
 pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
     profile.save()?;
     super::super::profile_backup::save_section(super::super::profile_backup::Section::HeadsetEq)?;
+    if let Some(engine) = private_audio::Engine::find()? {
+        return engine.apply(profile, owner);
+    }
     if let Some(installation) = equalizer_apo::Installation::find()? {
         return installation.apply(profile);
     }
@@ -485,16 +494,26 @@ pub(crate) fn attach_installed_audio() -> Result<()> {
     if !crate::hardware::Device::Headset.enabled() {
         return Ok(());
     }
-    if super::device::Device::open().is_err() {
-        return Ok(());
-    }
     let directory = install_directory()?.join("Redline");
     let mut first_error = None;
     for effect in [Effect::Playback, Effect::Capture] {
-        if matches!(effect, Effect::Playback) && equalizer_apo::Installation::find()?.is_some() {
-            continue;
-        }
-        let result = check_registration(effect, &directory, Some(DLL))
+        let result = if matches!(effect, Effect::Playback) {
+            match private_audio::Engine::find() {
+                Ok(Some(engine)) => {
+                    if let Err(error) = engine.attach_connected() {
+                        eprintln!("Private playback EQ: {error}");
+                        first_error.get_or_insert(error);
+                    }
+                    continue;
+                }
+                Ok(None) if equalizer_apo::Installation::find()?.is_some() => continue,
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            }
+        } else {
+            Ok(())
+        };
+        let result = result.and_then(|()| check_registration(effect, &directory, Some(DLL)))
             .and_then(|()| audio::connected_endpoint_guid(matches!(effect, Effect::Capture)))
             .and_then(|guid| match guid {
                 Some(guid) => bind_endpoint(effect, &endpoint_key(effect, &guid)),

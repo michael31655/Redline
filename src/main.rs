@@ -68,6 +68,10 @@ fn run() -> Result<()> {
         #[cfg(windows)]
         Some("--detach-installed-audio") if args.len() == 1 => return window::detach_installed_audio(),
         #[cfg(windows)]
+        Some("--detach-private-audio") if args.len() == 1 => return window::detach_private_audio(),
+        #[cfg(windows)]
+        Some("--apply-private-audio") if args.len() == 3 => return window::apply_private_audio(&args[1], &args[2]),
+        #[cfg(windows)]
         Some("check-receiver") if args.len() == 1 => return window::check_receiver(),
         #[cfg(windows)]
         Some("check-headset-audio") if args.len() == 1 => return window::check_headset_audio(),

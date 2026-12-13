@@ -13,7 +13,7 @@ use std::{
 use windows_sys::Win32::System::Registry::{RegGetValueW, KEY_QUERY_VALUE, RRF_RT_REG_MULTI_SZ};
 
 const ENGINE_KEY: &str = r"SOFTWARE\EqualizerAPO";
-const POST_MIX: &str = "{EC1CC9CE-FAED-4822-828A-82A81A6F018F}";
+pub(super) const POST_MIX: &str = "{EC1CC9CE-FAED-4822-828A-82A81A6F018F}";
 const FX_KEYS: &str = "{d04e05a6-594b-4fb6-a80d-01af5eed7d1d}";
 const BEGIN: &str = "# BEGIN REDLINE VIRTUOSO SE";
 const END: &str = "# END REDLINE VIRTUOSO SE";
@@ -125,7 +125,7 @@ fn post_mix_bound(guid: &str) -> Result<bool> {
     Ok(false)
 }
 
-fn update(original: &str, guid: Option<&str>, profile: Profile) -> Result<String> {
+pub(super) fn update(original: &str, guid: Option<&str>, profile: Profile) -> Result<String> {
     let entries: Vec<_> = original.split_inclusive('\n').scan(0usize, |offset, line| {
         let start = *offset;
         *offset += line.len();

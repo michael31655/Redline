@@ -1,8 +1,12 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Redline" Manufacturer="Redline" Version="$(RedlineVersion)"
            Scope="perMachine" UpgradeCode="B871C0A5-F1D8-4B2F-AC5B-B68B39BFF46F">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Redline is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Redline is already installed."
+                  AllowSameVersionUpgrades="yes" />
     <MediaTemplate EmbedCab="yes" />
+    <?ifdef PrivateAudioRuntime ?>
+      <?include private-audio-checks.wxi ?>
+    <?endif ?>
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="RedlineFolder" Name="Redline">
@@ -56,5 +60,17 @@
       <Custom Action="DetachAudio" Before="RemoveRegistryValues"
               Condition='(REMOVE ~= "ALL") AND NOT UPGRADINGPRODUCTCODE' />
     </InstallExecuteSequence>
+    <?ifdef PrivateAudioRuntime ?>
+      <CustomAction Id="DetachPrivateAudio" FileRef="RedlineExe" ExeCommand="--detach-private-audio"
+                    Execute="deferred" Impersonate="no" Return="check" />
+      <InstallExecuteSequence>
+        <Custom Action="DetachPrivateAudio" Before="RemoveRegistryValues" Condition='REMOVE ~= "ALL"' />
+        <ScheduleReboot After="InstallFinalize"
+                        Condition='NOT Installed AND MODULE_HEADSET &lt;&gt; "0" AND NOT UNSIGNED_AUDIO_SETTING AND PRIVATE_AUDIO_CONSENT = "1"' />
+      </InstallExecuteSequence>
+    <?endif ?>
   </Package>
+  <?ifdef PrivateAudioRuntime ?>
+    <?include private-audio.wxi ?>
+  <?endif ?>
 </Wix>

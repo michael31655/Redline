@@ -1,0 +1,64 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <DirectoryRef Id="ComponentsFolder">
+      <Directory Id="PrivateEqFolder" Name="EqualizerAPO">
+        <Component Id="PrivateEqLibrary">
+          <File Id="PrivateEqDll" Source="$(PrivateAudioRuntime)\EqualizerAPO.dll" KeyPath="yes" />
+        </Component>
+        <?foreach Dependency in fftw3f;sndfile;msvcp140;vcruntime140;vcruntime140_1 ?>
+          <Component Id="PrivateEq_$(Dependency)">
+            <File Source="$(PrivateAudioRuntime)\$(Dependency).dll" KeyPath="yes" />
+          </Component>
+        <?endforeach ?>
+        <Directory Id="PrivateEqConfigFolder" Name="config">
+          <Component Id="PrivateEqConfig" NeverOverwrite="yes">
+            <File Source="$(PrivateAudioRuntime)\config.txt" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </DirectoryRef>
+    <ComponentGroup Id="PrivatePlayback" Directory="PrivateEqFolder">
+      <ComponentRef Id="PrivateEqLibrary" />
+      <?foreach Dependency in fftw3f;sndfile;msvcp140;vcruntime140;vcruntime140_1 ?>
+        <ComponentRef Id="PrivateEq_$(Dependency)" />
+      <?endforeach ?>
+      <ComponentRef Id="PrivateEqConfig" />
+      <Component Id="PrivateEqRegistration">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Redline\PrivateEq">
+          <RegistryValue Name="InstallPath" Type="string" Value="[PrivateEqFolder]" KeyPath="yes" />
+          <RegistryValue Name="LibraryPath" Type="string" Value="[#PrivateEqDll]" />
+          <RegistryValue Name="ConfigPath" Type="string" Value="[PrivateEqConfigFolder]" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="SOFTWARE\EqualizerAPO">
+          <RegistryValue Name="InstallPath" Type="string" Value="[PrivateEqFolder]" />
+          <RegistryValue Name="ConfigPath" Type="string" Value="[PrivateEqConfigFolder]" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\{EC1CC9CE-FAED-4822-828A-82A81A6F018F}\InprocServer32">
+          <RegistryValue Type="string" Value="[#PrivateEqDll]" />
+          <RegistryValue Name="ThreadingModel" Type="string" Value="Both" />
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\{EC1CC9CE-FAED-4822-828A-82A81A6F018F}">
+          <RegistryValue Name="FriendlyName" Type="string" Value="EqualizerAPO" />
+          <RegistryValue Name="Copyright" Type="string" Value="Equalizer APO contributors" />
+          <RegistryValue Name="APOInterface0" Type="string" Value="{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}" />
+          <RegistryValue Name="MajorVersion" Type="integer" Value="1" />
+          <RegistryValue Name="MinorVersion" Type="integer" Value="0" />
+          <RegistryValue Name="Flags" Type="integer" Value="13" />
+          <RegistryValue Name="MinInputConnections" Type="integer" Value="1" />
+          <RegistryValue Name="MaxInputConnections" Type="integer" Value="1" />
+          <RegistryValue Name="MinOutputConnections" Type="integer" Value="1" />
+          <RegistryValue Name="MaxOutputConnections" Type="integer" Value="1" />
+          <RegistryValue Name="MaxInstances" Type="integer" Value="-1" />
+          <RegistryValue Name="NumAPOInterfaces" Type="integer" Value="1" />
+        </RegistryKey>
+      </Component>
+      <Component Id="PrivateEqUnsignedPolicy"
+                 Condition='REDLINE_OWNS_UNSIGNED_AUDIO = "#1" OR (NOT UNSIGNED_AUDIO_SETTING AND PRIVATE_AUDIO_CONSENT = "1")'>
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Redline\PrivateEq"
+                       Name="OwnsUnsignedAudio" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Audio"
+                       Name="DisableProtectedAudioDG" Type="integer" Value="1" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Include>
