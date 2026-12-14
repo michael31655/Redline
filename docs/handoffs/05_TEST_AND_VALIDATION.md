@@ -55,6 +55,7 @@ keyboard page, Choose-color row aligned, no "Per-key editor" tab on the Lighting
 | UI-STD-001 + KB-002 (`e3f44be`): canonical 140×46 stacked Choose color buttons; keyboard Lighting page removed | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 | KB-001 gutter (`34c5558`): header stack up 12px above the 46px pick button | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 | UI-STD-002 (`b8b853b`): empty chip slot matches assigned chips; firmware save top-flush | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+| UI-STD-003 (`18e1aad`): tab rows → 140×46 (system/mouse/headset); save firmware 159×46 | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 
 `n/r` = not re-run; aura/keyboard/ram crates unchanged since baseline.
 

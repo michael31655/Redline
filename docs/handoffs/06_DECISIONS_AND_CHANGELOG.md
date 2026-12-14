@@ -66,6 +66,14 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — UI-STD-003 (tab rows, commit `18e1aad`):** user requested the remaining
+  top-of-page buttons match the canonical Choose color sizing. System row (Mobo Lighting,
+  Pump lighting, RAM lighting, Cooling), mouse tabs (DPI, Hot Keys, Lighting, Mousepad),
+  and headset tabs (Device, Audio, Lighting, EQ) → 140×46 with 8px gaps. "Save firmware
+  color" kept 159 wide (its 19-char label clips at 140) at height 46, top-flush with its
+  picker. Headset row not capture-verified (no headset device installed; the row is
+  code-identical to the verified system row). Docs: 01 §7/§11, 02 register, 05 table.
+
 - **2026-12-14 — Commit map (docs audit):** the "(uncommitted…)" labels below are historical;
   current commit state on `qwen-test`: `e3f44be` swept the former uncommitted working tree
   (hardware split, docs creation, COOL-001, DS-001, TRAY-001, DEC-004, shared-save fixes,

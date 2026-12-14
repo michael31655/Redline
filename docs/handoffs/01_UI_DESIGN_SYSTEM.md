@@ -160,10 +160,19 @@ assigned and empty):
 - Caption "Choose color" bottom-centered: button font, `TEXT` ink,
   `DT_CENTER | DT_VCENTER | DT_SINGLELINE`.
 
-Toolbar rows: the Choose color button is 140×46; sibling action buttons (e.g.
-"Save firmware color" 159×38) sit top-flush at the same y as the button and are
-sized to their label. KB-001 (overlapping rects on the Keyboard page) was a
-layout defect fixed by shifting the header stack up — the painter was kept.
+Toolbar rows: the Choose color button is 140×46; sibling action buttons sit
+top-flush at the same y as the button and are sized to their label ("Save
+firmware color" is the documented exception: 159×46 — its 19-char label needs
+the extra width at height 46). KB-001 (overlapping rects on the Keyboard page)
+was a layout defect fixed by shifting the header stack up — the painter was kept.
+
+Page-top tab/nav rows (UI-STD-003, commit `18e1aad`): the system row (Mobo
+Lighting, Pump lighting, RAM lighting, Cooling), the mouse tabs (DPI, Hot Keys,
+Lighting, Mousepad), and the headset tabs (Device, Audio, Lighting, EQ) all use
+the canonical 140×46 with 8px gaps. Single source of truth for the mouse row is
+`panels::naga::MOUSE_TABS`; the system row and headset tabs inline the rect at
+their creation site. All three rows render through the generic tab painter in
+`appearance.rs`, so resizing the control rect is sufficient — no painter change.
 
 ## 8. Tooltips (HELP-002 baseline)
 
@@ -199,7 +208,8 @@ not justified unless the HELP-002 migration proves this insufficient.
    `status`, `draw_button`, `card`, `beveled`, `rounded`) instead of drawing
    page-local equivalents. If a component needs a new look, change the painter
    once and let every page inherit it.
-3. Canonical sizes: Choose color 140×46; standard buttons 34–35 high; primary
+3. Canonical sizes: Choose color 140×46; page-top tab/nav rows 140×46 (8px
+   gaps); standard buttons 34–35 high; primary
    bottom actions 37; compact 30; toolbar siblings top-flush at the picker's y;
    input fields 24 high. Cut corners are the primary language for buttons/cards
    (roles in §3); rounded corners only for chips/swatches/pills.

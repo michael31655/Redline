@@ -60,10 +60,11 @@ Reading order after this file:
   `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`. Do not set it back.
 - A PSReadLine 2.4.5 install into the OneDrive Documents module path was removed; the built-in
   PSReadLine 2.0.0 is active again.
-- Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Working tree
-  clean at `b8b853b`; commits on top of baseline: `e3f44be` (design tokens, defect fixes,
-  UI-STD-001 — sweeps the former uncommitted working tree), `34c5558` (KB-001 gutter),
-  `b8b853b` (UI-STD-002). Green: `build.cmd --windows-gnu` exit 0; `cargo
+- Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Working
+  tree clean; code at `18e1aad` (UI-STD-003 tab-row standardization) with the docs update
+  in the follow-up commit. Commits on top of baseline: `e3f44be` (design tokens, defect
+  fixes, UI-STD-001), `34c5558` (KB-001 gutter), `b8b853b` (UI-STD-002), `5dac0b2` (docs
+  audit), `18e1aad` (UI-STD-003). Green: `build.cmd --windows-gnu` exit 0; `cargo
   +stable-x86_64-pc-windows-gnu test --workspace --locked` → redline 60 pass/0 fail/5
   ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
 
