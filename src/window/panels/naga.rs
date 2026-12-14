@@ -1371,7 +1371,7 @@ impl MousePage {
             (true, false) => 42,
             (true, true) => 278,
         };
-        [x, 246 + 46 * row, 109, 30]
+        [x, 274 + 46 * row, 109, 30]
     }
 
     fn anchor(&self, index: usize) -> POINT {
@@ -1682,9 +1682,9 @@ impl MousePage {
         appearance::card(
             dc,
             if self.buttons_tab {
-                [super::SIDEBAR_WIDTH + 25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, if self.assignment_open { 373 } else { 639 }, 340]
+                [25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, if self.assignment_open { 373 } else { 639 }, 340]
             } else {
-                [super::SIDEBAR_WIDTH + 25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, 639, 274]
+                [25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, 639, 274]
             },
         );
         let field = |bounds| {
