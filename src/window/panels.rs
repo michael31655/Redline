@@ -860,7 +860,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
                 || naga::MOUSE_COMMANDS.contains(&(w & 0xffff))
                 || naga::MAP_BUTTONS.contains(&(w & 0xffff))
                 || matches!(w & 0xffff, naga::OPEN_ASSIGNMENT | naga::CLOSE_ASSIGNMENT)
-                || (matches!(w & 0xffff, naga::MAP_VIEW | naga::APP_PROFILE | naga::DPI_COUNT)
+                || (matches!(w & 0xffff, naga::MAP_VIEW | naga::DPI_COUNT)
                     && w >> 16 == CBN_SELCHANGE as usize)
                 || macros::COMMANDS.contains(&(w & 0xffff)) =>
         {

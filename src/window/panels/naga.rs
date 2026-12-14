@@ -48,7 +48,6 @@ pub const REPLACE_INPUT: usize = 465;
 const MARKER_HOTKEY: i32 = 580;
 pub const MOUSE_COMMANDS: std::ops::RangeInclusive<usize> = DPI_TAB..=SAVE_DPI_SETTINGS;
 pub const MAP_VIEW: usize = 460;
-pub const APP_PROFILE: usize = 461;
 pub const CLOSE_ASSIGNMENT: usize = 462;
 pub const OPEN_ASSIGNMENT: usize = 463;
 pub const MAP_BUTTON: usize = 470;
@@ -939,7 +938,6 @@ pub struct MousePage {
     buttons: ButtonView,
     onboard: [HWND; 2],
     onboard_status: HWND,
-    app_profile: HWND,
     map_view: HWND,
     hotspots: [HWND; 12],
 }
@@ -1062,20 +1060,6 @@ impl MousePage {
         dpi_controls.push(status);
         DPI_VIEW.with(|view| view.replace(Some((active, status))));
 
-        let app_profile = combo_id(
-            window,
-            [500, 118, 164, 166],
-            (1..=APP_PROFILES).map(|index| format!("App profile {index}")),
-            APP_PROFILE,
-        );
-        unsafe {
-            SendMessageW(
-                app_profile,
-                CB_SETCURSEL,
-                INPUT_STATE.with(|state| state.borrow().profile),
-                0,
-            )
-        };
         let map_view = combo_id(
             window,
             [42, 230, 181, 167],
@@ -1187,7 +1171,7 @@ impl MousePage {
             control(window, "BUTTON", "Replace input", WS_TABSTOP, [551, 478, 103, 35], REPLACE_INPUT),
         ];
         let mut button_controls = vec![
-            app_profile, map_view,
+            map_view,
             caption(window, "Button map", [42, 197, 200, 27], appearance::LABEL_CARD_HEADING),
             control(window, "BUTTON", "Detected inputs", WS_TABSTOP, [235, 229, 151, 30], OPEN_ASSIGNMENT),
             button_status,
@@ -1228,7 +1212,6 @@ impl MousePage {
             buttons,
             onboard,
             onboard_status,
-            app_profile,
             map_view,
             hotspots,
         };
@@ -1556,24 +1539,6 @@ impl MousePage {
                 self.save_hotkey_draft()?;
                 super::super::profile_backup::save_section(super::super::profile_backup::Section::HotKeys)?;
                 self.report("Hot keys saved and applied.");
-            }
-            APP_PROFILE => {
-                let active = choose(self.app_profile, CB_GETCURSEL)
-                    .filter(|slot| *slot < APP_PROFILES)
-                    .ok_or("Select an app profile")?;
-                let mut profiles = BindingProfiles::read()?;
-                profiles.active = active;
-                if let Err(error) = profiles.save() {
-                    let previous = INPUT_STATE.with(|state| state.borrow().profile);
-                    unsafe { SendMessageW(self.app_profile, CB_SETCURSEL, previous, 0) };
-                    return Err(error);
-                }
-                profiles.activate();
-                self.buttons.refresh(None);
-                set_text(
-                    self.buttons.status,
-                    &format!("App profile {} is active.", active + 1),
-                );
             }
             MAP_VIEW => {
                 self.assignment_open = false;
