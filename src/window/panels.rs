@@ -54,9 +54,9 @@ const KEYBOARD_DOWN: u32 = WM_APP + 1;
 const KEY_GRID_ID: i32 = 414;
 const KEY_GRID: RECT = RECT {
     left: 18,
-    top: 166,
+    top: 187,
     right: 1146,
-    bottom: 439,
+    bottom: 460,
 };
 const KEYBOARD_DESIGN_WIDTH: i32 = 1164;
 const KEYBOARD_CARD_MARGIN: i32 = 8;
@@ -599,10 +599,10 @@ mod resize_tests {
 
     #[test]
     fn keyboard_scaling_keeps_the_number_pad_inside_the_grid() {
-        for (width, height) in [(632, 510), (814, 760), (1250, 800)] {
+        for (width, height) in [(632, 552), (814, 760), (1250, 800)] {
             let layout = KeyboardLayout::new(width, height);
             let grid = layout.grid();
-            let last_key = layout.key(RECT { left: 1087, right: 1132, top: 172, bottom: 204 });
+            let last_key = layout.key(RECT { left: 1087, right: 1132, top: 193, bottom: 225 });
             assert!(last_key.right <= grid.right - 28);
             assert!(last_key.right - last_key.left >= 22);
             assert!(last_key.bottom <= grid.bottom - 18);
@@ -612,9 +612,9 @@ mod resize_tests {
 
     #[test]
     fn compact_keyboard_leaves_room_for_the_profile_legend() {
-        let layout = KeyboardLayout::new(632, 510);
+        let layout = KeyboardLayout::new(632, 552);
         let (left, width, height) = key_bounds(0, 0, "Profile", 24);
-        let key = layout.key(RECT { left, top: 172, right: left + width, bottom: 172 + height });
+        let key = layout.key(RECT { left, top: 193, right: left + width, bottom: 193 + height });
         assert!(key.right - key.left >= 50);
     }
 
@@ -948,9 +948,9 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
     );
     let paint = control(window, "EDIT", &format_color(Some(base)), 0, [0; 4], PAINT_VALUE as usize);
     unsafe { ShowWindow(paint, SW_HIDE) };
-    button(window, "Choose color", [27, 109, 140, 46], PICK_KEY_COLOR);
-    button(window, "Paint selection", [179, 109, 142, 34], PAINT_SELECTION);
-    button(window, "Fill keyboard", [333, 109, 120, 34], FILL);
+    button(window, "Choose color", [27, 117, 140, 46], PICK_KEY_COLOR);
+    button(window, "Paint selection", [179, 117, 142, 34], PAINT_SELECTION);
+    button(window, "Fill keyboard", [333, 117, 120, 34], FILL);
     // The grid paints through its transparent native buttons. They retain
     // tab order, accessible labels, and normal keyboard activation.
     let grid = child(
@@ -966,7 +966,7 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
         let mut x = 24;
         for (column, &(name, led)) in layout.iter().enumerate() {
             let (next, width, height) = key_bounds(row, column, name, x);
-            let y = 172 + row as i32 * 37;
+            let y = 193 + row as i32 * 37;
             let height = height - if height == 73 { 4 } else { 2 };
             let key = unsafe {
                 CreateWindowExW(
@@ -1502,7 +1502,7 @@ impl Keyboard {
             (button(PAINT_SELECTION), 179, 142, 34),
             (button(FILL), 333, 120, 34),
         ] {
-            place(hwnd, [x, 109, width, height]);
+            place(hwnd, [x, 117, width, height]);
         }
         place(
             self.grid,

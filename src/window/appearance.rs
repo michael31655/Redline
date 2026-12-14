@@ -510,6 +510,11 @@ fn motherboard_icon(dc: HDC, ink: u32, x: i32) {
     block(dc, [x + 16, 26, 13, 1], ink);
 }
 pub const SIDEBAR: u32 = rgb(8, 8, 8);
+/// Canonical y of the page-top button/tab row on every page that has one.
+pub const TAB_ROW_Y: i32 = 117;
+/// Canonical vertical gap between that row's bottom edge and the first
+/// content element below it (UI-STD-004, 2026-12-14).
+pub const TAB_CONTENT_GAP: i32 = 24;
 pub const SURFACE: u32 = rgb(13, 13, 13);
 pub const OUTLINE: u32 = rgb(40, 40, 40);
 pub const MUTED: u32 = rgb(169, 169, 169);

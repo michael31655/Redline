@@ -69,7 +69,7 @@ const PICK_COLOR: usize = 180;
 const SAVE_LOGO_EFFECT: usize = 187;
 const PICK_LOGO_EFFECT: usize = 195;
 const LOGO_EFFECT_COLOR: usize = 196;
-const FIRMWARE_CARD: [i32; 4] = [612, 173, 348, 151];
+const FIRMWARE_CARD: [i32; 4] = [612, 187, 348, 151];
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const RESIZE_TIMER: usize = 945;
@@ -102,8 +102,8 @@ fn firmware_controls_do_not_share_settings_ids() {
     }
 }
 const TILE_ORIGINS: [(i32, i32); 7] = [
-    (247, 173), (247, 173), (247, 173), (247, 173),
-    (247, 389), (489, 389), (731, 389),
+    (247, 187), (247, 187), (247, 187), (247, 187),
+    (247, 403), (489, 403), (731, 403),
 ];
 const NAMES: [&str; 7] = [
     "ASUS motherboard logo",
@@ -1440,7 +1440,7 @@ fn paint_dashboard(dc: HDC) {
     if is_editor_page(page) {
         return;
     }
-    appearance::block(dc, [247, 623, 713, 1], appearance::OUTLINE);
+    appearance::block(dc, [247, 637, 713, 1], appearance::OUTLINE);
     if page == LIGHTING {
         appearance::card(dc, FIRMWARE_CARD);
     }

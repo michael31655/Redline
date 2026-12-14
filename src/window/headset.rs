@@ -45,7 +45,7 @@ const EQ_BAND: usize = 650;
 pub const EQ_AUTOEQ: usize = 660;
 pub const EQ_IMPORT: usize = 661;
 pub const EQ_PREAMP: usize = 662;
-const EQ_RESPONSE: [i32; 4] = [269, 484, 666, 63];
+const EQ_RESPONSE: [i32; 4] = [269, 505, 666, 63];
 const BRIGHTNESS: usize = 582;
 const SLEEP: usize = 583;
 const SLEEP_MINUTES: usize = 584;
@@ -672,26 +672,26 @@ impl Controls {
             "STATIC",
             "",
             0,
-            [247, 571, 533, 39],
+            [247, 592, 533, 39],
             appearance::LABEL_MUTED,
         );
 
-        heading(&mut add, DEVICE, "Connection", [269, 180, 298, 26]);
-        label(&mut add, DEVICE, "Connection mode", [269, 221, 162, 24]);
-        let connection = label(&mut add, DEVICE, "Detecting…", [435, 221, 141, 24]);
-        label(&mut add, DEVICE, "Status / battery", [269, 259, 162, 24]);
-        let battery = label(&mut add, DEVICE, "Reading…", [435, 259, 141, 24]);
-        label(&mut add, DEVICE, "Polling rate", [269, 297, 165, 24]);
-        let rate = label(&mut add, DEVICE, "—", [435, 297, 141, 24]);
-        heading(&mut add, DEVICE, "Receiver pairing", [269, 459, 280, 26]);
-        let receiver = label(&mut add, DEVICE, "Checking receiver…", [269, 492, 304, 23]);
+        heading(&mut add, DEVICE, "Connection", [269, 201, 298, 26]);
+        label(&mut add, DEVICE, "Connection mode", [269, 242, 162, 24]);
+        let connection = label(&mut add, DEVICE, "Detecting…", [435, 242, 141, 24]);
+        label(&mut add, DEVICE, "Status / battery", [269, 280, 162, 24]);
+        let battery = label(&mut add, DEVICE, "Reading…", [435, 280, 141, 24]);
+        label(&mut add, DEVICE, "Polling rate", [269, 318, 165, 24]);
+        let rate = label(&mut add, DEVICE, "—", [435, 318, 141, 24]);
+        heading(&mut add, DEVICE, "Receiver pairing", [269, 480, 280, 26]);
+        let receiver = label(&mut add, DEVICE, "Checking receiver…", [269, 513, 304, 23]);
         let check = WS_TABSTOP | BS_AUTOCHECKBOX as u32;
         let gauge = add(
             DEVICE,
             "BUTTON",
             "Show battery gauge in tray",
             check,
-            [269, 337, 308, 27],
+            [269, 358, 308, 27],
             GAUGE,
         );
         let prompts = add(
@@ -699,32 +699,32 @@ impl Controls {
             "BUTTON",
             "Voice prompts",
             check,
-            [269, 384, 308, 27],
+            [269, 405, 308, 27],
             VOICE_PROMPTS,
         );
         label(
             &mut add,
             DEVICE,
             "Connection and low battery alerts",
-            [269, 414, 289, 24],
+            [269, 435, 289, 24],
         );
-        heading(&mut add, DEVICE, "On-device settings", [640, 180, 284, 26]);
-        label(&mut add, DEVICE, "Logo brightness", [640, 220, 194, 24]);
+        heading(&mut add, DEVICE, "On-device settings", [640, 201, 284, 26]);
+        label(&mut add, DEVICE, "Logo brightness", [640, 241, 194, 24]);
         let primary_brightness = add(
             DEVICE,
             "msctls_trackbar32",
             "",
             WS_TABSTOP | TBS_NOTICKS,
-            [635, 250, 240, 28],
+            [635, 271, 240, 28],
             BRIGHTNESS,
         );
-        let primary_percent = label(&mut add, DEVICE, "—", [886, 251, 49, 24]);
+        let primary_percent = label(&mut add, DEVICE, "—", [886, 272, 49, 24]);
         let sleep = add(
             DEVICE,
             "BUTTON",
             "Sleep mode",
             check,
-            [640, 297, 176, 27],
+            [640, 318, 176, 27],
             SLEEP,
         );
         let sleep_minutes = add(
@@ -732,14 +732,14 @@ impl Controls {
             "EDIT",
             "",
             WS_TABSTOP | ES_NUMBER as u32 | ES_CENTER as u32,
-            [641, 337, 54, 26],
+            [641, 358, 54, 26],
             SLEEP_MINUTES,
         );
         let sleep_unit = label(
             &mut add,
             DEVICE,
             "minutes of inactivity",
-            [709, 337, 222, 24],
+            [709, 358, 222, 24],
         );
         let mut sliders = [null_mut(); 2];
         let mut volumes = [null_mut(); 2];
@@ -763,45 +763,45 @@ impl Controls {
         .into_iter()
         .enumerate()
         {
-            heading(&mut add, AUDIO, title, [x, 180, 280, 26]);
-            label(&mut add, AUDIO, subtitle, [x, 220, 260, 24]);
+            heading(&mut add, AUDIO, title, [x, 201, 280, 26]);
+            label(&mut add, AUDIO, subtitle, [x, 241, 260, 24]);
             sliders[index] = add(
                 AUDIO,
                 "msctls_trackbar32",
                 "",
                 WS_TABSTOP | TBS_NOTICKS,
-                [x - 5, 258, 238, 28],
+                [x - 5, 279, 238, 28],
                 slider,
             );
-            volumes[index] = label(&mut add, AUDIO, "—", [x + 244, 259, 50, 24]);
-            mute[index] = add(AUDIO, "BUTTON", "Mute", check, [x, 306, 179, 27], mute_id);
+            volumes[index] = label(&mut add, AUDIO, "—", [x + 244, 280, 50, 24]);
+            mute[index] = add(AUDIO, "BUTTON", "Mute", check, [x, 327, 179, 27], mute_id);
         }
-        heading(&mut add, AUDIO, "Spatial sound", [269, 350, 280, 26]);
+        heading(&mut add, AUDIO, "Spatial sound", [269, 371, 280, 26]);
         let spatial_action = add(
             AUDIO,
             "BUTTON",
             "Turn on Windows Sonic",
             WS_TABSTOP,
-            [269, 385, 224, 32],
+            [269, 406, 224, 32],
             WINDOWS_SONIC,
         );
         let spatial_status = label(
             &mut add,
             AUDIO,
             "Connect the headset playback device",
-            [269, 426, 310, 25],
+            [269, 447, 310, 25],
         );
         enabled(spatial_action, false);
-        label(&mut add, AUDIO, "Mic boost", [640, 350, 170, 24]);
+        label(&mut add, AUDIO, "Mic boost", [640, 371, 170, 24]);
         let boost = add(
             AUDIO,
             "msctls_trackbar32",
             "",
             WS_TABSTOP | TBS_NOTICKS,
-            [635, 385, 224, 27],
+            [635, 406, 224, 27],
             BOOST_SLIDER,
         );
-        let boost_value = label(&mut add, AUDIO, "0 dB", [872, 386, 64, 24]);
+        let boost_value = label(&mut add, AUDIO, "0 dB", [872, 407, 64, 24]);
         unsafe {
             SendMessageW(boost, TBM_SETRANGEMAX, 0, 6);
             SendMessageW(
@@ -812,22 +812,22 @@ impl Controls {
             );
         }
         set_text(boost_value, &boost_label(slider_value(boost)));
-        heading(&mut add, LIGHTING, "Logo lighting", [269, 180, 298, 26]);
-        label(&mut add, LIGHTING, "Brightness", [269, 220, 209, 24]);
+        heading(&mut add, LIGHTING, "Logo lighting", [269, 201, 298, 26]);
+        label(&mut add, LIGHTING, "Brightness", [269, 241, 209, 24]);
         let secondary_brightness = add(
             LIGHTING,
             "msctls_trackbar32",
             "",
             WS_TABSTOP | TBS_NOTICKS,
-            [264, 254, 240, 28],
+            [264, 275, 240, 28],
             BRIGHTNESS,
         );
-        let secondary_percent = label(&mut add, LIGHTING, "—", [513, 255, 50, 24]);
-        heading(&mut add, EQ, "Playback equalizer", [269, 180, 326, 26]);
-        label(&mut add, EQ, "Preamp (dB)", [606, 182, 108, 23]);
+        let secondary_percent = label(&mut add, LIGHTING, "—", [513, 276, 50, 24]);
+        heading(&mut add, EQ, "Playback equalizer", [269, 201, 326, 26]);
+        label(&mut add, EQ, "Preamp (dB)", [606, 203, 108, 23]);
         let eq_preamp = add(EQ, "EDIT", "", WS_TABSTOP | (ES_CENTER | ES_AUTOHSCROLL) as u32,
-            [718, 178, 70, 27], EQ_PREAMP);
-        let eq_check = add(EQ, "BUTTON", "Enable EQ", check, [801, 181, 137, 27], EQ_ON);
+            [718, 199, 70, 27], EQ_PREAMP);
+        let eq_check = add(EQ, "BUTTON", "Enable EQ", check, [801, 202, 137, 27], EQ_ON);
         for (index, (name, _)) in eq::PRESETS.into_iter().enumerate() {
             let x = 269 + index as i32 * 104;
             add(
@@ -835,17 +835,17 @@ impl Controls {
                 "BUTTON",
                 name,
                 WS_TABSTOP,
-                [x, 226, 99, 32],
+                [x, 247, 99, 32],
                 EQ_PRESET + index,
             );
         }
         let autoeq = add(EQ, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32,
-            [685, 226, 163, 145], EQ_AUTOEQ);
+            [685, 247, 163, 145], EQ_AUTOEQ);
         for label in std::iter::once("AutoEq presets").chain(eq::AUTOEQ_PRESETS) {
             unsafe { SendMessageW(autoeq, CB_ADDSTRING, 0, wide(label).as_ptr() as isize) };
         }
         unsafe { SendMessageW(autoeq, CB_SETCURSEL, 0, 0) };
-        add(EQ, "BUTTON", "Import EQ", WS_TABSTOP, [856, 226, 79, 32], EQ_IMPORT);
+        add(EQ, "BUTTON", "Import EQ", WS_TABSTOP, [856, 247, 79, 32], EQ_IMPORT);
         let mut eq_sliders = [null_mut(); 10];
         let mut eq_values = [null_mut(); 10];
         let mut eq_frequency = [null_mut(); 10];
@@ -859,7 +859,7 @@ impl Controls {
                 "STATIC",
                 "",
                 centered,
-                [x, 273, 55, 24],
+                [x, 294, 55, 24],
                 appearance::LABEL_CARD,
             );
             let slider = add(
@@ -867,7 +867,7 @@ impl Controls {
                 "msctls_trackbar32",
                 "",
                 WS_TABSTOP | TBS_NOTICKS | TBS_VERT,
-                [x + 8, 299, 39, 121],
+                [x + 8, 320, 39, 121],
                 EQ_BAND + index,
             );
             unsafe { SendMessageW(slider, TBM_SETRANGEMAX, 0, 24) };
@@ -877,16 +877,16 @@ impl Controls {
                 "STATIC",
                 title,
                 centered,
-                [x, 421, 55, 22],
+                [x, 442, 55, 22],
                 appearance::LABEL_CARD_MUTED,
             );
             eq_filter[index] = add(
                 EQ, "STATIC", "", centered,
-                [x, 444, 55, 22],
+                [x, 465, 55, 22],
                 appearance::LABEL_CARD_MUTED,
             );
         }
-        label(&mut add, EQ, "Response at 48 kHz", [269, 466, 183, 17]);
+        label(&mut add, EQ, "Response at 48 kHz", [269, 487, 183, 17]);
 
         let brightness = [primary_brightness, secondary_brightness];
         for handle in brightness.into_iter().chain(sliders) {
@@ -1320,20 +1320,20 @@ fn boost_label(step: u32) -> String {
 pub fn paint(dc: HDC, page: usize) {
     match page {
         DEVICE => {
-            appearance::card(dc, [247, 166, 343, 359]);
-            appearance::card(dc, [618, 166, 343, 359]);
-            appearance::block(dc, [269, 376, 292, 1], appearance::OUTLINE);
-            appearance::block(dc, [640, 431, 294, 1], appearance::OUTLINE);
+            appearance::card(dc, [247, 187, 343, 359]);
+            appearance::card(dc, [618, 187, 343, 359]);
+            appearance::block(dc, [269, 397, 292, 1], appearance::OUTLINE);
+            appearance::block(dc, [640, 452, 294, 1], appearance::OUTLINE);
         }
         AUDIO => {
-            appearance::card(dc, [247, 166, 343, 245]);
-            appearance::card(dc, [618, 166, 343, 325]);
+            appearance::card(dc, [247, 187, 343, 245]);
+            appearance::card(dc, [618, 187, 343, 325]);
         }
         LIGHTING => {
-            appearance::card(dc, [247, 166, 714, 205]);
+            appearance::card(dc, [247, 187, 714, 205]);
         }
         EQ => {
-            appearance::card(dc, [247, 166, 714, 394]);
+            appearance::card(dc, [247, 187, 714, 394]);
             paint_eq_response(dc);
         }
         _ => {}

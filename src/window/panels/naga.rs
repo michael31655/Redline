@@ -33,10 +33,10 @@ use windows_sys::Win32::{
 pub const DPI_TAB: usize = 420;
 pub const BUTTONS_TAB: usize = 421;
 pub const MOUSE_TABS: [(&str, usize, [i32; 4]); 4] = [
-    ("DPI", DPI_TAB, [29, 112, 140, 46]),
-    ("Hot Keys", BUTTONS_TAB, [177, 112, 140, 46]),
-    ("Lighting", super::super::MOUSE_LIGHTING, [325, 112, 140, 46]),
-    ("Mousepad", super::super::MOUSEPAD, [473, 112, 140, 46]),
+    ("DPI", DPI_TAB, [29, appearance::TAB_ROW_Y, 140, 46]),
+    ("Hot Keys", BUTTONS_TAB, [177, appearance::TAB_ROW_Y, 140, 46]),
+    ("Lighting", super::super::MOUSE_LIGHTING, [325, appearance::TAB_ROW_Y, 140, 46]),
+    ("Mousepad", super::super::MOUSEPAD, [473, appearance::TAB_ROW_Y, 140, 46]),
 ];
 const BUTTON_PICK: usize = 424;
 const BUTTON_LEARN: usize = 425;
@@ -974,18 +974,18 @@ impl MousePage {
             caption(
                 window,
                 "Profile",
-                [45, 174, 108, 24],
+                [45, 202, 108, 24],
                 appearance::LABEL_CARD_MUTED,
             ),
             caption(
                 window,
                 "DPI",
-                [164, 174, 190, 24],
+                [164, 202, 190, 24],
                 appearance::LABEL_CARD_MUTED,
             ),
         ];
         let dpi_rows = std::array::from_fn(|index| {
-            let y = 208 + index as i32 * 43;
+            let y = 236 + index as i32 * 43;
             let name = caption(
                 window,
                 &format!("Profile {}", index + 1),
@@ -1023,11 +1023,11 @@ impl MousePage {
             }
             [name, field, slider]
         });
-        let count = combo_id(window, [535, 167, 100, 170],
+        let count = combo_id(window, [535, 195, 100, 170],
             (1..=DPI_SLOTS).map(|count| count.to_string()), DPI_COUNT);
         let active = combo(
             window,
-            [157, 449, 150, 170],
+            [157, 477, 150, 170],
             std::iter::empty::<String>(),
         );
         let startup = control(
@@ -1035,7 +1035,7 @@ impl MousePage {
             "BUTTON",
             "Reapply at Windows sign-in",
             WS_TABSTOP | BS_AUTOCHECKBOX as u32,
-            [321, 446, 297, 29],
+            [321, 474, 297, 29],
             0,
         );
         unsafe {
@@ -1043,16 +1043,16 @@ impl MousePage {
             SendMessageW(startup, BM_SETCHECK, usize::from(defaults.startup), 0);
         }
         dpi_controls.extend([
-            caption(window, "Profile count", [405, 174, 123, 24], appearance::LABEL_CARD_MUTED),
+            caption(window, "Profile count", [405, 202, 123, 24], appearance::LABEL_CARD_MUTED),
             count,
-            label(window, "Active profile", [28, 451, 125, 26]),
+            label(window, "Active profile", [28, 479, 125, 26]),
             active,
             startup,
         ]);
         let status = caption(
             window,
             "",
-            [28, 503, 638, 53],
+            [28, 531, 638, 53],
             appearance::LABEL_MUTED,
         );
         if let Err(error) = config {
@@ -1064,7 +1064,7 @@ impl MousePage {
 
         let app_profile = combo_id(
             window,
-            [500, 113, 164, 166],
+            [500, 118, 164, 166],
             (1..=APP_PROFILES).map(|index| format!("App profile {index}")),
             APP_PROFILE,
         );
@@ -1078,7 +1078,7 @@ impl MousePage {
         };
         let map_view = combo_id(
             window,
-            [42, 202, 181, 167],
+            [42, 230, 181, 167],
             [
                 "Top controls",
                 "2-button side plate",
@@ -1094,7 +1094,7 @@ impl MousePage {
                 "BUTTON",
                 "",
                 WS_TABSTOP,
-                [43, 250, 102, 30],
+                [43, 278, 102, 30],
                 MAP_BUTTON + index,
             )
         });
@@ -1103,18 +1103,18 @@ impl MousePage {
             "LISTBOX",
             "",
             WS_TABSTOP | LBS_NOTIFY as u32,
-            [412, 250, 232, 65],
+            [412, 278, 232, 65],
             BUTTON_PICK,
         );
         let input_name = caption(
             window,
             "",
-            [412, 207, 234, 26],
+            [412, 235, 234, 26],
             appearance::LABEL_CARD_MUTED,
         );
         let action = combo(
             window,
-            [412, 347, 232, 256],
+            [412, 375, 232, 256],
             [
                 "Default action",
                 "Previous DPI profile",
@@ -1126,15 +1126,15 @@ impl MousePage {
             ]
             .map(String::from),
         );
-        let shortcut = edit(window, "", [417, 409, 222, 24]);
+        let shortcut = edit(window, "", [417, 437, 222, 24]);
         let button_status = caption(
             window,
             "Select a control on the map or use Identify.",
-            [28, 510, 638, 30],
+            [28, 538, 638, 30],
             appearance::LABEL_MUTED,
         );
         let physical = physical_buttons();
-        let onboard = [[28, 578, 184, 270], [225, 578, 184, 270]].map(|bounds| {
+        let onboard = [[28, 606, 184, 270], [225, 606, 184, 270]].map(|bounds| {
             combo(
                 window,
                 bounds,
@@ -1144,12 +1144,12 @@ impl MousePage {
         unsafe {
             SendMessageW(onboard[1], CB_SETCURSEL, 1, 0);
         }
-        let onboard_status = caption(window, "", [28, 622, 638, 46], appearance::LABEL_MUTED);
+        let onboard_status = caption(window, "", [28, 650, 638, 46], appearance::LABEL_MUTED);
         let assignment_controls = vec![
             caption(
                 window,
                 "Assignment",
-                [423, 172, 157, 27],
+                [423, 200, 157, 27],
                 appearance::LABEL_CARD_HEADING,
             ),
             control(
@@ -1157,7 +1157,7 @@ impl MousePage {
                 "BUTTON",
                 "Close",
                 WS_TABSTOP,
-                [588, 171, 62, 27],
+                [588, 199, 62, 27],
                 CLOSE_ASSIGNMENT,
             ),
             input_name,
@@ -1165,14 +1165,14 @@ impl MousePage {
             caption(
                 window,
                 "Action",
-                [412, 322, 225, 23],
+                [412, 350, 225, 23],
                 appearance::LABEL_CARD_MUTED,
             ),
             action,
             caption(
                 window,
                 "Shortcut or saved macro name",
-                [412, 382, 233, 22],
+                [412, 410, 233, 22],
                 appearance::LABEL_CARD_MUTED,
             ),
             shortcut,
@@ -1181,23 +1181,23 @@ impl MousePage {
                 "BUTTON",
                 "Identify",
                 WS_TABSTOP,
-                [412, 450, 70, 35],
+                [412, 478, 70, 35],
                 BUTTON_LEARN,
             ),
-            control(window, "BUTTON", "Replace input", WS_TABSTOP, [551, 450, 103, 35], REPLACE_INPUT),
+            control(window, "BUTTON", "Replace input", WS_TABSTOP, [551, 478, 103, 35], REPLACE_INPUT),
         ];
         let mut button_controls = vec![
             app_profile, map_view,
-            caption(window, "Button map", [42, 169, 200, 27], appearance::LABEL_CARD_HEADING),
-            control(window, "BUTTON", "Detected inputs", WS_TABSTOP, [235, 201, 151, 30], OPEN_ASSIGNMENT),
+            caption(window, "Button map", [42, 197, 200, 27], appearance::LABEL_CARD_HEADING),
+            control(window, "BUTTON", "Detected inputs", WS_TABSTOP, [235, 229, 151, 30], OPEN_ASSIGNMENT),
             button_status,
-            caption(window, "DPI-only buttons", [28, 547, 187, 22], appearance::LABEL_MUTED),
-            caption(window, "Previous / Next", [225, 547, 184, 22], appearance::LABEL_MUTED),
+            caption(window, "DPI-only buttons", [28, 575, 187, 22], appearance::LABEL_MUTED),
+            caption(window, "Previous / Next", [225, 575, 184, 22], appearance::LABEL_MUTED),
             onboard[0], onboard[1], onboard_status,
-            control(window, "BUTTON", "Apply DPI-only", WS_TABSTOP, [422, 574, 126, 36], DPI_ONLY),
-            control(window, "BUTTON", "Restore", WS_TABSTOP, [559, 574, 105, 36], RESTORE_ONBOARD),
+            control(window, "BUTTON", "Apply DPI-only", WS_TABSTOP, [422, 602, 126, 36], DPI_ONLY),
+            control(window, "BUTTON", "Restore", WS_TABSTOP, [559, 602, 105, 36], RESTORE_ONBOARD),
             caption(window, "Use Replace input for a button that should only run its new action.",
-                [28, 670, 472, 35], appearance::LABEL_MUTED),
+                [28, 698, 472, 35], appearance::LABEL_MUTED),
         ];
         button_controls.extend(hotspots);
         let buttons = ButtonView {
@@ -1682,9 +1682,9 @@ impl MousePage {
         appearance::card(
             dc,
             if self.buttons_tab {
-                [25, 159, if self.assignment_open { 373 } else { 639 }, 340]
+                [super::SIDEBAR_WIDTH + 25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, if self.assignment_open { 373 } else { 639 }, 340]
             } else {
-                [25, 159, 639, 274]
+                [super::SIDEBAR_WIDTH + 25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, 639, 274]
             },
         );
         let field = |bounds| {
@@ -1698,9 +1698,9 @@ impl MousePage {
         };
         if self.buttons_tab {
             if self.assignment_open {
-                appearance::card(dc, [406, 159, 262, 340]);
-                appearance::block(dc, [420, 201, 231, 1], appearance::OUTLINE);
-                field([412, 404, 232, 33]);
+                appearance::card(dc, [406, 187, 262, 340]);
+                appearance::block(dc, [420, 229, 231, 1], appearance::OUTLINE);
+                field([412, 432, 232, 33]);
             }
             if choose(self.map_view, CB_GETCURSEL) == Some(0) {
                 self.mouse_art.draw(dc, self.photo_bounds());
@@ -1719,16 +1719,16 @@ impl MousePage {
             } else {
                 appearance::beveled(
                     dc,
-                    [self.map_center() - 141, 247, 282, 229],
+                    [self.map_center() - 141, 275, 282, 229],
                     appearance::rgb(15, 15, 16),
                     appearance::OUTLINE,
                     18,
                 );
             }
         } else {
-            appearance::block(dc, [45, 201, 590, 1], appearance::OUTLINE);
+            appearance::block(dc, [45, 229, 590, 1], appearance::OUTLINE);
             for index in 0..self.profile_count() as i32 {
-                let y = 208 + index * 43;
+                let y = 236 + index * 43;
                 field([160, y, 112, 30]);
             }
         }
