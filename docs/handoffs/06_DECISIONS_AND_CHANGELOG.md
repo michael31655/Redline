@@ -66,6 +66,16 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — UI-STD-004 follow-up (commit `7ea6f34`):** fixed two mouse-page
+  regressions left by the +28 content shift. (1) The DPI/Hot Keys main card rects had
+  been written as `SIDEBAR_WIDTH + 25` although this page's paint DC and child controls
+  are already in viewport coordinates (origin at the sidebar's right edge) — a double
+  +217 px offset; cards back to x=25, top kept at `TAB_ROW_Y + 46 + TAB_CONTENT_GAP`
+  = 187. (2) The Hot Keys callout band stayed at y=246 while the map-view combo moved
+  to 230, so the first callout row clipped under the combo; band base moved to 274 (all
+  five rows stay inside the card, bottom 527). Capture-verified DPI + Hot Keys;
+  tests 60/0/5.
+
 - **2026-12-14 — UI-STD-004 (commit `1904a17`):** canonical vertical gutter between
   each page's top tab/button row and the content below. New tokens
   `appearance::TAB_ROW_Y` (117) and `appearance::TAB_CONTENT_GAP` (24): tab rows sit
