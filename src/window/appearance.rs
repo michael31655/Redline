@@ -785,7 +785,11 @@ pub fn color_button(
     if let Some([r, g, b]) = color {
         rounded(dc, rect(chip), rgb(r, g, b), Some(CHIP_EDGE), 9);
     } else {
-        rounded(dc, rect(chip), SURFACE, None, 9);
+        // Empty state keeps the exact same chip slot geometry as the colored
+        // chip (rect, radius, CHIP_EDGE outline) with the SWATCH_EMPTY fill;
+        // the "No color" text is the empty marker here (bare swatches in
+        // swatch()/color_preview() use the diagonal slash instead).
+        rounded(dc, rect(chip), SWATCH_EMPTY, Some(CHIP_EDGE), 9);
         draw_text(dc, chip, "No color", MUTED, font, caption);
     }
     draw_text(

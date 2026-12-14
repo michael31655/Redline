@@ -1050,7 +1050,7 @@ impl Controls {
             "BUTTON",
             "Save firmware color",
             WS_TABSTOP,
-            [784, 234, 159, 38],
+            [784, 220, 159, 38],
             SAVE_LOGO_EFFECT,
         ), Group::SystemLighting));
         groups.push((control(

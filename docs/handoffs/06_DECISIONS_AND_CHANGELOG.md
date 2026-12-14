@@ -158,5 +158,21 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   y=121→109, siblings `[179,109,142,34]` / `[333,109,120,34]`); `KEY_GRID.top`
   stays 166 so the minimum-size grid-height contracts in the resize tests hold.
   Tests 60 pass / 0 fail / 5 ignored; capture-verified gutter restored.
+- **2026-12-14 — UI-STD-002 (uncommitted, branch `qwen-test`):** empty-state chip
+  consistency. `appearance::color_button` drew unassigned chips as a flat `SURFACE`
+  text box; they now use the exact same chip slot as assigned chips
+  (`SWATCH_EMPTY` fill + `CHIP_EDGE` outline, radius 9) and keep the "No color"
+  text as the empty marker (bare `swatch()`/`color_preview()` surfaces keep the
+  diagonal slash — they have no room for a caption). Applies app-wide through the
+  shared painter: Mobo tiles, ARGB headers, Keyboard, RAM/Pump, firmware pick.
+  "Save firmware color" top-flush with its picker: `[784,234,159,38]` →
+  `[784,220,159,38]` (`src/window.rs`). Build exit 0; tests 60 pass / 0 fail /
+  5 ignored; capture-verified on Mobo Lighting (empty chip slot identical to
+  colored chip; all three ARGB header tiles consistent).
+- **Docs (this session):** `01_UI_DESIGN_SYSTEM.md` §7 rewritten as the canonical
+  Choose color spec (both-state geometry contract, empty-state rule, toolbar
+  top-flush rule, KB-001 marked fixed); §6 gained the keyboard header-stack
+  exception; new §11 "Consistency protocol" so any future agent edits UI through
+  tokens/painters and the documented verify loop.
 - **Baseline:** commit `236204b` "Build a private Equalizer APO playback installer"
   (= `origin/main`, `main`), previous `8275ab7`.

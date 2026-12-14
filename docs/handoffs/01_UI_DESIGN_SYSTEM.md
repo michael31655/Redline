@@ -120,6 +120,10 @@ Reference pattern: Macros "Save and apply" — `button(window, "Save and apply",
 - Header: title at `x = sidebar + HEADER_X(30)`, `y = HEADER_Y(25)`, box `[_, 280, 48]`,
   `title` font; caption at `y = CAPTION_Y(76)`, height 21, `LABEL_MUTED`
   (window.rs:921,931; panels.rs:297–299).
+- Keyboard page exception (KB-001 gutter fix): header stack sits 12px higher
+  (`HEADER_Y` 13, `CAPTION_Y` 64, help y 83, toolbar row y 109) so the canonical
+  46px Choose color button at y=109 ends at 155, above `KEY_GRID.top` 166. Do not
+  move `KEY_GRID` — the resize tests encode its position at minimum window size.
 - Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
   (`small` font) — e.g. Macros (panels/macros.rs:800–834).
 - Input fields: height 24 (Macros edits at y=158/224/452); Macros content left margin 28;
@@ -128,13 +132,37 @@ Reference pattern: Macros "Save and apply" — `button(window, "Save and apply",
   `cooling_cards_fit_above_the_chart`, `lighting_widgets_fit_the_resized_dashboard`,
   `headset_controls_fit_at_the_minimum_window_size`) must stay green after every step.
 
-## 7. Choose Color buttons (DS-003)
+## 7. Choose Color buttons (DS-003 / KB-001)
 
-Shared painter: `appearance::color_button` (appearance.rs:720) — `SURFACE` behind,
-`FIELD` fill (`COLOR_PRESSED` when pressed), edge `OUTLINE`/`ACCENT` on focus, radius 13,
-color chip inside with `CHIP_EDGE`, caption bottom-centered, "No color" state shows a
-diagonal slash swatch. KB-001 is a **layout defect** (panels.rs:898 rect `[601,95,130,61]`
-overlaps neighbors at y=104 h=35), not a painter defect — fix the geometry, keep the painter.
+Single shared painter: `appearance::color_button`. **Every** "Choose color"
+button in the app — Mobo tiles and ARGB headers (`window.rs` `LightingTile`),
+Keyboard pick, RAM/Pump pick, startup/firmware pick — is owner-drawn by this
+one function at the canonical **140×46** size. Never add a page-local variant.
+
+Layout contract (values shared by both states; geometry never differs between
+assigned and empty):
+
+- Backdrop block `SURFACE`; body fill `FIELD` (`COLOR_PRESSED` while pressed);
+  edge `OUTLINE`, `ACCENT` when focused (`itemState & 0x10`); corner radius 13.
+- `margin = (height / 12).clamp(3, 8)`; `caption_y = height - line - margin`
+  (`line` = measured caption line height for the button font).
+- Chip rect = `[margin, margin, width - 2*margin, caption_y - margin - 2]`,
+  corner radius 9, edge `CHIP_EDGE` — identical in both states.
+- **Assigned:** chip filled with the color, `CHIP_EDGE` outline.
+- **Empty:** chip filled `SWATCH_EMPTY` with the same `CHIP_EDGE` outline and
+  the literal text "No color" centered in `MUTED` using the button font. The
+  chip slot must always read as a chip (outline + fill present); the text is
+  the empty marker. Bare swatches (`swatch()`, `color_preview()`) instead use
+  a diagonal `SWATCH_SLASH` line because they have no room for a caption —
+  do not copy the slash into `color_button`, and do not drop the empty chip's
+  outline or fill.
+- Caption "Choose color" bottom-centered: button font, `TEXT` ink,
+  `DT_CENTER | DT_VCENTER | DT_SINGLELINE`.
+
+Toolbar rows: the Choose color button is 140×46; sibling action buttons (e.g.
+"Save firmware color" 159×38) sit top-flush at the same y as the button and are
+sized to their label. KB-001 (overlapping rects on the Keyboard page) was a
+layout defect fixed by shifting the header stack up — the painter was kept.
 
 ## 8. Tooltips (HELP-002 baseline)
 
@@ -160,6 +188,31 @@ not justified unless the HELP-002 migration proves this insufficient.
 3. Normalize observed one-off variants during migration (gear cut 8→10, pump panel 11→12)
    and record each in 06_DECISIONS_AND_CHANGELOG.
 4. Do not promote page-local semantic colors (sensor warn/cool) to global tokens without review.
+
+## 11. Consistency protocol (any agent editing UI)
+
+1. Read this file before touching UI. Every visual value comes from
+   `appearance.rs` tokens/helpers — never duplicate a color, size, font, or
+   corner value as a literal in a page.
+2. Reuse the shared painters (`color_button`, `swatch`, `color_preview`,
+   `status`, `draw_button`, `card`, `beveled`, `rounded`) instead of drawing
+   page-local equivalents. If a component needs a new look, change the painter
+   once and let every page inherit it.
+3. Canonical sizes: Choose color 140×46; standard buttons 34–35 high; primary
+   bottom actions 37; compact 30; toolbar siblings top-flush at the picker's y;
+   input fields 24 high. Cut corners are the primary language for buttons/cards
+   (roles in §3); rounded corners only for chips/swatches/pills.
+4. After any UI change run, in order: `.\build.cmd --windows-gnu`, then
+   `cargo +stable-x86_64-pc-windows-gnu test -p redline --locked --target-dir
+   target\build-cache` (expect 60 passed / 0 failed / 5 ignored), then capture
+   with `scripts\capture_window.ps1 -NavId <id> -Out $env:TEMP\x.png`
+   (`-NavId 0` = current page; save to `$env:TEMP` — repo-relative paths fail
+   GDI+ Save; nav/tab controls live in a child container so `GetDlgItem`
+   returns null for tabs — walk `GW_CHILD`/`GW_HWNDNEXT` recursively) and
+   compare the result against §1–§10 visually before committing.
+5. Record every UI decision in `06_DECISIONS_AND_CHANGELOG.md` and update this
+   file in the same commit; `file:line` refs drift, symbol names are the
+   source of truth.
 
 ## Component conventions to preserve
 
