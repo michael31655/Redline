@@ -1,8 +1,9 @@
 # 01_UI_DESIGN_SYSTEM.md
 
-Status: **Phase B complete (2026-12-14) — tokens finalized from code evidence.**
-DS-001 token consolidation implemented in `src/window/appearance.rs` (values identical to
-the literals they replace; zero visual change). Global page migration (Phase D) not started.
+Status: **Phase C complete (2026-12-14) — tokens finalized from code evidence and defect
+fixes landed (KB-001, KB-002, COOL-001, TRAY-001, UI-STD-001, UI-STD-002).** DS-001 token
+consolidation implemented in `src/window/appearance.rs` (values identical to the literals
+they replace; zero visual change). Global page migration (Phase D) not started.
 This file is the approved design specification for the raw Win32/GDI UI.
 
 Every value below was **audited from the running code**, not invented. Source references

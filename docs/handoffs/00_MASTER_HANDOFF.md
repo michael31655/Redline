@@ -45,6 +45,9 @@ Reading order after this file:
   - Visual UI review without asking the user for screenshots:
     `scripts\capture_window.ps1 -NavId <page-id> -Out <png>` (BM_CLICKs a nav button, then
     PrintWindow-captures the window). Nav ids: `KEYBOARD=103`, `LIGHTING=106`, `-NavId 0` = current page.
+    `-Out` must be an absolute path (save under `$env:TEMP`; repo-relative paths fail GDI+ Save);
+    nav/tab controls live in a child container — `GetDlgItem` returns null for tabs, walk
+    `GW_CHILD`/`GW_HWNDNEXT` recursively.
   - Tests named `read_connected_*` are opt-in read-only hardware probes (ignored by default).
 
 ## Environment & workspace notes (2026-12-14)
@@ -58,10 +61,11 @@ Reading order after this file:
 - A PSReadLine 2.4.5 install into the OneDrive Documents module path was removed; the built-in
   PSReadLine 2.0.0 is active again.
 - Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Working tree
-  carries uncommitted in-progress spec work (`hardware/` backend split, `docs/`). Baseline is
-  green: `build.cmd --windows-gnu` exit 0; `cargo +stable-x86_64-pc-windows-gnu test
-  --workspace --locked` → redline 59 pass/0 fail/5 ignored, redline-aura 2/0/1,
-  redline-keyboard 1/0/0, redline-ram 1/0/0.
+  clean at `b8b853b`; commits on top of baseline: `e3f44be` (design tokens, defect fixes,
+  UI-STD-001 — sweeps the former uncommitted working tree), `34c5558` (KB-001 gutter),
+  `b8b853b` (UI-STD-002). Green: `build.cmd --windows-gnu` exit 0; `cargo
+  +stable-x86_64-pc-windows-gnu test --workspace --locked` → redline 60 pass/0 fail/5
+  ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
 
 ## Code audit evidence (spec-named controls)
 
@@ -69,9 +73,11 @@ Reading order after this file:
   (`src/window/cooling.rs`) was **removed** per DEC-001 (single-cooler system). Cooling
   sources are now auto-selected via `source_index()`. The multi-cooler guard in
   `detect_pump_lighting()` (~line 234) remains as a safety error.
-- **KB-001** — `src/window/panels.rs:898`: "Choose color" button `PICK_KEY_COLOR` = 412, rect
-  `[601,95,130,61]`, overlaps neighbors `[719,104,144,35]` and `[873,104,123,35]`; hidden
-  swatch `EDIT` `PAINT_VALUE` at :896.
+- **KB-001 — FIXED (commits `e3f44be`, `34c5558`, `b8b853b`):** `PICK_KEY_COLOR` = 412 is the
+  canonical 140×46 button at `[27,109,140,46]` (`panels.rs:951`); the header stack sits 12px
+  higher so the button clears the key-grid card (`KEY_GRID.top` 166 unchanged). Every Choose
+  color button in the app is owner-drawn by `appearance::color_button` — spec in
+  `01_UI_DESIGN_SYSTEM.md` §7.
 - **KB-002** — `panels.rs:884–889` posts to `KEYBOARD_LIGHTING` = 174; handler at :795.
 - **MAC-001** — `src/window/panels/macros.rs:835`; validation :1150; test
   `repeat_flag_preserves_backward_compatibility`.
@@ -107,7 +113,8 @@ Reading order after this file:
 
 - Entry points: `src/main.rs` → `src/window.rs`; pages in `src/window/panels.rs`,
   `src/window/led_pages/`, `cooling.rs`, `headset.rs`; hardware DLL backends in `hardware/`.
-- Next safe action: apply the KB-001 geometry fix in
-  `panels.rs:896–898`, then re-run `build.cmd --windows-gnu` and the workspace tests after
-  each change (see 05). After that, Phase D page migration per `01_UI_DESIGN_SYSTEM.md` §10
-  (representative page = Macros, the Save/Apply reference — user review after each page).
+- Next safe actions (priority order): 1) MAC-001 — get the Redline-feature port list from the
+  user; 2) DEC-002 — the pending question must be restated (06 register); 3) PERF-001/MEM-001
+  measurements per `03_PERFORMANCE_AND_LIFECYCLE.md`; 4) Phase D page migration per
+  `01_UI_DESIGN_SYSTEM.md` §10 (representative page = Macros; user review after each page).
+  Re-run `build.cmd --windows-gnu` + workspace tests after every change (see 05).

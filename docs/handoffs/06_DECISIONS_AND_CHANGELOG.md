@@ -66,6 +66,12 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — Commit map (docs audit):** the "(uncommitted…)" labels below are historical;
+  current commit state on `qwen-test`: `e3f44be` swept the former uncommitted working tree
+  (hardware split, docs creation, COOL-001, DS-001, TRAY-001, DEC-004, shared-save fixes,
+  KB-001/KB-002 geometry, UI-STD-001); `34c5558` = KB-001 gutter follow-up;
+  `b8b853b` = UI-STD-002. Entries above remain append-only history.
+
 - **2026-12-14 — KB-001 + KB-002/UI-003 (uncommitted, branch `qwen-test`):** keyboard-page
   geometry and the redundant Lighting page. `panels.rs`: deleted the Lighting button (id 174);
   dropped `KEYBOARD_LIGHTING` from the post-message forward arm, the resize-test page list and

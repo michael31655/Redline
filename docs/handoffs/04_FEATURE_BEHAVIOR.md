@@ -6,19 +6,21 @@ change that alters any listed behavior without a recorded decision (06) is a reg
 
 ## Cooling (`src/window/cooling.rs`, `cooling/sensors`, `sensors/drive`)
 
-- Device selector: `COMBOBOX` `SELECT` = 510. Created ~307; visibility via `show_source()`
-  ~288; `WM_COMMAND` handler 657; options populated 714–728; value read at 489/621/671/735.
-- Multi-cooler rule: line 235 raises an error when more than one cooler is connected — the
-  selector is the multi-controller pump-lighting switch. **DEC-001 open: do not remove.**
+- Device selector: REMOVED per DEC-001 (COOL-001, 2026-12-14). The cooling source is
+  auto-selected by `source_index()` (`cooling.rs:466`: remembered key, else first detected
+  cooler) used by `start_monitor()`, `toggle_control()`, the SAVE apply path, and
+  `show_source()`. Do not re-add the combobox without a new user decision.
+- Multi-cooler rule: `detect_pump_lighting()` (`cooling.rs:234`) still raises an error when
+  more than one cooler is connected — safety guard only; never triggers on this machine.
 - Sensors are polled (see 03); drive controls write through the selected cooler's backend.
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 
-- "Keyboard lighting" entry: `panels.rs:884–889` posts `KEYBOARD_LIGHTING` = 174; handler
-  :795 (KB-002).
-- Key color picker: `PICK_KEY_COLOR` = 412 button at :898 with hidden swatch `EDIT`
-  `PAINT_VALUE` at :896. Known geometry defect (KB-001): button rect `[601,95,130,61]`
-  overlaps neighbors `[719,104,144,35]` / `[873,104,123,35]`.
+- "Keyboard lighting" entry: REMOVED per user decision (KB-002, 2026-12-14) — button id 174
+  and the `KEYBOARD_LIGHTING` page are gone; per-key editing stays on the keyboard page.
+- Key color picker: `PICK_KEY_COLOR` = 412, canonical 140×46 at `[27,109,140,46]`
+  (`panels.rs:951`); KB-001 geometry defect fixed (header stack shifted up 12px, key-grid
+  card top unchanged at 166). Empty-state chip consistency per UI-STD-002 (spec: 01 §7).
 - Macros: record/replay in `panels/macros.rs` (entry :835); repeat-flag validation :1150;
   backward compatibility pinned by test `repeat_flag_preserves_backward_compatibility`
   (MAC-001).

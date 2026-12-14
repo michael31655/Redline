@@ -22,6 +22,9 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 captures the whole window to PNG — agents can review UI changes hands-free instead of asking
 the user for screenshots. Nav ids (src/window.rs): `KEYBOARD=103`, `LIGHTING=106`; `-NavId 0`
 captures whatever page is current. Zoom into suspect regions by cropping the PNG before review.
+`-Out` must be an absolute path (save under `$env:TEMP`; repo-relative paths fail GDI+ Save);
+nav/tab controls live in a child container — `GetDlgItem` returns null for tabs, walk
+`GW_CHILD`/`GW_HWNDNEXT` recursively.
 
 ## Recorded results
 
@@ -36,7 +39,7 @@ captures whatever page is current. Zoom into suspect regions by cropping the PNG
 
 `build.cmd --windows-gnu` exit 0. All green.
 
-### KB-001 / KB-002 / UI-003 (uncommitted, 2026-12-14)
+### KB-001 / KB-002 / UI-003 (committed `e3f44be` + `34c5558`, 2026-12-14)
 
 `build.cmd --windows-gnu` exit 0; `cargo +stable-x86_64-pc-windows-gnu test -p redline
 --locked` → redline 60 pass / 0 fail / 5 ignored. Visual check via
@@ -49,6 +52,11 @@ keyboard page, Choose-color row aligned, no "Per-key editor" tab on the Lighting
 |---|---|---|---|---|---|---|
 | COOL-001: removed cooling device selector (`SELECT`=510) from `cooling.rs`; auto-select via `source_index()`; updated COOLING subtitle in `window.rs` | exit 0 | 59/0/5 | 2/0/1 | 1/0/0 | 1/0/0 | 2026-12-14 |
 | DS-001: Phase B design spec finalized in `01_UI_DESIGN_SYSTEM.md`; token consolidation in `appearance.rs` (named constants replace identical literals; no visual change) | exit 0 | 59/0/5 | 2/0/1 | 1/0/0 | 1/0/0 | 2026-12-14 |
+| UI-STD-001 + KB-002 (`e3f44be`): canonical 140×46 stacked Choose color buttons; keyboard Lighting page removed | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+| KB-001 gutter (`34c5558`): header stack up 12px above the 46px pick button | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+| UI-STD-002 (`b8b853b`): empty chip slot matches assigned chips; firmware save top-flush | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+
+`n/r` = not re-run; aura/keyboard/ram crates unchanged since baseline.
 
 ## Per-change checklist
 
