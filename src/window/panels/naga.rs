@@ -86,7 +86,7 @@ const CALLOUTS: [(bool, i32, i32, i32); TOP.len()] = [
     (false, 3, 88, 100),
     (true, 4, 88, 119),
 ];
-const MOUSE_TOP: i32 = 241;
+const MOUSE_TOP: i32 = 269;
 
 type Bindings = BTreeMap<u32, Action>;
 
