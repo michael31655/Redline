@@ -66,6 +66,20 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — UI-STD-004 (commit `1904a17`):** canonical vertical gutter between
+  each page's top tab/button row and the content below. New tokens
+  `appearance::TAB_ROW_Y` (117) and `appearance::TAB_CONTENT_GAP` (24): tab rows sit
+  at 117, first content element at `TAB_ROW_Y + 46 + TAB_CONTENT_GAP` = 187. Content
+  shifted per page (mouse +28 in `panels/naga.rs`, headset +21 in `headset.rs`,
+  system tiles/firmware card/divider +14 in `window.rs`, keyboard grid band 187..460
+  with key rows `193 + 37·row` in `panels.rs`); no painter changes. Keyboard resize
+  tests re-based: design-space key rects moved with the grid band and the compact
+  case now uses the app's real minimum window height 552 (`ptMinTrackSize.y`) — the
+  old 510 was below any reachable window size and the tighter clamp made the key
+  height contract unmeetable. Tests 60/0/5; capture-verified on System, Mouse,
+  Keyboard; headset verified by code math only (no headset device). Docs: 01 §6/§7/§11,
+  02 register, 05 table, 00 git state.
+
 - **2026-12-14 — UI-STD-003 (tab rows, commit `18e1aad`):** user requested the remaining
   top-of-page buttons match the canonical Choose color sizing. System row (Mobo Lighting,
   Pump lighting, RAM lighting, Cooling), mouse tabs (DPI, Hot Keys, Lighting, Mousepad),

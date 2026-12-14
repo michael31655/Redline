@@ -1,7 +1,8 @@
 # 01_UI_DESIGN_SYSTEM.md
 
 Status: **Phase C complete (2026-12-14) — tokens finalized from code evidence and defect
-fixes landed (KB-001, KB-002, COOL-001, TRAY-001, UI-STD-001, UI-STD-002).** DS-001 token
+fixes landed (KB-001, KB-002, COOL-001, TRAY-001, UI-STD-001, UI-STD-002, UI-STD-003,
+UI-STD-004).** DS-001 token
 consolidation implemented in `src/window/appearance.rs` (values identical to the literals
 they replace; zero visual change). Global page migration (Phase D) not started.
 This file is the approved design specification for the raw Win32/GDI UI.
@@ -121,10 +122,12 @@ Reference pattern: Macros "Save and apply" — `button(window, "Save and apply",
 - Header: title at `x = sidebar + HEADER_X(30)`, `y = HEADER_Y(25)`, box `[_, 280, 48]`,
   `title` font; caption at `y = CAPTION_Y(76)`, height 21, `LABEL_MUTED`
   (window.rs:921,931; panels.rs:297–299).
-- Keyboard page exception (KB-001 gutter fix): header stack sits 12px higher
-  (`HEADER_Y` 13, `CAPTION_Y` 64, help y 83, toolbar row y 109) so the canonical
-  46px Choose color button at y=109 ends at 155, above `KEY_GRID.top` 166. Do not
-  move `KEY_GRID` — the resize tests encode its position at minimum window size.
+- Keyboard page exception (KB-001 gutter fix, re-based by UI-STD-004): the header
+  stack sits 12px higher (`HEADER_Y` 13, `CAPTION_Y` 64, help y 83) and the action
+  row uses the canonical tab-row y (`appearance::TAB_ROW_Y` = 117), so the 46px
+  Choose color button at y=117 ends at 163, above `KEY_GRID.top` 187 (=
+  `TAB_ROW_Y + 46 + TAB_CONTENT_GAP`). The resize tests derive grid height from
+  `KEY_GRID.top`, so they follow the band automatically.
 - Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
   (`small` font) — e.g. Macros (panels/macros.rs:800–834).
 - Input fields: height 24 (Macros edits at y=158/224/452); Macros content left margin 28;
@@ -174,6 +177,14 @@ the canonical 140×46 with 8px gaps. Single source of truth for the mouse row is
 their creation site. All three rows render through the generic tab painter in
 `appearance.rs`, so resizing the control rect is sufficient — no painter change.
 
+Page-top gutter (UI-STD-004, commit `1904a17`): every page's top button/tab row
+sits at `appearance::TAB_ROW_Y` (117) and the first content element starts at
+`TAB_ROW_Y + 46 + TAB_CONTENT_GAP` = 187 — a canonical 24px vertical gutter
+(`TAB_CONTENT_GAP` = 24, both tokens in `appearance.rs`). Applied by shifting page
+content only, never a painter: mouse +28 (`panels/naga.rs`), headset +21
+(`headset.rs`), system tiles/firmware card/divider +14 (`window.rs`), keyboard
+grid band 187..460 with design key rows `193 + 37·row` (`panels.rs`).
+
 ## 8. Tooltips (HELP-002 baseline)
 
 Shared via `appearance::hover_tips` (appearance.rs:141): common-controls tooltip, delay
@@ -209,7 +220,8 @@ not justified unless the HELP-002 migration proves this insufficient.
    page-local equivalents. If a component needs a new look, change the painter
    once and let every page inherit it.
 3. Canonical sizes: Choose color 140×46; page-top tab/nav rows 140×46 (8px
-   gaps); standard buttons 34–35 high; primary
+   gaps) at y=117 (`TAB_ROW_Y`) with a 24px gutter (`TAB_CONTENT_GAP`) to the
+   first content element at y=187; standard buttons 34–35 high; primary
    bottom actions 37; compact 30; toolbar siblings top-flush at the picker's y;
    input fields 24 high. Cut corners are the primary language for buttons/cards
    (roles in §3); rounded corners only for chips/swatches/pills.

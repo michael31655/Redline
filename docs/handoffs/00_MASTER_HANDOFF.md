@@ -61,12 +61,12 @@ Reading order after this file:
 - A PSReadLine 2.4.5 install into the OneDrive Documents module path was removed; the built-in
   PSReadLine 2.0.0 is active again.
 - Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Working
-  tree clean; code at `18e1aad` (UI-STD-003 tab-row standardization) with the docs update
+  tree clean; code at `1904a17` (UI-STD-004 tab-row→content gutter) with the docs update
   in the follow-up commit. Commits on top of baseline: `e3f44be` (design tokens, defect
   fixes, UI-STD-001), `34c5558` (KB-001 gutter), `b8b853b` (UI-STD-002), `5dac0b2` (docs
-  audit), `18e1aad` (UI-STD-003). Green: `build.cmd --windows-gnu` exit 0; `cargo
-  +stable-x86_64-pc-windows-gnu test --workspace --locked` → redline 60 pass/0 fail/5
-  ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
+  audit), `18e1aad` (UI-STD-003), `1904a17` (UI-STD-004). Green: `build.cmd --windows-gnu`
+  exit 0; `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` → redline 60
+  pass/0 fail/5 ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
 
 ## Code audit evidence (spec-named controls)
 
@@ -75,8 +75,9 @@ Reading order after this file:
   sources are now auto-selected via `source_index()`. The multi-cooler guard in
   `detect_pump_lighting()` (~line 234) remains as a safety error.
 - **KB-001 — FIXED (commits `e3f44be`, `34c5558`, `b8b853b`):** `PICK_KEY_COLOR` = 412 is the
-  canonical 140×46 button at `[27,109,140,46]` (`panels.rs:951`); the header stack sits 12px
-  higher so the button clears the key-grid card (`KEY_GRID.top` 166 unchanged). Every Choose
+  canonical 140×46 button at `[27,117,140,46]` (`panels.rs`, action row at `TAB_ROW_Y`);
+  the header stack sits 12px higher so the button clears the key-grid card
+  (`KEY_GRID.top` 187 since UI-STD-004). Every Choose
   color button in the app is owner-drawn by `appearance::color_button` — spec in
   `01_UI_DESIGN_SYSTEM.md` §7.
 - **KB-002** — `panels.rs:884–889` posts to `KEYBOARD_LIGHTING` = 174; handler at :795.
