@@ -97,6 +97,16 @@ fn device_page(page: usize) -> bool {
     matches!(page, DEVICE | AUDIO | LIGHTING)
 }
 
+pub fn save_command(page: usize) -> Option<usize> {
+    Some(match page {
+        DEVICE => SAVE_DEVICE,
+        LIGHTING => SAVE_LIGHTING,
+        AUDIO => SAVE_AUDIO,
+        EQ => APPLY_EQ,
+        _ => return None,
+    })
+}
+
 pub fn owns_command(id: usize) -> bool {
     matches!(
         id,
@@ -111,10 +121,6 @@ pub fn button_on_card(id: usize) -> bool {
 pub fn eq_preset_selected(id: usize) -> bool {
     (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
         && CONTROLS_EQ_PRESET.get() == Some(id - EQ_PRESET)
-}
-
-pub fn primary_button(id: usize) -> bool {
-    matches!(id, SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | APPLY_EQ)
 }
 
 pub fn tray_activated(message: LPARAM) -> bool {
@@ -582,7 +588,6 @@ pub struct Controls {
     rate: HWND,
     brightness: [HWND; 2],
     brightness_value: [HWND; 2],
-    save_brightness: [HWND; 2],
     sleep: HWND,
     sleep_minutes: HWND,
     sleep_unit: HWND,
@@ -591,7 +596,6 @@ pub struct Controls {
     sliders: [HWND; 2],
     volumes: [HWND; 2],
     mute: [HWND; 2],
-    audio_save: HWND,
     spatial_action: HWND,
     spatial_status: HWND,
     spatial: Cell<Option<audio::spatial::State>>,
@@ -737,14 +741,6 @@ impl Controls {
             "minutes of inactivity",
             [709, 337, 222, 24],
         );
-        let save_device = add(
-            DEVICE,
-            "BUTTON",
-            "Save and apply",
-            WS_TABSTOP,
-            [801, 571, 157, 42],
-            SAVE_DEVICE,
-        );
         let mut sliders = [null_mut(); 2];
         let mut volumes = [null_mut(); 2];
         let mut mute = [null_mut(); 2];
@@ -816,14 +812,6 @@ impl Controls {
             );
         }
         set_text(boost_value, &boost_label(slider_value(boost)));
-        let audio_save = add(
-            AUDIO,
-            "BUTTON",
-            "Save and apply",
-            WS_TABSTOP,
-            [801, 571, 157, 42],
-            SAVE_AUDIO,
-        );
         heading(&mut add, LIGHTING, "Logo lighting", [269, 180, 298, 26]);
         label(&mut add, LIGHTING, "Brightness", [269, 220, 209, 24]);
         let secondary_brightness = add(
@@ -835,14 +823,6 @@ impl Controls {
             BRIGHTNESS,
         );
         let secondary_percent = label(&mut add, LIGHTING, "—", [513, 255, 50, 24]);
-        let save_lighting = add(
-            LIGHTING,
-            "BUTTON",
-            "Save and apply",
-            WS_TABSTOP,
-            [801, 571, 157, 42],
-            SAVE_LIGHTING,
-        );
         heading(&mut add, EQ, "Playback equalizer", [269, 180, 326, 26]);
         label(&mut add, EQ, "Preamp (dB)", [606, 182, 108, 23]);
         let eq_preamp = add(EQ, "EDIT", "", WS_TABSTOP | (ES_CENTER | ES_AUTOHSCROLL) as u32,
@@ -907,14 +887,6 @@ impl Controls {
             );
         }
         label(&mut add, EQ, "Response at 48 kHz", [269, 466, 183, 17]);
-        add(
-            EQ,
-            "BUTTON",
-            "Save and apply",
-            WS_TABSTOP,
-            [801, 571, 157, 42],
-            APPLY_EQ,
-        );
 
         let brightness = [primary_brightness, secondary_brightness];
         for handle in brightness.into_iter().chain(sliders) {
@@ -931,7 +903,6 @@ impl Controls {
             rate,
             brightness,
             brightness_value: [primary_percent, secondary_percent],
-            save_brightness: [save_device, save_lighting],
             sleep,
             sleep_minutes,
             sleep_unit,
@@ -940,7 +911,6 @@ impl Controls {
             sliders,
             volumes,
             mute,
-            audio_save,
             spatial_action,
             spatial_status,
             spatial: Cell::new(None),
@@ -1045,7 +1015,6 @@ impl Controls {
                 state.device.brightness,
             );
         }
-        enabled(self.save_brightness[1], state.device.brightness.is_some());
         enabled(self.sleep, state.device.sleep.is_some());
         if let Some((on, minutes)) = state.device.sleep {
             set_checked(self.sleep, on);
@@ -1095,7 +1064,6 @@ impl Controls {
         let mut levels = self.audio_levels.get();
         levels[index] = level;
         self.audio_levels.set(levels);
-        enabled(self.audio_save, levels.iter().any(Option::is_some));
     }
 
     pub fn slide(&self, slider: HWND) {

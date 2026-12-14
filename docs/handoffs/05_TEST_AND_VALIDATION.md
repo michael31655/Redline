@@ -1,0 +1,68 @@
+# 05_TEST_AND_VALIDATION.md
+
+Regression checklist with actual recorded results. Every code change to the spec must re-run
+this and update the results table below.
+
+## Commands (canonical)
+
+```
+build.cmd --windows-gnu
+cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
+```
+
+- Only `stable-x86_64-pc-windows-gnu` works on this machine (no MSVC linker).
+- Tests need `C:\msys64\mingw64\bin` on PATH for `windres.exe`.
+- Tests named `read_connected_*` are opt-in read-only hardware probes; ignored by default.
+  Never run them as part of automated validation without user consent.
+
+## Visual verification (UI changes)
+
+`scripts\capture_window.ps1 -NavId <page-id> -Out <png>` clicks a nav button
+(`BM_CLICK` via `GetDlgItem`), waits, then `PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT)`
+captures the whole window to PNG — agents can review UI changes hands-free instead of asking
+the user for screenshots. Nav ids (src/window.rs): `KEYBOARD=103`, `LIGHTING=106`; `-NavId 0`
+captures whatever page is current. Zoom into suspect regions by cropping the PNG before review.
+
+## Recorded results
+
+### Baseline (commit 236204b, 2026-12-13/14, log `redline-test4.log`)
+
+| Crate | Pass | Fail | Ignored |
+|---|---|---|---|
+| redline | 59 | 0 | 5 |
+| redline-aura | 2 | 0 | 1 |
+| redline-keyboard | 1 | 0 | 0 |
+| redline-ram | 1 | 0 | 0 |
+
+`build.cmd --windows-gnu` exit 0. All green.
+
+### KB-001 / KB-002 / UI-003 (uncommitted, 2026-12-14)
+
+`build.cmd --windows-gnu` exit 0; `cargo +stable-x86_64-pc-windows-gnu test -p redline
+--locked` → redline 60 pass / 0 fail / 5 ignored. Visual check via
+`scripts\capture_window.ps1 -NavId 103` and `-NavId 106`: Lighting button gone from the
+keyboard page, Choose-color row aligned, no "Per-key editor" tab on the Lighting page.
+
+### After each change
+
+| Change | Build | redline | aura | keyboard | ram | Date |
+|---|---|---|---|---|---|---|
+| COOL-001: removed cooling device selector (`SELECT`=510) from `cooling.rs`; auto-select via `source_index()`; updated COOLING subtitle in `window.rs` | exit 0 | 59/0/5 | 2/0/1 | 1/0/0 | 1/0/0 | 2026-12-14 |
+| DS-001: Phase B design spec finalized in `01_UI_DESIGN_SYSTEM.md`; token consolidation in `appearance.rs` (named constants replace identical literals; no visual change) | exit 0 | 59/0/5 | 2/0/1 | 1/0/0 | 1/0/0 | 2026-12-14 |
+
+## Per-change checklist
+
+1. `build.cmd --windows-gnu` → exit 0.
+2. Workspace tests → counts ≥ baseline, 0 failures.
+3. Visual changes: launch `target/release/Redline.exe`, exercise the touched page, check
+   resize behavior (controls reflow, no overlap).
+4. Behavior changes: verify against `04_FEATURE_BEHAVIOR.md` contract; record decision in 06.
+5. Commit on branch `qwen-test` only; never touch `main`/`origin` of the original repo.
+
+## Environment validation notes (2026-12-14)
+
+- Shell integration for AI-agent command observation was broken by `ExecutionPolicy =
+  Restricted`; fixed via `RemoteSigned` (CurrentUser). If "completion could not be observed"
+  reappears, check `Get-ExecutionPolicy -List` first.
+- Project root: `E:\Local AI Projects\RGB Tool - qwen test`. Do not move it back into
+  OneDrive (sync locks corrupt `target/` deletes; MOTW triggers publisher prompts).

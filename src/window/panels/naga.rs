@@ -1048,7 +1048,6 @@ impl MousePage {
             label(window, "Active profile", [28, 451, 125, 26]),
             active,
             startup,
-            control(window, "BUTTON", "Save and apply", WS_TABSTOP, [518, 661, 148, 36], SAVE_DPI_SETTINGS),
         ]);
         let status = caption(
             window,
@@ -1199,7 +1198,6 @@ impl MousePage {
             control(window, "BUTTON", "Restore", WS_TABSTOP, [559, 574, 105, 36], RESTORE_ONBOARD),
             caption(window, "Use Replace input for a button that should only run its new action.",
                 [28, 670, 472, 35], appearance::LABEL_MUTED),
-            control(window, "BUTTON", "Save and apply", WS_TABSTOP, [518, 661, 148, 36], SAVE_HOTKEY_SETTINGS),
         ];
         button_controls.extend(hotspots);
         let buttons = ButtonView {
@@ -1784,6 +1782,13 @@ pub(crate) fn active_tab() -> usize {
         } else {
             DPI_TAB
         }
+    })
+}
+
+pub(crate) fn save_command() -> Option<usize> {
+    Some(match active_tab() {
+        BUTTONS_TAB => SAVE_HOTKEY_SETTINGS,
+        _ => SAVE_DPI_SETTINGS,
     })
 }
 

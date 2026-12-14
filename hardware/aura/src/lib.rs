@@ -1,0 +1,37 @@
+#[path = "../../backend.rs"]
+mod backend;
+mod protocol;
+
+use protocol::{Result, Profile};
+
+fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
+    match (operation, input, output) {
+        (0, [], [headers, r0, r1, r2]) => {
+            let topology = protocol::aura_topology(&protocol::identify()?.0)?;
+            *headers = topology.headers;
+            [*r0, *r1, *r2] = topology.connected.map(u8::from);
+            Ok(4)
+        }
+        (1, [present, h0, h1, h2, bytes @ ..], []) if bytes.len() == 21 && [*h0, *h1, *h2].into_iter().all(|count| count <= 120) => {
+            let colors: Profile = std::array::from_fn(|index| {
+                let offset = index * 3;
+                (present & (1 << index) != 0).then(|| [bytes[offset], bytes[offset + 1], bytes[offset + 2]])
+            });
+            protocol::apply_aura(&protocol::identify()?.0, colors, [*h0, *h1, *h2])?;
+            Ok(0)
+        }
+        (2, [], data) if data.len() == 10 => {
+            data.copy_from_slice(&protocol::firmware_snapshot()?);
+            Ok(10)
+        }
+        (3, bytes, []) if bytes.len() == 13 => {
+            let snapshot = bytes[..10].try_into()?;
+            let color = bytes[10..].try_into()?;
+            protocol::save_firmware(snapshot, color)?;
+            Ok(0)
+        }
+        _ => Err("Unsupported Aura command or invalid request length.".into()),
+    }
+}
+
+export_backend!(dispatch);

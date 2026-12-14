@@ -1,0 +1,50 @@
+# 02_IMPLEMENTATION_PLAN.md
+
+Status values: `Identified` → `Specified` → `Implemented` → `Validated`.
+`Validated` requires build + tests + (for UI/behavior) user review. Hardware-dependent
+requirements may never exceed `Implemented` without an official hardware session
+(spec §18/§21; PROJECT_HANDOFF official checklist).
+
+## Requirement register (from spec audit)
+
+| ID | Area | Requirement (short) | Status | Files (evidence) |
+|----|------|--------------------|--------|------------------|
+| DS-001 | Design system | Token module + shared GDI helpers | **Implemented** (2026-12-14; spec finalized in 01, tokens consolidated in `appearance.rs`, build+tests green — pending user visual review) | `src/window/appearance.rs:526–549` + literal swaps in `draw_button`/`color_button`/`status`/`swatch`/`card` |
+| COOL-001 | Cooling | Device selector removed per DEC-001 | **Implemented** (pending user manual test) | `cooling.rs` — `SELECT`=510 deleted; `source_index()` auto-select |
+| COOL-002 | Cooling | Show only fans detected on the Commander (DEC-004) | **Implemented** (2026-12-14; pending user manual test) | `cooling.rs` — `present` bitmask, `presence()`, `apply_presence()`; test `presence_marks_only_ports_with_a_fan` |
+| KB-001 | Keyboard | "Choose color" button malformed vs neighbors; button size varied per page | **Implemented** (2026-12-14, second pass: canonical 140×46 stacked chip+caption "Choose color" button standardized at every call site; capture-verified on Mobo/Keyboard/RAM pages) | `appearance.rs color_button`, `panels.rs`, `window.rs`, `led_pages.rs` |
+| KB-002 | Keyboard | "Lighting" button behavior/label per spec | **Implemented** (2026-12-14 per user: button + `KEYBOARD_LIGHTING` page removed; per-key editing stays on the keyboard page) | `window.rs`, `panels.rs` — id 174 and page deleted |
+| MAC-001 | Macros | "While held" toggle wording/behavior per spec; user (2026-12-14): keep Redline's own macro editor, port some Redline functionality into it — feature list pending | Identified | `panels/macros.rs:835`; validation `:1150`; test `repeat_flag_preserves_backward_compatibility` |
+| AUD-001 | Headset | "Turn on Windows Sonic" button layout in Playback section | Identified | `headset.rs` WINDOWS_SONIC=594, created ~787, states 1070–1074 |
+| TRAY-001 | Tray | Tray menu = exactly Open + Exit per user instruction (2026-12-14) | **Implemented** (pending user manual test) | `background.rs` — menu trimmed; PAUSE/REAPPLY/FIRMWARE removed |
+| TRAY-002 | Tray | Exactly two menu items (Open/Exit) | **Satisfied (enforced by TRAY-001, 2026-12-14)** | `background.rs` — Open/Exit only |
+| TRAY-003 | Tray | Tray behavior validation (reopen, exit, gauge) | Identified | official checklist items |
+| PERF-001 | Navigation | Page-switch performance | Identified | `window.rs` routing; no baseline numbers yet — measure first (03 file) |
+| MEM-001 | Memory | Window-vs-tray resource lifecycle | Identified | `background.rs`; measure per 03 file |
+| UI-001 | Window | Shared Save button painted white on every has_save page | **Implemented** (2026-12-14; pending user visual review) | `panels.rs` `viewport_proc` — `WM_DRAWITEM` arm → `appearance::draw_button` |
+| UI-002 | Window | Mobo-lighting page missing the shared Save button | **Implemented** (2026-12-14; pending user visual review) | `window.rs` `save_apply_command` LIGHTING⇒APPLY, `Group::LightingApply`; `panels.rs` has_save |
+| UI-003 | Window | Build/test recipe + hands-free window capture documented so agents never lose the toolchain knowledge | **Implemented** (2026-12-14) | `docs/handoffs/00_MASTER_HANDOFF.md` build block; `docs/handoffs/05_TEST_AND_VALIDATION.md`; `scripts/capture_window.ps1` |
+
+## Traceability matrix (first pass)
+
+Spec section → requirement IDs → docs:
+- UI design system (spec §UI): DS-001, KB-001, KB-002, MAC-001, AUD-001 → 01, 04
+- Defect fixes: COOL-001, KB-001, KB-002, MAC-001, AUD-001, TRAY-001/002 → 04
+- Navigation performance: PERF-001 → 03
+- Memory management: MEM-001, TRAY-003 → 03
+- Handoff docs: this file set → all
+
+## Implementation order (per spec)
+
+1. Phase A: audit + baseline + docs (DONE — see 05 file for evidence)
+2. Phase B: design decisions + token module; representative page; user review
+3. Phase C: defect fixes (KB-001 first — pure geometry, test-covered)
+4. Phase D: PERF-001 measurement-driven work
+5. Phase E: MEM-001 lifecycle work
+6. Phase F: full re-validation + changelog updates
+
+## Rules
+
+- One requirement per change; run `cargo test --workspace --locked` after each.
+- Never mark `Validated` on package inspection alone (PROJECT_HANDOFF rule).
+- COOL-001 must not proceed until DEC-001 is resolved.

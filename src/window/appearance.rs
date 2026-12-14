@@ -351,15 +351,15 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
             beveled(
                 item.hDC,
                 [0, 0, width, height],
-                if selected { rgb(39, 15, 17) } else { SURFACE },
+                if selected { NAV_SELECTED_FILL } else { SURFACE },
                 if focus {
                     ACCENT
                 } else if selected {
-                    rgb(98, 33, 42)
+                    NAV_SELECTED_EDGE
                 } else {
                     OUTLINE
                 },
-                10,
+                CUT_NAV,
             );
         }
         if selected {
@@ -390,28 +390,27 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     if id as usize == super::background::SETTINGS_ID {
         let selected = super::active_page() == super::background::SETTINGS_ID;
         block(item.hDC, [0, 0, width, height], SIDEBAR);
-        beveled(item.hDC, [0, 0, width, height], if selected { rgb(39, 15, 17) } else if pressed { FIELD } else { SURFACE },
+        beveled(item.hDC, [0, 0, width, height], if selected { NAV_SELECTED_FILL } else if pressed { FIELD } else { SURFACE },
             if focus || pressed || selected { ACCENT } else { OUTLINE }, 8);
         draw_text(item.hDC, [0, 0, width, height], "\u{e713}", if pressed || selected { ACCENT } else { TEXT },
             resources().symbol as usize, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
-    let primary = matches!(id, 1 | 101 | 206 | 413 | 429 | 432 | 464 | 512)
-        || id as usize == super::led_pages::SAVE
-        || super::headset::primary_button(id as usize);
+    let primary = matches!(id, 1 | 101 | 206)
+        || id as usize == super::SAVE_APPLY;
     let selected = selected_tab || super::headset::eq_preset_selected(id as usize);
     let hotspot = super::panels::naga::MAP_BUTTONS.contains(&(id as usize));
     let active_hotspot = super::panels::naga::active_hotspot(id as usize);
     let fill = match (primary, pressed) {
-        (true, false) => rgb(200, 30, 43),
-        (true, true) => rgb(157, 17, 28),
+        (true, false) => ACTION_PRIMARY,
+        (true, true) => ACTION_PRIMARY_PRESSED,
         (false, false)
             if selected || active_hotspot =>
         {
-            rgb(52, 19, 22)
+            ACTION_SELECTED_FILL
         }
-        (false, false) => rgb(23, 23, 23),
-        (false, true) => rgb(45, 45, 45),
+        (false, false) => ACTION_SECONDARY,
+        (false, true) => ACTION_SECONDARY_PRESSED,
     };
     let behind = if matches!(id as usize, super::panels::naga::OPEN_ASSIGNMENT | super::panels::naga::CLOSE_ASSIGNMENT)
         || hotspot
@@ -429,19 +428,19 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let edge = if focus || active_hotspot {
         ACCENT
     } else if selected {
-        rgb(93, 42, 46)
+        ACTION_SELECTED_EDGE
     } else if primary || mouse_tab {
         fill
     } else {
         OUTLINE
     };
-    beveled(item.hDC, [0, 0, width, height], fill, edge, 7);
+    beveled(item.hDC, [0, 0, width, height], fill, edge, CUT_BUTTON);
     draw_text(
         item.hDC,
         [4, 0, width - 8, height],
         &label,
         if selected {
-            rgb(255, 165, 172)
+            ACTION_SELECTED_TEXT
         } else {
             TEXT
         },
@@ -523,6 +522,45 @@ pub const LABEL_SECTION: usize = 905;
 pub const LABEL_STATUS: usize = 906;
 pub const LABEL_CARD_HEADING: usize = 907;
 
+// Design tokens (spec: docs/handoffs/01_UI_DESIGN_SYSTEM.md). Values are identical to
+// the literals they replace. Do not change a token value without a decision-log entry.
+pub const ACTION_PRIMARY: u32 = rgb(200, 30, 43);
+pub const ACTION_PRIMARY_PRESSED: u32 = rgb(157, 17, 28);
+pub const ACTION_SECONDARY: u32 = rgb(23, 23, 23);
+pub const ACTION_SECONDARY_PRESSED: u32 = rgb(45, 45, 45);
+pub const ACTION_SELECTED_FILL: u32 = rgb(52, 19, 22);
+pub const ACTION_SELECTED_EDGE: u32 = rgb(93, 42, 46);
+pub const ACTION_SELECTED_TEXT: u32 = rgb(255, 165, 172);
+pub const NAV_SELECTED_FILL: u32 = rgb(39, 15, 17);
+pub const NAV_SELECTED_EDGE: u32 = rgb(98, 33, 42);
+pub const STATUS_CONNECTED_FILL: u32 = rgb(54, 16, 20);
+pub const STATUS_CONNECTED_INK: u32 = rgb(255, 140, 148);
+pub const STATUS_NEUTRAL_FILL: u32 = rgb(38, 38, 38);
+pub const STATUS_NEUTRAL_INK: u32 = rgb(214, 214, 214);
+pub const COLOR_PRESSED: u32 = rgb(46, 27, 28);
+pub const SWATCH_EMPTY: u32 = rgb(30, 30, 30);
+pub const SWATCH_SLASH: u32 = rgb(113, 113, 113);
+pub const CHIP_EDGE: u32 = rgb(67, 67, 67);
+
+// Cut-corner scale for `bevel_points` (the single geometry source of truth).
+pub const CUT_BUTTON: i32 = 7;
+pub const CUT_NAV: i32 = 10;
+pub const CUT_CARD: i32 = 12;
+
+/// Canonical size of the single shared "Save and apply" button (Macros
+/// reference [510, 554, 151, 37]). Never scaled: it lives outside page
+/// panels so it keeps one size and font on every page.
+pub const SAVE_APPLY_SIZE: [i32; 2] = [151, 37];
+/// Distance from the window's right/bottom edges.
+pub const SAVE_APPLY_MARGIN: i32 = 24;
+
+/// Bottom-right anchored rect inside a client area of the given size.
+pub fn save_apply_rect(client: [i32; 2]) -> [i32; 4] {
+    let [w, h] = SAVE_APPLY_SIZE;
+    let m = SAVE_APPLY_MARGIN;
+    [client[0] - m - w, client[1] - m - h, w, h]
+}
+
 pub fn font_for(class: &str, id: usize) -> usize {
     if class == "EDIT" && ((super::HEX_CONTROL..super::HEX_CONTROL + 7).contains(&id)
         || super::color_picker::INPUT_VALUES.contains(&id)
@@ -558,7 +596,7 @@ pub fn block(dc: HDC, bounds: [i32; 4], fill: u32) {
 }
 
 pub fn card(dc: HDC, bounds: [i32; 4]) {
-    beveled(dc, bounds, SURFACE, OUTLINE, 12);
+    beveled(dc, bounds, SURFACE, OUTLINE, CUT_CARD);
 }
 
 pub(super) fn bevel_points([x, y, width, height]: [i32; 4], cut: i32) -> [windows_sys::Win32::Foundation::POINT; 6] {
@@ -680,12 +718,12 @@ pub fn draw_text(dc: HDC, bounds: [i32; 4], text: &str, color: u32, font: usize,
 pub fn swatch(dc: HDC, bounds: [i32; 4], color: Option<[u8; 3]>) {
     let fill = color
         .map(|[r, g, b]| rgb(r, g, b))
-        .unwrap_or(rgb(30, 30, 30));
+        .unwrap_or(SWATCH_EMPTY);
     rounded(dc, rect(bounds), fill, Some(OUTLINE), 8);
     if color.is_none() {
         let [x, y, width, height] = bounds;
         unsafe {
-            let pen = CreatePen(PS_SOLID, 1, rgb(113, 113, 113));
+            let pen = CreatePen(PS_SOLID, 1, SWATCH_SLASH);
             let old = SelectObject(dc, pen);
             MoveToEx(dc, x + 5, y + height - 5, std::ptr::null_mut());
             LineTo(dc, x + width - 5, y + 5);
@@ -732,17 +770,20 @@ pub fn color_button(
     block(dc, [0, 0, width, height], SURFACE);
     rounded(
         dc,
-        bounds,
-        if pressed { rgb(46, 27, 28) } else { FIELD },
+        rect([0, 0, width, height]),
+        if pressed { COLOR_PRESSED } else { FIELD },
         Some(if focused { ACCENT } else { OUTLINE }),
         13,
     );
+    // Single standardized stacked layout: color chip on top, centered
+    // "Choose color" caption below. Every Choose color button in the app
+    // uses the same geometry (see canonical 140x46 size at call sites).
     let (_, line) = text_size(dc, "Choose color", font);
     let margin = (height / 12).clamp(3, 8);
     let caption_y = height - line - margin;
     let chip = [margin, margin, width - 2 * margin, caption_y - margin - 2];
     if let Some([r, g, b]) = color {
-        rounded(dc, rect(chip), rgb(r, g, b), Some(rgb(67, 67, 67)), 9);
+        rounded(dc, rect(chip), rgb(r, g, b), Some(CHIP_EDGE), 9);
     } else {
         rounded(dc, rect(chip), SURFACE, None, 9);
         draw_text(dc, chip, "No color", MUTED, font, caption);
@@ -761,9 +802,9 @@ pub fn status(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let text = super::text(item.hwndItem);
     let connected = matches!(text.as_str(), "Ready" | "Connected");
     let (fill, ink) = if connected {
-        (rgb(54, 16, 20), rgb(255, 140, 148))
+        (STATUS_CONNECTED_FILL, STATUS_CONNECTED_INK)
     } else {
-        (rgb(38, 38, 38), rgb(214, 214, 214))
+        (STATUS_NEUTRAL_FILL, STATUS_NEUTRAL_INK)
     };
     let bounds = item.rcItem;
     let font = unsafe { SendMessageW(item.hwndItem, super::WM_GETFONT, 0, 0) as usize };

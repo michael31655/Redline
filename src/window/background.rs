@@ -23,10 +23,7 @@ pub const IMPORT_PRESET: usize = 192;
 pub const LAUNCH_AT_STARTUP: usize = 191;
 const FILE: &str = "background-mode.txt";
 const OPEN: usize = 1;
-const PAUSE: usize = 2;
 const QUIT: usize = 3;
-const REAPPLY: usize = 4;
-const FIRMWARE: usize = 5;
 
 thread_local! {
     static IN_TRAY: Cell<bool> = const { Cell::new(false) };
@@ -150,19 +147,7 @@ pub fn handle_icon(window: HWND, message: u32) {
     } else if message == WM_RBUTTONUP {
         unsafe {
             let menu = CreatePopupMenu();
-            let pause = if paused() {
-                "Resume hotkeys and macros"
-            } else {
-                "Pause hotkeys and macros"
-            };
-            for (id, text) in [
-                (OPEN, "Open Redline"),
-                (PAUSE, pause),
-                (REAPPLY, "Reapply saved settings"),
-                (FIRMWARE, "Return fans to firmware"),
-                (QUIT, "Exit Redline"),
-            ] {
-                if id == FIRMWARE && !super::cooling::controls_fans() { continue; }
+            for (id, text) in [(OPEN, "Open Redline"), (QUIT, "Exit Redline")] {
                 AppendMenuW(menu, MF_STRING, id, wide(text).as_ptr());
             }
             let mut point = POINT::default();
@@ -181,9 +166,6 @@ pub fn handle_icon(window: HWND, message: u32) {
             PostMessageW(window, WM_NULL, 0, 0);
             match selection as usize {
                 OPEN => show(window),
-                PAUSE => PAUSED.set(!paused()),
-                REAPPLY => schedule_refresh(window),
-                FIRMWARE => super::cooling::stop_control(),
                 QUIT => {
                     DestroyWindow(window);
                 }

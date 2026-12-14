@@ -1,8 +1,62 @@
-use crate::{write, Color, Profile, Result};
-use hidapi::HidDevice;
+use hidapi::{HidApi, HidDevice};
+use std::{hash::{DefaultHasher, Hash, Hasher}, io};
+pub(crate) type Color = [u8; 3];
+pub(crate) type Profile = [Option<Color>; 7];
+pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[cfg(test)]
-use crate::{devices, HidApi};
+pub(crate) fn identify() -> Result<(HidDevice, u64)> {
+    let api = HidApi::new()?;
+    let mut devices = api.device_list().filter(|info| {
+        info.vendor_id() == 0x0b05 && info.product_id() == 0x19af &&
+        info.interface_number() == 2 && (info.usage_page(), info.usage()) == (0xff72, 0x00a1)
+    });
+    let device = devices.next().ok_or("Aura controller disconnected.")?;
+    if devices.next().is_some() {
+        return Err("More than one Aura controller matched.".into());
+    }
+    let mut hash = DefaultHasher::new();
+    device.path().hash(&mut hash);
+    Ok((device.open_device(&api)?, hash.finish()))
+}
+
+fn write(device: &HidDevice, packet: &[u8]) -> Result<()> {
+    if device.write(packet)? != packet.len() {
+        return Err(io::Error::new(io::ErrorKind::WriteZero, "partial Aura HID write").into());
+    }
+    Ok(())
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn inspect_firmware(device: &HidDevice, identity: u64) -> Result<[u8; 10]> {
+    let topology = aura_topology_unlocked(device)?;
+    if !aura_argb_first(device)? {
+        return Err("Firmware logo writes are unavailable for this Aura firmware.".into());
+    }
+    let channel = topology.logo_effect(true);
+    logo_packets(channel, topology.onboard, [0; 3])?;
+    let mut data = [0; 10];
+    data[..8].copy_from_slice(&identity.to_le_bytes());
+    data[8..].copy_from_slice(&[channel, topology.onboard]);
+    Ok(data)
+}
+
+pub(crate) fn firmware_snapshot() -> Result<[u8; 10]> {
+    let _lock = lock_aura_reports()?;
+    let (device, identity) = identify()?;
+    inspect_firmware(&device, identity)
+}
+
+pub(crate) fn save_firmware(expected: [u8; 10], color: Color) -> Result<()> {
+    let _lock = lock_aura_reports()?;
+    let (device, identity) = identify()?;
+    if inspect_firmware(&device, identity)? != expected {
+        return Err("The Aura controller changed while the confirmation was open.".into());
+    }
+    for report in logo_packets(expected[8], expected[9], color)? {
+        write(&device, &report)?;
+    }
+    Ok(())
+}
 
 pub(crate) fn apply_aura(device: &HidDevice, profile: Profile, counts: [u8; 3]) -> Result<()> {
     let _reports = lock_aura_reports()?;
@@ -124,10 +178,52 @@ fn aura_zone_selection_keeps_header_one_independent_of_the_logo() {
 #[test]
 #[ignore = "reads the local Aura controller"]
 fn read_connected_aura() -> Result<()> {
-    let api = HidApi::new()?;
-    let device = devices::device(&api, 0x0b05, 0x19af)?;
+    let (device, _) = identify()?;
     let _reports = lock_aura_reports()?;
     let topology = aura_topology_unlocked(&device)?;
     println!("{} headers, {} onboard LEDs, presence {:?}, AR32 mode map {}", topology.headers, topology.onboard, topology.connected, aura_argb_first(&device)?);
     Ok(())
+}
+
+// Effect RGB packs onboard LEDs into a 16-bit mask. Shutdown uses the
+// same logo channel with the low-power flag. See OpenRGB's Aura USB docs.
+fn logo_packets(channel: u8, count: u8, color: Color) -> Result<[[u8; 65]; 5]> {
+    if !(1..=16).contains(&count) || !(1..=4).contains(&channel) {
+        return Err("Aura returned an unsupported firmware logo layout.".into());
+    }
+    let mut output = [[0; 65]; 5];
+    let mask = ((1u32 << count) - 1) as u16;
+    let [upper, lower] = mask.to_be_bytes();
+    for flag in [0u8, 1] {
+        let index = usize::from(flag) * 2;
+        output[index][..6].copy_from_slice(&[0xec, 0x35, channel, 0, flag, 1]);
+        output[index + 1][..5].copy_from_slice(&[0xec, 0x36, upper, lower, flag]);
+        for led in output[index + 1][5..5 + 3 * usize::from(count)]
+            .as_chunks_mut::<3>()
+            .0
+        {
+            *led = color;
+        }
+    }
+    output[4][..3].copy_from_slice(&[0xec, 0x3f, 0x55]);
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_and_shutdown_packets_address_only_the_firmware_logo() {
+        let packets = logo_packets(3, 2, [255, 17, 49]).unwrap();
+        assert_eq!(&packets[0][..6], &[0xec, 0x35, 3, 0, 0, 1]);
+        assert_eq!(&packets[2][..6], &[0xec, 0x35, 3, 0, 1, 1]);
+        assert_eq!(
+            &packets[3][..11],
+            &[0xec, 0x36, 0, 3, 1, 255, 17, 49, 255, 17, 49]
+        );
+        assert!(packets[3][11..].iter().all(|&value| value == 0));
+        assert_eq!(&packets[4][..3], &[0xec, 0x3f, 0x55]);
+        assert!(logo_packets(3, 17, [0; 3]).is_err());
+    }
 }

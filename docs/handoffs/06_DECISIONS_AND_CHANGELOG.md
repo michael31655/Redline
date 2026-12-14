@@ -1,0 +1,156 @@
+# 06_DECISIONS_AND_CHANGELOG.md
+
+Every user decision and every code change, newest first. Append; do not rewrite history.
+
+## Decisions
+
+- **2026-12-14 — KB-002 — user: the keyboard page's "Lighting" button and its `KEYBOARD_LIGHTING`
+  page are redundant; remove them.** Implemented: button (id 174) deleted from the keyboard page;
+  the `KEYBOARD_LIGHTING` page removed entirely (constant, visibility group, placement/resize,
+  nav routing, "Per-key editor" tab on the Lighting page, subtitle/summary entries, and the
+  `keyboard-mode.txt "solid"` write — legacy files are still honored by the readers).
+  See changelog.
+- **2026-12-14 — Mobo-lighting save button — user: "the mobo lighting page should have its save
+  and apply button in the same place as all the other pages."** Implemented: `LIGHTING` joined the
+  shared Save button (`has_save` + `save_apply_command` → `APPLY`); the old fixed `APPLY` button
+  is hidden on `LIGHTING` via new `Group::LightingApply` (still shown on the keyboard/mouse/mousepad
+  lighting sub-pages). Resolves the "Known leftover" in the shared-save-button changelog entry for
+  the mobo page. See changelog.
+- **2026-12-14 — DEC-002 — PENDING:** user replied "i need more info to help you there".
+  The original DEC-002 question was not carried into these handoff docs (register stops at
+  DEC-001). User must restate the question before a resolution can be recorded.
+- **2026-12-14 — DEC-003 — user: "the keyboard page should only be reading the keyboard not
+  a mouse."** Verified no code change needed: the keyboard page (`panels.rs`) consumes no raw
+  mouse input. Raw input (mouse usage 2 + keyboard usage 6, `naga.rs:327`) is routed only to
+  `naga::raw_input`, which ignores every device that is not the Naga mouse
+  (`is_naga`, VID_1532&PID_0067) — that path is the mouse-page remap system, not the
+  keyboard page. Keyboard-page mouse events are limited to normal UI clicks on the key
+  diagram (`KEYBOARD_DOWN`).
+- **2026-12-14 — DEC-004 — user: "the cooling page should be just the fans detected by my
+  commander device."** Implemented: fan cards now reflect actual sensor presence (see
+  changelog). Detection remains limited to the Corsair Commander family
+  (cooling.rs `detect()`, vendor 0x1b1c).
+- **2026-12-14 — TRAY-001 — user: "in the tray i only want 2 options when you right click
+  it. one to open the ui and one to exit which would shut down the program."** Implemented:
+  menu trimmed to Open Redline / Exit Redline (see changelog). Exit already shuts the
+  program down (DestroyWindow → WM_DESTROY → cooling::stop_control + PostQuitMessage).
+- **2026-12-14 — MAC-001 (updated by user): "i want to keep redlines own macro editor, i
+  just want to implement some of their functionality into redline."** Decision: the built-in
+  macro editor (`panels/macros.rs`) stays; Redline software functionality is to be ported
+  into it. Specific feature list pending from user.
+- **2026-12-14 — Project moved to `E:\Local AI Projects\RGB Tool - qwen test`** (user).
+  Reason: OneDrive sync locks and Mark-of-the-Web/publisher prompts. Original repo in
+  `Documents\ChatGPT\RGB Tool` untouched.
+- **2026-12-14 — Execution policy set to `RemoteSigned` (CurrentUser)** (agent, to fix AI
+  shell-integration detection blocked by `Restricted`). User informed.
+- **2026-12-14 — PSReadLine 2.4.5 experiment rolled back**; built-in 2.0.0 active. The
+  install into the OneDrive Documents module path triggered untrusted-publisher prompts.
+- **Design-system direction:** tokens + shared GDI helpers in `src/window/theme.rs`, then one
+  representative page, behavior frozen, resize tests as safety net.
+- **DEC-001 — RESOLVED (2026-12-14):** user: "this is a personal piece of software for my
+  system only. i only have the 1 so i dont need that drop down." → remove the cooling device
+  selector (COOL-001). Multi-cooler guard in `detect_pump_lighting()` kept as a safety error.
+- **Phase 4 design tokens — RESOLVED (2026-12-14, derived from code evidence; no user
+  question needed per spec §4 "resolve everything determinable from the repository"):**
+  - Cut-corner source of truth: `appearance::bevel_points` — already the app's only
+    cut-corner construction; the battery-icon test validates its rendering. Cut scale by
+    role: 4 micro / 5 small / 6 field / 7 button / 8–10 nav / 11–12 card.
+  - Token values: derived from the Macros Save/Apply reference (`[510,554,151,37]`,
+    primary `rgb(200,30,43)`) and existing `appearance.rs` state colors — full table in
+    `01_UI_DESIGN_SYSTEM.md` §1–§6.
+  - Palette scope: **dark-only** — DWM dark mode is forced (`appearance.rs:330`), every
+    color is dark, TRAY-001 mandates a dark tray menu. No light-theme code paths exist.
+- **Design-system direction (updated):** tokens live in `appearance.rs` (it is already the
+  de facto token/helper module); a separate `theme.rs` was NOT created to avoid a second
+  design system (spec §3). DS-001 consolidation done; Phase D page migration pending.
+
+## Changelog
+
+- **2026-12-14 — KB-001 + KB-002/UI-003 (uncommitted, branch `qwen-test`):** keyboard-page
+  geometry and the redundant Lighting page. `panels.rs`: deleted the Lighting button (id 174);
+  dropped `KEYBOARD_LIGHTING` from the post-message forward arm, the resize-test page list and
+  `Keyboard::resize`; aligned creation-time bounds with the resize layout — help caption
+  `[27,95,315,22]`, Choose color `[27,121,128,45]`, Paint selection `[170,121,142,34]`, Fill
+  keyboard `[322,121,120,34]`, profile-card caption `[1012,95,132,22]` (the reported
+  "overlap" was the stale creation-time bounds showing on the first frame before relayout).
+  `window.rs`: removed `KEYBOARD_LIGHTING`(174)/`KEYBOARD_EDITOR_TAB`(177) consts,
+  `Group::KeyboardLighting` and its page/apply arms, nav routing, the Lighting-page
+  "Per-key editor" tab, subtitle/summary entries and the `keyboard-mode.txt "solid"` save
+  (readers kept for legacy files). `build.cmd --windows-gnu` exit 0; redline tests 60/0/5;
+  verified with `scripts\capture_window.ps1 -NavId 103/106`.
+- **2026-12-14 — Build recipe + capture tool documented (agent):** `00_MASTER_HANDOFF.md`
+  now carries the only-working build/test recipe (GNU toolchain; MSVC has no linker on this
+  machine) and the capture script lives in-repo at `scripts\capture_window.ps1` so UI changes
+  can be reviewed hands-free.
+- **2026-12-14 — Shared Save button white-rectangle fix (uncommitted, branch `qwen-test`):** the
+  shared `SAVE_APPLY` button is a direct child of the viewport, so its owner-draw `WM_DRAWITEM` is
+  delivered to `viewport_proc` (`panels.rs`), which previously handled only `WM_NCDESTROY` and
+  forwarded everything to `DefWindowProcW` — owner-draw buttons are never painted, so the button
+  rendered as a blank white rectangle on every `has_save` page. Added a `WM_DRAWITEM` arm to
+  `viewport_proc` that dereferences the `DRAWITEMSTRUCT`, tries `fields::draw_combo_item` first and
+  falls back to `appearance::draw_button` (which already styles `SAVE_APPLY` as the red primary).
+  `cargo check` clean; redline tests 60/0/5.
+- **2026-12-14 — Mobo-lighting page migrated to the shared Save button (uncommitted, branch
+  `qwen-test`; user decision above):** `LIGHTING` added to `save_apply` `has_save` (`panels.rs`) and
+  mapped `LIGHTING => APPLY` in `save_apply_command` (`window.rs`) so the shared button triggers the
+  existing lighting save. The old fixed `APPLY` button (id 101) moved from `Group::Lighting` to a
+  new `Group::LightingApply` visible only on `KEYBOARD_LIGHTING | MOUSE_LIGHTING | MOUSEPAD`, so it
+  is hidden on `LIGHTING` (now uses the shared button) while `feedback`/`summary` stay visible.
+  `cargo check` clean; redline tests 60/0/5; release binary rebuilt.
+- **2026-12-14 — DEC-004 (uncommitted, branch `qwen-test`):** cooling page shows only fans
+  actually detected on the Commander. `cooling.rs`: new `present: Cell<u8>` bitmask (default
+  0xFF = show all until first sample), pure `presence(&Sample) -> u8` helper, `apply_presence()`
+  hides fan cards whose port reports no fan (pump/coolant cards keep the pump-topology rule),
+  re-selects the first visible fan when the selection disappears, `tick()` updates the mask on
+  every Ok sample, `show_source()` resets to all-visible on rescan, `paint()` skips hidden
+  cards. New test `presence_marks_only_ports_with_a_fan`. `cargo check` clean; redline tests
+  60/0/5 (baseline 59 + 1).
+- **2026-12-14 — TRAY-001 (uncommitted, branch `qwen-test`):** tray right-click menu reduced
+  to exactly two items — "Open Redline" and "Exit Redline" (`background.rs`). Removed the
+  Pause/Resume, Reapply saved settings, and Return fans to firmware items plus the
+  `PAUSE`/`REAPPLY`/`FIRMWARE` constants and match arms. The `PAUSED` mechanism remains but
+  is no longer settable from the tray (always false); `stop_control` still runs on the exit
+  paths in `window.rs`.
+- **2026-12-14 — Shared Save-and-apply button (uncommitted, branch `qwen-test`):** removed
+  all 10 legacy per-page save buttons (`headset.rs` ×4, `cooling.rs` ×1, `led_pages.rs` ×1,
+  `panels.rs` ×1, `panels/macros.rs` ×1, `panels/naga.rs` ×2); pages now rely on the shared
+  fixed-position button (`panels.rs` `save_apply`) with `SAVE_APPLY` remapped to
+  `save_apply_command(active_page())`. `cargo check` clean. Enter-key behavior unchanged
+  (no removed button used `BS_DEFPUSHBUTTON`). Known leftover: `window.rs` Lighting *settings*
+  page keeps its own `APPLY` button (out of removal scope; folding decision pending).
+- **2026-12-14 — DS-001 + Phase B design spec (uncommitted, branch `qwen-test`):**
+  finalized `01_UI_DESIGN_SYSTEM.md` (full token/typography/geometry/button/layout spec
+  audited from code). Consolidated scattered color literals and cut values in
+  `src/window/appearance.rs` into named tokens (`ACTION_*`, `NAV_SELECTED_*`,
+  `STATUS_*`, `COLOR_PRESSED`, `SWATCH_*`, `CHIP_EDGE`, `CUT_BUTTON/NAV/CARD`) — values
+  identical, zero visual change. Build exit 0; tests identical to baseline
+  (redline 59/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0) — see 05.
+- **2026-12-14 — COOL-001 (uncommitted, branch `qwen-test`):** removed the cooling device
+  selector combobox (`SELECT` = 510) from `src/window/cooling.rs` per DEC-001. Deleted the
+  control creation, `selector` field, layout entry, combobox population in `refresh()`, and
+  the `SELECT` command arm; added `source_index()` (remembered key, else first detected
+  cooler) used by `start_monitor()`, `toggle_control()`, the SAVE apply path, and
+  `show_source()`. Updated `handles()` and the COOLING page subtitle in `src/window.rs`.
+  Build `build.cmd --windows-gnu` exit 0; workspace tests green (redline 59/0/5, aura 2/0/1,
+  keyboard 1/0/0, ram 1/0/0) — see 05.
+- **Uncommitted (working tree, branch `qwen-test`):** `hardware/` backend split
+  (`hardware/aura.rs` → `hardware/aura/`, new `hardware/backend.rs`, `hardware/ram/`,
+  `src/hardware/`), `docs/` handoff set created; modified `Cargo.toml`, `Cargo.lock`,
+  `build.cmd`, `installer/redline.wxs`, `package-installer.ps1`,
+  `package-portable-test.ps1`, `src/hardware.rs`, `src/main.rs`, `src/window.rs`,
+  `src/window/aura_firmware.rs`, `src/window/led_pages/ram_hardware.rs`.
+- **Docs (this session):** created `docs/handoffs/00_MASTER_HANDOFF.md`,
+  `01_UI_DESIGN_SYSTEM.md`, `02_IMPLEMENTATION_PLAN.md`, `03_PERFORMANCE_AND_LIFECYCLE.md`,
+  `04_FEATURE_BEHAVIOR.md`, `05_TEST_AND_VALIDATION.md`, `06_DECISIONS_AND_CHANGELOG.md`.
+- **2026-12-14 — UI-STD-001 (uncommitted, branch `qwen-test`):** standardized every
+  "Choose color" button to one canonical stacked design (color chip on top, centered
+  "Choose color" caption below) at 140×46 — ≈30% smaller than the original Mobo
+  Lighting reference. Deleted the side-by-side compact variant from
+  `appearance::color_button` (single stacked layout for all sizes); set canonical
+  geometry at all call sites: `LightingTile::at` previews + startup/firmware button
+  (`src/window.rs`), RAM/Pump pick (`src/window/led_pages.rs`), keyboard pick with
+  sibling buttons shifted to `[179,121,142,34]` / `[333,121,120,34]`
+  (`src/window/panels.rs`). Build exit 0; tests 60 pass / 0 fail / 5 ignored;
+  capture-verified identical buttons on Mobo Lighting, Keyboard, and RAM Lighting.
+- **Baseline:** commit `236204b` "Build a private Equalizer APO playback installer"
+  (= `origin/main`, `main`), previous `8275ab7`.

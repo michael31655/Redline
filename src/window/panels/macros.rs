@@ -33,7 +33,7 @@ pub const STOP_SHORTCUT: usize = 597;
 pub const COMMANDS: std::ops::RangeInclusive<usize> = 430..=442;
 const PICK: usize = 430;
 const NEW: usize = 431;
-const SAVE: usize = 432;
+pub(crate) const SAVE: usize = 432;
 const DELETE: usize = 433;
 const ADD_KEY: usize = 434;
 const PICK_STEP: usize = 435;
@@ -870,7 +870,6 @@ impl MacroPage {
         button(window, "Remove", [557, 490, 88, 34], REMOVE_STEP);
         button(window, "New macro", [28, 554, 128, 37], NEW);
         button(window, "Delete", [169, 554, 91, 37], DELETE);
-        button(window, "Save and apply", [510, 554, 151, 37], SAVE);
         let status = caption(window, "", [28, 610, 640, 34], appearance::LABEL_MUTED);
         let page = Self {
             window,

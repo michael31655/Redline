@@ -20,7 +20,7 @@ use windows_sys::Win32::{
     },
 };
 
-mod macros;
+pub(crate) mod macros;
 pub(super) use macros::validate_macros;
 mod mouse_art;
 mod resize_preview;
@@ -48,7 +48,7 @@ const LOCAL_SAVE: usize = 403;
 const RESTORE_HARDWARE: usize = 410;
 const PAINT_SELECTION: usize = 411;
 const PICK_KEY_COLOR: usize = 412;
-const SAVE_KEY_SETTINGS: usize = 413;
+pub(crate) const SAVE_KEY_SETTINGS: usize = 413;
 const PAINT_VALUE: i32 = 415;
 const KEYBOARD_DOWN: u32 = WM_APP + 1;
 const KEY_GRID_ID: i32 = 414;
@@ -214,7 +214,6 @@ struct Keyboard {
     edited: bool,
     keys: Vec<KeyButton>,
     selected: [bool; KEY_COUNT],
-    counter: HWND,
     drag: Option<DragSelection>,
     paint: HWND,
     local: HWND,
@@ -458,6 +457,7 @@ pub fn layout(owner: HWND, kind: usize) {
         if active.is_null() {
             return;
         }
+        save_apply(viewport);
         let gutter = if editor { 0 } else { SIDEBAR_WIDTH };
         let (page_x, width, height, percent) = page_extent(kind, available);
         let cooling = kind == super::COOLING;
@@ -507,6 +507,55 @@ pub fn showing_resize_preview() -> bool {
     resize_preview::active()
 }
 
+/// One shared "Save and apply" button on the viewport, bottom-right of the
+/// window, so it never moves when switching pages (UI spec 2026-12-14).
+fn save_apply(viewport: HWND) {
+    let button = unsafe { GetDlgItem(viewport, super::SAVE_APPLY as i32) };
+    let has_save = match super::active_page() {
+        super::COOLING | super::led_pages::RAM | super::led_pages::PUMP => true,
+        super::LIGHTING => true,
+        page if super::headset::is_page(page) => true,
+        KEYBOARD | MOUSE | MACROS => true,
+        _ => false,
+    };
+    if has_save {
+        let mut bounds = RECT::default();
+        if unsafe { GetClientRect(viewport, &mut bounds) == 0 || bounds.right <= 0 } {
+            return;
+        }
+        if button.is_null() {
+            let created = control(
+                viewport,
+                "BUTTON",
+                "Save and apply",
+                WS_TABSTOP,
+                appearance::save_apply_rect([bounds.right, bounds.bottom]),
+                super::SAVE_APPLY,
+            );
+            if created.is_null() {
+                return;
+            }
+        } else {
+            let [x, y, width, height] =
+                appearance::save_apply_rect([bounds.right, bounds.bottom]);
+            unsafe {
+                SetWindowPos(
+                    button,
+                    null_mut(),
+                    x,
+                    y,
+                    width,
+                    height,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                )
+            };
+        }
+        unsafe { ShowWindow(button, SW_SHOWNOACTIVATE) };
+    } else if !button.is_null() {
+        unsafe { ShowWindow(button, SW_HIDE) };
+    }
+}
+
 fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32, i32) {
     let workspace = width.min(WORKSPACE_WIDTH);
     let left = (width - workspace) / 2;
@@ -536,7 +585,7 @@ mod resize_tests {
         for (client_width, client_height) in [(704, 510), (1008, 550), (1204, 772), (1904, 510), (704, 900)] {
             let viewport = client_width - sidebar_width(client_width);
             for page in [KEYBOARD, MOUSE, MACROS, super::super::LIGHTING, super::super::MOUSEPAD,
-                super::super::KEYBOARD_LIGHTING, super::super::MOUSE_LIGHTING, super::super::COOLING,
+                super::super::MOUSE_LIGHTING, super::super::COOLING,
                 super::super::background::SETTINGS_ID, super::super::headset::DEVICE,
                 super::super::headset::AUDIO, super::super::headset::LIGHTING, super::super::headset::EQ] {
                 let (left, width, height, percent) = page_extent(page, (viewport, client_height));
@@ -700,6 +749,16 @@ mod resize_tests {
 }
 
 unsafe extern "system" fn viewport_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // The shared "Save and apply" button is a direct child of the viewport, so
+    // its owner-draw WM_DRAWITEM lands here. Without this arm the button is
+    // never painted (a blank white rectangle).
+    if message == WM_DRAWITEM && l != 0 {
+        let item = unsafe { &*(l as *const DRAWITEMSTRUCT) };
+        if !super::fields::draw_combo_item(item) {
+            appearance::draw_button(item);
+        }
+        return 1;
+    }
     if message == WM_NCDESTROY {
         VIEWPORT.set(null_mut());
     }
@@ -792,7 +851,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             naga::sync_dpi_editor(window, w & 0xffff);
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, super::KEYBOARD_LIGHTING | super::MOUSE_LIGHTING | super::MOUSEPAD) => {
+        WM_COMMAND if matches!(w & 0xffff, super::MOUSE_LIGHTING | super::MOUSEPAD) => {
             unsafe { PostMessageW(GetAncestor(window, GA_ROOT), WM_COMMAND, w & 0xffff, 0) };
             0
         }
@@ -881,34 +940,17 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
         [HEADER_X, CAPTION_Y, 280, 21],
         appearance::LABEL_MUTED,
     );
-    button(
-        window,
-        "Lighting",
-        [318, 33, 108, 35],
-        super::KEYBOARD_LIGHTING,
-    );
     let help = caption(
         window,
         "Drag to select keys. Ctrl adds to the selection.",
-        [30, 100, 315, 23],
+        [27, 95, 315, 22],
         appearance::LABEL_MUTED,
     );
     let paint = control(window, "EDIT", &format_color(Some(base)), 0, [0; 4], PAINT_VALUE as usize);
     unsafe { ShowWindow(paint, SW_HIDE) };
-    button(window, "Choose color", [601, 95, 130, 61], PICK_KEY_COLOR);
-    button(
-        window,
-        "Paint selection",
-        [719, 104, 144, 35],
-        PAINT_SELECTION,
-    );
-    button(window, "Fill keyboard", [873, 104, 123, 35], FILL);
-    let counter = caption(
-        window,
-        "0 selected",
-        [1012, 111, 132, 24],
-        appearance::LABEL_CARD_HEADING,
-    );
+    button(window, "Choose color", [27, 121, 140, 46], PICK_KEY_COLOR);
+    button(window, "Paint selection", [179, 121, 142, 34], PAINT_SELECTION);
+    button(window, "Fill keyboard", [333, 121, 120, 34], FILL);
     // The grid paints through its transparent native buttons. They retain
     // tab order, accessible labels, and normal keyboard activation.
     let grid = child(
@@ -985,12 +1027,6 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
         [165, 512, 235, 35],
         RESTORE_HARDWARE,
     );
-    button(
-        window,
-        "Save and apply",
-        [997, 577, 146, 35],
-        SAVE_KEY_SETTINGS,
-    );
     let onboard_hint = caption(
         window,
         "Use the keyboard’s Profile key to switch onboard slots.",
@@ -1012,7 +1048,6 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
             edited: false,
             keys,
             selected: [false; KEY_COUNT],
-            counter,
             drag: None,
             paint,
             local,
@@ -1461,26 +1496,13 @@ impl Keyboard {
             }
             self.header_scale = header_scale;
         }
-        place(
-            button(super::KEYBOARD_LIGHTING),
-            [layout.width - 126, 34, 108, 35],
-        );
         place(self.help, [27, 95, layout.width - 148, 22]);
-        place(self.counter, [layout.width - 118, 95, 100, 22]);
-        for (hwnd, x, width) in [
-            (button(PICK_KEY_COLOR), 27, 128),
-            (button(PAINT_SELECTION), 170, 142),
-            (button(FILL), 322, 120),
+        for (hwnd, x, width, height) in [
+            (button(PICK_KEY_COLOR), 27, 140, 46),
+            (button(PAINT_SELECTION), 179, 142, 34),
+            (button(FILL), 333, 120, 34),
         ] {
-            place(
-                hwnd,
-                [
-                    x,
-                    121,
-                    width,
-                    if hwnd == button(PICK_KEY_COLOR) { 45 } else { 34 },
-                ],
-            );
+            place(hwnd, [x, 121, width, height]);
         }
         place(
             self.grid,
@@ -1541,10 +1563,6 @@ impl Keyboard {
             }
         }
         self.selected = selected;
-        set_text(
-            self.counter,
-            &format!("{} selected", self.selection_count()),
-        );
     }
 
     fn selection_count(&self) -> usize {
@@ -1604,8 +1622,6 @@ fn paint_panel(window: HWND, dc: HDC) {
             let grid = layout.grid();
             appearance::card(dc, [18, grid.bottom + 7, client.right - 36, 123]);
             appearance::block(dc, [28, grid.bottom + 52, client.right - 56, 1], appearance::OUTLINE);
-            appearance::rounded(dc, appearance::rect([23, 123, 88, 32]),
-                appearance::FIELD, Some(appearance::OUTLINE), 8);
         }
         "Naga Trinity DPI" => {
             PANELS.with(|stored| {

@@ -243,7 +243,7 @@ impl Controls {
         let hardware = label("", [269, 558, 670, 42], appearance::LABEL_MUTED);
         let status = label("", [269, 627, 508, 49], appearance::LABEL_MUTED);
         let selection = label("", [740, 464, 192, 27], appearance::LABEL_CARD_MUTED);
-        let pick = button("Choose color", [740, 358, 196, 86], PICK);
+        let pick = button("Choose color", [740, 358, 140, 46], PICK);
         let swatch = control(dashboard, "EDIT", "#E12431", 0, [0; 4], SWATCH_VALUE);
         unsafe { ShowWindow(swatch, SW_HIDE) };
         let common = vec![
@@ -257,7 +257,6 @@ impl Controls {
                 appearance::LABEL_CARD_HEADING,
             ),
             button("Select all", [740, 232, 196, 34], ALL),
-            button("Save and apply", [801, 632, 157, 42], SAVE),
         ];
         let groups = std::array::from_fn(|index| {
             button(

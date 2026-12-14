@@ -1,5 +1,8 @@
 use std::{path::PathBuf, sync::OnceLock};
 
+#[cfg(windows)]
+pub(crate) mod aura;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Device {
     Aura,
@@ -36,6 +39,50 @@ impl Device {
     pub fn enabled(self) -> bool {
         let selection = SELECTION.get_or_init(Selection::installed);
         selection.enabled & (1 << self as u8) != 0
+    }
+
+    #[cfg(windows)]
+    pub fn module(self) -> crate::Result<Module> {
+        if !self.enabled() {
+            return Err(format!("The {} module was omitted during setup.", self.id()).into());
+        }
+        let file = match self {
+            Self::Aura => "RedlineAura.dll",
+            Self::Ram => "RedlineRam.dll",
+            Self::Headset => "RedlineHeadset.dll",
+            Self::Mouse => "RedlineNaga.dll",
+            Self::Pump | Self::Cooling => "RedlineCommander.dll",
+            _ => return Err("This device uses an earlier module interface.".into()),
+        };
+        let library = loader::Library::load(file, false)?.ok_or("Device module is missing.")?;
+        Ok(Module(library))
+    }
+}
+
+#[cfg(windows)]
+pub struct Module(loader::Library);
+
+#[cfg(windows)]
+impl Module {
+    pub fn call(&self, operation: u32, input: &[u8], output: &mut [u8]) -> crate::Result<usize> {
+        type Dispatch = unsafe extern "C" fn(u32, *const u8, u32, *mut u8, u32, *mut u8, u32) -> i32;
+        let call = unsafe { std::mem::transmute::<_, Dispatch>(self.0.entry(c"redline_backend_v1")?) };
+        let mut error = [0; 256];
+        let result = unsafe {
+            call(
+                operation, input.as_ptr(), u32::try_from(input.len())?,
+                output.as_mut_ptr(), u32::try_from(output.len())?,
+                error.as_mut_ptr(), error.len() as u32,
+            )
+        };
+        if result < 0 {
+            loader::result(1, &error)?;
+        }
+        let count = result as usize;
+        if count > output.len() {
+            return Err("Invalid hardware module reply length.".into());
+        }
+        Ok(count)
     }
 }
 

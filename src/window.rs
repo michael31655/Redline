@@ -1,5 +1,5 @@
 use super::{
-    aura_topology, format_color, hardware, lighting_interface, load_profile, parse_color, save_profile,
+    format_color, hardware, lighting_interface, load_profile, parse_color, save_profile,
     startup, Profile, Result, DEVICES,
 };
 use hidapi::HidApi;
@@ -62,10 +62,8 @@ const MACROS: usize = 105;
 const LIGHTING: usize = 106;
 const MOUSEPAD: usize = 108;
 const COOLING: usize = 173;
-pub(super) const KEYBOARD_LIGHTING: usize = 174;
 pub(super) const MOUSE_LIGHTING: usize = 175;
 const SYSTEM_LIGHTING_TAB: usize = 176;
-const KEYBOARD_EDITOR_TAB: usize = 177;
 const HEX_CONTROL: usize = 150;
 const PICK_COLOR: usize = 180;
 const SAVE_LOGO_EFFECT: usize = 187;
@@ -75,6 +73,24 @@ const FIRMWARE_CARD: [i32; 4] = [612, 173, 348, 151];
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const RESIZE_TIMER: usize = 945;
+/// Single shared "Save and apply" button, anchored to the bottom-right of
+/// the window on every page that has a save action (UI spec 2026-12-14).
+pub(crate) const SAVE_APPLY: usize = 1450;
+
+/// Maps a page to its existing save command id. The shared button click is
+/// remapped to this id so every page handler stays untouched.
+fn save_apply_command(page: usize) -> Option<usize> {
+    Some(match page {
+        COOLING => cooling::SAVE,
+        led_pages::RAM | led_pages::PUMP => led_pages::SAVE,
+        page if headset::is_page(page) => headset::save_command(page)?,
+        KEYBOARD => panels::SAVE_KEY_SETTINGS,
+        MACROS => panels::macros::SAVE,
+        MOUSE => panels::naga::save_command()?,
+        LIGHTING => APPLY,
+        _ => return None,
+    })
+}
 
 #[cfg(test)]
 #[test]
@@ -113,21 +129,21 @@ impl LightingTile {
             Self {
                 card: [x, y, 350, 151],
                 name: [x + 59, y + 13, 260, 27],
-                preview: [x + 177, y + 47, 153, 65],
+                preview: [x + 177, y + 47, 140, 46],
                 status: [x + 19, y + 66, 143, 26],
             }
         } else if index < 4 {
             Self {
                 card: [x, y, 713, 129],
                 name: [x + 59, y + 13, 252, 27],
-                preview: [x + 324, y + 23, 214, 82],
+                preview: [x + 324, y + 23, 140, 46],
                 status: [x + 19, y + 73, 154, 26],
             }
         } else {
             Self {
                 card: [x, y, 229, 139],
                 name: [x + 15, y + 12, 130, 27],
-                preview: [x + 15, y + 69, 199, 59],
+                preview: [x + 15, y + 69, 140, 46],
                 status: [x + 15, y + 40, 199, 27],
             }
         }
@@ -157,11 +173,11 @@ struct Controls {
 enum Group {
     RootTitle,
     Lighting,
+    LightingApply,
     Settings,
     GameProfiles,
     System,
     SystemLighting,
-    KeyboardLighting,
     MouseLighting,
     Tile(usize),
 }
@@ -170,12 +186,12 @@ impl Group {
     fn visible(self, page: usize) -> bool {
         match self {
             Self::RootTitle => !is_editor_page(page),
-            Self::Lighting => matches!(page, LIGHTING | KEYBOARD_LIGHTING | MOUSE_LIGHTING | MOUSEPAD),
+            Self::Lighting => matches!(page, LIGHTING | MOUSE_LIGHTING | MOUSEPAD),
+            Self::LightingApply => matches!(page, MOUSE_LIGHTING | MOUSEPAD),
             Self::Settings => page == background::SETTINGS_ID,
             Self::GameProfiles => page == game_profiles::PAGE,
             Self::System => matches!(page, LIGHTING | COOLING | led_pages::RAM | led_pages::PUMP),
             Self::SystemLighting => page == LIGHTING,
-            Self::KeyboardLighting => page == KEYBOARD_LIGHTING,
             Self::MouseLighting => matches!(page, MOUSE_LIGHTING | MOUSEPAD),
             Self::Tile(index) => tile_visible(page, index),
         }
@@ -183,7 +199,7 @@ impl Group {
 }
 
 fn tile_visible(page: usize, index: usize) -> bool {
-    matches!((page, index), (LIGHTING, 0 | 4..=6) | (KEYBOARD_LIGHTING, 1) | (MOUSE_LIGHTING, 2) | (MOUSEPAD, 3))
+    matches!((page, index), (LIGHTING, 0 | 4..=6) | (MOUSE_LIGHTING, 2) | (MOUSEPAD, 3))
 }
 
 fn is_editor_page(page: usize) -> bool {
@@ -194,7 +210,6 @@ fn selected_navigation() -> usize {
     match active_page() {
         game_profiles::PAGE => background::SETTINGS_ID,
         COOLING | led_pages::RAM | led_pages::PUMP => LIGHTING,
-        KEYBOARD_LIGHTING => KEYBOARD,
         MOUSE_LIGHTING | MOUSEPAD => MOUSE,
         headset::AUDIO | headset::LIGHTING | headset::EQ => headset::DEVICE,
         page => page,
@@ -234,7 +249,7 @@ fn page_installed(page: usize) -> bool {
         return device.enabled();
     }
     match page {
-        KEYBOARD | KEYBOARD_LIGHTING => Device::Keyboard.enabled(),
+        KEYBOARD => Device::Keyboard.enabled(),
         MOUSE | MOUSE_LIGHTING => Device::Mouse.enabled(),
         MOUSEPAD => Device::Firefly.enabled(),
         page if headset::is_page(page) => Device::Headset.enabled(),
@@ -437,6 +452,13 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
 }
 
 unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // The shared bottom-right Save and apply button dispatches to the active
+    // page's own save command, so every page handler stays untouched.
+    let w = if message == WM_COMMAND && w & 0xffff == SAVE_APPLY && w >> 16 == BN_CLICKED as usize {
+        save_apply_command(active_page()).unwrap_or(w)
+    } else {
+        w
+    };
     match message {
         WM_CREATE => {
             if !HIDDEN_START.get() {
@@ -458,14 +480,13 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING | MOUSEPAD | COOLING | KEYBOARD_LIGHTING | MOUSE_LIGHTING
-            | SYSTEM_LIGHTING_TAB | KEYBOARD_EDITOR_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK
+        WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING | MOUSEPAD | COOLING | MOUSE_LIGHTING
+            | SYSTEM_LIGHTING_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK
             | headset::DEVICE | headset::DEVICE_TAB | headset::AUDIO | headset::LIGHTING | headset::EQ | led_pages::RAM | led_pages::PUMP) => {
             let page = match w & 0xffff {
                 LIGHTING => first_system_page().unwrap_or(background::SETTINGS_ID),
                 MOUSE if !page_installed(MOUSE) && page_installed(MOUSEPAD) => MOUSEPAD,
                 SYSTEM_LIGHTING_TAB => LIGHTING,
-                KEYBOARD_EDITOR_TAB => KEYBOARD,
                 game_profiles::BACK => background::SETTINGS_ID,
                 headset::DEVICE_TAB => headset::DEVICE,
                 panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB => MOUSE,
@@ -991,18 +1012,16 @@ impl Controls {
             ("Pump lighting", led_pages::PUMP, Group::System),
             ("RAM lighting", led_pages::RAM, Group::System),
             ("Cooling", COOLING, Group::System),
-            ("Per-key editor", KEYBOARD_EDITOR_TAB, Group::KeyboardLighting),
         ] {
             let target = match id {
                 SYSTEM_LIGHTING_TAB => LIGHTING,
-                KEYBOARD_EDITOR_TAB => KEYBOARD,
                 id => id,
             };
             if !page_installed(target) {
                 continue;
             }
-            let width = if matches!(id, KEYBOARD_EDITOR_TAB | SYSTEM_LIGHTING_TAB) { 146 } else { 114 };
-            let x = if id == KEYBOARD_EDITOR_TAB { 247 } else { system_x };
+            let width = if id == SYSTEM_LIGHTING_TAB { 146 } else { 114 };
+            let x = system_x;
             system_x += width + 8;
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, width, 36], id), group));
         }
@@ -1025,7 +1044,7 @@ impl Controls {
         groups.push((control(window, "STATIC", "Motherboard logo during normal use", 0,
             [266, 296, 306, 22], appearance::LABEL_CARD_MUTED), Group::SystemLighting));
         groups.push((control(window, "BUTTON", "Choose startup and shutdown color", WS_TABSTOP,
-            [629, 220, 142, 65], PICK_LOGO_EFFECT), Group::SystemLighting));
+            [629, 220, 140, 46], PICK_LOGO_EFFECT), Group::SystemLighting));
         groups.push((control(
             window,
             "BUTTON",
@@ -1089,7 +1108,7 @@ impl Controls {
             WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
             [801, 635, 157, 42],
             APPLY,
-        ), Group::Lighting));
+        ), Group::LightingApply));
         let feedback = control(
             window,
             "STATIC",
@@ -1137,10 +1156,9 @@ impl Controls {
         let (title, detail) = match page {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
             game_profiles::PAGE => ("GAME PROFILES", "Open a game or app, then select it from the list."),
-            COOLING => ("COOLING", "Select a sensor for live history or a fan preset to preview a plan."),
+            COOLING => ("COOLING", "Preview a fan plan or watch live sensor history."),
             led_pages::RAM => ("RAM LIGHTING", "Select LEDs on any of the four DIMM slots."),
             led_pages::PUMP => ("PUMP LIGHTING", "Set a color for individual LEDs or select a group."),
-            KEYBOARD_LIGHTING => ("KEYBOARD LIGHTING", "Set a uniform color or use the per-key editor."),
             MOUSE_LIGHTING => ("MOUSE", "Set the mouse lighting color."),
             MOUSEPAD => ("MOUSE", "Set the mousepad lighting color."),
             headset::DEVICE => ("HEADSET", "Corsair Virtuoso SE"),
@@ -1181,6 +1199,11 @@ impl Controls {
                 continue;
             }
             let module = match pid {
+                0x19af => hardware::aura::open().and_then(|board| board.topology()).map(|topology| {
+                    header_count = topology.headers;
+                    detected = topology.connected;
+                    Some(())
+                }),
                 0x0c04 => hardware::firefly::dispatch(None),
                 0x1b49 => hardware::keyboard::dispatch(0, &[]).map(Some),
                 _ => Ok(None),
@@ -1204,16 +1227,7 @@ impl Controls {
             });
             let status = match (matches.next(), matches.next()) {
                 (Some(info), None) => match info.open_device(&api) {
-                    Ok(device) => {
-                        if index == 0 {
-                            let topology = aura_topology(&device).ok();
-                            if let Some(topology) = topology {
-                                header_count = topology.headers;
-                                detected = topology.connected;
-                            }
-                        }
-                        "Ready"
-                    }
+                    Ok(_) => "Ready",
                     Err(_) => "Unavailable",
                 },
                 (Some(_), Some(_)) => "Multiple matches",
@@ -1235,7 +1249,7 @@ impl Controls {
         let owners = background::competing_apps();
         let page = active_page();
         let relevant: Vec<_> = owners.split(", ").filter(|owner| {
-            matches!((page, *owner), (LIGHTING, "Aura") | (KEYBOARD_LIGHTING, "iCUE") | (MOUSE_LIGHTING | MOUSEPAD, "Synapse"))
+            matches!((page, *owner), (LIGHTING, "Aura") | (MOUSE_LIGHTING | MOUSEPAD, "Synapse"))
         }).collect();
         let summary = if !relevant.is_empty() {
             format!("{} is running and may overwrite this lighting.", relevant.join(", "))
@@ -1274,13 +1288,9 @@ impl Controls {
                 }
             }
             save_profile(profile, self.counts)?;
-            if page == KEYBOARD_LIGHTING && profile[1].is_some() {
-                crate::devices::put_file("keyboard-mode.txt", "solid")?;
-            }
             {
                 use profile_backup::Section;
                 profile_backup::save_section(match page {
-                    KEYBOARD_LIGHTING => Section::Keyboard,
                     MOUSE_LIGHTING => Section::MouseLight,
                     MOUSEPAD => Section::Mousepad,
                     _ => Section::System,
@@ -1478,7 +1488,7 @@ fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
     CONTROLS.with(|stored| {
         if let Some(controls) = stored.borrow().as_ref() {
             controls.set_page(page);
-            if matches!(page, LIGHTING | KEYBOARD_LIGHTING | MOUSE_LIGHTING | MOUSEPAD) {
+            if matches!(page, LIGHTING | MOUSE_LIGHTING | MOUSEPAD) {
                 controls.refresh();
             }
             unsafe {

@@ -28,8 +28,7 @@ const RIGHT: i32 = SIDEBAR_WIDTH + DESIGN_WIDTH - 25;
 const VIEW: usize = 513;
 const RUN: usize = 514;
 const OPTIONS: usize = 550;
-const SELECT: usize = 510;
-const SAVE: usize = 512;
+pub(crate) const SAVE: usize = 512;
 const PRESETS: usize = 520;
 const FAN_CARDS: usize = 530;
 const POINT_FIELD: usize = 540;
@@ -248,7 +247,6 @@ fn read_connected_pump_lighting() -> crate::Result<()> {
 pub struct Controls {
     window: HWND,
     widgets: Vec<HWND>,
-    selector: HWND,
     monitor: RefCell<Option<sensors::Monitor>>,
     history: RefCell<VecDeque<(Instant, sensors::Sample)>>,
     pump: Cell<bool>,
@@ -265,7 +263,6 @@ pub struct Controls {
     fixed: [HWND; 2],
     edit_title: HWND,
     units: HWND,
-    save: HWND,
     run: HWND,
     chart_title: HWND,
     message: HWND,
@@ -273,6 +270,7 @@ pub struct Controls {
     plans: RefCell<BTreeMap<String, Plan>>,
     key: RefCell<Option<String>>,
     has_hub: Cell<bool>,
+    present: Cell<u8>,
 }
 
 impl Controls {
@@ -285,8 +283,6 @@ impl Controls {
             Some(875), Some(860), Some(865), Some(870), Some(880), Some(875), Some(2240), Some(306),
         ]));
         unsafe {
-            SendMessageW(self.selector, CB_ADDSTRING, 0, wide("Corsair Commander Core").as_ptr() as isize);
-            SendMessageW(self.selector, CB_SETCURSEL, 0, 0);
             for preset in self.presets {
                 SendMessageW(preset, CB_SETCURSEL, CUSTOM as usize, 0);
             }
@@ -304,14 +300,6 @@ impl Controls {
     }
 
     pub fn new(window: HWND) -> Self {
-        let selector = control(
-            window,
-            "COMBOBOX",
-            "",
-            WS_TABSTOP | CBS_DROPDOWNLIST as u32,
-            [269, 203, 465, 200],
-            SELECT,
-        );
         let options = std::array::from_fn(|index| {
             control(
                 window,
@@ -406,14 +394,6 @@ impl Controls {
                 POINT_FIELD + 6 + index,
             )
         });
-        let save = control(
-            window,
-            "BUTTON",
-            "Save and apply",
-            WS_TABSTOP,
-            [759, 670, 178, 36],
-            SAVE,
-        );
         let run = control(window, "BUTTON", "Use firmware", WS_TABSTOP, [0; 4], RUN);
         let message = control(
             window,
@@ -423,7 +403,7 @@ impl Controls {
             [267, 668, 474, 38],
             appearance::LABEL_MUTED,
         );
-        let mut planner = vec![chart_title, edit_title, units, save, run, message];
+        let mut planner = vec![chart_title, edit_title, units, run, message];
         planner.push(view);
         planner.extend(options);
         planner.extend(channels);
@@ -432,8 +412,7 @@ impl Controls {
         planner.extend(fixed);
         let controls = Self {
             window,
-            widgets: vec![selector, detail],
-            selector,
+            widgets: vec![detail],
             monitor: RefCell::new(None),
             history: RefCell::new(VecDeque::new()),
             pump: Cell::new(false),
@@ -450,7 +429,6 @@ impl Controls {
             fixed,
             edit_title,
             units,
-            save,
             run,
             chart_title,
             message,
@@ -458,6 +436,7 @@ impl Controls {
             plans: RefCell::new(BTreeMap::new()),
             key: RefCell::new(None),
             has_hub: Cell::new(false),
+            present: Cell::new(0xFF),
         };
         controls.layout();
         controls
@@ -484,9 +463,17 @@ impl Controls {
         self.history.borrow_mut().clear();
     }
 
+    fn source_index(&self) -> usize {
+        self.sources
+            .borrow()
+            .iter()
+            .position(|source| Some(&source.key) == self.key.borrow().as_ref())
+            .unwrap_or(0)
+    }
+
     fn start_monitor(&self) {
         self.stop_monitor();
-        let index = unsafe { SendMessageW(self.selector, CB_GETCURSEL, 0, 0) };
+        let index = self.source_index();
         let sources = self.sources.borrow();
         let Some(source) = sources.get(index as usize) else {
             return;
@@ -541,6 +528,10 @@ impl Controls {
             };
             reading
         };
+        if let Ok(sample) = reading {
+            self.present.set(presence(&sample));
+            self.apply_presence();
+        }
         let mut history = self.history.borrow_mut();
         let now = Instant::now();
         history.retain(|(time, _)| now.duration_since(*time).as_secs() < 60);
@@ -569,11 +560,9 @@ impl Controls {
 
     fn layout(&self) {
         for (item, bounds) in [
-            (self.selector, [247, 168, RIGHT - 395, 190]),
             (self.detail, [247, 205, RIGHT - 247, 26]),
             (self.chart_title, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
             (self.view, [RIGHT - 139, CHART_TOP + 7, 125, 32]),
-            (self.save, [RIGHT - 150, CHART_TOP + 266, 150, 36]),
             (self.run, [RIGHT - 298, CHART_TOP + 266, 136, 36]),
             (self.message, [247, CHART_TOP + 264, RIGHT - 558, 42]),
         ] {
@@ -618,13 +607,12 @@ impl Controls {
     }
 
     fn toggle_control(&self) -> crate::Result<()> {
-        let index = unsafe { SendMessageW(self.selector, CB_GETCURSEL, 0, 0) };
         let controller = self
             .sources
             .borrow()
-            .get(index as usize)
+            .get(self.source_index())
             .and_then(|source| source.controller.clone())
-            .ok_or("Choose a supported controller.")?;
+            .ok_or("No supported controller detected.")?;
         if drive::matches(&controller) {
             let result = drive::stop();
             self.start_monitor();
@@ -654,7 +642,6 @@ impl Controls {
     pub fn handle(&self, command: usize) {
         let id = command & 0xffff;
         match id {
-            SELECT => self.show_source(),
             RUN => {
                 if let Err(error) = self.toggle_control() {
                     self.notice(&error.to_string());
@@ -668,8 +655,7 @@ impl Controls {
                     return;
                 }
                 set_text(self.message, "Cooling plan saved.");
-                let index = unsafe { SendMessageW(self.selector, CB_GETCURSEL, 0, 0) };
-                let controller = self.sources.borrow().get(index as usize).and_then(|source| source.controller.clone());
+                let controller = self.sources.borrow().get(self.source_index()).and_then(|source| source.controller.clone());
                 if let Some(controller) = controller.filter(|device| device.pump) {
                     let result = if drive::matches(&controller) {
                         self.current_plan().and_then(|plan| Ok(drive::update_plan(&controller, plan)?)).map(|()| {
@@ -710,30 +696,13 @@ impl Controls {
     }
 
     fn refresh(&self) {
-        let sources = detect();
-        let selected = sources
-            .iter()
-            .position(|source| Some(&source.key) == self.key.borrow().as_ref())
-            .unwrap_or(0);
-        unsafe {
-            SendMessageW(self.selector, CB_RESETCONTENT, 0, 0);
-            for source in &sources {
-                SendMessageW(
-                    self.selector,
-                    CB_ADDSTRING,
-                    0,
-                    wide(&source.name).as_ptr() as isize,
-                );
-            }
-            SendMessageW(self.selector, CB_SETCURSEL, selected, 0);
-        }
-        self.sources.replace(sources);
+        self.sources.replace(detect());
         self.show_source();
     }
 
     fn show_source(&self) {
-        let index = unsafe { SendMessageW(self.selector, CB_GETCURSEL, 0, 0) };
-        if let Some(source) = self.sources.borrow().get(index as usize) {
+        self.present.set(0xFF);
+        if let Some(source) = self.sources.borrow().get(self.source_index()) {
             self.start_monitor();
             self.has_hub.set(true);
             self.key.replace(Some(source.key.clone()));
@@ -784,10 +753,24 @@ impl Controls {
                     && source.controller.as_ref().is_some_and(drive::matches)
             });
             unsafe { ShowWindow(self.run, if active { SW_SHOWNA } else { SW_HIDE }) };
-            for &card in &self.channels[6..] {
-                unsafe { ShowWindow(card, if self.pump.get() { SW_SHOWNA } else { SW_HIDE }) };
-            }
+            self.apply_presence();
             self.show_editor();
+        }
+    }
+
+    fn apply_presence(&self) {
+        let mask = self.present.get();
+        for index in 0..8 {
+            let visible = if index < 6 {
+                mask & (1 << index) != 0
+            } else {
+                self.pump.get()
+            };
+            unsafe { ShowWindow(self.channels[index], if visible { SW_SHOWNA } else { SW_HIDE }) };
+        }
+        if self.selected.get() < 6 && mask & (1 << self.selected.get()) == 0 {
+            self.selected
+                .set((0..6).find(|index| mask & (1 << index) != 0).unwrap_or(0));
         }
     }
 
@@ -1024,6 +1007,9 @@ impl Controls {
             return;
         }
         for index in 0..if self.pump.get() { 8 } else { 6 } {
+            if index < 6 && self.present.get() & (1 << index) == 0 {
+                continue;
+            }
             let edge = if self.selected.get() == index {
                 appearance::ACCENT
             } else {
@@ -1202,6 +1188,13 @@ fn sensor_color(channel: usize) -> u32 {
     }
 }
 
+fn presence(sample: &sensors::Sample) -> u8 {
+    sample
+        .iter()
+        .enumerate()
+        .fold(0, |mask, (index, value)| mask | ((value.is_some() as u8) << index))
+}
+
 fn channel_name(channel: usize) -> String {
     match channel {
         6 => "Pump".into(),
@@ -1371,8 +1364,7 @@ pub fn handles(command: usize) -> bool {
     let event = command >> 16;
     matches!(id, SAVE | VIEW | RUN)
         || owns_button(id)
-        || ((id == SELECT || (PRESETS..PRESETS + 6).contains(&id))
-            && event == CBN_SELCHANGE as usize)
+        || ((PRESETS..PRESETS + 6).contains(&id) && event == CBN_SELCHANGE as usize)
         || ((POINT_FIELD..POINT_FIELD + 8).contains(&id) && event == EN_CHANGE as usize)
 }
 
@@ -1398,6 +1390,15 @@ mod tests {
         assert_eq!(
             plan.preview(1),
             ([(15, 2500), (40, 2500), (65, 2500)], 2500)
+        );
+    }
+
+    #[test]
+    fn presence_marks_only_ports_with_a_fan() {
+        assert_eq!(presence(&[None; 8]), 0);
+        assert_eq!(
+            presence(&[Some(778), None, None, None, None, Some(788), None, None]),
+            0b0010_0001
         );
     }
 

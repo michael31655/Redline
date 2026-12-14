@@ -1,0 +1,172 @@
+# 01_UI_DESIGN_SYSTEM.md
+
+Status: **Phase B complete (2026-12-14) — tokens finalized from code evidence.**
+DS-001 token consolidation implemented in `src/window/appearance.rs` (values identical to
+the literals they replace; zero visual change). Global page migration (Phase D) not started.
+This file is the approved design specification for the raw Win32/GDI UI.
+
+Every value below was **audited from the running code**, not invented. Source references
+use `file:line` against the working tree on branch `qwen-test`.
+
+## 1. Palette (dark-only — confirmed)
+
+Scope decision: **dark-only**. Evidence: DWM immersive dark mode is forced for every
+window (`appearance.rs:330`); every color in the app is dark; the spec's tray requirement
+(TRAY-001) mandates a dark background. No light-theme assets or code paths exist.
+
+Semantic roles (all defined in `src/window/appearance.rs`):
+
+| Role | Value | Token | Source |
+|------|-------|-------|--------|
+| Background.Window | `rgb(0,0,0)` | `BACKGROUND` | appearance.rs:17 |
+| Background.Navigation | `rgb(8,8,8)` | `SIDEBAR` | appearance.rs:513 |
+| Background.Section (card) | `rgb(13,13,13)` | `SURFACE` | appearance.rs:514 |
+| Background.Field / Popup / Tooltip | `rgb(24,24,24)` | `FIELD` | appearance.rs:18 |
+| Border.Default | `rgb(40,40,40)` | `OUTLINE` | appearance.rs:515 |
+| Text.Primary | `rgb(245,245,245)` | `TEXT` | appearance.rs:19 |
+| Text.Secondary | `rgb(169,169,169)` | `MUTED` | appearance.rs:516 |
+| Action.Primary (fill) | `rgb(200,30,43)` | `ACTION_PRIMARY` | appearance.rs:406 |
+| Action.Primary (pressed) | `rgb(157,17,28)` | `ACTION_PRIMARY_PRESSED` | appearance.rs:407 |
+| Action.Secondary (fill) | `rgb(23,23,23)` | `ACTION_SECONDARY` | appearance.rs:413 |
+| Action.Secondary (pressed) | `rgb(45,45,45)` | `ACTION_SECONDARY_PRESSED` | appearance.rs:414 |
+| Action.Selected (fill / edge / text) | `rgb(52,19,22)` / `rgb(93,42,46)` / `rgb(255,165,172)` | `ACTION_SELECTED_*` | appearance.rs:411,432,444 |
+| Navigation.Selected (fill / edge) | `rgb(39,15,17)` / `rgb(98,33,42)` | `NAV_SELECTED_*` | appearance.rs:354,358 |
+| Focus.Visible / Accent | `rgb(255,83,92)` | `ACCENT` | appearance.rs:517 |
+| Status.Connected (fill / ink) | `rgb(54,16,20)` / `rgb(255,140,148)` | `STATUS_CONNECTED_*` | appearance.rs:764 |
+| Status.Neutral (fill / ink) | `rgb(38,38,38)` / `rgb(214,214,214)` | `STATUS_NEUTRAL_*` | appearance.rs:766 |
+| ColorButton pressed fill | `rgb(46,27,28)` | `COLOR_PRESSED` | appearance.rs:736 |
+| Swatch empty fill / slash / chip edge | `rgb(30,30,30)` / `rgb(113,113,113)` / `rgb(67,67,67)` | `SWATCH_*`, `CHIP_EDGE` | appearance.rs:683,688,745 |
+
+Status.Warning / Status.Error / Status.Success are **not yet consolidated**: cooling sensor
+traces use `rgb(255,181,90)` (warn) and `rgb(103,205,255)` (cool) at `cooling.rs:1172,1174`;
+`fields.rs:230` uses `rgb(203,34,49)`. These stay page-local until Phase D documents their
+semantic role per usage (do not promote a one-off color to a global token without review).
+## 2. Typography
+
+Fonts are created once per thread in `appearance.rs:47 resources()` with embedded private
+faces (Oxanium-Bold, Space Grotesk) and Bahnschrift fallbacks.
+
+| Role | Family | Size | Weight | Token (resource field) |
+|------|--------|------|--------|------------------------|
+| Page title | Oxanium (fallback Bahnschrift) | 37 | 700 | `title` |
+| Sidebar brand | Oxanium | 18 | 700 | `brand` |
+| Section / card heading, nav label | Oxanium | 15 | 700 | `section` |
+| Body, button labels, standard labels | Space Grotesk (fallback Bahnschrift) | 15 | 400 | `body` |
+| Muted captions, status text | Space Grotesk | 14 | 400 | `small` |
+| Hex / data fields | Consolas | 15 | 500 | `data` |
+| Nav glyphs | Segoe Fluent Icons | 19 | 400 | `fluent` |
+| System glyphs (gear, device icons) | Segoe MDL2 Assets | 16 | 400 | `symbol` |
+| Keycap text (auto-fit) | Bahnschrift SemiCondensed | 10 / 12 | 500 | `key_small` / `key_medium` via `key_font()` |
+
+Label style ids: `LABEL_MUTED` (901), `LABEL_CARD` (902), `LABEL_SIDEBAR` (903),
+`LABEL_CARD_MUTED` (904), `LABEL_SECTION` (905), `LABEL_STATUS` (906),
+`LABEL_CARD_HEADING` (907) — mapped to the fonts above by `font_for()` (appearance.rs:526).
+
+## 3. Cut-corner geometry (single source of truth)
+
+`appearance::bevel_points` (appearance.rs:564) is the **only** cut-corner construction in
+the app: top-left and bottom-right corners cut, clamped to `min(width,height)/2`, drawn by
+`beveled()` as a 6-point `Polygon` with a 1px pen. The battery-icon test
+`battery_icon_uses_charge_colors_and_redline_corners` validates this construction renders
+correctly at 16px and remains the geometry regression test.
+
+Cut scale by component role (observed values → tokens in `appearance.rs`):
+
+| Role | Cut | Token | Current users |
+|------|-----|-------|---------------|
+| Micro (checkbox ticks) | 4 | `CUT_MICRO` | fields.rs:239 |
+| Small (fan cards) | 5 | `CUT_SMALL` | cooling.rs:1005 |
+| Field / input chrome | 6 | `CUT_FIELD` | fields.rs:200 |
+| Standard button | 7 | `CUT_BUTTON` | appearance.rs:438 (draw_button) |
+| Nav / settings button | 8–10 | `CUT_NAV` (10) | appearance.rs:362 (nav), :394 (gear, observed 8 — normalize to 10 during Phase D) |
+| Card / panel | 11–12 | `CUT_CARD` (12) | appearance.rs:561 (`card`), led_pages.rs:869 (observed 11 — normalize during Phase D), dpi_toast.rs:272 (12, DPI-scaled) |
+
+Rounded (non-cut) primitives use `appearance::rounded` (RoundRect): swatches radius 8,
+Choose-color button radius 13, color preview 17/12, chips 9. Rounded corners are reserved
+for chips/swatches/pills; cut corners are the primary language for buttons, cards, and nav.
+
+## 4. Buttons (DS-002 / DS-005)
+
+Reference pattern: Macros "Save and apply" — `button(window, "Save and apply",
+[510, 554, 151, 37], SAVE)` (panels/macros.rs:873), id 432 ∈ primary set (appearance.rs:399).
+
+- **Primary (Save/Apply and page actions):** fill `ACTION_PRIMARY`, pressed
+  `ACTION_PRIMARY_PRESSED`, edge = fill, cut `CUT_BUTTON`, label body font centered.
+  Primary ids today: 1, 101, 206, 413, 429, 432, 464, 512, `led_pages::SAVE`,
+  `headset::primary_button` (appearance.rs:399–401).
+- **Secondary:** fill `ACTION_SECONDARY`, pressed `ACTION_SECONDARY_PRESSED`, edge
+  `OUTLINE` (or `ACCENT` when focused).
+- **Selected toggle/tab:** fill `ACTION_SELECTED_FILL`, edge `ACTION_SELECTED_EDGE`, text
+  `ACTION_SELECTED_TEXT`.
+- **Heights:** standard 34–35; primary bottom actions 37; compact (Record/Stop) 30.
+- **Placement:** Save and Apply bottom-right of the usable content region (Macros: x=510,
+  y=554 in a ~660-wide content area; status line below at y=610).
+- **Focus:** `ACCENT` 1px edge whenever `itemState & 0x10` (keyboard focus) — focus is
+  always a visible edge change, never color-only.
+- **Disabled:** not yet standardized; no page currently disables via paint. Phase D must
+  define a `Text.Disabled`-style treatment before adding disabled states.
+## 5. Navigation (DS-004)
+
+- Sidebar width 217 (`panels::SIDEBAR_WIDTH`, panels.rs:291), responsive:
+  `(72 + (client-790).max(0)/2).min(217)` (panels.rs:302).
+- Nav buttons: ids 103–106 + headset DEVICE; fill `SIDEBAR`; selected fill
+  `NAV_SELECTED_FILL` + edge `NAV_SELECTED_EDGE` + `ACCENT` left bar `[0,12,3,17]`;
+  ink `ACCENT` when selected else `MUTED`; label `section` font; glyph `fluent` font.
+- Subpage tabs (mouse 420–421, headset AUDIO/LIGHTING/EQ, lighting subtabs) share the
+  `draw_button` selected-tab logic (appearance.rs:381–389).
+
+## 6. Page layout (DS-007)
+
+- Header: title at `x = sidebar + HEADER_X(30)`, `y = HEADER_Y(25)`, box `[_, 280, 48]`,
+  `title` font; caption at `y = CAPTION_Y(76)`, height 21, `LABEL_MUTED`
+  (window.rs:921,931; panels.rs:297–299).
+- Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
+  (`small` font) — e.g. Macros (panels/macros.rs:800–834).
+- Input fields: height 24 (Macros edits at y=158/224/452); Macros content left margin 28;
+  section rhythm follows the 30px header offset.
+- Resize safety: `panels::resize_tests` (`every_page_fits_in_tall_wide_and_compact_windows`,
+  `cooling_cards_fit_above_the_chart`, `lighting_widgets_fit_the_resized_dashboard`,
+  `headset_controls_fit_at_the_minimum_window_size`) must stay green after every step.
+
+## 7. Choose Color buttons (DS-003)
+
+Shared painter: `appearance::color_button` (appearance.rs:720) — `SURFACE` behind,
+`FIELD` fill (`COLOR_PRESSED` when pressed), edge `OUTLINE`/`ACCENT` on focus, radius 13,
+color chip inside with `CHIP_EDGE`, caption bottom-centered, "No color" state shows a
+diagonal slash swatch. KB-001 is a **layout defect** (panels.rs:898 rect `[601,95,130,61]`
+overlaps neighbors at y=104 h=35), not a painter defect — fix the geometry, keep the painter.
+
+## 8. Tooltips (HELP-002 baseline)
+
+Shared via `appearance::hover_tips` (appearance.rs:141): common-controls tooltip, delay
+550ms, max width 295, background `FIELD`, text `TEXT`, body font, theme stripped
+(`SetWindowTheme` empty). Test: `settings_help_uses_delayed_theme_colors`
+(appearance.rs:176). System-drawn; full custom styling would need an owner-drawn popup —
+not justified unless the HELP-002 migration proves this insufficient.
+
+## 9. Dialogs, status, toast
+
+- Status pill: `appearance::status` (appearance.rs:760) — connected = `STATUS_CONNECTED_*`,
+  else `STATUS_NEUTRAL_*`; dot + label, pill radius = height/2.
+- Toast: `dpi_toast.rs` popup, cut-cornered via `bevel_points` at 12·scale, `section` font.
+- Standard dialogs: none custom yet; Win32 common dialogs are unstyled. A Redline-styled
+  dialog is only needed if a defect requires one (e.g. the MAC-002 executable picker).
+
+## 10. Migration rules (Phase D, not started)
+
+1. Tokens + helpers live in `appearance.rs` only — never duplicate a value in a page.
+2. Migrate one page at a time; resize tests are the safety net; behavior (command ids,
+   handlers, persistence) is frozen.
+3. Normalize observed one-off variants during migration (gear cut 8→10, pump panel 11→12)
+   and record each in 06_DECISIONS_AND_CHANGELOG.
+4. Do not promote page-local semantic colors (sensor warn/cool) to global tokens without review.
+
+## Component conventions to preserve
+
+- Page tabs: integer command IDs in `window.rs` (~lines 59–68). Tab highlight on entry
+  is an existing accepted behavior (official checklist, Interface section).
+- Color selection: the shared color picker (`src/window/color_picker.rs`,
+  `PICK_COLOR` tiles in `window.rs:1061`, "Choose color" buttons per page).
+- Battery gauge: charge-colored fill, red outline/terminal (`headset.rs`), unit-tested
+  (`battery_icon_uses_charge_colors_and_redline_corners`).
+- Toast: `dpi_toast.rs` popup positioned against work area + display scale, tested.
