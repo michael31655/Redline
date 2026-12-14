@@ -55,7 +55,8 @@ Reading order after this file:
     Page panels are created lazily: for the Mouse page always run `-NavId 104` first so the
     page exists before capturing sub-tabs. Sub-tab buttons come in two sets (a hidden
     duplicate) — enumerate child controls filtering on `IsWindowVisible`; mouse tab ids
-    420=DPI, 421=Hot Keys.
+    420=DPI, 421=Hot Keys. `scripts\tab_cap.ps1` / `scripts\tab_diag.ps1` automate
+    sub-tab clicks and visible-child enumeration (see 05).
     `-Out` must be an absolute path (save under `$env:TEMP`; repo-relative paths fail GDI+ Save);
     nav/tab controls live in a child container — `GetDlgItem` returns null for tabs, walk
     `GW_CHILD`/`GW_HWNDNEXT` recursively.

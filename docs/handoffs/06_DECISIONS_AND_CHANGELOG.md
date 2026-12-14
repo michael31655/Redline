@@ -70,6 +70,9 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — Capture helpers persisted into the repo:** `tab_cap.ps1` and `tab_diag.ps1`
+  copied from `%TEMP%` (volatile) into `scripts\` so the sub-tab capture tooling survives
+  session shutdown; referenced from 00 and 05. No code changes.
 - **2026-12-14 — Docs sweep (all seven handoff docs audited against code + HEAD):** fixed
   stale KB-002 audit line in 00 (id 174/page are gone, not "posts to 174"); keyboard pick
   geometry in 04 corrected to `[27,117,140,46]` / `KEY_GRID.top` 187; git state in 00 moved

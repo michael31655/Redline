@@ -37,6 +37,9 @@ Gotchas that cost real debugging time (2026-12-14):
   "Finished `release` profile".
 - `git` is not on PATH in agent shells; use `C:\Program Files\Git\cmd\git.exe` with
   `--no-pager` so the log pager cannot hang the terminal.
+- Sub-tab capture helpers are in-repo: `scripts\tab_cap.ps1` clicks a Mouse sub-tab by id
+  and captures the window; `scripts\tab_diag.ps1` enumerates visible child controls with
+  ids/rects. Run `scripts\capture_window.ps1 -NavId 104` first (lazy page creation).
 
 ## Recorded results
 
