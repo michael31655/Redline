@@ -33,10 +33,10 @@ use windows_sys::Win32::{
 pub const DPI_TAB: usize = 420;
 pub const BUTTONS_TAB: usize = 421;
 pub const MOUSE_TABS: [(&str, usize, [i32; 4]); 4] = [
-    ("DPI", DPI_TAB, [29, 112, 104, 31]),
-    ("Hot Keys", BUTTONS_TAB, [141, 112, 104, 31]),
-    ("Lighting", super::super::MOUSE_LIGHTING, [253, 112, 110, 31]),
-    ("Mousepad", super::super::MOUSEPAD, [371, 112, 110, 31]),
+    ("DPI", DPI_TAB, [29, 112, 140, 46]),
+    ("Hot Keys", BUTTONS_TAB, [177, 112, 140, 46]),
+    ("Lighting", super::super::MOUSE_LIGHTING, [325, 112, 140, 46]),
+    ("Mousepad", super::super::MOUSEPAD, [473, 112, 140, 46]),
 ];
 const BUTTON_PICK: usize = 424;
 const BUTTON_LEARN: usize = 425;

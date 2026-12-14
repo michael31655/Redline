@@ -1020,10 +1020,10 @@ impl Controls {
             if !page_installed(target) {
                 continue;
             }
-            let width = if id == SYSTEM_LIGHTING_TAB { 146 } else { 114 };
+            let width = 140;
             let x = system_x;
             system_x += width + 8;
-            groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, width, 36], id), group));
+            groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, width, 46], id), group));
         }
 
         for (label, id, [x, y, width, height]) in panels::naga::MOUSE_TABS {
@@ -1050,7 +1050,7 @@ impl Controls {
             "BUTTON",
             "Save firmware color",
             WS_TABSTOP,
-            [784, 220, 159, 38],
+            [784, 220, 159, 46],
             SAVE_LOGO_EFFECT,
         ), Group::SystemLighting));
         groups.push((control(

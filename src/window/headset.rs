@@ -660,12 +660,12 @@ impl Controls {
         };
         for (tab, name, x) in [
             (DEVICE, "Device", 247),
-            (AUDIO, "Audio", 369),
-            (LIGHTING, "Lighting", 491),
-            (EQ, "EQ", 613),
+            (AUDIO, "Audio", 395),
+            (LIGHTING, "Lighting", 543),
+            (EQ, "EQ", 691),
         ] {
             let id = if tab == DEVICE { DEVICE_TAB } else { tab };
-            add(0, "BUTTON", name, WS_TABSTOP, [x, 117, 114, 36], id);
+            add(0, "BUTTON", name, WS_TABSTOP, [x, 117, 140, 46], id);
         }
         let status = add(
             0,
