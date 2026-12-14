@@ -42,9 +42,20 @@ Reading order after this file:
     `target\build-cache`, publishes `target\release\Redline.exe` + `target\release\Hardware\*.dll`.
   - Tests / `cargo check` (build scripts also link!): set the same two env vars, then
     `cargo +stable-x86_64-pc-windows-gnu test -p redline --locked --target-dir target\build-cache`.
+  - `build.cmd --windows-gnu` can exit 1 on stderr noise even when the build succeeded —
+    the pass signal is "Finished `release` profile" in the output, never the exit code.
+  - Kill the running `Redline` process before rebuilding (the release exe is locked);
+    relaunch `target\release\Redline.exe` for captures.
+  - `git` is NOT on PATH in agent shells here — invoke `C:\Program Files\Git\cmd\git.exe`
+    by full path (and pass `--no-pager`/`| Out-String` so the log pager cannot hang).
   - Visual UI review without asking the user for screenshots:
     `scripts\capture_window.ps1 -NavId <page-id> -Out <png>` (BM_CLICKs a nav button, then
-    PrintWindow-captures the window). Nav ids: `KEYBOARD=103`, `LIGHTING=106`, `-NavId 0` = current page.
+    PrintWindow-captures the window). Nav ids: `KEYBOARD=103`, `MOUSE=104`, `MACROS=105`,
+    `LIGHTING=106`, headset `DEVICE=107`, `-NavId 0` = current page.
+    Page panels are created lazily: for the Mouse page always run `-NavId 104` first so the
+    page exists before capturing sub-tabs. Sub-tab buttons come in two sets (a hidden
+    duplicate) — enumerate child controls filtering on `IsWindowVisible`; mouse tab ids
+    420=DPI, 421=Hot Keys.
     `-Out` must be an absolute path (save under `$env:TEMP`; repo-relative paths fail GDI+ Save);
     nav/tab controls live in a child container — `GetDlgItem` returns null for tabs, walk
     `GW_CHILD`/`GW_HWNDNEXT` recursively.
@@ -61,13 +72,13 @@ Reading order after this file:
 - A PSReadLine 2.4.5 install into the OneDrive Documents module path was removed; the built-in
   PSReadLine 2.0.0 is active again.
 - Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Working
-  tree clean; code at `4be77e4` (App profile combo removed from the Mouse page, APP-001)
-  with the docs update in the follow-up commit. Commits on top of
-  baseline: `e3f44be` (design tokens, defect fixes, UI-STD-001), `34c5558` (KB-001 gutter),
-  `b8b853b` (UI-STD-002), `5dac0b2` (docs audit), `18e1aad` (UI-STD-003), `1904a17`
-  (UI-STD-004), `7ea6f34` (UI-STD-004 follow-up), `c20c8b2` (mouse photo top), `4be77e4`
-  (App profile combo removal). Green: `build.cmd --windows-gnu`
-  exit 0; `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` → redline 60
+  tree clean; HEAD = docs sweep commit; code at `4be77e4` (App profile combo removed from
+  the Mouse page, APP-001). Commits on top of baseline: `e3f44be` (design tokens, defect
+  fixes, UI-STD-001), `34c5558` (KB-001 gutter), `b8b853b` (UI-STD-002), `5dac0b2` (docs
+  audit), `18e1aad` (UI-STD-003), `1904a17` (UI-STD-004), `5989a46`+`18184d5` (docs),
+  `7ea6f34` (UI-STD-004 follow-up), `c20c8b2` (mouse photo top), `4be77e4` (App profile
+  combo removal), `fc7244e` (docs). Green: `build.cmd --windows-gnu`
+  ("Finished `release` profile"); `cargo +stable-x86_64-pc-windows-gnu test` → redline 60
   pass/0 fail/5 ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
 
 ## Code audit evidence (spec-named controls)
@@ -82,7 +93,9 @@ Reading order after this file:
   (`KEY_GRID.top` 187 since UI-STD-004). Every Choose
   color button in the app is owner-drawn by `appearance::color_button` — spec in
   `01_UI_DESIGN_SYSTEM.md` §7.
-- **KB-002** — `panels.rs:884–889` posts to `KEYBOARD_LIGHTING` = 174; handler at :795.
+- **KB-002 — RESOLVED (2026-12-14):** the keyboard "Lighting" button (id 174) and the
+  `KEYBOARD_LIGHTING` page are removed; per-key editing stays on the keyboard page.
+  No id 174 reference remains in the tree.
 - **MAC-001** — `src/window/panels/macros.rs:835`; validation :1150; test
   `repeat_flag_preserves_backward_compatibility`.
 - **AUD-001** — `src/window/headset.rs` ~787 `WINDOWS_SONIC` = 594; states 1070–1074.
@@ -95,6 +108,10 @@ Reading order after this file:
   single-cooler system; the cooling device selector is removed (COOL-001 done). The
   multi-cooler guard at `cooling.rs` `detect_pump_lighting()` (line ~234) stays as a
   safety error; it never triggers on this machine.
+- **APP-001 — RESOLVED (2026-12-14):** user: the App profile combo on the Mouse page is
+  "causing more of a headache than its worth" → removed entirely (commit `4be77e4`);
+  binding-profile switching remains available via game profiles. Do not re-add a manual
+  selector (see do-not-change list).
 - **Phase 4 design tokens — RESOLVED (2026-12-14, derived from code evidence):** cut-corner
   source of truth is `appearance::bevel_points` (role-based cut scale 4–12); token values
   derived from the Macros Save/Apply reference and existing state colors (full table in
@@ -109,6 +126,10 @@ Reading order after this file:
   reference.
 - The cooling `SELECT` combobox (510) was removed per DEC-001 (single-cooler system);
   do not re-add it without a new user decision.
+- The Mouse-page App profile combobox (id 461) was removed per APP-001; do not re-add it.
+  The content viewport is 710 px wide (`panels::CONTENT_WIDTHS`, panels.rs:291) — controls
+  past x≈707 clip; that constraint plus the tab-row collision killed two placement attempts
+  before the removal decision.
 - Profiles and machine details stay out of Git (`%USERPROFILE%\Documents\Redline`).
 - Do not touch the original repo; all work happens on branch `qwen-test`.
 - Do not move the project back into OneDrive.

@@ -70,6 +70,15 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — Docs sweep (all seven handoff docs audited against code + HEAD):** fixed
+  stale KB-002 audit line in 00 (id 174/page are gone, not "posts to 174"); keyboard pick
+  geometry in 04 corrected to `[27,117,140,46]` / `KEY_GRID.top` 187; git state in 00 moved
+  to HEAD with the full commit chain; APP-001 added to 00 decisions + 02 register; new Mouse
+  behavior section in 04 (tabs, layout contract, APP-001, raw-input routing); 710px
+  content-width contract documented in 01 §6 and 00 do-not-change; build/capture gotchas
+  (exit-1 false-positive, kill Redline, lazy Mouse page, hidden duplicate tab buttons, git
+  not on PATH) added to 00 and 05; 05 results table extended through `4be77e4`. No code
+  changes in this commit.
 - **2026-12-14 — App profile combo removed from the Mouse page (commit `4be77e4`):** after
   UI-STD-004's +28 shift the selector no longer fit: at its old spot it overlapped the Mousepad
   tab, and right of the tab row it clipped at the 710 px content width (`CONTENT_WIDTHS`).

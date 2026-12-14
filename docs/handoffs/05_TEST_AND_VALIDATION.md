@@ -26,6 +26,18 @@ captures whatever page is current. Zoom into suspect regions by cropping the PNG
 nav/tab controls live in a child container — `GetDlgItem` returns null for tabs, walk
 `GW_CHILD`/`GW_HWNDNEXT` recursively.
 
+Gotchas that cost real debugging time (2026-12-14):
+
+- Page panels are created lazily — the Mouse page does not exist until it is navigated to.
+  Always run `scripts\capture_window.ps1 -NavId 104` before capturing its sub-tabs.
+- Sub-tab buttons exist in two sets (a hidden duplicate). Child enumeration must filter on
+  `IsWindowVisible` or you will click/capture the wrong control.
+- Kill the `Redline` process before rebuilding (locked exe) and relaunch before capturing.
+- `build.cmd --windows-gnu` exit code is unreliable (stderr false-positives); trust
+  "Finished `release` profile".
+- `git` is not on PATH in agent shells; use `C:\Program Files\Git\cmd\git.exe` with
+  `--no-pager` so the log pager cannot hang the terminal.
+
 ## Recorded results
 
 ### Baseline (commit 236204b, 2026-12-13/14, log `redline-test4.log`)
@@ -57,8 +69,13 @@ keyboard page, Choose-color row aligned, no "Per-key editor" tab on the Lighting
 | UI-STD-002 (`b8b853b`): empty chip slot matches assigned chips; firmware save top-flush | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 | UI-STD-003 (`18e1aad`): tab rows → 140×46 (system/mouse/headset); save firmware 159×46 | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 | UI-STD-004 (`1904a17`): 24px tab-row→content gutter via `TAB_ROW_Y`/`TAB_CONTENT_GAP`; keyboard resize-test design rects re-based, compact case uses real min window height 552 | exit 0 | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+| UI-STD-004 follow-up (`7ea6f34`): mouse DPI/Hot Keys cards back to x=25 (viewport coords, no `SIDEBAR_WIDTH` double-offset); Hot Keys callout band base 274 | exit 0* | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+| Mouse photo top (`c20c8b2`): `MOUSE_TOP` 241→269, restores 10px gap under the shifted control row | exit 0* | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+| APP-001 (`4be77e4`): App profile combo, handler and routing removed; capture-verified DPI + Hot Keys clean | exit 0* | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 
 `n/r` = not re-run; aura/keyboard/ram crates unchanged since baseline.
+`*` = `build.cmd --windows-gnu` exited 1 on stderr noise while the build actually succeeded;
+the pass signal is "Finished `release` profile" in the output, never the exit code.
 
 ## Per-change checklist
 

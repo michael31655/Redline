@@ -1,7 +1,7 @@
 # 04_FEATURE_BEHAVIOR.md
 
-Feature-by-feature behavior reference for the spec areas. File:line evidence as of baseline
-commit `236204b` plus in-progress working tree. Behavior descriptions are the contract: a
+Feature-by-feature behavior reference for the spec areas. File:line evidence as of the
+current HEAD of branch `qwen-test` (docs sweep). Behavior descriptions are the contract: a
 change that alters any listed behavior without a recorded decision (06) is a regression.
 
 ## Cooling (`src/window/cooling.rs`, `cooling/sensors`, `sensors/drive`)
@@ -18,12 +18,29 @@ change that alters any listed behavior without a recorded decision (06) is a reg
 
 - "Keyboard lighting" entry: REMOVED per user decision (KB-002, 2026-12-14) — button id 174
   and the `KEYBOARD_LIGHTING` page are gone; per-key editing stays on the keyboard page.
-- Key color picker: `PICK_KEY_COLOR` = 412, canonical 140×46 at `[27,109,140,46]`
-  (`panels.rs:951`); KB-001 geometry defect fixed (header stack shifted up 12px, key-grid
-  card top unchanged at 166). Empty-state chip consistency per UI-STD-002 (spec: 01 §7).
+- Key color picker: `PICK_KEY_COLOR` = 412, canonical 140×46 at `[27,117,140,46]`
+  (`panels.rs`; action row sits on `TAB_ROW_Y`); KB-001 geometry defect fixed (header
+  stack shifted up 12px); key-grid card top 187 since UI-STD-004. Empty-state chip
+  consistency per UI-STD-002 (spec: 01 §7).
 - Macros: record/replay in `panels/macros.rs` (entry :835); repeat-flag validation :1150;
   backward compatibility pinned by test `repeat_flag_preserves_backward_compatibility`
   (MAC-001).
+
+## Mouse (`src/window/panels/naga.rs`)
+
+- Sub-tabs: DPI (420), Hot Keys (421), Lighting, Mousepad; mouse nav id 104 (page panel is
+  created lazily — capture it with `-NavId 104` first).
+- App profile combo (id 461): REMOVED per APP-001 (2026-12-14). Manual binding-profile
+  switching is gone; game profiles still pin the active slot (`game_profiles.rs` validates
+  1..=APP_PROFILES). Do not re-add a selector: the 710px content viewport
+  (`panels::CONTENT_WIDTHS`) leaves no room right of the tab row.
+- Layout contract after UI-STD-004 + follow-ups: cards at x=25 in viewport coords (the
+  paint DC is already viewport-relative — never add `SIDEBAR_WIDTH`); card top 187;
+  map-view combo + "Detected inputs" row 229..259; photo `MOUSE_TOP` 269 (269..521);
+  five callout rows base 274 (274..488); card bottom 527.
+- Bindings persist to `naga-buttons.txt`; raw input (mouse usage 2 / keyboard usage 6) is
+  routed only to the Naga remap path (`is_naga`, VID_1532&PID_0067), never to the keyboard
+  page (DEC-003).
 
 ## Headset / audio (`src/window/headset.rs`, `headset/{audio,spatial,eq}`)
 
