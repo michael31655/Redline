@@ -4,6 +4,10 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Decisions
 
+- **2026-12-14 — APP-001 — user: "let's just get rid of the app profile button on the hotkeys
+  page its causing more of a headache than its worth."** Implemented: the App profile combo
+  (`APP_PROFILE`, items "App profile 1..4") removed from the Mouse page (see changelog);
+  binding-profile switching remains available through game profiles.
 - **2026-12-14 — KB-002 — user: the keyboard page's "Lighting" button and its `KEYBOARD_LIGHTING`
   page are redundant; remove them.** Implemented: button (id 174) deleted from the keyboard page;
   the `KEYBOARD_LIGHTING` page removed entirely (constant, visibility group, placement/resize,
@@ -66,6 +70,14 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — App profile combo removed from the Mouse page (commit `4be77e4`):** after
+  UI-STD-004's +28 shift the selector no longer fit: at its old spot it overlapped the Mousepad
+  tab, and right of the tab row it clipped at the 710 px content width (`CONTENT_WIDTHS`).
+  Per APP-001 it is gone: combo, `app_profile` field, `APP_PROFILE` constant, its
+  CBN_SELCHANGE handler (binding-profile switching + status report) and the `panels.rs`
+  routing entry removed. Binding profiles remain selectable via game profiles
+  (`game_profiles.rs` still validates slots 1..=APP_PROFILES). Build green; tests 60/0/5;
+  capture-verified DPI and Hot Keys tabs clean.
 - **2026-12-14 — UI-STD-004 follow-up (commit `c20c8b2`):** the "Detected inputs" button
   (y 229..259 after the +28 shift) still overlapped the mouse photo top (241..259), covering
   the top of the mouse head; `MOUSE_TOP` had not moved with the shifted control row. Raised to
