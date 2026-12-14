@@ -142,7 +142,7 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 - **Docs (this session):** created `docs/handoffs/00_MASTER_HANDOFF.md`,
   `01_UI_DESIGN_SYSTEM.md`, `02_IMPLEMENTATION_PLAN.md`, `03_PERFORMANCE_AND_LIFECYCLE.md`,
   `04_FEATURE_BEHAVIOR.md`, `05_TEST_AND_VALIDATION.md`, `06_DECISIONS_AND_CHANGELOG.md`.
-- **2026-12-14 — UI-STD-001 (uncommitted, branch `qwen-test`):** standardized every
+- **2026-12-14 — UI-STD-001 (committed `e3f44be`, branch `qwen-test`):** standardized every
   "Choose color" button to one canonical stacked design (color chip on top, centered
   "Choose color" caption below) at 140×46 — ≈30% smaller than the original Mobo
   Lighting reference. Deleted the side-by-side compact variant from
@@ -152,5 +152,11 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   sibling buttons shifted to `[179,121,142,34]` / `[333,121,120,34]`
   (`src/window/panels.rs`). Build exit 0; tests 60 pass / 0 fail / 5 ignored;
   capture-verified identical buttons on Mobo Lighting, Keyboard, and RAM Lighting.
+- **2026-12-14 — KB-001 gutter follow-up:** the canonical 46px-tall keyboard pick
+  button closed the gutter against the key-grid card (grid top 166). Header stack
+  shifted up 12px (`HEADER_Y` 25→13, `CAPTION_Y` 76→64, help y=95→83, button row
+  y=121→109, siblings `[179,109,142,34]` / `[333,109,120,34]`); `KEY_GRID.top`
+  stays 166 so the minimum-size grid-height contracts in the resize tests hold.
+  Tests 60 pass / 0 fail / 5 ignored; capture-verified gutter restored.
 - **Baseline:** commit `236204b` "Build a private Equalizer APO playback installer"
   (= `origin/main`, `main`), previous `8275ab7`.

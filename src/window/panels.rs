@@ -294,8 +294,8 @@ const DASHBOARD_WIDTH: i32 = 760;
 const DASHBOARD_HEIGHT: i32 = 725;
 const WORKSPACE_WIDTH: i32 = 1368;
 pub(super) const HEADER_X: i32 = 30;
-pub(super) const HEADER_Y: i32 = 25;
-pub(super) const CAPTION_Y: i32 = 76;
+pub(super) const HEADER_Y: i32 = 13;
+pub(super) const CAPTION_Y: i32 = 64;
 
 pub fn sidebar_width(client_width: i32) -> i32 {
     (72 + (client_width - 790).max(0) / 2).min(SIDEBAR_WIDTH)
@@ -943,14 +943,14 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
     let help = caption(
         window,
         "Drag to select keys. Ctrl adds to the selection.",
-        [27, 95, 315, 22],
+        [27, 83, 315, 22],
         appearance::LABEL_MUTED,
     );
     let paint = control(window, "EDIT", &format_color(Some(base)), 0, [0; 4], PAINT_VALUE as usize);
     unsafe { ShowWindow(paint, SW_HIDE) };
-    button(window, "Choose color", [27, 121, 140, 46], PICK_KEY_COLOR);
-    button(window, "Paint selection", [179, 121, 142, 34], PAINT_SELECTION);
-    button(window, "Fill keyboard", [333, 121, 120, 34], FILL);
+    button(window, "Choose color", [27, 109, 140, 46], PICK_KEY_COLOR);
+    button(window, "Paint selection", [179, 109, 142, 34], PAINT_SELECTION);
+    button(window, "Fill keyboard", [333, 109, 120, 34], FILL);
     // The grid paints through its transparent native buttons. They retain
     // tab order, accessible labels, and normal keyboard activation.
     let grid = child(
@@ -1496,13 +1496,13 @@ impl Keyboard {
             }
             self.header_scale = header_scale;
         }
-        place(self.help, [27, 95, layout.width - 148, 22]);
+        place(self.help, [27, 83, layout.width - 148, 22]);
         for (hwnd, x, width, height) in [
             (button(PICK_KEY_COLOR), 27, 140, 46),
             (button(PAINT_SELECTION), 179, 142, 34),
             (button(FILL), 333, 120, 34),
         ] {
-            place(hwnd, [x, 121, width, height]);
+            place(hwnd, [x, 109, width, height]);
         }
         place(
             self.grid,
