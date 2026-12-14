@@ -61,11 +61,12 @@ Reading order after this file:
 - A PSReadLine 2.4.5 install into the OneDrive Documents module path was removed; the built-in
   PSReadLine 2.0.0 is active again.
 - Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Working
-  tree clean; code at `7ea6f34` (UI-STD-004 follow-up: mouse card double-offset + Hot
-  Keys callout band fix) with the docs update in the follow-up commit. Commits on top of
+  tree clean; code at `c20c8b2` (UI-STD-004 follow-up: mouse card double-offset + Hot
+  Keys callout band fix + mouse photo top below the shifted control row) with the docs update
+  in the follow-up commit. Commits on top of
   baseline: `e3f44be` (design tokens, defect fixes, UI-STD-001), `34c5558` (KB-001 gutter),
   `b8b853b` (UI-STD-002), `5dac0b2` (docs audit), `18e1aad` (UI-STD-003), `1904a17`
-  (UI-STD-004), `7ea6f34` (UI-STD-004 follow-up). Green: `build.cmd --windows-gnu`
+  (UI-STD-004), `7ea6f34` (UI-STD-004 follow-up), `c20c8b2` (mouse photo top). Green: `build.cmd --windows-gnu`
   exit 0; `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` → redline 60
   pass/0 fail/5 ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
 

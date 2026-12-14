@@ -66,6 +66,13 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — UI-STD-004 follow-up (commit `c20c8b2`):** the "Detected inputs" button
+  (y 229..259 after the +28 shift) still overlapped the mouse photo top (241..259), covering
+  the top of the mouse head; `MOUSE_TOP` had not moved with the shifted control row. Raised to
+  269, restoring the pre-shift 10 px gap (button bottom 259 → photo top 269) and keeping the
+  photo (269..521) and the five callout rows (274..488, base +5 below photo top) inside the
+  card (bottom 527). Capture-verified Hot Keys; tests 60/0/5.
+
 - **2026-12-14 — UI-STD-004 follow-up (commit `7ea6f34`):** fixed two mouse-page
   regressions left by the +28 content shift. (1) The DPI/Hot Keys main card rects had
   been written as `SIDEBAR_WIDTH + 25` although this page's paint DC and child controls
