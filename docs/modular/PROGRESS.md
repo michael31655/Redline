@@ -21,7 +21,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
-| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **planned** — ABI addendum landed 2026-12-15; not started |
+| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **in progress** — ABI addendum landed 2026-12-15; 5a paint ABI landed 2026-12-15 (ops 21-22 in the DLL + harness); 5b full page port next |
 
 ## Decision log
 
@@ -145,3 +145,19 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   fonts come from embedded TTFs (`appearance.rs:48-74`). Docs-only; no code
   touched, zero behavior change. Also repaired a leftover mangled duplicate of
   the task-3 log chunk that had been spliced into the task-4 validation entry.
+- **2026-12-15, task 5a paint ABI (ops 21–22)** — first increment of the full
+  Cooling port: the module implements `ui_paint` (op 21) and `ui_paint_item`
+  (op 22) per the D11 addendum. The PoC page gains a per-page `HFONT` (Segoe
+  UI placeholder; 5b embeds the theme TTFs), a ported GDI helper set (`block`,
+  `beveled`, `draw_text`, scale-style world transform) and a minimal palette
+  mirror; op 22 owner-draws the module button (bevel + focus/pressed states,
+  title from `GetWindowTextW`) and returns `handled=0` for foreign ids so the
+  host keeps its generic button. A `read_rect` helper parses both rect
+  payloads (op 21 `[x, y, w, h]`, op 22 raw `rcItem` — pinned in CONTRACT
+  §10). Harness `check-module-ui` extended: memory-DC paint via op 21
+  (handled=1), op 22 on the module button (handled=1) and a foreign id
+  (handled=0) — **passes**. Gate: tests **92 passed / 0 failed**
+  workspace-wide (+1 `paint_ops_reject_malformed_input`); `build.cmd
+  --windows-gnu` OK, `RedlineCommander.dll` republished. Ops 21–22 are not on
+  any production host path yet (WM_PAINT/WM_DRAWITEM forwarding lands with
+  5b); zero behavior change by construction.

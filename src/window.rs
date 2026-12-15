@@ -1717,6 +1717,50 @@ fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: 
     input.extend_from_slice(&page_id.to_le_bytes());
     input.push(1);
     module.call(16, &input, &mut [])?;
+    // Paint ABI (ops 21-22, D11): render into a memory DC so the harness
+    // pins both paint ops without visible artifacts.
+    unsafe {
+        use windows_sys::Win32::Graphics::Gdi::{
+            CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+            ReleaseDC, SelectObject,
+        };
+        let screen = GetDC(null_mut());
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 400, 200);
+        let old = SelectObject(dc, bitmap);
+        let flat = |values: &[i32]| values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        let mut input = Vec::new();
+        input.extend_from_slice(&handle.to_le_bytes());
+        input.extend_from_slice(&(dc as u64).to_le_bytes());
+        input.extend_from_slice(&flat(&[0, 0, 400, 200]));
+        input.extend_from_slice(&100u32.to_le_bytes());
+        input.extend_from_slice(&0u32.to_le_bytes());
+        let mut output = [0u8; 1];
+        module.call(21, &input, &mut output)?;
+        if output[0] != 1 {
+            return Err("ui_paint did not report the page handled".into());
+        }
+        // Module control -> handled; foreign id -> host draws its generic button.
+        for (ctl, expect) in [(button_id, 1u8), (0x9999, 0u8)] {
+            let mut input = Vec::new();
+            input.extend_from_slice(&handle.to_le_bytes());
+            input.extend_from_slice(&ctl.to_le_bytes());
+            input.extend_from_slice(&0u32.to_le_bytes());
+            input.extend_from_slice(&0x10u32.to_le_bytes());
+            input.extend_from_slice(&flat(&[0, 0, 200, 34]));
+            input.extend_from_slice(&(dc as u64).to_le_bytes());
+            input.extend_from_slice(&0u64.to_le_bytes());
+            let mut output = [0u8; 1];
+            module.call(22, &input, &mut output)?;
+            if output[0] != expect {
+                return Err("ui_paint_item handled flag does not match the control id".into());
+            }
+        }
+        SelectObject(dc, old);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(null_mut(), screen);
+    }
     let mut input = Vec::new();
     input.extend_from_slice(&handle.to_le_bytes());
     input.extend_from_slice(&360i32.to_le_bytes());

@@ -41,6 +41,13 @@ fn read_i32(bytes: &[u8]) -> Result<(i32, &[u8]), &'static str> {
     Ok((value as i32, rest))
 }
 
+fn read_rect(bytes: &[u8]) -> Result<([i32; 4], &[u8]), &'static str> {
+    let (a, rest) = read_i32(bytes)?;
+    let (b, rest) = read_i32(rest)?;
+    let (c, rest) = read_i32(rest)?;
+    let (d, rest) = read_i32(rest)?;
+    Ok(([a, b, c, d], rest))
+}
 fn read_handle(bytes: &[u8]) -> Result<u64, &'static str> {
     let (handle, rest) = read_u64(bytes)?;
     if !rest.is_empty() {
@@ -411,6 +418,47 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             }
             Ok(0)
         }
+        21 => {
+            // ui_paint: page handle, hdc, client rect [x, y, width, height],
+            // percent, origin -> handled.
+            let (handle, rest) = read_u64(input)?;
+            let (hdc, rest) = read_u64(rest)?;
+            let (rect, rest) = read_rect(rest)?;
+            let (percent, rest) = read_u32(rest)?;
+            let (origin, rest) = read_u32(rest)?;
+            if !rest.is_empty() {
+                return Err(INVALID);
+            }
+            let code = unsafe { ui::paint(handle, hdc, rect, percent, origin) };
+            if code != 0 {
+                return Err(ui_error(code));
+            }
+            let mut writer = Writer::new(output);
+            writer.u8(1)?;
+            writer.done()
+        }
+        22 => {
+            // ui_paint_item: page handle, ctl id, item action, item state,
+            // item rect (raw rcItem), hdc, hwnd item -> handled (0 = the host
+            // draws its generic button).
+            let (handle, rest) = read_u64(input)?;
+            let (ctl, rest) = read_u32(rest)?;
+            let (action, rest) = read_u32(rest)?;
+            let (state, rest) = read_u32(rest)?;
+            let (rect, rest) = read_rect(rest)?;
+            let (hdc, rest) = read_u64(rest)?;
+            let (hwnd, rest) = read_u64(rest)?;
+            if !rest.is_empty() {
+                return Err(INVALID);
+            }
+            let code = unsafe { ui::paint_item(handle, ctl, action, state, rect, hdc, hwnd) };
+            if code >= 2 {
+                return Err(ui_error(code));
+            }
+            let mut writer = Writer::new(output);
+            writer.u8(u8::from(code == 0))?;
+            writer.done()
+        }
         _ => Err(INVALID),
     }
 }
@@ -437,6 +485,14 @@ mod tests {
         assert!(dispatch(8, &[1, 2], &mut []).is_err());
         assert!(dispatch(9, &[0], &mut []).is_err());
         assert!(dispatch(12, &[1, 0, 0, 0, b'a'], &mut []).is_err());
+    }
+
+    #[test]
+    fn paint_ops_reject_malformed_input() {
+        // Op 21 truncated handle/rect, op 22 truncated handle, op 23 unknown.
+        assert!(dispatch(21, &[1, 2, 3], &mut [0; 8]).is_err());
+        assert!(dispatch(22, &[1], &mut [0; 8]).is_err());
+        assert!(dispatch(23, &[], &mut []).is_err());
     }
 
     #[test]

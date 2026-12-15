@@ -213,6 +213,11 @@ a decision-log entry (`appearance.rs:553-554`).
     `AddFontResourceEx` and creates its own `HFONT`s at the same faces/sizes as
     the host `appearance` constants; host font handles never cross, module fonts
     are freed on the module cleanup path.
+  - **Rect encoding** — op 21 `rect` is `[x, y, width, height]` (the host
+    passes the client rect as `(0, 0, width, height)`); op 22 `item_rect` is
+    the raw `WM_DRAWITEM` `rcItem` (`left, top, right, bottom`, parent
+    coordinates) and the module draws from the DC origin as `[0, 0,
+    right - left, bottom - top]`.
 
 ## 11. Versioning
 

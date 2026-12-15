@@ -6,8 +6,17 @@
 // numeric value in op 15 so nothing pointer-shaped crosses the boundary twice.
 use std::sync::Mutex;
 use windows_sys::Win32::{
-    Foundation::HWND,
+    Foundation::{POINT, RECT, HWND},
+    Graphics::Gdi::{
+        CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, FillRect,
+        ModifyWorldTransform, Polygon, RestoreDC, SaveDC, SelectObject, SetBkMode,
+        SetGraphicsMode, SetTextColor, XFORM, ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS,
+        DEFAULT_CHARSET, FF_DONTCARE, FW_NORMAL, GM_ADVANCED, HDC, HFONT, MWT_LEFTMULTIPLY,
+        OUT_DEFAULT_PRECIS, PS_SOLID, TRANSPARENT, VARIABLE_PITCH, DT_END_ELLIPSIS,
+        DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    },
     UI::WindowsAndMessaging::{
+        GetWindowTextW,
         CreateWindowExW, DestroyWindow, SetWindowPos, SetWindowTextW, ShowWindow, SW_HIDE,
         SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNA, WS_CHILD, WS_VISIBLE,
     },
@@ -36,11 +45,17 @@ struct Hwnd(HWND);
 unsafe impl Send for Hwnd {}
 unsafe impl Sync for Hwnd {}
 
+#[derive(Clone, Copy)]
+struct Font(HFONT);
+unsafe impl Send for Font {}
+unsafe impl Sync for Font {}
+
 struct Page {
     handle: u64,
     dir: Option<std::path::PathBuf>,
     label: Hwnd,
     button: Hwnd,
+    font: Font,
     ticks: u32,
     width: i32,
     height: i32,
@@ -92,6 +107,19 @@ pub unsafe fn create(
         Some(id) => id,
         None => return 4,
     };
+    // Theme font (D11: the module owns its fonts). The PoC uses Segoe UI;
+    // task 5b embeds the real theme TTFs.
+    let font = unsafe {
+        CreateFontW(
+            16, 0, 0, 0, FW_NORMAL as i32, 0, 0, 0,
+            DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32,
+            ANTIALIASED_QUALITY as u32, VARIABLE_PITCH as u32 | FF_DONTCARE as u32,
+            wide("Segoe UI").as_ptr(),
+        )
+    };
+    if font.is_null() {
+        return 5;
+    }
     unsafe {
         let label = CreateWindowExW(
             0, wide("STATIC").as_ptr(), wide(LABEL_TEXT).as_ptr(),
@@ -105,13 +133,15 @@ pub unsafe fn create(
         if label == std::ptr::null_mut() || button == std::ptr::null_mut() {
             if label != std::ptr::null_mut() { DestroyWindow(label); }
             if button != std::ptr::null_mut() { DestroyWindow(button); }
+            DeleteObject(font);
             return 5;
         }
         match PAGES.lock() {
-            Ok(mut pages) => pages.push(Page { handle: id, dir, label: Hwnd(label), button: Hwnd(button), ticks: 0, width: 0, height: 0 }),
+            Ok(mut pages) => pages.push(Page { handle: id, dir, label: Hwnd(label), button: Hwnd(button), font: Font(font), ticks: 0, width: 0, height: 0 }),
             Err(_) => {
                 DestroyWindow(label);
                 DestroyWindow(button);
+                DeleteObject(font);
                 return 4;
             }
         }
@@ -182,11 +212,158 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
     unsafe {
         DestroyWindow(page.label.0);
         DestroyWindow(page.button.0);
+        DeleteObject(page.font.0);
     }
     pages.remove(index);
     0
 }
 
+// ---------------------------------------------------------------------------
+// Paint ABI (ops 21-22, CONTRACT §10 paint addendum / decision D11).
+//
+// Handles cross as plain u64 values valid only for the call (D10/D11). The
+// host keeps BeginPaint/EndPaint, double-buffering and WM_CTLCOLOR; the
+// module owns page-body paint and owner-draw for controls it created.
+//
+// Return codes: paint -> 0 ok (always handled), 1/2 registry errors.
+// paint_item -> 0 handled, 1 not handled (foreign control or dead page; the
+// host draws its generic button), 2/4 registry errors.
+
+// Minimal mirror of the host palette (appearance.rs); task 5b ports the full
+// page theme + embedded TTFs.
+const FIELD: u32 = 0x0018_1818; // rgb(24, 24, 24)
+const SURFACE: u32 = 0x000D_0D0D; // rgb(13, 13, 13)
+const OUTLINE: u32 = 0x0028_2828; // rgb(40, 40, 40)
+const TEXT: u32 = 0x00F5_F5F5; // rgb(245, 245, 245)
+const ACCENT: u32 = 0x005C_53FF; // rgb(255, 83, 92)
+const CUT_BUTTON: i32 = 7;
+
+fn rgb(r: u32, g: u32, b: u32) -> u32 {
+    r | g << 8 | b << 16
+}
+
+fn rect([x, y, width, height]: [i32; 4]) -> RECT {
+    RECT { left: x, top: y, right: x + width, bottom: y + height }
+}
+
+fn block(dc: HDC, bounds: [i32; 4], fill: u32) {
+    unsafe {
+        let brush = CreateSolidBrush(fill);
+        FillRect(dc, &rect(bounds), brush);
+        DeleteObject(brush);
+    }
+}
+
+fn beveled(dc: HDC, bounds: [i32; 4], fill: u32, edge: u32, cut: i32) {
+    let [x, y, width, height] = bounds;
+    let cut = cut.min(width / 2).min(height / 2);
+    let right = x + width - 1;
+    let bottom = y + height - 1;
+    let path = [
+        POINT { x: x + cut, y },
+        POINT { x: right, y },
+        POINT { x: right, y: bottom - cut },
+        POINT { x: right - cut, y: bottom },
+        POINT { x, y: bottom },
+        POINT { x, y: y + cut },
+    ];
+    unsafe {
+        let pen = CreatePen(PS_SOLID, 1, edge);
+        let brush = CreateSolidBrush(fill);
+        let old_pen = SelectObject(dc, pen);
+        let old_brush = SelectObject(dc, brush);
+        Polygon(dc, path.as_ptr(), path.len() as i32);
+        SelectObject(dc, old_brush);
+        SelectObject(dc, old_pen);
+        DeleteObject(brush);
+        DeleteObject(pen);
+    }
+}
+
+fn draw_text(dc: HDC, bounds: [i32; 4], text: &str, font: HFONT, color: u32, flags: u32) {
+    let mut bounds = rect(bounds);
+    let text = wide(text);
+    unsafe {
+        let old = SelectObject(dc, font);
+        SetBkMode(dc, TRANSPARENT as i32);
+        SetTextColor(dc, color);
+        let ellipsis = if flags & DT_SINGLELINE != 0 { DT_END_ELLIPSIS } else { 0 };
+        DrawTextW(dc, text.as_ptr(), -1, &mut bounds, flags | DT_NOPREFIX | ellipsis);
+        SelectObject(dc, old);
+    }
+}
+
+/// Paints the page body (op 21). The host has already done BeginPaint and
+/// double-buffering; `rect` is [x, y, width, height] and `percent`/`origin`
+/// reproduce the host scale::paint world transform.
+///
+/// # Safety
+/// `handle` must be live; `hdc` must be a valid DC.
+pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin: u32) -> i32 {
+    let Some(index) = find(handle) else { return 1 };
+    let Ok(pages) = PAGES.lock() else { return 2 };
+    let Some(page) = pages.get(index) else { return 2 };
+    let dc = hdc as HDC;
+    unsafe {
+        let state = SaveDC(dc);
+        let ratio = percent as f32 / 100.0;
+        if state != 0 && ratio != 1.0 {
+            SetGraphicsMode(dc, GM_ADVANCED);
+            ModifyWorldTransform(
+                dc,
+                &XFORM {
+                    eM11: ratio,
+                    eM22: ratio,
+                    eDx: origin as f32 * (1.0 - ratio),
+                    ..Default::default()
+                },
+                MWT_LEFTMULTIPLY,
+            );
+        }
+        block(dc, rect, FIELD);
+        draw_text(dc, [rect[0] + 12, rect[1] + 10, 320, 24], LABEL_TEXT, page.font.0, TEXT, DT_SINGLELINE);
+        if state != 0 {
+            RestoreDC(dc, state);
+        }
+    }
+    0
+}
+
+/// Owner-draws a module-created control (op 22). `item_rect` is the raw
+/// WM_DRAWITEM rcItem (parent coordinates); the DC origin is the control's
+/// top-left. Returns 0 handled, 1 not handled (host draws its generic button).
+///
+/// # Safety
+/// `handle` must be live; `hdc`/`hwnd_item` must be valid.
+pub unsafe fn paint_item(
+    handle: u64,
+    ctl_id: u32,
+    _action: u32,
+    item_state: u32,
+    item_rect: [i32; 4],
+    hdc: u64,
+    hwnd_item: u64,
+) -> i32 {
+    if ctl_id != BUTTON_ID {
+        return 1;
+    }
+    let Some(index) = find(handle) else { return 1 };
+    let Ok(pages) = PAGES.lock() else { return 2 };
+    let Some(page) = pages.get(index) else { return 2 };
+    let dc = hdc as HDC;
+    let [left, top, right, bottom] = item_rect;
+    let bounds = [0, 0, right - left, bottom - top];
+    let pressed = item_state & 1 != 0;
+    let focused = item_state & 0x10 != 0;
+    let mut title = [0u16; 64];
+    let length = GetWindowTextW(hwnd_item as HWND, title.as_mut_ptr(), title.len() as i32);
+    let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
+    let title = if title.is_empty() { BUTTON_TEXT.to_string() } else { title };
+        let fill = if pressed || focused { rgb(39, 15, 17) } else { SURFACE };
+        beveled(dc, bounds, fill, if focused { ACCENT } else { OUTLINE }, CUT_BUTTON);
+        draw_text(dc, [9, 0, bounds[2] - 18, bounds[3]], &title, page.font.0, TEXT, DT_SINGLELINE | DT_VCENTER);
+    0
+}
 #[cfg(test)]
 mod tests {
     use super::*;

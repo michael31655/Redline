@@ -162,8 +162,8 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
   `build.cmd` now produces `RedlineCommander.dll`, but no production host path loads
   ops 0–13 yet.
 - Next: the CONTRACT §10 paint addendum (D11, ops 21–22) landed; task 5 = full Cooling
-  page port into the Commander module (planned, not started).
-- Gate: workspace tests **91 passed / 0 failed**; `build.cmd --windows-gnu` OK.
+  page port into the Commander module (in progress — 5a paint ABI landed, 5b full page port next).
+- Gate: workspace tests **92 passed / 0 failed**; `build.cmd --windows-gnu` OK.
 
 ### 2026-12-15 — Backend split merged (Aura + RAM DLLs) and Mobo pill repaint
 
