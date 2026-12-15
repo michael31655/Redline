@@ -1545,6 +1545,15 @@ fn paint_shell(window: HWND, dc: HDC) {
 
 fn paint_dashboard(dc: HDC) {
     let page = active_page();
+    let hdbg = |msg: String| {
+        use std::io::Write;
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::env::temp_dir().join("hostbridge_dbg.log"))
+            .and_then(|mut file| writeln!(file, "{msg}"));
+    };
+    hdbg(format!("paint_dashboard: page={page}"));
     if led_pages::is_page(page) {
         led_pages::paint(dc, page);
         return;
@@ -1572,10 +1581,12 @@ fn paint_dashboard(dc: HDC) {
             if let Ok(stored) = stored.try_borrow() {
                 if let Some(controls) = stored.as_ref() {
                     if let Some(bridge) = &controls.commander {
+                        hdbg("cooling: bridge paint".to_string());
                         let mut client = Default::default();
                         unsafe { GetClientRect(controls.dashboard, &mut client) };
                         bridge.paint(dc as u64, [0, 0, client.right, client.bottom]);
                     } else {
+                        hdbg("cooling: native paint".to_string());
                         controls.cooling.paint(dc);
                     }
                 }

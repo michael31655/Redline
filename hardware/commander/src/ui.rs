@@ -239,6 +239,14 @@ fn button_text(ticks: u32) -> String {
 ///
 /// # Safety
 /// `hwnd` must be a live parent window; `page_handle` must be writable.
+fn dbg(msg: &str) {
+    use std::io::Write;
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::env::temp_dir().join("modui_dbg.log"))
+        .and_then(|mut file| writeln!(file, "{msg}"));
+}
 pub unsafe fn create(
     hwnd: u64,
     profile_dir: Option<&str>,
@@ -291,13 +299,13 @@ pub unsafe fn create(
         for index in 0..8 {
             let [x, y, width, height] = fan_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, 0,
+                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, 0,
             )));
         }
         for index in 0..8 {
             let [x, y, width, height] = option_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, WS_EX_RIGHT,
+                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, WS_EX_RIGHT,
             )));
         }
         // Plan-editor EDITs (host POINT_FIELD), the RUN button and the
@@ -308,18 +316,18 @@ pub unsafe fn create(
         for index in 0..6 {
             let [x, y, width, height] = input_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("EDIT").as_ptr(), POINT_FIELDS + index as u32, WS_TABSTOP | ES_NUMBER as u32, x, y, width, height, 0,
+                hwnd, wide("EDIT").as_ptr(), POINT_FIELDS + index as u32, WS_TABSTOP | WS_CHILD | ES_NUMBER as u32, x, y, width, height, 0,
             )));
         }
         for index in 0..2 {
             let [x, y, width, height] = input_bounds(6 + index);
             created.push(Hwnd(create_control(
-                hwnd, wide("EDIT").as_ptr(), FIXED_FIELDS + index as u32, WS_TABSTOP | ES_NUMBER as u32, x, y, width, height, 0,
+                hwnd, wide("EDIT").as_ptr(), FIXED_FIELDS + index as u32, WS_TABSTOP | WS_CHILD | ES_NUMBER as u32, x, y, width, height, 0,
             )));
         }
         let [x, y, width, height] = [RIGHT - 298, CHART_TOP + 266, 136, 36];
         created.push(Hwnd(create_control(
-            hwnd, wide("BUTTON").as_ptr(), RUN_BUTTON, WS_TABSTOP | BS_OWNERDRAW, x, y, width, height, 0,
+            hwnd, wide("BUTTON").as_ptr(), RUN_BUTTON, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW, x, y, width, height, 0,
         )));
         for (id, [x, y, width, height]) in [
             (CHART_TITLE, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
@@ -329,11 +337,18 @@ pub unsafe fn create(
             (MESSAGE, [247, CHART_TOP + 264, RIGHT - 558, 42]),
         ] {
             created.push(Hwnd(create_control(
-                hwnd, wide("STATIC").as_ptr(), id, 0, x, y, width, height, 0,
+                hwnd, wide("STATIC").as_ptr(), id, WS_CHILD, x, y, width, height, 0,
             )));
         }
         created
     };
+    dbg(&format!(
+        "create: hwnd={} controls={} nulls={} hwnds={:x?}",
+        hwnd,
+        created.len(),
+        created.iter().filter(|control| control.0.is_null()).count(),
+        created.iter().map(|control| control.0 as u64).collect::<Vec<u64>>()
+    ));
     // The RUN button carries the host's label; EDITs and STATIC labels take
     // the body font so their text matches the owner-drawn page (color stays
     // host-side via WM_CTLCOLOREDIT/STATIC, D11).
@@ -452,6 +467,10 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
         if flag == 2 {
             page_ref.state.has_hub = true;
         }
+        dbg(&format!(
+            "show: handle={} page={} flag={} has_hub={}",
+            handle, page, flag, page_ref.state.has_hub
+        ));
         unsafe {
             for control in &page_ref.controls {
                 ShowWindow(control.0, if flag != 0 { SW_SHOWNA } else { SW_HIDE });
@@ -580,6 +599,7 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.lock() else { return 2 };
     let Some(page) = pages.get(index) else { return 2 };
+    dbg(&format!("destroy: handle={} controls={}", handle, page.controls.len()));
     unsafe {
         DestroyWindow(page.label.0);
         DestroyWindow(page.button.0);
@@ -1333,6 +1353,10 @@ fn paint_item_page(
 /// # Safety
 /// `handle` must be live; `hdc` must be a valid DC.
 pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin: u32) -> i32 {
+    dbg(&format!(
+        "paint: handle={} rect={:?} percent={} origin={}",
+        handle, rect, percent, origin
+    ));
     let Some(index) = find(handle) else { return 1 };
     let Ok(pages) = PAGES.lock() else { return 2 };
     let Some(page) = pages.get(index) else { return 2 };

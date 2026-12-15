@@ -35,7 +35,17 @@ impl Bridge {
     /// Creates the module page under `dashboard`; `None` when the DLL is
     /// missing, in which case the caller falls back to the native page.
     pub fn new(dashboard: HWND) -> Option<Self> {
+        let dbg = |msg: &str| {
+            use std::io::Write;
+            let _ = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(std::env::temp_dir().join("hostbridge_dbg.log"))
+                .and_then(|mut file| writeln!(file, "{msg}"));
+        };
+        dbg("bridge.new: start");
         let module = crate::hardware::Device::Cooling.module().ok()?;
+        dbg("bridge.new: module loaded");
         // op 14 — module metadata: page id, device bit, button/timer ids.
         let mut meta = vec![0u8; 24];
         module.call(14, &4u32.to_le_bytes(), &mut meta).ok()?;
@@ -141,7 +151,6 @@ impl Bridge {
     /// percent/origin stay at identity. Returns `handled`.
     pub fn paint(&self, dc: u64, rect: [i32; 4]) -> bool {
         let mut input = self.base();
-        input.extend_from_slice(&self.page_id.to_le_bytes());
         input.extend_from_slice(&dc.to_le_bytes());
         for value in rect {
             input.extend_from_slice(&value.to_le_bytes());
@@ -155,7 +164,6 @@ impl Bridge {
     /// op 22 — owner-draw one module control. Returns `handled`.
     pub fn paint_item(&self, item: &DRAWITEMSTRUCT) -> bool {
         let mut input = self.base();
-        input.extend_from_slice(&self.page_id.to_le_bytes());
         input.extend_from_slice(&(item.itemID as u32).to_le_bytes());
         let action: u32 = match item.CtlType {
             0 => 0,

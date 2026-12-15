@@ -52,6 +52,11 @@ Reading order after this file:
   (`src/window/commander_bridge.rs` — WM_TIMER/PAINT/DRAWITEM/COMMAND/SIZE forwarding
   through ops 0–19, ABI reconciled, native page kept as fallback) — on-screen
   verification, remaining gates, and the commit are pending (PROGRESS.md task 6).
+  2026-12-15 late: task 6 on-screen verification in progress — stale-DLL publish
+  rule found; two defects fixed (missing `WS_CHILD` on the module's 30 controls;
+  op 21/22 framing had a host-injected page_id). First-paint freeze under
+  diagnosis; WIP checkpoint (incl. temporary dbg probes to remove before the
+  final commit) recorded in `docs/modular/PROGRESS.md` validation log.
 
 ## Application summary
 

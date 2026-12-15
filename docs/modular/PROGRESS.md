@@ -23,7 +23,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
 | 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done incl. 5d plan editor + ops 23–25** 2026-12-15 — 5a paint ABI + 5b full page render + 5c live sensor feed + 5d drivable interaction (owner-draw cards/options + planner EDITs/RUN/labels, plan import/export ops 23–25); host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
-| 6 | Host bridge: Cooling page rendered by the DLL (`src/window/commander_bridge.rs`) | **code done + committed; on-screen verification pending** 2026-12-15 — WM_TIMER (250 ms, id from op 14), WM_PAINT→21, WM_DRAWITEM→22, WM_COMMAND→18, WM_SIZE→19 forwarding; nav + `owns_command` + `show_source` + tick + session start/stop through ops 0–17; ABI reconciled against the module op table (op 4 path+pump bytes, op 5 empty in/out, op 11 empty in, op 15 dir always NUL-terminated, op 18 `u32` cmd id, op 22 raw `item_state`); native cooling page kept as fallback while the bridge is disarmed |
+| 6 | Host bridge: Cooling page rendered by the DLL (`src/window/commander_bridge.rs`) | **code done; on-screen verification in progress — 2 defects fixed (WS_CHILD, op 21/22 framing), first-paint freeze under diagnosis; WIP checkpoint committed** 2026-12-15 — WM_TIMER (250 ms, id from op 14), WM_PAINT→21, WM_DRAWITEM→22, WM_COMMAND→18, WM_SIZE→19 forwarding; nav + `owns_command` + `show_source` + tick + session start/stop through ops 0–17; ABI reconciled against the module op table (op 4 path+pump bytes, op 5 empty in/out, op 11 empty in, op 15 dir always NUL-terminated, op 18 `u32` cmd id, op 22 raw `item_state`); native cooling page kept as fallback while the bridge is disarmed |
 
 ## Decision log
 
@@ -262,3 +262,42 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   detect/scan (`hub_present` still always false), op 25 `ui_set_text` wiring
   for the status text, `panels::scale::percent` at module child
   creation/relayout, and the commit.
+- **2026-12-15, task 6 on-screen verification — three defects found, two fixed (WIP checkpoint):**
+  1. **Stale DLL publish:** `build.cmd` copies `RedlineCommander.dll` into
+     `target\release\Hardware\`, but the copy silently fails while a running
+     `Redline.exe` locks the file; the app then kept loading a PoC-era DLL
+     (only button `0x1000`). Rule: always `Stop-Process -Name redline` before
+     building; treat build.cmd exit 1 as a real failure (no grep hiding).
+  2. **Missing `WS_CHILD` (fixed, ui.rs):** the module's 30 `create_control`
+     windows (fan cards, preset options, 6 point EDITs, 2 fixed EDITs, RUN,
+     planner STATICs) were created without `WS_CHILD`, so Windows parked them
+     as top-level popups on the desktop (parent=0): the dashboard page body
+     stayed empty and `EnumChildWindows` from the main window never saw them.
+     `WS_CHILD` added at all six creation sites.
+  3. **op 21/22 framing (fixed, commander_bridge.rs):** the host bridge
+     injected a `page_id` u32 into the op 21/22 inputs that CONTRACT §10 does
+     not define, misaligning every later field; the module bailed INVALID
+     before `ui::paint` ever ran (no paint, empty body). `page_id` removed
+     from `Bridge::paint` and `Bridge::paint_item`.
+  **Remaining defect:** the app freezes on the first Cooling paint after the
+  two fixes (module logs `paint:` entry then silence; no panic, no WER record;
+  stderr empty). Hang-inside-paint vs invalidate storm not yet classified.
+  Next: one instrumented build (enter/exit + stage markers in `ui::paint` /
+  `paint_item` / `paint_page`; counting probes at host `paint_dashboard` and
+  the WM_DRAWITEM→22 call), one repro cycle (`%TEMP%\restore_win.ps1` →
+  `click_cooling.ps1` → tail `%TEMP%\modui_dbg.log` + `%TEMP%\hostbridge_dbg.log`
+  + process-alive check), decision table: `paint:` entry without exit and
+  stage markers stopping mid-way ⇒ hang in that stage (suspect: blocking
+  window call under the `PAGES` lock, ui.rs:105-106 locks across window calls
+  so same-thread re-entry deadlocks); repeating `paint_dashboard`/drawitem
+  lines ⇒ invalidate storm (fix the invalidator, likely in `paint_item_page`
+  or `appearance.rs` double-buffer path); clean `exit=0` then freeze ⇒
+  host post-paint path (`show flag=2` → `show_editor`/`seed_fields`).
+  **Scaffolding committed on purpose:** temporary dbg probes (module →
+  `%TEMP%\modui_dbg.log` in `hardware/commander/src/ui.rs` create/show/paint;
+  host → `%TEMP%\hostbridge_dbg.log` in `src/window/commander_bridge.rs`
+  `Bridge::new` and `src/window.rs` `paint_dashboard` + Cooling branch) are
+  part of this checkpoint and **must be removed before the final commit**.
+  Gates (workspace tests + `build.cmd --windows-gnu`) intentionally not run
+  for this checkpoint per user instruction; the two fixes are unverified on
+  screen beyond 'paint op now reaches ui::paint' and 'controls are children'.
