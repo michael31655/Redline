@@ -4,16 +4,20 @@
 // `Redline.exe check-module-ui`) before the full Cooling page ports over.
 // Handles are opaque u64 ids, never HWNDs; the parent HWND rides along as a
 // numeric value in op 15 so nothing pointer-shaped crosses the boundary twice.
-use std::sync::Mutex;
+use crate::plan::{valid_curve, Plan, CUSTOM, FIXED_PERCENT, FIXED_RPM};
+use crate::wire::Sample;
+use std::{collections::VecDeque, sync::Mutex, time::Instant};
+use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::{
     Foundation::{POINT, RECT, HWND},
     Graphics::Gdi::{
-        CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, FillRect,
-        ModifyWorldTransform, Polygon, RestoreDC, SaveDC, SelectObject, SetBkMode,
-        SetGraphicsMode, SetTextColor, XFORM, ANTIALIASED_QUALITY, CLIP_DEFAULT_PRECIS,
-        DEFAULT_CHARSET, FF_DONTCARE, FW_NORMAL, GM_ADVANCED, HDC, HFONT, MWT_LEFTMULTIPLY,
-        OUT_DEFAULT_PRECIS, PS_SOLID, TRANSPARENT, VARIABLE_PITCH, DT_END_ELLIPSIS,
-        DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+        AddFontMemResourceEx, CreateFontIndirectW,
+        CreateFontW, CreatePen, CreatePolygonRgn, CreateSolidBrush, DeleteObject,
+        DrawTextW, FillRect, FillRgn, GetObjectW, GetStockObject, GetWorldTransform,
+        LOGFONTW, ModifyWorldTransform, Polygon, Polyline, RemoveFontMemResourceEx,
+        RestoreDC, RoundRect, SaveDC, SelectObject, SetBkMode, SetGraphicsMode, SetTextColor,
+        XFORM, GM_ADVANCED, HDC, HFONT, MWT_IDENTITY, MWT_LEFTMULTIPLY, NULL_PEN,
+        PS_SOLID, TRANSPARENT, WINDING, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
     },
     UI::WindowsAndMessaging::{
         GetWindowTextW,
@@ -38,6 +42,40 @@ const LABEL_TEXT: &str = "Redline module page";
 const BUTTON_TEXT: &str = "Module UI check";
 pub const MARKER_FILE: &str = "commander-poc.txt";
 
+// Module-reserved owner-draw control ids (CONTRACT §7, decision D3): the PoC
+// button keeps 0x1000; fan cards and preset option buttons follow the host
+// cooling layout (ids 530/550 there) inside the module block.
+pub const FAN_CARDS: u32 = 0x1010;
+pub const OPTIONS: u32 = 0x1020;
+
+const PRESET_NAMES: [&str; 8] = [
+    "Quiet",
+    "Balanced",
+    "Extreme",
+    "Custom Curve",
+    "Fixed %",
+    "Fixed RPM",
+    "Zero RPM",
+    "Variable Speed",
+];
+
+// Theme fonts (D11): embedded mirrors of the host's assets, registered per
+// page with AddFontMemResourceEx and removed on destroy.
+const OXANIUM_BOLD: &[u8] = include_bytes!("../../../assets/Oxanium-Bold.ttf");
+const SPACE_GROTESK_REGULAR: &[u8] = include_bytes!("../../../assets/SpaceGrotesk-Regular.ttf");
+
+// Page geometry ported 1:1 from the host cooling page (design space).
+const SIDEBAR_WIDTH: i32 = 217;
+const DESIGN_WIDTH: i32 = 800;
+const CARD_TOP: i32 = 233;
+const CARD_HEIGHT: i32 = 82;
+const CARD_GAP: i32 = 10;
+const CHART_TOP: i32 = CARD_TOP + 2 * CARD_HEIGHT + CARD_GAP + 14;
+const CHART_HEIGHT: i32 = 252;
+const FIELD_X: i32 = 425;
+const RIGHT: i32 = SIDEBAR_WIDTH + DESIGN_WIDTH - 25;
+const CUT_CARD: i32 = 12;
+
 // HWNDs are pointers, not Send; the module is single-threaded per call and
 // every window call happens under the PAGES lock, so the wrapper is sound.
 #[derive(Clone, Copy)]
@@ -50,12 +88,50 @@ struct Font(HFONT);
 unsafe impl Send for Font {}
 unsafe impl Sync for Font {}
 
+/// AddFontMemResourceEx registrations. Same single-thread-under-lock soundness
+/// argument as `Hwnd`.
+#[derive(Clone, Copy)]
+struct Registration(HANDLE);
+unsafe impl Send for Registration {}
+unsafe impl Sync for Registration {}
+
+/// Page state owned by the module (the host's `cooling::Controls` fields that
+/// painting reads). Fed by the sensor runtime in a later 5b slice; painting
+/// stays inert until `has_hub` flips, exactly like the host page.
+#[derive(Clone)]
+struct PageState {
+    has_hub: bool,
+    pump: bool,
+    present: u8,
+    selected: usize,
+    preview: bool,
+    history: VecDeque<(Instant, Sample)>,
+    plan: Plan,
+}
+
+impl Default for PageState {
+    fn default() -> Self {
+        Self {
+            has_hub: false,
+            pump: false,
+            present: 0xFF,
+            selected: 0,
+            preview: false,
+            history: VecDeque::new(),
+            plan: Plan::default(),
+        }
+    }
+}
+
 struct Page {
     handle: u64,
     dir: Option<std::path::PathBuf>,
     label: Hwnd,
     button: Hwnd,
     font: Font,
+    brand: Font,
+    fonts: [Registration; 2],
+    state: PageState,
     ticks: u32,
     width: i32,
     height: i32,
@@ -72,6 +148,37 @@ fn next() -> Option<u64> {
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+fn load_private_font(bytes: &[u8]) -> Registration {
+    let mut face_count = 0;
+    Registration(unsafe {
+        AddFontMemResourceEx(
+            bytes.as_ptr().cast(),
+            bytes.len() as u32,
+            std::ptr::null(),
+            &raw mut face_count,
+        )
+    })
+}
+
+fn make_font_face(size: i32, weight: i32, face: &str) -> HFONT {
+    unsafe { CreateFontW(-size, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) }
+}
+
+// Mirrors the host editor resources for the faces the cooling page draws:
+// body 15/400 (labels, buttons) and brand 18/700 (large measurements), with
+// the host's Bahnschrift fallbacks when registration fails.
+fn theme_fonts() -> (Font, Font, [Registration; 2]) {
+    let display = load_private_font(OXANIUM_BOLD);
+    let body = load_private_font(SPACE_GROTESK_REGULAR);
+    let display_face = if display.0.is_null() { "Bahnschrift" } else { "Oxanium" };
+    let body_face = if body.0.is_null() { "Bahnschrift" } else { "Space Grotesk" };
+    (
+        Font(make_font_face(15, 400, body_face)),
+        Font(make_font_face(18, 700, display_face)),
+        [display, body],
+    )
 }
 
 fn find(handle: u64) -> Option<usize> {
@@ -107,17 +214,15 @@ pub unsafe fn create(
         Some(id) => id,
         None => return 4,
     };
-    // Theme font (D11: the module owns its fonts). The PoC uses Segoe UI;
-    // task 5b embeds the real theme TTFs.
-    let font = unsafe {
-        CreateFontW(
-            16, 0, 0, 0, FW_NORMAL as i32, 0, 0, 0,
-            DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32,
-            ANTIALIASED_QUALITY as u32, VARIABLE_PITCH as u32 | FF_DONTCARE as u32,
-            wide("Segoe UI").as_ptr(),
-        )
-    };
-    if font.is_null() {
+    // Theme fonts (D11: the module owns its fonts): embedded TTFs registered
+    // privately for this page, with the host's Bahnschrift fallbacks.
+    let (font, brand, fonts) = theme_fonts();
+    if font.0.is_null() || brand.0.is_null() {
+        for registration in fonts {
+            if !registration.0.is_null() {
+                unsafe { RemoveFontMemResourceEx(registration.0) };
+            }
+        }
         return 5;
     }
     unsafe {
@@ -133,15 +238,23 @@ pub unsafe fn create(
         if label == std::ptr::null_mut() || button == std::ptr::null_mut() {
             if label != std::ptr::null_mut() { DestroyWindow(label); }
             if button != std::ptr::null_mut() { DestroyWindow(button); }
-            DeleteObject(font);
+            DeleteObject(font.0);
+            DeleteObject(brand.0);
+            for registration in fonts {
+                if !registration.0.is_null() { RemoveFontMemResourceEx(registration.0); }
+            }
             return 5;
         }
         match PAGES.lock() {
-            Ok(mut pages) => pages.push(Page { handle: id, dir, label: Hwnd(label), button: Hwnd(button), font: Font(font), ticks: 0, width: 0, height: 0 }),
+            Ok(mut pages) => pages.push(Page { handle: id, dir, label: Hwnd(label), button: Hwnd(button), font, brand, fonts, state: PageState::default(), ticks: 0, width: 0, height: 0 }),
             Err(_) => {
                 DestroyWindow(label);
                 DestroyWindow(button);
-                DeleteObject(font);
+                DeleteObject(font.0);
+                DeleteObject(brand.0);
+                for registration in fonts {
+                    if !registration.0.is_null() { RemoveFontMemResourceEx(registration.0); }
+                }
                 return 4;
             }
         }
@@ -213,6 +326,12 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
         DestroyWindow(page.label.0);
         DestroyWindow(page.button.0);
         DeleteObject(page.font.0);
+        DeleteObject(page.brand.0);
+        for registration in page.fonts {
+            if !registration.0.is_null() {
+                RemoveFontMemResourceEx(registration.0);
+            }
+        }
     }
     pages.remove(index);
     0
@@ -236,6 +355,7 @@ const SURFACE: u32 = 0x000D_0D0D; // rgb(13, 13, 13)
 const OUTLINE: u32 = 0x0028_2828; // rgb(40, 40, 40)
 const TEXT: u32 = 0x00F5_F5F5; // rgb(245, 245, 245)
 const ACCENT: u32 = 0x005C_53FF; // rgb(255, 83, 92)
+const MUTED: u32 = 0x00A9_A9A9; // rgb(169, 169, 169)
 const CUT_BUTTON: i32 = 7;
 
 fn rgb(r: u32, g: u32, b: u32) -> u32 {
@@ -293,6 +413,493 @@ fn draw_text(dc: HDC, bounds: [i32; 4], text: &str, font: HFONT, color: u32, fla
     }
 }
 
+fn card(dc: HDC, bounds: [i32; 4]) {
+    beveled(dc, bounds, SURFACE, OUTLINE, CUT_CARD);
+}
+
+fn rounded(dc: HDC, bounds: RECT, fill: u32, edge: Option<u32>, radius: i32) {
+    unsafe {
+        let brush = CreateSolidBrush(fill);
+        let pen = edge.map(|color| CreatePen(PS_SOLID, 1, color));
+        let old_brush = SelectObject(dc, brush);
+        let old_pen = SelectObject(
+            dc,
+            match pen {
+                Some(pen) => pen,
+                None => GetStockObject(NULL_PEN),
+            },
+        );
+        RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, radius * 2, radius * 2);
+        SelectObject(dc, old_brush);
+        if let Some(pen) = pen {
+            DeleteObject(pen);
+        }
+        SelectObject(dc, old_pen);
+        DeleteObject(brush);
+    }
+}
+
+/// Mirrors the host's scale::paint_text: GDI's fractional world transform
+/// bunches glyphs, so text is drawn at the final pixel size with the
+/// transform lifted and the font scaled to the device ratio.
+fn paint_text(dc: HDC, bounds: [i32; 4], font: HFONT, draw: impl FnOnce([i32; 4], HFONT)) {
+    let mut transform = XFORM::default();
+    unsafe {
+        if GetWorldTransform(dc, &mut transform) == 0 || transform.eM11 == 1.0 {
+            draw(bounds, font);
+            return;
+        }
+        let [x, y, width, height] = bounds;
+        let map_x = |x| (x as f32 * transform.eM11 + transform.eDx).round() as i32;
+        let map_y = |y| (y as f32 * transform.eM22 + transform.eDy).round() as i32;
+        let state = SaveDC(dc);
+        if state == 0 {
+            draw(bounds, font);
+            return;
+        }
+        ModifyWorldTransform(dc, std::ptr::null(), MWT_IDENTITY);
+        let scaled = scaled_font(font, (transform.eM22 * 100.0).round() as i32);
+        draw(
+            [
+                map_x(x),
+                map_y(y),
+                map_x(x + width) - map_x(x),
+                map_y(y + height) - map_y(y),
+            ],
+            scaled,
+        );
+        RestoreDC(dc, state);
+        if scaled != font {
+            DeleteObject(scaled);
+        }
+    }
+}
+
+fn scaled_font(font: HFONT, percent: i32) -> HFONT {
+    let mut spec = LOGFONTW::default();
+    unsafe {
+        if GetObjectW(
+            font,
+            std::mem::size_of::<LOGFONTW>() as i32,
+            (&mut spec as *mut LOGFONTW).cast(),
+        ) == 0
+            || percent == 100
+        {
+            return font;
+        }
+        let height = ((spec.lfHeight * percent + 50 * spec.lfHeight.signum()) / 100).min(-10);
+        if height == spec.lfHeight {
+            return font;
+        }
+        spec.lfHeight = height;
+        let scaled = CreateFontIndirectW(&spec);
+        if scaled.is_null() {
+            font
+        } else {
+            scaled
+        }
+    }
+}
+
+fn label(page: &Page, dc: HDC, bounds: [i32; 4], text: &str, ink: u32, large: bool) {
+    let font = if large { page.brand.0 } else { page.font.0 };
+    paint_text(dc, bounds, font, |bounds, font| {
+        draw_text(dc, bounds, text, font, ink, DT_SINGLELINE | DT_VCENTER);
+    });
+}
+
+fn sensor_color(channel: usize) -> u32 {
+    if channel == 7 {
+        rgb(255, 181, 90)
+    } else {
+        rgb(103, 205, 255)
+    }
+}
+
+fn channel_name(channel: usize) -> String {
+    match channel {
+        6 => "Pump".into(),
+        7 => "Coolant".into(),
+        _ => format!("Fan #{}", channel + 1),
+    }
+}
+
+fn measurement(channel: usize, value: Option<u16>) -> String {
+    match (channel, value) {
+        (7, Some(t)) => format!("{:.1} °C", f32::from(t) / 10.0),
+        (7, None) => "— °C".into(),
+        (_, Some(rpm)) => format!("{rpm} RPM"),
+        (_, None) => "— RPM".into(),
+    }
+}
+
+#[cfg(test)]
+fn presence(sample: &Sample) -> u8 {
+    sample
+        .iter()
+        .enumerate()
+        .fold(0, |mask, (index, value)| mask | ((value.is_some() as u8) << index))
+}
+
+fn history_seconds(history: &VecDeque<(Instant, Sample)>) -> i32 {
+    match (history.front(), history.back()) {
+        (Some((first, _)), Some((last, _))) => last
+            .duration_since(*first)
+            .as_millis()
+            .div_ceil(1000)
+            .clamp(2, 60) as i32,
+        _ => 2,
+    }
+}
+
+fn fan_bounds(index: usize) -> [i32; 4] {
+    let width = (RIGHT - 247 - CARD_GAP * 3) / 4;
+    [
+        247 + index as i32 % 4 * (width + CARD_GAP),
+        CARD_TOP + index as i32 / 4 * (CARD_HEIGHT + CARD_GAP),
+        width,
+        CARD_HEIGHT,
+    ]
+}
+
+fn input_bounds(index: usize) -> [i32; 4] {
+    if index < 6 {
+        [
+            FIELD_X + 75 * (index % 2) as i32,
+            CHART_TOP + 105 + 32 * (index / 2) as i32,
+            58,
+            24,
+        ]
+    } else {
+        [FIELD_X, CHART_TOP + 105, 94, 24]
+    }
+}
+
+fn selected_preset(page: &Page) -> u8 {
+    if page.state.selected < 6 {
+        page.state.plan.presets[page.state.selected]
+    } else {
+        u8::MAX
+    }
+}
+
+fn graph_bounds(page: &Page) -> [i32; 4] {
+    let inputs = page.state.preview
+        && matches!(selected_preset(page), CUSTOM | FIXED_PERCENT | FIXED_RPM);
+    let x = if inputs { 615 } else { FIELD_X };
+    [x, CHART_TOP + 48, RIGHT - x - 17, 186]
+}
+
+fn preview_plan(page: &Page) -> Result<Plan, ()> {
+    let plan = page.state.plan;
+    if !plan.presets.iter().all(|&preset| u8::from(preset) < PRESET_NAMES.len() as u8)
+        || plan.fixed_percent > 100
+        || !(1..=6000).contains(&plan.fixed_rpm)
+        || !valid_curve(plan.custom)
+    {
+        return Err(());
+    }
+    Ok(plan)
+}
+
+fn trace(dc: HDC, points: &[POINT], color: u32) {
+    if let [point] = points {
+        block(dc, [point.x - 1, point.y - 1, 3, 3], color);
+    } else if !points.is_empty() {
+        unsafe {
+            let pen = CreatePen(PS_SOLID, 2, color);
+            let old = SelectObject(dc, pen);
+            Polyline(dc, points.as_ptr(), points.len() as i32);
+            SelectObject(dc, old);
+            DeleteObject(pen);
+        }
+    }
+}
+
+fn shade(dc: HDC, points: &[POINT], bottom: i32, color: u32) {
+    if points.len() < 2 {
+        return;
+    }
+    let mut region = points.to_vec();
+    region.push(POINT {
+        x: points[points.len() - 1].x,
+        y: bottom,
+    });
+    region.push(POINT {
+        x: points[0].x,
+        y: bottom,
+    });
+    unsafe {
+        let area = CreatePolygonRgn(region.as_ptr(), region.len() as i32, WINDING);
+        let brush = CreateSolidBrush(color);
+        FillRgn(dc, area, brush);
+        DeleteObject(brush);
+        DeleteObject(area);
+    }
+}
+
+fn draw_history(
+    dc: HDC,
+    [x, y, w, h]: [i32; 4],
+    history: &VecDeque<(Instant, Sample)>,
+    channel: usize,
+    detailed: bool,
+) {
+    let Some((latest, _)) = history.back() else {
+        return;
+    };
+    let values = history
+        .iter()
+        .filter_map(|(_, sample)| sample[channel])
+        .map(i32::from);
+    let (Some(min), Some(max)) = (values.clone().min(), values.max()) else {
+        return;
+    };
+    let padding = if channel == 7 { 5 } else { (max / 20).max(10) };
+    let low = (min - padding).max(0);
+    let range = max + padding - low;
+    let mut points = Vec::with_capacity(history.len());
+    let ink = sensor_color(channel);
+    let span = history_seconds(history) * 1000;
+    let draw_segment = |points: &[POINT]| {
+        if detailed {
+            let fill = if channel == 7 {
+                rgb(54, 36, 18)
+            } else {
+                rgb(16, 39, 52)
+            };
+            shade(dc, points, y + h, fill);
+        }
+        trace(dc, points, ink);
+    };
+    for (time, sample) in history {
+        if let Some(value) = sample[channel] {
+            points.push(POINT {
+                x: x + w - (latest.duration_since(*time).as_millis() as i32 * w / span),
+                y: y + h - h * (i32::from(value) - low) / range,
+            });
+        } else {
+            draw_segment(&points);
+            points.clear();
+        }
+    }
+    draw_segment(&points);
+    if detailed {
+        if let Some(point) = points.last() {
+            rounded(dc, rect([point.x - 3, point.y - 3, 7, 7]), ink, None, 7);
+        }
+    }
+}
+
+/// The full Cooling page body, ported 1:1 from the host `cooling::paint`
+/// (design coordinates; the caller applies the scale::paint world transform).
+fn paint_page(page: &Page, dc: HDC) {
+    let state = &page.state;
+    if !state.has_hub {
+        return;
+    }
+    for index in 0..if state.pump { 8 } else { 6 } {
+        if index < 6 && state.present & (1 << index) == 0 {
+            continue;
+        }
+        let edge = if state.selected == index {
+            ACCENT
+        } else {
+            OUTLINE
+        };
+        beveled(dc, fan_bounds(index), FIELD, edge, 5);
+    }
+    let chart = CHART_TOP;
+    card(dc, [247, chart, 156, CHART_HEIGHT]);
+    card(dc, [411, chart, RIGHT - 411, CHART_HEIGHT]);
+    let channel = state.selected;
+    if channel < 6 {
+        label(page, dc, [263, chart + 10, 134, 25], "Cooling presets", TEXT, false);
+    } else {
+        label(page, dc, [263, chart + 10, 134, 25], "Live sensor", TEXT, false);
+        let values = state.history.iter().filter_map(|(_, sample)| sample[channel]);
+        for (row, (title, value)) in [
+            (
+                "Current",
+                state.history.back().and_then(|(_, sample)| sample[channel]),
+            ),
+            ("Minimum", values.clone().min()),
+            ("Maximum", values.max()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let top = chart + 48 + row as i32 * 58;
+            label(page, dc, [263, top, 130, 20], title, MUTED, false);
+            label(
+                page,
+                dc,
+                [263, top + 20, 130, 28],
+                &measurement(channel, value),
+                sensor_color(channel),
+                true,
+            );
+        }
+    }
+    let [x, y, w, h] = graph_bounds(page);
+    let bounds = [x + 4, y + 23, w - 8, h - 47];
+    let [left, top, span, high] = bounds;
+    for col in 0..=6 {
+        block(dc, [left + span * col / 6, top, 1, high], OUTLINE);
+    }
+    for row in 0..=4 {
+        block(dc, [left, top + high * row / 4, span, 1], OUTLINE);
+    }
+    if !state.preview {
+        let values = state.history.iter().filter_map(|(_, sample)| sample[channel]);
+        let summary = match (values.clone().min(), values.max()) {
+            (Some(low), Some(high)) => format!(
+                "{} – {}",
+                measurement(channel, Some(low)),
+                measurement(channel, Some(high))
+            ),
+            _ => "Waiting for sensor data".to_string(),
+        };
+        label(page, dc, [x, y, w, 21], &summary, sensor_color(channel), false);
+        draw_history(dc, bounds, &state.history, channel, true);
+        label(
+            page,
+            dc,
+            [x, y + h - 21, w - 60, 21],
+            &format!("{} seconds ago", history_seconds(&state.history)),
+            MUTED,
+            false,
+        );
+        label(page, dc, [x + w - 38, y + h - 21, 38, 21], "Now", MUTED, false);
+        return;
+    }
+    let kind = if channel < 6 {
+        selected_preset(page)
+    } else {
+        u8::MAX
+    };
+    for index in 0..8 {
+        let visible = if index < 6 {
+            kind == CUSTOM
+        } else {
+            kind == FIXED_PERCENT + (index - 6) as u8
+        };
+        if visible {
+            let [x, y, w, h] = input_bounds(index);
+            let outline = rect([x - 3, y - 2, w + 6, h + 4]);
+            rounded(dc, outline, FIELD, Some(OUTLINE), 6);
+        }
+    }
+    let Ok(plan) = preview_plan(page) else {
+        label(page, dc, [x, y, w, 21], "Check plan values", ACCENT, false);
+        return;
+    };
+    let (curve, max) = plan.preview(channel);
+    let unit = if selected_preset(page) == FIXED_RPM {
+        "RPM"
+    } else {
+        "%"
+    };
+    label(
+        page,
+        dc,
+        [x, y, w, 21],
+        &format!("Planned speed  ·  0–{max} {unit}"),
+        MUTED,
+        false,
+    );
+    label(page, dc, [x, y + h - 21, w - 60, 21], "15 °C", MUTED, false);
+    label(page, dc, [x + w - 46, y + h - 21, 46, 21], "65 °C", MUTED, false);
+    let points = curve.map(|(temp, speed)| POINT {
+        x: left + span * i32::from(temp - 15) / 50,
+        y: top + high - high * i32::from(speed) / i32::from(max),
+    });
+    shade(dc, &points, top + high, rgb(54, 23, 27));
+    trace(dc, &points, ACCENT);
+    for point in points {
+        rounded(dc, rect([point.x - 4, point.y - 4, 8, 8]), ACCENT, None, 8);
+    }
+}
+
+/// Owner-draw for module-created controls (op 22). Lifts the world transform
+/// so rcItem device pixels map to design pixels, mirroring the host's
+/// `scale::logical_point` around `draw_button`. Foreign control ids return
+/// false so the host draws its generic button.
+fn paint_item_page(
+    page: &Page,
+    ctl_id: u32,
+    item_state: u32,
+    item_rect: [i32; 4],
+    dc: HDC,
+    hwnd_item: u64,
+) -> bool {
+    let owned = ctl_id == BUTTON_ID
+        || (FAN_CARDS..FAN_CARDS + 8).contains(&ctl_id)
+        || (OPTIONS..OPTIONS + 8).contains(&ctl_id);
+    if !owned {
+        return false;
+    }
+    let mut transform = XFORM::default();
+    let scaled = unsafe { GetWorldTransform(dc, &mut transform) != 0 } && transform.eM11 != 1.0;
+    let saved = if scaled {
+        let saved = unsafe { SaveDC(dc) };
+        if saved != 0 {
+            unsafe { ModifyWorldTransform(dc, std::ptr::null(), MWT_IDENTITY) };
+            Some(saved)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let ratio = if scaled { transform.eM11 } else { 1.0 };
+    let design = |device: i32| (device as f32 / ratio).round() as i32;
+    let [left, top, right, bottom] = item_rect;
+    let bounds = [0, 0, design(right - left), design(bottom - top)];
+    let (width, height) = (bounds[2], bounds[3]);
+    match ctl_id {
+        BUTTON_ID => {
+            let mut title = [0u16; 64];
+            let length = unsafe {
+                GetWindowTextW(hwnd_item as HWND, title.as_mut_ptr(), title.len() as i32)
+            };
+            let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
+            let title = if title.is_empty() { BUTTON_TEXT.to_string() } else { title };
+            let focused = item_state & 0x10 != 0;
+            let fill = if item_state & 1 != 0 || focused { rgb(39, 15, 17) } else { SURFACE };
+            beveled(dc, bounds, fill, if focused { ACCENT } else { OUTLINE }, CUT_BUTTON);
+            draw_text(dc, [9, 0, width - 18, height], &title, page.font.0, TEXT, DT_SINGLELINE | DT_VCENTER);
+        }
+        id if (FAN_CARDS..FAN_CARDS + 8).contains(&id) => {
+            let channel = (id - FAN_CARDS) as usize;
+            let ink = sensor_color(channel);
+            let current = page.state.history.back().and_then(|(_, sample)| sample[channel]);
+            let focused = item_state & 0x11 != 0;
+            let fill = if focused || channel == page.state.selected { rgb(39, 15, 17) } else { FIELD };
+            block(dc, [0, 0, width, height], fill);
+            label(page, dc, [9, 1, width - 16, 20], &channel_name(channel), TEXT, false);
+            label(page, dc, [9, 19, width - 16, 24], &measurement(channel, current), ink, true);
+            if channel >= 6 {
+                draw_history(dc, [9, 48, width - 18, height - 54], &page.state.history, channel, false);
+            }
+        }
+        id => {
+            let index = (id - OPTIONS) as usize;
+            let selected = page.state.selected < 6 && selected_preset(page) as usize == index;
+            let fill = if selected { rgb(61, 18, 23) } else { SURFACE };
+            block(dc, [0, 0, width, height], fill);
+            if item_state & 0x11 != 0 || selected {
+                block(dc, [0, 3, 3, height - 6], ACCENT);
+            }
+            label(page, dc, [11, 0, width - 15, height], PRESET_NAMES[index], TEXT, false);
+        }
+    }
+    if let Some(saved) = saved {
+        unsafe { RestoreDC(dc, saved) };
+    }
+    true
+}
+
 /// Paints the page body (op 21). The host has already done BeginPaint and
 /// double-buffering; `rect` is [x, y, width, height] and `percent`/`origin`
 /// reproduce the host scale::paint world transform.
@@ -320,8 +927,12 @@ pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin:
                 MWT_LEFTMULTIPLY,
             );
         }
-        block(dc, rect, FIELD);
-        draw_text(dc, [rect[0] + 12, rect[1] + 10, 320, 24], LABEL_TEXT, page.font.0, TEXT, DT_SINGLELINE);
+        if page.state.has_hub {
+            paint_page(page, dc);
+        } else {
+            block(dc, rect, FIELD);
+            draw_text(dc, [rect[0] + 12, rect[1] + 10, 320, 24], LABEL_TEXT, page.font.0, TEXT, DT_SINGLELINE);
+        }
         if state != 0 {
             RestoreDC(dc, state);
         }
@@ -344,36 +955,32 @@ pub unsafe fn paint_item(
     hdc: u64,
     hwnd_item: u64,
 ) -> i32 {
-    if ctl_id != BUTTON_ID {
-        return 1;
-    }
     let Some(index) = find(handle) else { return 1 };
     let Ok(pages) = PAGES.lock() else { return 2 };
     let Some(page) = pages.get(index) else { return 2 };
-    let dc = hdc as HDC;
-    let [left, top, right, bottom] = item_rect;
-    let bounds = [0, 0, right - left, bottom - top];
-    let pressed = item_state & 1 != 0;
-    let focused = item_state & 0x10 != 0;
-    let mut title = [0u16; 64];
-    let length = GetWindowTextW(hwnd_item as HWND, title.as_mut_ptr(), title.len() as i32);
-    let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
-    let title = if title.is_empty() { BUTTON_TEXT.to_string() } else { title };
-        let fill = if pressed || focused { rgb(39, 15, 17) } else { SURFACE };
-        beveled(dc, bounds, fill, if focused { ACCENT } else { OUTLINE }, CUT_BUTTON);
-        draw_text(dc, [9, 0, bounds[2] - 18, bounds[3]], &title, page.font.0, TEXT, DT_SINGLELINE | DT_VCENTER);
-    0
+    if paint_item_page(page, ctl_id, item_state, item_rect, hdc as HDC, hwnd_item) {
+        0
+    } else {
+        1
+    }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, GetDC, GetPixel, ReleaseDC, HBITMAP,
+    };
 
     #[test]
     fn ids_reserve_only_declared_blocks() {
         assert_eq!(PAGE_ID, 173);
         assert_eq!(TIMER_ID, 0x4900);
         assert_eq!(DEVICE_BIT, 3);
+        // Module control ids stay inside the CONTRACT §7 block 0x1000..=0x103F.
         assert!(BUTTON_ID >= 0x1000);
+        assert!(FAN_CARDS >= 0x1000 && FAN_CARDS + 8 <= 0x1040);
+        assert!(OPTIONS >= 0x1000 && OPTIONS + 8 <= 0x1040);
+        assert!(FAN_CARDS > BUTTON_ID);
     }
 
     #[test]
@@ -396,5 +1003,146 @@ mod tests {
         let mut handle = 0;
         assert_eq!(unsafe { create(0, None, &mut handle) }, 2);
         assert_eq!(handle, 0);
+    }
+
+    fn fixture(preview: bool) -> Page {
+        let (font, brand, fonts) = theme_fonts();
+        Page {
+            handle: 0,
+            dir: None,
+            label: Hwnd(std::ptr::null_mut()),
+            button: Hwnd(std::ptr::null_mut()),
+            font,
+            brand,
+            fonts,
+            state: PageState {
+                has_hub: true,
+                pump: true,
+                present: 0xFF,
+                selected: 0,
+                preview,
+                history: VecDeque::from([(
+                    Instant::now(),
+                    [
+                        Some(875), Some(860), Some(865), Some(870), Some(880), Some(875),
+                        Some(2240), Some(306),
+                    ],
+                )]),
+                plan: Plan::default(),
+            },
+            ticks: 0,
+            width: 0,
+            height: 0,
+        }
+    }
+
+    fn memory_dc(width: i32, height: i32) -> (HDC, HDC, HBITMAP) {
+        let screen = unsafe { GetDC(std::ptr::null_mut()) };
+        let dc = unsafe { CreateCompatibleDC(screen) };
+        let bitmap = unsafe { CreateCompatibleBitmap(screen, width, height) };
+        unsafe { SelectObject(dc, bitmap) };
+        (dc, screen, bitmap)
+    }
+
+    #[test]
+    fn fan_cards_fit_above_the_chart() {
+        for index in 0..8 {
+            let [x, y, width, height] = fan_bounds(index);
+            assert!(x + width <= RIGHT);
+            assert!(y + height <= CHART_TOP);
+        }
+    }
+
+    #[test]
+    fn measurements_match_the_host_formatting() {
+        assert_eq!(measurement(7, Some(306)), "30.6 °C");
+        assert_eq!(measurement(7, None), "— °C");
+        assert_eq!(measurement(0, Some(875)), "875 RPM");
+        assert_eq!(measurement(0, None), "— RPM");
+        assert_eq!(channel_name(6), "Pump");
+        assert_eq!(channel_name(7), "Coolant");
+        assert_eq!(channel_name(0), "Fan #1");
+    }
+
+    #[test]
+    fn presence_masks_the_sample_channels() {
+        assert_eq!(presence(&[None; 8]), 0);
+        assert_eq!(presence(&[Some(1), None, Some(3), None, None, None, None, None]), 0b101);
+    }
+
+    #[test]
+    fn theme_fonts_load_at_host_sizes() {
+        let (font, brand, fonts) = theme_fonts();
+        assert!(!font.0.is_null());
+        assert!(!brand.0.is_null());
+        let mut spec = LOGFONTW::default();
+        assert_ne!(
+            unsafe {
+                GetObjectW(font.0, std::mem::size_of::<LOGFONTW>() as i32, (&mut spec as *mut LOGFONTW).cast())
+            },
+            0
+        );
+        assert_eq!(spec.lfHeight, -15);
+        for registration in fonts {
+            assert!(!registration.0.is_null());
+            unsafe { RemoveFontMemResourceEx(registration.0) };
+        }
+        unsafe {
+            DeleteObject(font.0);
+            DeleteObject(brand.0);
+        }
+    }
+
+    #[test]
+    fn cooling_paint_marks_selected_card_and_chart_grid() {
+        let page = fixture(false);
+        let (dc, screen, bitmap) = memory_dc(RIGHT + 8, 740);
+        paint_page(&page, dc);
+        let [x0, _, _, _] = fan_bounds(0);
+        assert_eq!(unsafe { GetPixel(dc, x0 + 20, CARD_TOP) } as u32, ACCENT);
+        let [x1, _, _, _] = fan_bounds(1);
+        assert_eq!(unsafe { GetPixel(dc, x1 + 20, CARD_TOP) } as u32, OUTLINE);
+        let [gx, gy, gw, gh] = graph_bounds(&page);
+        let [left, top, span, _] = [gx + 4, gy + 23, gw - 8, gh - 47];
+        assert_eq!(unsafe { GetPixel(dc, left + span, top) } as u32, OUTLINE);
+        unsafe {
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            ReleaseDC(std::ptr::null_mut(), screen);
+        }
+    }
+
+    #[test]
+    fn cooling_preview_paints_the_planned_curve() {
+        let mut page = fixture(true);
+        page.state.plan.presets[0] = 3; // Custom Curve -> input frames + curve
+        let (dc, screen, bitmap) = memory_dc(RIGHT + 8, 740);
+        paint_page(&page, dc);
+        let [x, y, w, h] = graph_bounds(&page);
+        let [left, top, span, high] = [x + 4, y + 23, w - 8, h - 47];
+        // First control point (25 °C, 40 %) of the default custom curve.
+        let px = left + span * 10 / 50;
+        let py = top + high - high * 40 / 100;
+        assert_eq!(unsafe { GetPixel(dc, px, py) } as u32, ACCENT);
+        unsafe {
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            ReleaseDC(std::ptr::null_mut(), screen);
+        }
+    }
+
+    #[test]
+    fn cooling_item_paint_dispatches_module_ids_only() {
+        let page = fixture(false);
+        let (dc, screen, bitmap) = memory_dc(200, 100);
+        assert!(paint_item_page(&page, BUTTON_ID, 0x10, [0, 0, 200, 34], dc, 0));
+        assert!(paint_item_page(&page, FAN_CARDS, 0x11, [0, 0, 178, 82], dc, 0));
+        assert!(paint_item_page(&page, OPTIONS + 1, 0, [0, 0, 136, 24], dc, 0));
+        assert!(!paint_item_page(&page, 0x9999, 0, [0, 0, 10, 10], dc, 0));
+        unsafe {
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            ReleaseDC(std::ptr::null_mut(), screen);
+        }
     }
 }

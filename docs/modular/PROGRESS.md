@@ -21,7 +21,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
-| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **in progress** — ABI addendum landed 2026-12-15; 5a paint ABI landed 2026-12-15 (ops 21-22 in the DLL + harness); 5b full page port next |
+| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done** 2026-12-15 — ABI addendum + 5a paint ABI + 5b full page render (theme TTFs, fan-card/preset/chart paint, owner-draw items) landed; host `WM_PAINT`/`WM_DRAWITEM` forwarding of ops 21–22 stays a follow-up |
 
 ## Decision log
 
@@ -161,3 +161,30 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   --windows-gnu` OK, `RedlineCommander.dll` republished. Ops 21–22 are not on
   any production host path yet (WM_PAINT/WM_DRAWITEM forwarding lands with
   5b); zero behavior change by construction.
+- **2026-12-15, task 5b full Cooling page port (module side)** — replaced the
+  5a Segoe UI placeholder with the module-owned theme fonts (D11): embedded
+  `Oxanium-Bold.ttf` (brand 18/700) + `SpaceGrotesk-Regular.ttf` (body 15/400)
+  registered per page via `AddFontMemResourceEx` (`FR_PRIVATE`), with the
+  host's Bahnschrift fallbacks, torn down on every `destroy`/failure path.
+  Ported the full Cooling page body into `ui.rs::paint_page` (fan-card grid,
+  preset/sensor panels, chart grid, live-history trace with area shading, and
+  the planned-curve preview) plus the GDI helper set (`rounded`, `paint_text`
+  + `scaled_font` mirroring `scale::paint_text`, `trace`, `shade`,
+  `draw_history`) and pure formatters (`measurement`, `channel_name`,
+  `presence`, `history_seconds`). Op 22 owner-draw now dispatches only
+  module-owned control ids — PoC button `0x1000`, fan cards `0x1010..`,
+  preset options `0x1020..` — lifting the world transform for device→design
+  mapping and returning not-handled for foreign ids so the host keeps its
+  generic button. Declared the module control-id block `0x1000..=0x103F` in
+  CONTRACT §7 (D3 requires declaration before first use; host uses nothing in
+  that range). Added the `Win32_Graphics_Gdi` windows-sys feature to
+  `hardware/commander/Cargo.toml` (it was silently cfg'd out). Gate: commander
+  **23 passed / 0 failed** (+7 new render/formatter tests), workspace
+  **99 passed / 0 failed / 6 ignored** (72 host + 2 aura + 23 commander +
+  1 keyboard + 1 ram); `cargo check --workspace --locked` clean, no warnings.
+  **Module side only** — the host still does not forward the cooling page's
+  `WM_PAINT`/`WM_DRAWITEM` to ops 21–22 (only the `check-module-ui` harness
+  exercises them), so zero behavior change by construction; that forwarding is
+  the remaining follow-up. Env note: the GNU toolchain's `dlltool` needs
+  `C:\msys64\mingw64\bin` on PATH (already a ground rule) — a shell-path
+  quirk, not a code issue.

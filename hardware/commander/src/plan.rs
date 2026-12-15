@@ -6,6 +6,7 @@ use crate::wire::Sample;
 
 pub const FIXED_PERCENT: u8 = 4;
 pub const FIXED_RPM: u8 = 5;
+pub const CUSTOM: u8 = 3;
 pub const UNHEALTHY: &str = "Cooling stopped. Check pump, coolant and fan readings.";
 
 pub type Curve = [(u8, u8); 3];
@@ -102,7 +103,7 @@ impl Plan {
     }
 }
 
-fn valid_curve(points: Curve) -> bool {
+pub fn valid_curve(points: Curve) -> bool {
     points.iter().all(|&(temperature, speed)| {
         (15..=65).contains(&temperature) && (30..=100).contains(&speed)
     }) && points

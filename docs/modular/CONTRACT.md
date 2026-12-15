@@ -92,6 +92,9 @@ Reserved for modules (declared here before first use, decision D3):
 - **WM_APP `0x0100..=0x07FF`** — module-to-host window messages.
 - **Timers `0x4900..=0x49FF`** — module-owned `SetTimer` ids, allocated per module
   in 16-id blocks (Commander gets `0x4900..=0x490F` when it lands).
+- **Control ids `0x1000..=0x103F`** — module-owned owner-draw control ids
+  (Commander: PoC button `0x1000`, fan cards `0x1010..=0x1017`, preset
+  options `0x1020..=0x1027`; planner widgets reserve `0x1030..=0x103F`).
 
 ## 8. UI surface (implemented as PoC 2026-12-15; supersedes 07 §3 — decision D1)
 
