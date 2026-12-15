@@ -9,13 +9,14 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 
 - Branch `qwen-modular`, worktree `E:\Local AI Projects\RGB Tool - qwen modular`,
   based on frozen `qwen-test` @ `8c20ec2`. **Tasks 0–6 committed and pushed**;
-  plus a hub-presence fix (see below). On-screen verification is the next open item.
+  plus a hub-presence fix (`099658f`), workspace-ownership docs (`be4b89a`) and the WIP checkpoint (`7af4668`). The open item is the **first-paint freeze on the DLL-rendered Cooling page** (diagnosis plan: PROGRESS.md validation log).
 - Done (code): tasks 0–6 per PROGRESS task board. The Cooling page is ported into
   `hardware/commander` (backend ops 0–13, UI ops 14–25) and the host bridge
   `src/window/commander_bridge.rs` renders it (module bit 3, nav 173, one 250 ms
   timer armed by the host with the op-14 id). The native cooling page is the
   fallback while the bridge is disarmed.
-- **Hotfix (this session):** with the bridge armed the module page showed
+- **WIP checkpoint (`7af4668`, pushed):** two defects fixed since `099658f` — (1) `WS_CHILD` added at all six module control-creation sites in `hardware/commander/src/ui.rs` (the 30 controls were top-level popups, so the page body was empty); (2) the host-injected `page_id` removed from the op 21/22 framing in `src/window/commander_bridge.rs` (it misaligned every later field; the module bailed INVALID before `ui::paint`). Remaining defect: the app **freezes on the first Cooling paint** (module logs `paint:` entry then silence; no panic, empty stderr, no WER record). Temporary dbg probes (`ui.rs`, `commander_bridge.rs`, `window.rs`) are committed scaffolding — **remove before the final commit**; gates intentionally not re-run for this checkpoint per user instruction. Diagnosis plan + decision table: PROGRESS.md validation log.
+- **Hotfix (`099658f`):** with the bridge armed the module page showed
   "No supported USB fan controller detected." forever — the hidden native page
   never ran detection, so `hub_present()` stayed false and op 16 always got
   flag 1. Fixed host-side: `set_page` kicks `cooling.detect_async()` when
@@ -35,6 +36,8 @@ One page: current state, next steps, rules, gotchas. Detail lives in
   (ignored via `.gitignore` since 2026-12-15); never commit it.
 
 ## Next steps (in order; each has its own done-criteria)
+
+0. **Classify + fix the first-paint freeze** — done = one instrumented build (stage markers in `ui::paint`/`paint_item`/`paint_page`; counting probes at host `paint_dashboard` and the WM_DRAWITEM→22 call) + one repro cycle pin the cause via the PROGRESS.md decision table; the pinpointed fix lands and the Cooling page paints without freezing. Strip every temporary dbg probe before the final commit.
 
 1. **Wire op-7/op-17 sensor samples into the bridge** — done = host tick forwards
    real sensor samples to the module (op 17) so the chart/detail lines go live;

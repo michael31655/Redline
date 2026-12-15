@@ -51,7 +51,7 @@ Reading order after this file:
   and draft ops 23–25 (CONTRACT §7/§10); task 6 host bridge landed in the worktree
   (`src/window/commander_bridge.rs` — WM_TIMER/PAINT/DRAWITEM/COMMAND/SIZE forwarding
   through ops 0–19, ABI reconciled, native page kept as fallback) — on-screen
-  verification, remaining gates, and the commit are pending (PROGRESS.md task 6).
+  verification in progress; bridge committed (`1370297`) + hub-presence hotfix (`099658f`); final gates + commit pending (PROGRESS.md task 6).
   2026-12-15 late: task 6 on-screen verification in progress — stale-DLL publish
   rule found; two defects fixed (missing `WS_CHILD` on the module's 30 controls;
   op 21/22 framing had a host-injected page_id). First-paint freeze under

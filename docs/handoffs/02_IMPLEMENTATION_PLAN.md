@@ -32,7 +32,7 @@ requirements may never exceed `Implemented` without an official hardware session
 
 > Modular workstream: branch `qwen-modular` tracks the DLL split in `docs/modular/PROGRESS.md`
 > (Cooling page ported into `hardware/commander`, rendered via `src/window/commander_bridge.rs`,
-> task 6 — code done). This register stays scoped to `qwen-test` product requirements.
+> task 6 — bridge committed; on-screen verification in progress). This register stays scoped to `qwen-test` product requirements.
 ## Traceability matrix (first pass)
 
 Spec section → requirement IDs → docs:
