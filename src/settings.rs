@@ -275,7 +275,13 @@ fn probe_folder(directory: &Path) -> Result<()> {
 
 #[cfg(windows)]
 mod startup {
-    use std::{env, io, os::windows::ffi::OsStrExt, ptr::null_mut};
+    use std::{
+        env,
+        io,
+        os::windows::ffi::OsStrExt,
+        path::Path,
+        ptr::null_mut,
+    };
     use windows_sys::{
         core::w,
         Win32::{
@@ -285,31 +291,78 @@ mod startup {
     };
 
     const KEY: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    const NAME: *const u16 = w!("RgbTool");
+    const NAME: *const u16 = w!("Redline");
+    const LEGACY: *const u16 = w!("RgbTool");
 
-    pub fn enabled() -> bool {
+    pub(super) fn startup_command(exe: &Path) -> Vec<u16> {
+        let mut command = vec![b'"' as u16];
+        command.extend(exe.as_os_str().encode_wide());
+        command.extend("\" --startup".encode_utf16());
+        command.push(0);
+        command
+    }
+
+    pub(super) fn text(value: &[u16]) -> String {
+        let end = value.iter().position(|&char| char == 0).unwrap_or(value.len());
+        String::from_utf16_lossy(&value[..end])
+    }
+
+    fn read_wide(name: *const u16) -> Option<Vec<u16>> {
         let mut size = 0;
-        unsafe {
+        let status = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, KEY, name, RRF_RT_REG_SZ, null_mut(), null_mut(), &mut size)
+        };
+        if status != ERROR_SUCCESS || size < 2 {
+            return None;
+        }
+        let mut buffer = vec![0; (size as usize + 1) / 2];
+        let status = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
                 KEY,
-                NAME,
+                name,
                 RRF_RT_REG_SZ,
                 null_mut(),
-                null_mut(),
+                buffer.as_mut_ptr().cast(),
                 &mut size,
-            ) == ERROR_SUCCESS
+            )
+        };
+        (status == ERROR_SUCCESS).then_some(buffer)
+    }
+
+    /// Launch-at-startup stays on while either the current `Redline` value or
+    /// the legacy `RgbTool` value exists; the legacy entry is cleaned up on
+    /// the next write.
+    pub fn enabled() -> bool {
+        read_wide(NAME).is_some() || read_wide(LEGACY).is_some()
+    }
+
+    /// True when the registry needs a write: never when startup is off, and
+    /// otherwise whenever the legacy entry lingers or the stored command is
+    /// stale (moved executable, dev build to release build).
+    pub(super) fn rewrite_needed(legacy: bool, current: Option<&str>, expected: &str) -> bool {
+        if current.is_none() && !legacy {
+            return false;
+        }
+        legacy || current != Some(expected)
+    }
+
+    /// Refresh the Run entry at normal startup so a moved executable or a
+    /// leftover legacy entry cannot silently break sign-in launch.
+    pub fn sync() -> io::Result<()> {
+        let legacy = read_wide(LEGACY).is_some();
+        let current = read_wide(NAME).as_deref().map(text);
+        let expected = text(&startup_command(&env::current_exe()?));
+        if rewrite_needed(legacy, current.as_deref(), &expected) {
+            update(true)
+        } else {
+            Ok(())
         }
     }
 
     pub fn update(enabled: bool) -> io::Result<()> {
         let value = if enabled {
-            let exe = env::current_exe()?;
-            let mut command = vec![b'"' as u16];
-            command.extend(exe.as_os_str().encode_wide());
-            command.extend("\" --startup".encode_utf16());
-            command.push(0);
-            Some(command)
+            Some(startup_command(&env::current_exe()?))
         } else {
             None
         };
@@ -318,8 +371,8 @@ mod startup {
         if status != ERROR_SUCCESS {
             return Err(io::Error::from_raw_os_error(status as i32));
         }
-        let status = unsafe {
-            let result = match value {
+        let (status, legacy) = unsafe {
+            let result = match &value {
                 Some(value) => RegSetValueExW(
                     key,
                     NAME,
@@ -330,16 +383,71 @@ mod startup {
                 ),
                 None => RegDeleteValueW(key, NAME),
             };
+            // The legacy "RgbTool" entry never survives a settings write.
+            let legacy = RegDeleteValueW(key, LEGACY);
             RegCloseKey(key);
-            result
+            (result, legacy)
         };
-        if status == ERROR_SUCCESS || (!enabled && status == ERROR_FILE_NOT_FOUND) {
+        let ok = status == ERROR_SUCCESS || (!enabled && status == ERROR_FILE_NOT_FOUND);
+        let legacy_ok = legacy == ERROR_SUCCESS || legacy == ERROR_FILE_NOT_FOUND;
+        if ok && legacy_ok {
             Ok(())
         } else {
-            Err(io::Error::from_raw_os_error(status as i32))
+            Err(io::Error::from_raw_os_error(
+                if ok { legacy } else { status } as i32
+            ))
         }
     }
 }
 
 #[cfg(windows)]
-pub use startup::{enabled as startup_enabled, update as set_startup};
+pub use startup::{enabled as startup_enabled, sync as startup_sync, update as set_startup};
+
+#[cfg(all(test, windows))]
+mod startup_tests {
+    use super::startup::*;
+
+    #[test]
+    fn command_quotes_the_exe_and_marks_startup() {
+        let command = startup_command(std::path::Path::new(r"C:\Apps\Redline.exe"));
+        assert_eq!(
+            text(&command),
+            r#""C:\Apps\Redline.exe" --startup"#
+        );
+        assert_eq!(command.last(), Some(&0));
+    }
+
+    #[test]
+    fn rewrite_skips_when_startup_is_off() {
+        assert!(!rewrite_needed(false, None, r#""C:\Redline.exe" --startup"#));
+    }
+
+    #[test]
+    fn rewrite_skips_when_the_current_entry_matches() {
+        assert!(!rewrite_needed(
+            false,
+            Some(r#""C:\Redline.exe" --startup"#),
+            r#""C:\Redline.exe" --startup"#
+        ));
+    }
+
+    #[test]
+    fn rewrite_fires_on_a_stale_command() {
+        assert!(rewrite_needed(
+            false,
+            Some(r#""E:\dev\Redline.exe" --startup"#),
+            r#""C:\Redline.exe" --startup"#
+        ));
+    }
+
+    #[test]
+    fn rewrite_fires_on_legacy_migration() {
+        // Legacy entry alone, and legacy alongside a matching current entry.
+        assert!(rewrite_needed(true, None, r#""C:\Redline.exe" --startup"#));
+        assert!(rewrite_needed(
+            true,
+            Some(r#""C:\Redline.exe" --startup"#),
+            r#""C:\Redline.exe" --startup"#
+        ));
+    }
+}

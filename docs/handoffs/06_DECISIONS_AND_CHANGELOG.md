@@ -98,6 +98,19 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-15 — Startup-registration hardening (Run value rename + self-heal):** the Run key
+  value is renamed from the legacy `RgbTool` to `Redline`; every settings write deletes the
+  legacy entry, and `startup_enabled()` treats either name's presence as enabled. New
+  `settings::startup_sync()` runs on the normal startup path (`main.rs` `None` arm) and silently
+  rewrites the entry when the stored command no longer matches `"<current_exe>" --startup`
+  (moved executable, dev→release path change) or a legacy entry lingers; it never writes when
+  startup is off. `startup_command()` and `rewrite_needed()` extracted as pure helpers; 5 new unit
+  tests cover command encoding + NUL terminator and all legacy × current combinations. Verified:
+  `cargo test --workspace --locked` (`stable-x86_64-pc-windows-gnu`) 0 failures; live with the
+  debug build, `enable-startup FFFFFF` wrote `Redline = "…\target\debug\Redline.exe" --startup`
+  and removed a seeded `RgbTool` value, `disable-startup` exits 0 when neither value exists;
+  baseline restored afterwards (autostart off, `profile.txt` restored). The physical
+  sign-out/sign-in test (PROJECT_HANDOFF.md:91) remains with the user.
 - **2026-12-15 — Module-split strategy document:** new `docs/handoffs/07_MODULE_SPLIT_STRATEGY.md`
   (Codex task brief): current-state inventory of all 8 device implementations, findings (three
   coexisting ABIs, `#[path]` inclusions, Commander shared transport, loader ref-count semantics),
