@@ -50,6 +50,7 @@ any optimization work begins.
 | First device-page open | ~150 ms (page 103 first visit, includes DLL load) | — | Same protocol; DLL load synchronous on UI thread (bottleneck 2). |
 | Tray hide/restore | hide 0 ms; REOPEN → visible ~2.5 s; menu Exit → process gone in 68 ms | — | `perf.ps1`; hide = WM_CLOSE, restore = REOPEN post, exit = menu hover+click item 2. |
 | Memory lifecycle (MEM-001) | open ~32.4 MB; device page adds ~0.2 MB; tray WS trims to 1.9 MB; flat across 5 open/close cycles | — | `mem.ps1` (2026-12-14). No unbounded growth; WS trim while hidden is expected. |
+| COLD start → HWND / REOPEN | ~350 ms / ~340 ms | ~293 ms / ~253 ms | PERF-002 (2026-12-15): async device scan (scan thread + `WM_APP+10` result post; HWND untouched off-thread) and windows-subsystem exe (console-alloc tax removed). 64 tests green; page captures match baseline (≤2 edge px). |
 
 Poll intervals (measured, do not change without CPU before/after per Rules): cooling monitor
 `SetTimer 400 ms` (`cooling.rs:497`) and 2 000 ms (`:738`); LED dashboard `180 ms`

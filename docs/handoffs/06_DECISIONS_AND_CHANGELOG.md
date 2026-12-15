@@ -92,7 +92,20 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
-- **2026-12-14 â€” DS-007 per-page layout sweep (runtime, 12 pages):** pixel-metric
+- **2026-12-15 — PERF-002 (commit 8c33b8a):** two startup/latency changes.
+  (1) `refresh()` (lighting availability scan: HidApi::new + per-device module
+  probes + competing-app check) moved off the UI thread: `scan_devices()` runs
+  in a spawned thread, result published via `Mutex<Option<ScanOutcome>>` and
+  delivered with `PostMessageW(WM_APP + 10)` (`SCAN_DONE`); `apply_scan`
+  touches the HWND on the UI thread only, so Rule 60 (docs/03) holds. An
+  `AtomicBool` guard coalesces overlapping scans.
+  (2) `#![cfg_attr(windows, windows_subsystem = "windows")]` in `src/main.rs`:
+  the exe was a console app; Windows allocated a new console on every start
+  before WinMain ran (~50 ms of the COLD budget). The private-console detach
+  code still runs for safety. Perf harness after: COLD start→hwnd ~350→293 ms,
+  REOPEN ~340→253 ms; page switches unchanged (~140–190 ms, dominated by lazy
+  first-visit panel builds); memory unchanged (open ~32.3 MB).
+- **2026-12-14 — DS-007 per-page layout sweep (runtime, 12 pages):** pixel-metric
   sweep (`%TEMP%\sweep.ps1`) navigates System/Keyboard/Mouse/Headset/Macros plus
   sub-tabs 420/421/108/173/175/176/596 and measures the rightmost non-background
   column against the clientâˆ’24px margin; scrollbar column excluded as chrome.
