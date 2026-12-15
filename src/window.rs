@@ -1652,6 +1652,20 @@ fn resize_paint_smoke() {
     }
 }
 
+/// Minimal window procedure for the throwaway `check-module-ui` host window.
+/// The class is registered with a NULL procedure by default, which makes
+/// `CreateWindowExW` dispatch `WM_NCCREATE` to address zero (a CFG fault on
+/// modern Windows). DefWindowProc handles the creation messages correctly.
+#[cfg(windows)]
+unsafe extern "system" fn module_ui_check_proc(
+    window: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+) -> LRESULT {
+    DefWindowProcW(window, message, w, l)
+}
+
 /// End-to-end proof that a hardware page can live entirely inside a module
 /// DLL (CONTRACT ‧8, ops 14-20). Creates a throwaway window, loads
 /// RedlineCommander.dll through the normal module loader, and exercises the
@@ -1659,14 +1673,18 @@ fn resize_paint_smoke() {
 #[cfg(windows)]
 pub fn check_module_ui() -> Result<()> {
     let module = hardware::Device::Cooling.module()?;
-    let mut meta = [0u8; 16];
+    let mut meta = [0u8; 20];
     module.call(14, &4u32.to_le_bytes(), &mut meta)?;
     let page_id = u32::from_le_bytes(meta[0..4].try_into().unwrap());
     let device_bit = meta[4];
     let button_id = u32::from_le_bytes(meta[5..9].try_into().unwrap());
     let timer_id = u32::from_le_bytes(meta[9..13].try_into().unwrap());
+    let version = u32::from_le_bytes(meta[13..17].try_into().unwrap());
     if page_id != COOLING as u32 || device_bit != 3 {
         return Err("module UI metadata does not match the Cooling page".into());
+    }
+    if version != 1 {
+        return Err("module UI metadata version mismatch".into());
     }
     if (timer_id as usize) < *super::modules::MODULE_TIMERS.start() || (timer_id as usize) > *super::modules::MODULE_TIMERS.end() {
         return Err("module UI timer id is outside the reserved block".into());
@@ -1677,6 +1695,7 @@ pub fn check_module_ui() -> Result<()> {
         let registration = WNDCLASSW {
             hInstance: instance,
             lpszClassName: class.as_ptr(),
+            lpfnWndProc: Some(module_ui_check_proc),
             ..Default::default()
         };
         if RegisterClassW(&registration) == 0 {

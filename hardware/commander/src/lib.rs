@@ -373,7 +373,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             }
             Ok(0)
         }
-        17 if input.is_empty() => {
+        17 => {
             // ui_timer: page handle only.
             let handle = read_handle(input)?;
             let code = unsafe { ui::timer(handle) };
