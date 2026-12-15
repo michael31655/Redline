@@ -70,6 +70,11 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — `qwen-test` pushed to GitHub (origin = `michael31655/Redline`):** new
+  remote branch at `9d9d2e7` with upstream tracking; `origin/main` stays at baseline
+  `236204b`, so a later merge into `main` is a fast-forward (GitHub offered a PR link:
+  `pull/new/qwen-test`). Pre-push scan of all 91 tracked files for tokens/keys/passwords:
+  no matches. Git-state line in 00 updated to include `9d9d2e7`. No code changes.
 - **2026-12-14 — Capture helpers persisted into the repo:** `tab_cap.ps1` and `tab_diag.ps1`
   copied from `%TEMP%` (volatile) into `scripts\` so the sub-tab capture tooling survives
   session shutdown; referenced from 00 and 05. No code changes.
