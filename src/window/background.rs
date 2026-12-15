@@ -3,10 +3,10 @@ use crate::{devices, profile_path, Result};
 use std::{cell::Cell, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::{AddFontMemResourceEx, CreateFontW, DT_CENTER, DT_SINGLELINE, DT_VCENTER, InvalidateRect},
+    Graphics::Gdi::{AddFontMemResourceEx, CreateFontW, DT_CENTER, DT_SINGLELINE, DT_VCENTER, InvalidateRect, UpdateWindow},
     System::{Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS}, LibraryLoader::GetModuleHandleW},
     UI::{
-        Input::KeyboardAndMouse::VK_ESCAPE,
+        Input::KeyboardAndMouse::{TrackMouseEvent, TRACKMOUSEEVENT, TME_LEAVE, VK_ESCAPE},
         Shell::{
             Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
         },
@@ -16,6 +16,7 @@ use windows_sys::Win32::{
 
 pub const TRAY_CALLBACK: u32 = WM_APP + 8;
 pub const REOPEN: u32 = WM_APP + 9;
+const WM_MOUSELEAVE: u32 = 0x02A3; // missing from the windows-sys bindings
 pub const REFRESH_TIMER: usize = 0x5247;
 pub const SETTINGS_ID: usize = 170;
 pub const CLOSE_TO_TRAY: usize = 188;
@@ -128,8 +129,19 @@ pub fn show(window: HWND) {
     super::ensure_controls(window);
     remove_icon(window);
     unsafe {
-        ShowWindow(window, SW_RESTORE);
-        SetForegroundWindow(window);
+        // SW_RESTORE alone is unreliable on a window hidden with SW_HIDE:
+        // it only restores minimized state, so visibility must be set
+        // explicitly. UpdateWindow paints the controls (which exist only
+        // now) before the window becomes visible, which also eliminates
+        // the one-frame flash on reopen.
+        ShowWindow(window, SW_SHOW);
+        UpdateWindow(window);
+        if SetForegroundWindow(window) == 0 {
+            // Foreground lock can reject the request from the tray path;
+            // a minimized-state restore always succeeds and re-raises.
+            ShowWindow(window, SW_RESTORE);
+            SetForegroundWindow(window);
+        }
     }
 }
 
@@ -268,6 +280,18 @@ fn menu_font() -> HWND {
     font
 }
 
+fn menu_item_at(y: i32) -> i32 {
+    if y < MENU_PADDING {
+        return -1;
+    }
+    let index = (y - MENU_PADDING) / MENU_ITEM_HEIGHT;
+    if (0..MENU_ITEMS.len() as i32).contains(&index) {
+        index
+    } else {
+        -1
+    }
+}
+
 unsafe extern "system" fn menu_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         WM_ERASEBKGND => 1,
@@ -304,18 +328,32 @@ unsafe extern "system" fn menu_procedure(window: HWND, message: u32, w: WPARAM, 
             }
         }),
         WM_MOUSEMOVE => {
-            let y = (l as u32 & 0xffff) as i32;
-            let index = (y - MENU_PADDING) / MENU_ITEM_HEIGHT;
-            let hover = if (0..MENU_ITEMS.len() as i32).contains(&index) { index } else { -1 };
+            let y = ((l as u32) >> 16) as i16 as i32; // HIWORD is the y coordinate
+            let hover = menu_item_at(y);
             if hover != MENU_HOVER.get() {
                 MENU_HOVER.set(hover);
+                unsafe { InvalidateRect(window, std::ptr::null(), 1) };
+            }
+            let mut track = TRACKMOUSEEVENT {
+                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: window,
+                dwHoverTime: 0,
+            };
+            unsafe { TrackMouseEvent(&mut track) };
+            0
+        }
+        WM_MOUSELEAVE => {
+            if MENU_HOVER.get() != -1 {
+                MENU_HOVER.set(-1);
                 unsafe { InvalidateRect(window, std::ptr::null(), 1) };
             }
             0
         }
         WM_LBUTTONUP => {
-            let index = MENU_HOVER.get();
-            if (0..MENU_ITEMS.len() as i32).contains(&index) {
+            let y = ((l as u32) >> 16) as i16 as i32; // HIWORD is the y coordinate
+            let index = menu_item_at(y);
+            if index >= 0 {
                 hide_menu();
                 match MENU_ITEMS[index as usize].1 {
                     OPEN => show(MENU_OWNER.get()),
@@ -447,4 +485,25 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
         crate::settings::log("profile", &detail);
         detail
     }))
+}
+#[cfg(test)]
+mod tests {
+    use super::menu_item_at;
+
+    // Geometry: MENU_PADDING 4, MENU_ITEM_HEIGHT 22, two items => 52 logical px.
+    #[test]
+    fn menu_item_bands() {
+        assert_eq!(menu_item_at(-1), -1);
+        assert_eq!(menu_item_at(0), -1);
+        assert_eq!(menu_item_at(3), -1); // top padding
+        assert_eq!(menu_item_at(4), 0); // top of item 1
+        assert_eq!(menu_item_at(15), 0); // centre of item 1
+        assert_eq!(menu_item_at(25), 0); // bottom of item 1
+        assert_eq!(menu_item_at(26), 1); // top of item 2
+        assert_eq!(menu_item_at(37), 1); // centre of item 2
+        assert_eq!(menu_item_at(47), 1); // bottom of item 2
+        assert_eq!(menu_item_at(48), -1); // bottom padding
+        assert_eq!(menu_item_at(51), -1);
+        assert_eq!(menu_item_at(52), -1); // below the menu
+    }
 }

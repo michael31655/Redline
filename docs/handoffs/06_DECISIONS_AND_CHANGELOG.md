@@ -4,6 +4,8 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Decisions
 
+- **2026-12-15 — Tray menu click bug — user: "when clicking the menu options it either selects the wrong one that my mouse is not on or it just does nothing at all. i suspect that has something to do with some of the scaling work we did."** Investigated: **not scaling** — geometry/DWM scaling verified correct (161×65 physical at 125%) and mouse coordinates are virtualized consistently for the DPI-unaware app (discriminator click test). Root cause was lParam word order (LOWORD x read as y) plus click dispatch from stale hover state. Fixed + verified (see changelog). The earlier window-flash WIP (`show()` paint-before-foreground) is validated in the same pass and committed together.
+
 - **2026-12-14 â€” tray capture harness kept in `%TEMP%` per user request** (not committed):
   `traymenu_test2.ps1`, `pxanalyze3.ps1`, `EnumWin2.cs`, `TrayWin2.cs` + captures.
   `%TEMP%` is volatile; the recipe to recreate it lives in 05. No repo files added.
@@ -91,6 +93,8 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   fields, swatches, chips keep 1px. Spec: 01 Â§3/Â§4.
 
 ## Changelog
+
+- **2026-12-15 — Tray menu click fix (HIWORD y) + dispatch from click coords + reopen-flash fix:** user-reported tray menu "selects the wrong one that my mouse is not on or it just does nothing at all". Root cause: `menu_procedure` hit-tested with `l & 0xffff` — the LOWORD is **x**; y is the signed HIWORD. Clicks at client x≥48 (right ~60% of the 129px menu) hit no band (no-op); clicks at x 4–47 ran the item for that x regardless of row (wrong item). The `%TEMP%\traymenu_click.ps1` discriminator (physical +30px over a visually item-1 spot) fires Open → coordinates arrive virtualized, no scaling bug. Fix: `WM_MOUSEMOVE`/`WM_LBUTTONUP` use `((l as u32) >> 16) as i16 as i32`; `WM_LBUTTONUP` dispatches from the click's own coordinates (not stale `MENU_HOVER`); `TrackMouseEvent`/`WM_MOUSELEAVE` clear hover. Same commit lands the previously-uncommitted reopen-flash work: `show()` = `SW_SHOW` + `UpdateWindow` before foregrounding (research: `docs/window-flash-investigation.md`, now tracked). Verification: `menu_item_bands` unit test (workspace 61 pass; build "Finished `release` profile"); real-cursor harness at 125%: item 1 → menu hides + process alive; discriminator → Open; item 2 → process terminated.
 
 - **2026-12-15 — PERF-002 (commit 8c33b8a):** two startup/latency changes.
   (1) `refresh()` (lighting availability scan: HidApi::new + per-device module

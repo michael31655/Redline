@@ -60,16 +60,19 @@ change that alters any listed behavior without a recorded decision (06) is a reg
   `RedlineTrayMenu`, `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, created lazily by
   `menu_window()` and reused; hidden on dismiss (`WM_KILLFOCUS`, `VK_ESCAPE`, item click)
   and by `show()`. `WM_ERASEBKGND` returns 1 (paint owns the background).
-- Geometry contract (logical pixels; TRAY-004): `MENU_WIDTH` 184, `MENU_ITEM_HEIGHT` 32,
-  `MENU_PADDING` 6 → window 184×76. Paint arrays are `[x, y, width, height]` for
+- Geometry contract (logical pixels; TRAY-004, shrunk ~30% 2026-12-14): `MENU_WIDTH` 129, `MENU_ITEM_HEIGHT` 22,
+  `MENU_PADDING` 4 → window 129×52. Paint arrays are `[x, y, width, height]` for
   `appearance::rect` / `appearance::draw_text` — never LTRB (root cause of the 2026-12-14
   clipping bug). Card: `rounded(..., BACKGROUND, OUTLINE, 10)`; hover band:
   `rounded(rect(item), ACTION_SECONDARY, None, 8)`; text `DT_CENTER | DT_VCENTER |
-  DT_SINGLELINE`. Font: embedded Space Grotesk TTF via `AddFontMemResourceEx`, fallback
-  Bahnschrift, `CreateFontW(-15, ..., 400, ...)`.
+  DT_SINGLELINE`. Font: embedded Oxanium-Bold TTF via `AddFontMemResourceEx`, fallback
+  Bahnschrift, `CreateFontW(-11, ..., 700, ...)`.
 - Items are exactly two (`MENU_ITEMS`): "Open Redline" (`OPEN` = 1) and "Exit Redline"
-  (`QUIT` = 3) — TRAY-002. Hover index comes from `WM_MOUSEMOVE` y over the item bands;
-  `WM_LBUTTONUP` on a hovered index hides the menu and runs the item.
+  (`QUIT` = 3) — TRAY-002. Hit test: y is the **signed HIWORD** of lParam — the LOWORD is x;
+  reading it as y was the 2026-12-15 wrong-item/no-op click bug. `WM_MOUSEMOVE` sets hover and
+  `WM_LBUTTONUP` dispatches from the click's own coordinates (never the last hover), hides the
+  menu and runs the item; `TrackMouseEvent`/`WM_MOUSELEAVE` (constant defined locally; absent
+  from `windows-sys`) clear hover on exit.
 
 ## Hardware backends (`hardware/`)
 

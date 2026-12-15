@@ -46,7 +46,10 @@ Gotchas that cost real debugging time (2026-12-14):
   (2026-12-14; `%TEMP%` is volatile — recreate from this recipe if lost): `traymenu_test2.ps1`
   (open menu, capture a 500×400 region around it), `pxanalyze3.ps1` (row scan for
   text/band pixels), `EnumWin2.cs` / `TrayWin2.cs` (window/rect helpers), captures
-  `traymenu2.png`, `traymenu3.png`, `traymenu_zoom.png` (3× zoom = review crop).
+  `traymenu2.png`, `traymenu3.png`, `traymenu_zoom.png` (3× zoom = review crop),
+  `traymenu_click.ps1` (2026-12-15): real-cursor click verification — opens the menu via
+  `0x8008`, clicks item centres with `SetCursorPos`+`mouse_event`, includes a
+  coordinate-space discriminator click.
 - `appearance::rect` / `appearance::draw_text` arrays are `[x, y, width, height]`, never
   LTRB — passing LTRB silently mis-sizes/mis-positions (root cause of TRAY-004).
 - At 125% scaling the app is DPI-unaware: `GetCursorPos` / `SetWindowPos` are virtualized
@@ -117,7 +120,10 @@ keyboard page, Choose-color row aligned, no "Per-key editor" tab on the Lighting
   menu item 2 (Exit) → process terminated in 68 ms. **TRAY-003 reopen/exit verified.**
 - Menu interaction recipe: post `0x8008`/lParam `WM_RBUTTONUP` to `RgbToolSettings`, find
   `RedlineTrayMenu` by class, `WM_MOUSEMOVE` y≈15 (item 1) or y≈37 (item 2), then
-  `WM_LBUTTONUP`. `WM_COMMAND` does nothing (menu proc has no command arm).
+  `WM_LBUTTONUP` (y = HIWORD of lParam; LOWORD is x — word-order bug fixed 2026-12-15).
+  Posted messages bypass DPI virtualization; the real-cursor path uses `SetCursorPos`
+  (physical, harness DPI-aware) + `mouse_event` (`%TEMP%\traymenu_click.ps1`). `WM_COMMAND`
+  does nothing (menu proc has no command arm).
 
 `n/r` = not re-run; aura/keyboard/ram crates unchanged since baseline.
 `*` = `build.cmd --windows-gnu` exited 1 on stderr noise while the build actually succeeded;
