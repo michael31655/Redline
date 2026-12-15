@@ -11,6 +11,8 @@ Reading order after this file:
 5. `05_TEST_AND_VALIDATION.md` — regression checklist with actual recorded results
 6. `06_DECISIONS_AND_CHANGELOG.md` — every user decision and code change
 7. Root `PROJECT_HANDOFF.md` — product milestones, official hardware checklist, agent session log
+8. `07_MODULE_SPLIT_STRATEGY.md` — hardware module ABI contract, dependency rules, and per-device
+   split plan for drop-in replaceable modules (Codex task brief)
 
 ## Where we are (snapshot, late 2026-12-14 session)
 

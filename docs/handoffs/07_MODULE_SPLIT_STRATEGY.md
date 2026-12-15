@@ -1,0 +1,149 @@
+# 07_MODULE_SPLIT_STRATEGY.md
+
+**Research document — 2026-12-15.** How to split every supported hardware family into its own
+loadable module so any module can be dropped, replaced, or swapped for new hardware without
+breaking other systems. Written as an executable brief: exact paths, line references, no
+ambiguity. Related: `PROJECT_HANDOFF.md` §Hardware modules and installer; `hardware/backend.rs`.
+
+## Goal
+
+Buying a new mouse, keyboard, DIMM kit, cooler, fan controller, motherboard, or headset must
+reduce to: add (or replace) one module crate + one catalog key. The host executable, other
+modules, profiles, and installer features must need no changes. Concretely:
+
+- No module source may reference another module's code, nor host `crate::` types.
+- A missing or omitted module must degrade cleanly: page hidden or a clean error, no stale
+  settings, no hotkeys registered, no interruption of other modules.
+- Swapping a DLL file at runtime must not require a rebuild; contract changes must be
+  detectable through entry-point versioning.
+
+## Current-state inventory
+
+| Catalog key | Device | Implementation today | ABI | DLL | Notes |
+|---|---|---|---|---|---|
+| aura | ASUS Aura motherboard | `hardware/aura` crate; wrapper `src/hardware/aura.rs` | `redline_backend_v1` | `RedlineAura.dll` (built) | Reference split. |
+| ram | Corsair Vengeance DDR5 | `hardware/ram` crate; wrapper `src/window/led_pages/ram_hardware.rs` | `redline_backend_v1` | `RedlineRam.dll` (built) | Reference split. |
+| keyboard | K70 RGB MK.2 | `hardware/keyboard` crate; dispatch `src/hardware.rs:203–223` | `redline_keyboard_v1` (legacy) | `RedlineKeyboard.dll` (built) | Bypasses `Device::module`; host holds the `REPORTS` mutex. |
+| firefly | Razer Firefly V2 | `hardware/firefly` crate; dispatch `src/hardware.rs:184–200` | `redline_firefly_v1` (legacy) | `RedlineFirefly.dll` (built) | Vendors `razer.rs` via `#[path]` (`firefly/src/lib.rs:3`); legacy fallback for pre-catalog portable layouts. |
+| pump | Capellix XT pump | In exe: `src/window/cooling/sensors.rs` + `sensors/drive.rs` | none | `RedlineCommander.dll` (reserved) | Shares transport with cooling. |
+| cooling | Commander ST | Same as pump | none | `RedlineCommander.dll` (reserved) | Gated inline at `drive.rs:74,111,129,241`. |
+| mouse | Razer Naga Trinity | `hardware/naga.rs` `#[path]`-included into the exe (`src/devices.rs:7–9`) | none | `RedlineNaga.dll` (reserved) | Depends on host `crate::razer`, `crate::razer_exchange` (`src/main.rs:285`), `crate::lock_razer_reports` (`src/main.rs:296`). |
+| headset | Virtuoso SE | In exe: `src/window/headset/*` (audio, spatial, device, eq) | none | `RedlineHeadset.dll` (reserved) | Gated inline at `device.rs:146`, `eq.rs:494`; APO/private-audio engine config is host-side. |
+
+## Findings
+
+1. **Three coexisting ABIs.** `redline_backend_v1` (macro in `hardware/backend.rs`) is the only
+   contract worth keeping: host-owned buffers, success = output byte count, failure = `-1` plus a
+   NUL-terminated message in the caller's error buffer, `catch_unwind`, 16 KiB bounds.
+   `redline_firefly_v1` (u32 RGB + capacity) and `redline_keyboard_v1` (u32 status) are ad hoc,
+   with different error paths and host-side locking.
+2. **Legacy `#[path]` inclusions into the exe.** `hardware/keyboard.rs` and `hardware/naga.rs`
+   compile into the executable via `src/devices.rs:4–9`; `hardware/razer.rs` via
+   `src/main.rs:18`. (The `#[path]` include of `hardware/aura/src/protocol.rs` at
+   `src/main.rs:14` is `cfg(not(windows))`-only — a non-Windows compile inclusion, not runtime
+   duplication.)
+3. **Shared helper vendored inconsistently.** `razer.rs` is vendored three ways: `#[path]` into
+   the exe, `#[path]` into the Firefly DLL, and `crate::razer` references from Naga code inside
+   the exe. The Naga DLL split must vendor its own copy.
+4. **Commander shared transport.** Pump and cooling share one physical controller: `sensors.rs`
+   owns `HANDLE = 0xed` and the `ACCESS` mutex; the fan-control session is separate from passive
+   sampling; pump RGB requires a verified Commander software session. One DLL serves both
+   `Device::Pump` and `Device::Cooling` (`src/hardware.rs:54`).
+5. **Loader semantics.** `loader::Library::load` (`src/hardware.rs:153`) calls `LoadLibraryExW`
+   per call and `FreeLibrary` on drop — load on demand, unload after use. Windows reference-counts
+   the same DLL path, so per-file static state inside a DLL survives repeated loads; module
+   statics are shared between Pump and Cooling loads. State that must outlive unload (pairing
+   sessions) needs explicit design.
+6. **Discovery is host-side.** The `DEVICES` VID/PID table (`src/main.rs:32–44`) and
+   `devices::device` gating (`src/devices.rs:11–25`) are shared across modules; modules should
+   own their identity matching.
+
+## Target module contract
+
+- **One ABI.** Every module exports exactly `redline_backend_v1` via `export_backend!`. Retire
+  both legacy entry points (keyboard/firefly migrate; keep legacy entries only during migration,
+  remove when done).
+- **Per-module operation table.** Op 0 = identity/probe (read-only); higher ops = writes, each
+  documented in the crate's `lib.rs` doc comment (keyboard ops 0/1/2 are the model). Unknown ops
+  must fail without opening a device (`hardware/keyboard/src/lib.rs:56` test).
+- **Versioning.** A contract change = bump the entry-point name (`redline_backend_v2`). The host
+  resolves by name; an older DLL fails cleanly with "no compatible entry point"
+  (`src/hardware.rs:168–171`).
+- **State ownership.** All transport, session, and report-lock state lives inside the DLL. Host
+  wrappers are thin typed facades (the `src/hardware/aura.rs` pattern): open via `Device::module`,
+  fixed-size input/output buffers, no host-side mutex gating calls (keyboard's `REPORTS` moves
+  into the crate).
+- **No host types.** Module crates depend only on std plus declared dependencies (`hidapi`,
+  `windows-sys`). Never `use crate::` host types; communicate only through the ABI byte buffers.
+
+## Dependency rules
+
+1. A module crate must not reference host code; a host wrapper must not contain protocol logic.
+2. Shared helpers: vendor via `#[path]` (the Firefly pattern) or move into a workspace-internal
+   static crate (e.g. `hardware/redline-shared`) that DLLs link statically — never a DLL.
+3. Remove a module's `#[path]` inclusion from the exe once it becomes a DLL
+   (`src/devices.rs:4–9`, `src/main.rs:18–19`).
+4. VID/PID matching lives in the module; the exe's `DEVICES` table remains for inventory display
+   only (`print_inventory`, `list-modules`).
+5. One `Device` maps to exactly one DLL file name; two `Device`s may share one DLL (Pump/Cooling)
+   only when they are one physical controller and the DLL owns the serialization.
+
+## Per-device split plans
+
+1. **Commander (pump + cooling)** — highest risk, do first. New `hardware/commander` cdylib
+   crate. Move `sensors.rs` query/endpoint logic and `drive.rs` fan/color/pump logic into the
+   crate; `HANDLE`/`ACCESS` mutex/session state lives inside the DLL (shared across Pump+Cooling
+   loads via Windows ref-counting). Host: `src/hardware/commander.rs` wrapper; replace the inline
+   `Device::Pump/Cooling.enabled()` checks in `drive.rs` with wrapper gating. Pump RGB requires
+   the verified Commander software session — preserve that precondition inside the crate.
+2. **Naga (mouse)** — new `hardware/naga` crate; vendor `razer.rs` via `#[path]`; move
+   `razer_exchange`/`lock_razer_reports` (`src/main.rs:285–296`) into the crate; remove the
+   `hardware/naga.rs` inclusion from `src/devices.rs`. Preserve DPI navigation and software
+   bindings; onboard replacements are separate operations with readback.
+3. **Keyboard + Firefly ABI unification** — re-export both crates through `export_backend!`; move
+   the keyboard host `REPORTS` mutex into the crate; retire the legacy dispatch at
+   `src/hardware.rs:184–223` and both legacy entry points. Keep the Firefly legacy single-file
+   portable fallback only if a no-catalog portable layout must still work.
+4. **Headset** — largest surface, do last. Move wireless protocol/device control into
+   `hardware/headset`; keep APO engine config, endpoint binding, and the private-audio helper
+   host-side (Windows endpoint management, not device protocol). Keep pairing data out of Git.
+   Native receiver pairing stays blocked until the transaction and recovery path are validated.
+
+## Drop-in replacement workflow
+
+- **Catalog key policy** (`hardware/catalog.txt`): keep a key stable for a compatible replacement
+  inside the same module; add a new key when two models must coexist as independent installer
+  choices.
+- **Gating:** Setup writes `Hardware/catalog-v1` plus `Hardware/<id>.module` per selected
+  feature. Marker absent → page hidden/disabled; marker present + DLL absent → clean "Device
+  module is missing" error. Portable builds without a catalog use the all-enabled convention.
+- **Swap test:** replace a DLL file at runtime; the app must start, `list-modules` must report,
+  other pages must keep working, and the swapped module must fail cleanly if incompatible
+  (version mismatch via entry-point name).
+
+## Validation strategy
+
+- Crate tests: identity matching and fixture-based protocol validation before any hardware write
+  (the keyboard test is the model).
+- Host tests: marker gating, missing-DLL error messages, no hotkeys registered for a disabled
+  module, and cross-module isolation (one module failing must not interrupt another).
+- Read-only probes (`read_connected_*` convention) before approving active writes.
+- Build gate: `build.cmd --windows-gnu` (all DLLs + exe) and
+  `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` (add `C:\msys64\mingw64\bin` to
+  PATH; the default MSVC toolchain lacks `link.exe`).
+
+## Migration order (Codex task breakdown)
+
+Each task = crate + host wrapper + `build.cmd`/installer/packaging wiring + tests + changelog
+entry; commit and push to `origin/qwen-test` only; `main` untouched.
+
+1. Commander crate (shared-transport singleton design first).
+2. Naga crate + razer vendoring + `#[path]` removal from `src/devices.rs`.
+3. Keyboard/Firefly ABI unification; retire the legacy dispatch.
+4. Headset crate (after the pattern is proven twice).
+5. Final pass: remove the `razer.rs` `#[path]` from `src/main.rs`; update the
+   `00_MASTER_HANDOFF.md` workspace-layout line; full test suite.
+
+Risks: pump RGB depends on the verified Commander software session; PawnIO stays restricted to
+compatible AMD systems and selected RAM lighting; headset pairing/recovery data must never be
+committed.

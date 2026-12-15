@@ -98,6 +98,12 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-15 — Module-split strategy document:** new `docs/handoffs/07_MODULE_SPLIT_STRATEGY.md`
+  (Codex task brief): current-state inventory of all 8 device implementations, findings (three
+  coexisting ABIs, `#[path]` inclusions, Commander shared transport, loader ref-count semantics),
+  target `redline_backend_v1` contract, dependency rules, per-device split plans, drop-in
+  replacement workflow, validation strategy, and Codex migration order. Pointer added to the
+  reading order in 00. Docs-only; no code change.
 - **2026-12-15 — Backend split merged (Aura + RAM DLLs) + Mobo pill repaint:** merge commit
   `59f43d8` lands `hardware/aura` and `hardware/ram` as independent DLL crates sharing the
   `redline_backend_v1` C ABI macro in `hardware/backend.rs` (host wrappers `src/hardware/aura.rs`,
