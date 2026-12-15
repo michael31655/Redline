@@ -87,6 +87,12 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — DS-007 per-page layout sweep (runtime, 12 pages):** pixel-metric
+  sweep (`%TEMP%\sweep.ps1`) navigates System/Keyboard/Mouse/Headset/Macros plus
+  sub-tabs 420/421/108/173/175/176/596 and measures the rightmost non-background
+  column against the client−24px margin; scrollbar column excluded as chrome.
+  Result: no violations (widest = Keyboard at ~40px margin). Resize gate
+  (`fit` tests, 4/4) green. No code change required.
 - **2026-12-14 — tray popup ~30% smaller (user):** `MENU_WIDTH` 184→129,
   `MENU_ITEM_HEIGHT` 32→22, `MENU_PADDING` 6→4, font 15→11 (700) in
   `background.rs`. Capture at 125%: 161×65 physical (128.8×52 logical), items
