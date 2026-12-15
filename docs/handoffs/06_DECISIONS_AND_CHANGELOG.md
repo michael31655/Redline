@@ -98,6 +98,16 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-15 — Backend split merged (Aura + RAM DLLs) + Mobo pill repaint:** merge commit
+  `59f43d8` lands `hardware/aura` and `hardware/ram` as independent DLL crates sharing the
+  `redline_backend_v1` C ABI macro in `hardware/backend.rs` (host wrappers `src/hardware/aura.rs`,
+  `src/hardware.rs`); `build.cmd`, installer, and packaging scripts carry `RedlineAura.dll` and
+  `RedlineRam.dll` alongside Firefly/Keyboard. Verified: `build.cmd --windows-gnu` builds all four
+  DLLs + exe; `cargo test --workspace --locked` 0 failures. `src/window.rs`: `apply_scan` repaints
+  the status pill, summary, and availability rows after `set_text` (Mobo Lighting pill previously
+  kept the stale boot render until the next paint). Merge resolved `src/window.rs` in favor of the
+  qwen-test async scan structure (PERF-002).
+
 - **2026-12-15 — PERF-003 (cooling page lag):** `src/window/cooling.rs` — `detect()` (HidApi::new + product-string lookups, ~0.5 s on this machine) moved off the UI thread: `detect_async()` spawns the enumeration, publishes `Vec<Source>` via `Mutex` (`DETECT_RESULT`) and posts `WM_APP+11` (`SCAN_DONE`, handled next to the dashboard scan in `window.rs`); `apply_scan()` applies sources + `show_source()` on the UI thread only, coalesced by `AtomicBool DETECT_BUSY`. `show(false)` now only `KillTimer`s — the sensor worker and 60 s history survive page switches, so re-opening shows the chart immediately (previously: worker torn down, ~800 ms to first sample, empty cards). The no-hub `tick()` retry calls `detect_async()` instead of the synchronous `refresh()` (removed). Measured (harness `cooling_perf.ps1`, 3 open/re-open cycles): open 99–156 ms, re-open 150–178 ms — in line with other pages (123–195 ms); background poll while hidden costs +0.015–0.03 s CPU / 12 s idle (noise-level; before/after recorded per docs/03 Rules). Tests: workspace 61 pass + plugin suites, 0 fail; release build via `build.cmd --windows-gnu`.
 
 - **2026-12-15 — Window-flash issue closed (user-verified):** the `show()` paint-before-foreground fix (commit `1b2aa7b`) resolves the transparent flash at startup and on tray reopen; user confirmed both. `docs/window-flash-investigation.md` removed per user request — the fix lives in `show()` (`SW_SHOW` + `UpdateWindow` before `SetForegroundWindow`), described in the tray-menu changelog entry below.
