@@ -37,7 +37,7 @@ code on that commit; line references are to the files as they stood then.
 | Ram            | `RedlineRam.dll`        | `redline_backend_v1`    | v1     |
 | Headset        | `RedlineHeadset.dll`    | `redline_backend_v1`    | v1     |
 | Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1     |
-| Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (planned — DLL does not exist yet) |
+| Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (exists since 2026-12-15 — ops in §10) |
 | Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1`   | legacy |
 | Firefly        | `RedlineFirefly.dll`    | `redline_firefly_v1`    | legacy |
 
@@ -143,6 +143,31 @@ a decision-log entry (`appearance.rs:553-554`).
   host-side. The split must not change wire frames.
 - Q3 resolved (D8): Cooling exposes **lighting + fan curves only**; other
   firmware features are out of scope.
+- **Phase 2 op table** (implemented 2026-12-15 in `hardware/commander`; all
+  integers little-endian; a "path" is `u32 len` + NUL-terminated bytes exactly
+  as op 1 emits them, so paths round-trip losslessly):
+
+  | Op | Input | Output | Notes |
+  |----|-------|--------|-------|
+  | 0  | — | — | verify handshake |
+  | 1  | — | `u32 count` + entries | entry = `u32 path_len`+path, `u32 name_len`+name (UTF-8), `u8 controller`, `u8 pump`; mirrors the host scan (vid `1b1c`, if0, pid `0c32`/`0c1c`/`0c2a`/`0c10`; Pro = controller-less hub) |
+  | 2  | path + `u8 pump` | `u8 firmware[3]` + `u16×7` ports | passive pump topology read |
+  | 3  | path + `u8 pump` | `u16×8` | one-shot sample; `0xFFFF` = channel absent (RPM ≤ 30000, coolant ≤ 1000 keep the sentinel unreachable) |
+  | 4  | path + `u8 pump` + `u8 pump_module` + `u32` plan_len + plan + `u32` frame_len + RGB + `u8 has_color` (+3 B RGB) | — | start the fan/pump session; `pump_module` = host's Pump-device enable flag |
+  | 5  | — | — | stop session; failure returns `-1` + message |
+  | 6  | path + plan | — | live plan update; path must match the session |
+  | 7  | — | `u8 present` (+`u16×8`) | take-latest session reading |
+  | 8  | RGB bytes (mult of 3) | `u32 revision` | queue a pump frame |
+  | 9  | `u32 revision` | `u8` (0 pending, 1 applied) | failed outcome → `-1` + message |
+  | 10 | `u8 has_color` (+3 B) | — | ambient cooler color; no session = no-op |
+  | 11 | — | `u8 active`, `u8 finished` | session status |
+  | 12 | path | `u8` | session owns this path |
+  | 13 | — | `u8 ready` (+`u8 firmware[3]` +`u16×7`) | session-cached topology (op 2 is busy while a session holds ACCESS) |
+
+  Plan = 12 or 14 LE `u16`s in `cooling-plans.txt` value order (6 presets,
+  6 curve values, optional fixed_percent + fixed_rpm). `build.cmd` publishes
+  `RedlineCommander.dll` next to the exe; **no host code loads it yet**
+  (Phase 4 wiring). Unknown ops fail without opening a device (§4).
 
 ## 11. Versioning
 

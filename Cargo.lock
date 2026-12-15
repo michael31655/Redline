@@ -97,6 +97,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "redline-commander"
+version = "0.1.0"
+dependencies = [
+ "hidapi",
+ "windows-sys",
+]
+
+[[package]]
 name = "redline-firefly"
 version = "0.1.0"
 dependencies = [

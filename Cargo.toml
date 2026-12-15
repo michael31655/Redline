@@ -4,7 +4,7 @@ version = "0.1.4"
 edition = "2021"
 
 [workspace]
-members = ["hardware/aura", "hardware/firefly", "hardware/keyboard", "hardware/ram"]
+members = ["hardware/aura", "hardware/commander", "hardware/firefly", "hardware/keyboard", "hardware/ram"]
 resolver = "2"
 
 [dependencies]

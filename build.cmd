@@ -35,4 +35,6 @@ copy /y "%buildDir%\release\redline_aura.dll" "%releaseDir%\Hardware\RedlineAura
 if errorlevel 1 exit /b 1
 copy /y "%buildDir%\release\redline_ram.dll" "%releaseDir%\Hardware\RedlineRam.dll" >nul
 if errorlevel 1 exit /b 1
+copy /y "%buildDir%\release\redline_commander.dll" "%releaseDir%\Hardware\RedlineCommander.dll" >nul
+if errorlevel 1 exit /b 1
 echo "%releaseDir%\Redline.exe"

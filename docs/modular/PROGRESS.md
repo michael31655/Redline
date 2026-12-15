@@ -18,7 +18,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 0 | Worktree + branch + push; baseline gate | **done** 2026-12-15 |
 | 1a | `docs/modular/` CONTRACT + PROGRESS | **done** (this commit) |
 | 1b | Dormant host infra (`src/modules.rs`) + tests | **done** 2026-12-15 |
-| 2 | Commander backend module (probe → ops → DLL) | **unblocked** — Q1/Q3 answered; ready to start |
+| 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
 | 3 | Cooling UI page module (ui_* ops) | after 2 |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | after 3 |
 
@@ -41,6 +41,11 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   `qwen-modular` in the qwen-test folder, keeping that folder's build intact.
 - **D8** — Cooling module scope (Q3): **lighting + fan curves only** for now;
   other firmware features are explicitly out of scope.
+- **D9** — Commander session ownership: the **module** owns the control
+  session (static mutex inside the DLL, single threaded entry per §6); the
+  host keeps device-enable checks and user-facing logging, and passes the
+  initial pump frame/color to op 4. Plan serialization reuses the plan-file
+  value order (12/14 LE u16s) — no new semantics. Op table: CONTRACT §10.
 
 ## Open questions — all answered 2026-12-15
 
@@ -77,3 +82,15 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   host binds if0 only (`drive.rs:225-226`). Also present: ASUS Aura board
   (3 ARGB headers, "Unknown"), K70 `1B49`, Naga `0067`, Firefly `0C04`,
   Virtuoso receiver `0A3E`. Facts recorded in CONTRACT.md §10.
+- **2026-12-15, Phase 2 Commander module** — new workspace member
+  `hardware/commander` (`redline-commander` cdylib → `RedlineCommander.dll`,
+  374,784 B via `build.cmd`). `src/wire.rs` + `src/plan.rs` + `src/session.rs`
+  ported verbatim from `cooling/sensors{,/drive}.rs` and `cooling.rs`
+  (Plan/preview/demands); wire frames unchanged. Session state moved from the
+  exe thread-local to a DLL static (D9); host-only deps (settings log,
+  `Device::enabled`, `load_pump`, `saved_color`) removed — op 4 receives them.
+  Op table 0–13 documented in CONTRACT §10; timers `0x4900..=0x490F` still
+  unused (no UI yet). Tests: **87 passed / 0 failed** workspace-wide
+  (76 host unchanged + 11 new commander), `build.cmd --windows-gnu` OK.
+  Nothing in the host loads the DLL yet — zero behavior change by
+  construction (only Aura/Ram call `Device::module()` today).
