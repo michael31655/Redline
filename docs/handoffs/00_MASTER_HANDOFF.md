@@ -73,12 +73,14 @@ Reading order after this file:
 - A PSReadLine 2.4.5 install into the OneDrive Documents module path was removed; the built-in
   PSReadLine 2.0.0 is active again.
 - Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Working
-  tree clean; HEAD = docs sweep commit; code at `4be77e4` (App profile combo removed from
+  tree clean; HEAD = capture-helper persistence commit (docs sweep `b7d9f9c`); code at
+  `4be77e4` (App profile combo removed from
   the Mouse page, APP-001). Commits on top of baseline: `e3f44be` (design tokens, defect
   fixes, UI-STD-001), `34c5558` (KB-001 gutter), `b8b853b` (UI-STD-002), `5dac0b2` (docs
   audit), `18e1aad` (UI-STD-003), `1904a17` (UI-STD-004), `5989a46`+`18184d5` (docs),
   `7ea6f34` (UI-STD-004 follow-up), `c20c8b2` (mouse photo top), `4be77e4` (App profile
-  combo removal), `fc7244e` (docs). Green: `build.cmd --windows-gnu`
+  combo removal), `fc7244e` (docs), `b7d9f9c` (docs sweep), `b9a9baa` (capture helpers).
+  Green: `build.cmd --windows-gnu`
   ("Finished `release` profile"); `cargo +stable-x86_64-pc-windows-gnu test` → redline 60
   pass/0 fail/5 ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
 
