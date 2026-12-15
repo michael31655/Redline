@@ -70,8 +70,32 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 - **Design-system direction (updated):** tokens live in `appearance.rs` (it is already the
   de facto token/helper module); a separate `theme.rs` was NOT created to avoid a second
   design system (spec §3). DS-001 consolidation done; Phase D page migration pending.
+- **DS-002 button states — RESOLVED (2026-12-14, user-approved):** disabled = `FIELD`
+  fill, `MUTED` ink, `OUTLINE` edge, no accent ring ("dead terminal"); destructive
+  variant = `ACTION_SECONDARY` fill + `DESTRUCTIVE` (`rgb(203,34,49)`) ink and edge,
+  consumed by game-profile `REMOVE` and macro `DELETE` / step `REMOVE_STEP`; loading
+  state N/A (audit found no async operation with UI feedback). Focus edge stays `ACCENT`.
+- **DS-006 tray menu typography — RESOLVED (2026-12-14, user: "make the tray font
+  something cyberpunk themed too so it fits the style of the app"):** tray popup items
+  switch from embedded Space Grotesk 400 to embedded Oxanium-Bold 700 (the app's display
+  face, same as sidebar brand / section headings); Bahnschrift fallback kept.
+- **DS-005 Save and Apply — VERIFIED (2026-12-14):** the single shared bottom-right
+  button (`appearance::save_apply_rect`, 151×37, 24px margins) already covers every
+  `has_save` page and never moves between pages; the stale Macros-local `[510,554]`
+  reference in 01 §4 no longer exists in code. Client width ≈930px keeps the button
+  (x≈755) clear of the Macros status line (right edge 668). No code change.
 
 ## Changelog
+
+- **2026-12-14 — DS-002/005/006 standardization (DS work package):** `appearance.rs`
+  gains the `DESTRUCTIVE` token and disabled/destructive handling in `draw_button`
+  (disabled: FIELD fill / MUTED ink / OUTLINE edge; destructive: secondary fill + red
+  ink and edge on game-profile `REMOVE`, macro `Delete`, step `Remove`); `fields.rs`
+  checkbox fill now uses the token instead of a literal; tray menu font switches to
+  Oxanium-Bold 700 (cyberpunk display face, user decision). 01 §2/§4 updated in the
+  same commit. Build + workspace tests green; tray capture re-verified at 125%
+  (Oxanium-Bold items, centered, unclipped) and Macros page capture shows the
+  destructive ink/edge on `Delete` / step `Remove` with the shared Save clear.
 
 - **2026-12-14 — Docs sweep (tray-menu session):** 00 gained a where-we-are snapshot, the
   custom tray menu description, the xywh pitfall, the tray-capture recipe and updated git

@@ -32,6 +32,7 @@ Semantic roles (all defined in `src/window/appearance.rs`):
 | Action.Secondary (fill) | `rgb(23,23,23)` | `ACTION_SECONDARY` | appearance.rs:413 |
 | Action.Secondary (pressed) | `rgb(45,45,45)` | `ACTION_SECONDARY_PRESSED` | appearance.rs:414 |
 | Action.Selected (fill / edge / text) | `rgb(52,19,22)` / `rgb(93,42,46)` / `rgb(255,165,172)` | `ACTION_SELECTED_*` | appearance.rs:411,432,444 |
+| Action.Destructive (ink / edge) | `rgb(203,34,49)` | `DESTRUCTIVE` | appearance.rs (token block) |
 | Navigation.Selected (fill / edge) | `rgb(39,15,17)` / `rgb(98,33,42)` | `NAV_SELECTED_*` | appearance.rs:354,358 |
 | Focus.Visible / Accent | `rgb(255,83,92)` | `ACCENT` | appearance.rs:517 |
 | Status.Connected (fill / ink) | `rgb(54,16,20)` / `rgb(255,140,148)` | `STATUS_CONNECTED_*` | appearance.rs:764 |
@@ -59,6 +60,7 @@ faces (Oxanium-Bold, Space Grotesk) and Bahnschrift fallbacks.
 | Nav glyphs | Segoe Fluent Icons | 19 | 400 | `fluent` |
 | System glyphs (gear, device icons) | Segoe MDL2 Assets | 16 | 400 | `symbol` |
 | Keycap text (auto-fit) | Bahnschrift SemiCondensed | 10 / 12 | 500 | `key_small` / `key_medium` via `key_font()` |
+| Tray menu items | Oxanium (fallback Bahnschrift) | 15 | 700 | embedded separately in `background.rs:menu_font` |
 
 Label style ids: `LABEL_MUTED` (901), `LABEL_CARD` (902), `LABEL_SIDEBAR` (903),
 `LABEL_CARD_MUTED` (904), `LABEL_SECTION` (905), `LABEL_STATUS` (906),
@@ -105,8 +107,12 @@ Reference pattern: Macros "Save and apply" — `button(window, "Save and apply",
   y=554 in a ~660-wide content area; status line below at y=610).
 - **Focus:** `ACCENT` 1px edge whenever `itemState & 0x10` (keyboard focus) — focus is
   always a visible edge change, never color-only.
-- **Disabled:** not yet standardized; no page currently disables via paint. Phase D must
-  define a `Text.Disabled`-style treatment before adding disabled states.
+- **Disabled (DS-002, 2026-12-14):** `FIELD` fill, `MUTED` ink, `OUTLINE` edge, no accent
+  ring; painted by the shared `draw_button` so every page inherits it. No page currently
+  disables a control.
+- **Destructive (DS-002, 2026-12-14):** `ACTION_SECONDARY` fill + `DESTRUCTIVE`
+  (`rgb(203,34,49)`) ink and edge; consumers: game-profile `REMOVE`, macro `Delete`,
+  step `Remove`. Focus edge stays `ACCENT`; loading state N/A (no async UI-feedback op).
 ## 5. Navigation (DS-004)
 
 - Sidebar width 217 (`panels::SIDEBAR_WIDTH`, panels.rs:291), responsive:

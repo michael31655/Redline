@@ -9,7 +9,8 @@ use windows_sys::Win32::{
             TTM_ADDTOOLW, TTM_SETDELAYTIME, TTM_SETMAXTIPWIDTH, TTM_SETTIPBKCOLOR, TTM_SETTIPTEXTCOLOR,
             TTDT_INITIAL},
         WindowsAndMessaging::{
-            GetClientRect, SendMessageW, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_PRINTCLIENT, WM_SETFONT,
+            GetClientRect, SendMessageW, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_PRINTCLIENT,
+            WM_SETFONT,
         },
     },
 };
@@ -343,6 +344,16 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let height = bounds.bottom - bounds.top;
     let pressed = item.itemState & 1 != 0;
     let focus = item.itemState & 0x10 != 0;
+    // DS-002 disabled treatment. ODS grayed/disabled bits are best-effort:
+    // disabled owner-draw buttons are rarely repainted, so no page relies on
+    // this yet (01 §4).
+    let disabled = item.itemState & 0x6 != 0;
+    let destructive = matches!(
+        id as usize,
+        super::game_profiles::REMOVE
+            | super::panels::macros::DELETE
+            | super::panels::macros::REMOVE_STEP
+    );
     let label = super::text(item.hwndItem);
     if (103..=106).contains(&id) || id as usize == super::headset::DEVICE {
         block(item.hDC, [0, 0, width, height], SIDEBAR);
@@ -401,16 +412,20 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let selected = selected_tab || super::headset::eq_preset_selected(id as usize);
     let hotspot = super::panels::naga::MAP_BUTTONS.contains(&(id as usize));
     let active_hotspot = super::panels::naga::active_hotspot(id as usize);
-    let fill = match (primary, pressed) {
-        (true, false) => ACTION_PRIMARY,
-        (true, true) => ACTION_PRIMARY_PRESSED,
-        (false, false)
-            if selected || active_hotspot =>
-        {
-            ACTION_SELECTED_FILL
+    let fill = if disabled {
+        FIELD
+    } else {
+        match (primary, pressed) {
+            (true, false) => ACTION_PRIMARY,
+            (true, true) => ACTION_PRIMARY_PRESSED,
+            (false, false)
+                if selected || active_hotspot =>
+            {
+                ACTION_SELECTED_FILL
+            }
+            (false, false) => ACTION_SECONDARY,
+            (false, true) => ACTION_SECONDARY_PRESSED,
         }
-        (false, false) => ACTION_SECONDARY,
-        (false, true) => ACTION_SECONDARY_PRESSED,
     };
     let behind = if matches!(id as usize, super::panels::naga::OPEN_ASSIGNMENT | super::panels::naga::CLOSE_ASSIGNMENT)
         || hotspot
@@ -425,8 +440,12 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         BACKGROUND
     };
     block(item.hDC, [0, 0, width, height], behind);
-    let edge = if focus || active_hotspot {
+    let edge = if disabled {
+        OUTLINE
+    } else if focus || active_hotspot {
         ACCENT
+    } else if destructive {
+        DESTRUCTIVE
     } else if selected {
         ACTION_SELECTED_EDGE
     } else if primary || mouse_tab {
@@ -439,7 +458,11 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         item.hDC,
         [4, 0, width - 8, height],
         &label,
-        if selected {
+        if disabled {
+            MUTED
+        } else if destructive {
+            DESTRUCTIVE
+        } else if selected {
             ACTION_SELECTED_TEXT
         } else {
             TEXT
@@ -546,6 +569,9 @@ pub const COLOR_PRESSED: u32 = rgb(46, 27, 28);
 pub const SWATCH_EMPTY: u32 = rgb(30, 30, 30);
 pub const SWATCH_SLASH: u32 = rgb(113, 113, 113);
 pub const CHIP_EDGE: u32 = rgb(67, 67, 67);
+/// Destructive-action ink/edge (DS-002): red-on-dark without colliding with the
+/// primary red fill. Consumers: game-profile REMOVE, macro Delete, step Remove.
+pub const DESTRUCTIVE: u32 = rgb(203, 34, 49);
 
 // Cut-corner scale for `bevel_points` (the single geometry source of truth).
 pub const CUT_BUTTON: i32 = 7;

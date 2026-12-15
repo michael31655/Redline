@@ -227,7 +227,7 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
         let checked = unsafe { SendMessageW(control, BM_GETCHECK, 0, 0) } == BST_CHECKED as isize;
         let y = (height - 18) / 2;
         let fill = if checked {
-            appearance::rgb(203, 34, 49)
+            appearance::DESTRUCTIVE
         } else {
             appearance::FIELD
         };

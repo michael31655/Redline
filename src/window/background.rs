@@ -31,7 +31,7 @@ const MENU_WIDTH: i32 = 184;
 const MENU_ITEM_HEIGHT: i32 = 32;
 const MENU_PADDING: i32 = 6;
 const MENU_ITEMS: [(&str, usize); 2] = [("Open Redline", OPEN), ("Exit Redline", QUIT)];
-const MENU_FONT_BYTES: &[u8] = include_bytes!("../../assets/SpaceGrotesk-Regular.ttf");
+const MENU_FONT_BYTES: &[u8] = include_bytes!("../../assets/Oxanium-Bold.ttf");
 
 thread_local! {
     static IN_TRAY: Cell<bool> = const { Cell::new(false) };
@@ -258,10 +258,10 @@ fn menu_font() -> HWND {
         )
     };
     MENU_FONT_REG.set(registration);
-    let face = if registration.is_null() { "Bahnschrift" } else { "Space Grotesk" };
+    let face = if registration.is_null() { "Bahnschrift" } else { "Oxanium" };
     let font = unsafe {
         CreateFontW(
-            -15, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr(),
+            -15, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr(),
         )
     };
     MENU_FONT.set(font);
