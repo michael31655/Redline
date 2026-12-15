@@ -3,7 +3,7 @@ use std::{path::PathBuf, sync::OnceLock};
 #[cfg(windows)]
 pub(crate) mod aura;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Device {
     Aura,
     Pump,

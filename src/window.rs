@@ -24,7 +24,6 @@ use windows_sys::Win32::{
     UI::{Input::KeyboardAndMouse::{ReleaseCapture, SetCapture}, WindowsAndMessaging::*},
 };
 
-mod appearance;
 mod aura_firmware;
 mod background;
 mod color_picker;
@@ -33,7 +32,8 @@ mod dpi_toast;
 mod fields;
 mod game_profiles;
 mod headset;
-mod led_pages;
+pub(crate) mod led_pages;
+pub(crate) mod appearance;
 pub(crate) use headset::{
     apply_private_audio, attach_installed_audio, check_headset_audio, check_receiver, detach_installed_audio, detach_private_audio,
     export_audio_component, install_headset_boost, install_headset_eq,

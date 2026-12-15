@@ -17,7 +17,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 |---|------|--------|
 | 0 | Worktree + branch + push; baseline gate | **done** 2026-12-15 |
 | 1a | `docs/modular/` CONTRACT + PROGRESS | **done** (this commit) |
-| 1b | Dormant host infra (`src/modules.rs`) + tests | in progress |
+| 1b | Dormant host infra (`src/modules.rs`) + tests | **done** 2026-12-15 |
 | 2 | Commander backend module (probe → ops → DLL) | blocked on Q1/Q3 |
 | 3 | Cooling UI page module (ui_* ops) | after 2 |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | after 3 |
@@ -54,3 +54,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   `cargo test --workspace --locked`: 70 passed / 0 failed (66 host + 2 aura +
   1 keyboard + 1 ram, 6 ignored); `build.cmd --windows-gnu`: OK in 38 s,
   `Redline.exe` + 4 DLLs in `target\release`. No behavior change from `qwen-test`.
+- **2026-12-15, host-prep infra** — `src/modules.rs` (nav/system-page/tab/glyph
+  registry, WM_APP + timer reservations, theme re-export) + `Debug` derives on
+  `Device`/`NavGate` + `pub(crate)` on `window::{appearance, led_pages}`. Tests:
+  72 passed / 0 failed host (+6 new), submodules unchanged; release build OK in
+  11 s. Nothing wired into the UI — zero behavior change by construction.

@@ -9,6 +9,11 @@ const APP_NAME: &str = "Redline";
 
 mod devices;
 mod hardware;
+#[cfg(windows)]
+#[cfg_attr(not(test), allow(dead_code))]
+// Dormant host-side registry for the modular plan (docs/modular/CONTRACT.md).
+// Not wired into the UI yet; unit tests pin current hardcoded behavior.
+mod modules;
 #[cfg(not(windows))]
 #[allow(dead_code)]
 #[path = "../hardware/aura/src/protocol.rs"]
