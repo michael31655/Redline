@@ -1,10 +1,12 @@
-use super::{load_app_icon, wide};
+use super::{appearance, load_app_icon, wide};
 use crate::{devices, profile_path, Result};
 use std::{cell::Cell, ptr::null_mut};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, POINT},
+    Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::Gdi::{AddFontMemResourceEx, CreateFontW, DT_CENTER, DT_SINGLELINE, DT_VCENTER, InvalidateRect},
     System::{Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS}, LibraryLoader::GetModuleHandleW},
     UI::{
+        Input::KeyboardAndMouse::VK_ESCAPE,
         Shell::{
             Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
         },
@@ -24,12 +26,23 @@ pub const LAUNCH_AT_STARTUP: usize = 191;
 const FILE: &str = "background-mode.txt";
 const OPEN: usize = 1;
 const QUIT: usize = 3;
+const MENU_CLASS: *const u16 = windows_sys::core::w!("RedlineTrayMenu");
+const MENU_WIDTH: i32 = 184;
+const MENU_ITEM_HEIGHT: i32 = 32;
+const MENU_PADDING: i32 = 6;
+const MENU_ITEMS: [(&str, usize); 2] = [("Open Redline", OPEN), ("Exit Redline", QUIT)];
+const MENU_FONT_BYTES: &[u8] = include_bytes!("../../assets/SpaceGrotesk-Regular.ttf");
 
 thread_local! {
     static IN_TRAY: Cell<bool> = const { Cell::new(false) };
     static PAUSED: Cell<bool> = const { Cell::new(false) };
     static SESSION_MODE: Cell<Option<bool>> = const { Cell::new(None) };
     static HID_NOTIFICATIONS: Cell<HDEVNOTIFY> = const { Cell::new(null_mut()) };
+    static MENU_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
+    static MENU_OWNER: Cell<HWND> = const { Cell::new(null_mut()) };
+    static MENU_HOVER: Cell<i32> = const { Cell::new(-1) };
+    static MENU_FONT: Cell<HWND> = const { Cell::new(null_mut()) };
+    static MENU_FONT_REG: Cell<HANDLE> = const { Cell::new(null_mut()) };
 }
 
 pub fn watch_devices(window: HWND) {
@@ -111,6 +124,7 @@ pub fn hide(window: HWND) -> bool {
 }
 
 pub fn show(window: HWND) {
+    hide_menu();
     super::ensure_controls(window);
     remove_icon(window);
     unsafe {
@@ -145,33 +159,186 @@ pub fn handle_icon(window: HWND, message: u32) {
     if message == WM_LBUTTONDBLCLK || message == WM_LBUTTONUP {
         show(window);
     } else if message == WM_RBUTTONUP {
-        unsafe {
-            let menu = CreatePopupMenu();
-            for (id, text) in [(OPEN, "Open Redline"), (QUIT, "Exit Redline")] {
-                AppendMenuW(menu, MF_STRING, id, wide(text).as_ptr());
-            }
-            let mut point = POINT::default();
-            GetCursorPos(&mut point);
-            SetForegroundWindow(window);
-            let selection = TrackPopupMenu(
-                menu,
-                TPM_RETURNCMD | TPM_NONOTIFY,
-                point.x,
-                point.y,
-                0,
-                window,
-                std::ptr::null(),
-            );
-            DestroyMenu(menu);
-            PostMessageW(window, WM_NULL, 0, 0);
-            match selection as usize {
-                OPEN => show(window),
-                QUIT => {
-                    DestroyWindow(window);
-                }
-                _ => {}
-            }
+        let mut point = POINT::default();
+        unsafe { GetCursorPos(&mut point) };
+        show_menu(window, point);
+    }
+}
+
+fn show_menu(owner: HWND, point: POINT) {
+    let window = menu_window();
+    if window.is_null() {
+        return;
+    }
+    MENU_OWNER.set(owner);
+    MENU_HOVER.set(-1);
+    let height = MENU_PADDING * 2 + MENU_ITEMS.len() as i32 * MENU_ITEM_HEIGHT;
+    let mut work = RECT::default();
+    if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut work as *mut RECT).cast(), 0) } == 0 {
+        work = RECT { left: 0, top: 0, right: i32::MAX, bottom: i32::MAX };
+    }
+    let mut x = point.x;
+    let mut y = point.y;
+    if x + MENU_WIDTH > work.right {
+        x = point.x - MENU_WIDTH;
+    }
+    if x < work.left {
+        x = work.left;
+    }
+    if y + height > work.bottom {
+        y = point.y - height;
+    }
+    if y < work.top {
+        y = work.top;
+    }
+    unsafe {
+        SetWindowPos(window, HWND_TOP, x, y, MENU_WIDTH, height, 0);
+        ShowWindow(window, SW_SHOW);
+        SetForegroundWindow(window);
+    }
+}
+
+fn hide_menu() {
+    let window = MENU_WINDOW.get();
+    if !window.is_null() && unsafe { IsWindowVisible(window) } != 0 {
+        unsafe { ShowWindow(window, SW_HIDE) };
+    }
+    MENU_HOVER.set(-1);
+}
+
+fn menu_window() -> HWND {
+    let existing = MENU_WINDOW.get();
+    if !existing.is_null() {
+        if unsafe { IsWindow(existing) } != 0 {
+            return existing;
         }
+        MENU_WINDOW.set(null_mut());
+    }
+    let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+    unsafe {
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(menu_procedure),
+            hInstance: instance,
+            lpszClassName: MENU_CLASS,
+            ..Default::default()
+        });
+    }
+    let window = unsafe {
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            MENU_CLASS,
+            wide("Redline").as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            instance,
+            std::ptr::null(),
+        )
+    };
+    MENU_WINDOW.set(window);
+    window
+}
+
+fn menu_font() -> HWND {
+    let font = MENU_FONT.get();
+    if !font.is_null() {
+        return font;
+    }
+    let mut faces = 0;
+    let registration = unsafe {
+        AddFontMemResourceEx(
+            MENU_FONT_BYTES.as_ptr().cast(),
+            MENU_FONT_BYTES.len() as u32,
+            std::ptr::null(),
+            &raw mut faces,
+        )
+    };
+    MENU_FONT_REG.set(registration);
+    let face = if registration.is_null() { "Bahnschrift" } else { "Space Grotesk" };
+    let font = unsafe {
+        CreateFontW(
+            -15, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr(),
+        )
+    };
+    MENU_FONT.set(font);
+    font
+}
+
+unsafe extern "system" fn menu_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match message {
+        WM_ERASEBKGND => 1,
+        WM_PAINT | WM_PRINTCLIENT => appearance::paint_client(window, message, w, |dc| {
+            let mut bounds = RECT::default();
+            unsafe { GetClientRect(window, &mut bounds) };
+            appearance::rounded(dc, bounds, appearance::BACKGROUND, Some(appearance::OUTLINE), 10);
+            let font = menu_font();
+            for (index, (text, _)) in MENU_ITEMS.iter().enumerate() {
+                let top = MENU_PADDING + index as i32 * MENU_ITEM_HEIGHT;
+                let item = [
+                    MENU_PADDING,
+                    top,
+                    bounds.right - MENU_PADDING * 2,
+                    MENU_ITEM_HEIGHT,
+                ];
+                if MENU_HOVER.get() == index as i32 {
+                    appearance::rounded(
+                        dc,
+                        appearance::rect(item),
+                        appearance::ACTION_SECONDARY,
+                        None,
+                        8,
+                    );
+                }
+                appearance::draw_text(
+                    dc,
+                    item,
+                    text,
+                    appearance::TEXT,
+                    font as usize,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+        }),
+        WM_MOUSEMOVE => {
+            let y = (l as u32 & 0xffff) as i32;
+            let index = (y - MENU_PADDING) / MENU_ITEM_HEIGHT;
+            let hover = if (0..MENU_ITEMS.len() as i32).contains(&index) { index } else { -1 };
+            if hover != MENU_HOVER.get() {
+                MENU_HOVER.set(hover);
+                unsafe { InvalidateRect(window, std::ptr::null(), 1) };
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            let index = MENU_HOVER.get();
+            if (0..MENU_ITEMS.len() as i32).contains(&index) {
+                hide_menu();
+                match MENU_ITEMS[index as usize].1 {
+                    OPEN => show(MENU_OWNER.get()),
+                    QUIT => {
+                        let owner = MENU_OWNER.get();
+                        if !owner.is_null() {
+                            unsafe { DestroyWindow(owner) };
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            0
+        }
+        WM_KILLFOCUS => {
+            hide_menu();
+            unsafe { DefWindowProcW(window, message, w, l) }
+        }
+        WM_KEYDOWN if w == VK_ESCAPE as usize => {
+            hide_menu();
+            0
+        }
+        _ => unsafe { DefWindowProcW(window, message, w, l) },
     }
 }
 
