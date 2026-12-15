@@ -15,10 +15,13 @@ any optimization work begins.
   `WM_PAINT` redraws from state). No caching layer exists — repaint cost scales with control
   count, which is why the design system (01) introduces shared drawing helpers rather than
   retaining per-control objects.
-- **Tray / exit:** `src/window/background.rs` hosts the tray icon (`Shell_NotifyIconW`,
-  `TPM_RETURNCMD | TPM_NONOTIFY`). Closing the window hides to tray; exit happens only via
-  tray "Exit Redline" (`QUIT`). Any new lifecycle behavior must preserve the two-item menu
-  (TRAY-002).
+- **Tray / exit:** `src/window/background.rs` hosts the tray icon (`Shell_NotifyIconW`).
+  Closing the window hides to tray; exit happens only via the custom popup menu's "Exit
+  Redline" (`QUIT` → `DestroyWindow` on the owner → WM_DESTROY → `cooling::stop_control` +
+  `PostQuitMessage`). The menu window (class `RedlineTrayMenu`) is created lazily on first
+  right-click and hidden (not destroyed) on dismiss; `show()` hides it first. All geometry
+  constants are logical pixels (app is DPI-unaware; DWM scales the finished window).
+  Any new lifecycle behavior must preserve the two-item menu (TRAY-002).
 - **Persistence:** profiles are written to `%USERPROFILE%\Documents\Redline` (and `Presets`)
   by `src/settings.rs`; saves are user-triggered, not periodic.
 

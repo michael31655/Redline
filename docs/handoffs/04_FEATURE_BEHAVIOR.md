@@ -49,8 +49,23 @@ change that alters any listed behavior without a recorded decision (06) is a reg
 
 ## Tray (`src/window/background.rs`)
 
-- Context menu is exactly two items: "Open Redline" (:159) and "Exit Redline" (:163) —
-  TRAY-002 satisfied. Window close hides to tray; only QUIT exits.
+- Icon: `Shell_NotifyIconW` (`TRAY_CALLBACK` = `WM_APP+8` carries the mouse message). Left
+  click / double click → `show()` (restore + foreground). Right click → `show_menu()` at
+  `GetCursorPos`, flipped inside `SPI_GETWORKAREA` so the menu never leaves the work area.
+- The context menu is a **custom owner-drawn popup window**, not the system menu: class
+  `RedlineTrayMenu`, `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, created lazily by
+  `menu_window()` and reused; hidden on dismiss (`WM_KILLFOCUS`, `VK_ESCAPE`, item click)
+  and by `show()`. `WM_ERASEBKGND` returns 1 (paint owns the background).
+- Geometry contract (logical pixels; TRAY-004): `MENU_WIDTH` 184, `MENU_ITEM_HEIGHT` 32,
+  `MENU_PADDING` 6 → window 184×76. Paint arrays are `[x, y, width, height]` for
+  `appearance::rect` / `appearance::draw_text` — never LTRB (root cause of the 2026-12-14
+  clipping bug). Card: `rounded(..., BACKGROUND, OUTLINE, 10)`; hover band:
+  `rounded(rect(item), ACTION_SECONDARY, None, 8)`; text `DT_CENTER | DT_VCENTER |
+  DT_SINGLELINE`. Font: embedded Space Grotesk TTF via `AddFontMemResourceEx`, fallback
+  Bahnschrift, `CreateFontW(-15, ..., 400, ...)`.
+- Items are exactly two (`MENU_ITEMS`): "Open Redline" (`OPEN` = 1) and "Exit Redline"
+  (`QUIT` = 3) — TRAY-002. Hover index comes from `WM_MOUSEMOVE` y over the item bands;
+  `WM_LBUTTONUP` on a hovered index hides the menu and runs the item.
 
 ## Hardware backends (`hardware/`)
 

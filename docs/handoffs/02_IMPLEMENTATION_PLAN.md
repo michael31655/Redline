@@ -23,6 +23,7 @@ requirements may never exceed `Implemented` without an official hardware session
 | TRAY-001 | Tray | Tray menu = exactly Open + Exit per user instruction (2026-12-14) | **Implemented** (pending user manual test) | `background.rs` — menu trimmed; PAUSE/REAPPLY/FIRMWARE removed |
 | TRAY-002 | Tray | Exactly two menu items (Open/Exit) | **Satisfied (enforced by TRAY-001, 2026-12-14)** | `background.rs` — Open/Exit only |
 | TRAY-003 | Tray | Tray behavior validation (reopen, exit, gauge) | Identified | official checklist items |
+| TRAY-004 | Tray | Tray menu renders unclipped at 125% DPI (custom popup geometry + xywh paint arrays) | **Implemented** (2026-12-14, commit `91da7be`; capture-verified 3× zoom; user desktop review pending) | `background.rs` `MENU_*` constants + paint loop |
 | PERF-001 | Navigation | Page-switch performance | Identified | `window.rs` routing; no baseline numbers yet — measure first (03 file) |
 | MEM-001 | Memory | Window-vs-tray resource lifecycle | Identified | `background.rs`; measure per 03 file |
 | UI-001 | Window | Shared Save button painted white on every has_save page | **Implemented** (2026-12-14; pending user visual review) | `panels.rs` `viewport_proc` — `WM_DRAWITEM` arm → `appearance::draw_button` |
@@ -33,7 +34,7 @@ requirements may never exceed `Implemented` without an official hardware session
 
 Spec section → requirement IDs → docs:
 - UI design system (spec §UI): DS-001, KB-001, KB-002, MAC-001, AUD-001 → 01, 04
-- Defect fixes: COOL-001, KB-001, KB-002, MAC-001, AUD-001, TRAY-001/002 → 04
+- Defect fixes: COOL-001, KB-001, KB-002, MAC-001, AUD-001, TRAY-001/002/004 → 04
 - Navigation performance: PERF-001 → 03
 - Memory management: MEM-001, TRAY-003 → 03
 - Handoff docs: this file set → all

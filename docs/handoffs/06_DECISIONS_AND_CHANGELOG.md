@@ -4,6 +4,9 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Decisions
 
+- **2026-12-14 — tray capture harness kept in `%TEMP%` per user request** (not committed):
+  `traymenu_test2.ps1`, `pxanalyze3.ps1`, `EnumWin2.cs`, `TrayWin2.cs` + captures.
+  `%TEMP%` is volatile; the recipe to recreate it lives in 05. No repo files added.
 - **2026-12-14 — APP-001 — user: "let's just get rid of the app profile button on the hotkeys
   page its causing more of a headache than its worth."** Implemented: the App profile combo
   (`APP_PROFILE`, items "App profile 1..4") removed from the Mouse page (see changelog);
@@ -70,6 +73,22 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — Docs sweep (tray-menu session):** 00 gained a where-we-are snapshot, the
+  custom tray menu description, the xywh pitfall, the tray-capture recipe and updated git
+  state; 02 gained TRAY-004; 03/04 describe the custom popup menu lifecycle + geometry
+  contract; 05 gained the TRAY-004 results row and the tray-capture recipe; root
+  PROJECT_HANDOFF gained a pointer to the agent suite and the fix commit. No code changes.
+- **2026-12-14 — Custom tray menu window + geometry fix (commit `91da7be`):** the
+  owner-drawn tray popup (class `RedlineTrayMenu`) built in the prior session was
+  uncommitted; committed here together with the fix for the user-reported 125%-DPI
+  clipping: the paint loop passed LTRB rects to `appearance::draw_text` (xywh convention),
+  putting item 2's text center at logical y≈73 in the 76px window. Paint now builds
+  `[x, y, w, h]` arrays for both the text and the hover band. A runtime debug log (since
+  removed) confirmed the app is DPI-unaware (virtualized cursor coords), so constants stay
+  logical and DWM scales. Verified: `build.cmd --windows-gnu` "Finished `release` profile";
+  workspace tests re-run post-fix (60/0/5 + 2/0/1 + 1/0/0 + 1/0/0); 3× zoom capture shows
+  both items centered, band aligned, nothing clipped. User desktop review pending.
+  See 04 (contract), 05 (capture recipe).
 - **2026-12-14 — `qwen-test` pushed to GitHub (origin = `michael31655/Redline`):** new
   remote branch at `9d9d2e7` with upstream tracking; `origin/main` stays at baseline
   `236204b`, so a later merge into `main` is a fast-forward (GitHub offered a PR link:

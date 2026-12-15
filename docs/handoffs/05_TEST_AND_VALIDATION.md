@@ -40,6 +40,17 @@ Gotchas that cost real debugging time (2026-12-14):
 - Sub-tab capture helpers are in-repo: `scripts\tab_cap.ps1` clicks a Mouse sub-tab by id
   and captures the window; `scripts\tab_diag.ps1` enumerates visible child controls with
   ids/rects. Run `scripts\capture_window.ps1 -NavId 104` first (lazy page creation).
+- Tray menu has no clickable system menu: open it by posting `TRAY_CALLBACK` (`0x8008`)
+  with `WM_RBUTTONUP` in `lParam` to the `RgbToolSettings` window, then PrintWindow-capture
+  the top-level window of class `RedlineTrayMenu`. Harness kept in `%TEMP%` per user request
+  (2026-12-14; `%TEMP%` is volatile — recreate from this recipe if lost): `traymenu_test2.ps1`
+  (open menu, capture a 500×400 region around it), `pxanalyze3.ps1` (row scan for
+  text/band pixels), `EnumWin2.cs` / `TrayWin2.cs` (window/rect helpers), captures
+  `traymenu2.png`, `traymenu3.png`, `traymenu_zoom.png` (3× zoom = review crop).
+- `appearance::rect` / `appearance::draw_text` arrays are `[x, y, width, height]`, never
+  LTRB — passing LTRB silently mis-sizes/mis-positions (root cause of TRAY-004).
+- At 125% scaling the app is DPI-unaware: `GetCursorPos` / `SetWindowPos` are virtualized
+  logical pixels; compare physical capture sizes against logical constants × 1.25.
 
 ## Recorded results
 
@@ -75,6 +86,7 @@ keyboard page, Choose-color row aligned, no "Per-key editor" tab on the Lighting
 | UI-STD-004 follow-up (`7ea6f34`): mouse DPI/Hot Keys cards back to x=25 (viewport coords, no `SIDEBAR_WIDTH` double-offset); Hot Keys callout band base 274 | exit 0* | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 | Mouse photo top (`c20c8b2`): `MOUSE_TOP` 241→269, restores 10px gap under the shifted control row | exit 0* | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 | APP-001 (`4be77e4`): App profile combo, handler and routing removed; capture-verified DPI + Hot Keys clean | exit 0* | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+| TRAY-004 (`91da7be`): custom tray menu window (prior-session uncommitted work) + xywh paint-array fix; tests re-run post-fix | Finished release profile | 60/0/5 | 2/0/1 | 1/0/0 | 1/0/0 | 2026-12-14 |
 
 `n/r` = not re-run; aura/keyboard/ram crates unchanged since baseline.
 `*` = `build.cmd --windows-gnu` exited 1 on stderr noise while the build actually succeeded;

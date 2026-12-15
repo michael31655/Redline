@@ -10,7 +10,21 @@ Reading order after this file:
 4. `04_FEATURE_BEHAVIOR.md` — cooling, keyboard, macros, audio, tray behavior
 5. `05_TEST_AND_VALIDATION.md` — regression checklist with actual recorded results
 6. `06_DECISIONS_AND_CHANGELOG.md` — every user decision and code change
-7. Root `PROJECT_HANDOFF.md` — pre-existing milestones and official test checklist
+7. Root `PROJECT_HANDOFF.md` — product milestones, official hardware checklist, agent session log
+
+## Where we are (snapshot, late 2026-12-14 session)
+
+- On `qwen-test`: last code commit `91da7be` (custom tray menu window + geometry fix), then
+  the docs commit for this sweep; both on `origin/qwen-test`; working tree clean.
+- Build green (`build.cmd --windows-gnu`, signal = "Finished `release` profile"); workspace
+  tests re-run post-fix: redline 60/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0.
+- Display scaling is **125%**. The app is per-monitor DPI-unaware: `GetCursorPos` /
+  `SetWindowPos` work in virtualized logical pixels and DWM scales the finished window
+  (tray menu 184×76 logical → 230×95 physical). Never "fix" geometry by scaling constants;
+  verify with the capture harness (05).
+- Pending user review: tray menu on the real desktop at 125% DPI (capture-verified only);
+  COOL-001/COOL-002 manual hardware tests; UI-001/UI-002 visual review.
+- Pending user input: MAC-001 feature list; DEC-002 question restatement (06 register).
 
 ## Application summary
 
@@ -29,8 +43,12 @@ Reading order after this file:
   on demand by absolute path.
 - Persistence: profiles under `%USERPROFILE%\Documents\Redline`, shareable presets under
   `Presets`; storage logic in `src/settings.rs`. Keep profiles and machine details out of Git.
-- Tray: `src/window/background.rs` — `Shell_NotifyIconW` with `TPM_RETURNCMD | TPM_NONOTIFY`
-  context menu; items `OPEN "Open Redline"` and `QUIT "Exit Redline"` (already exactly two).
+- Tray: `src/window/background.rs` — `Shell_NotifyIconW` icon (left/double-click shows the
+  window). Right-click opens a **custom owner-drawn popup menu window** (class `RedlineTrayMenu`,
+  `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`), NOT the system context menu: 184×76 logical
+  px (pad 6, two 32px items `OPEN "Open Redline"` / `QUIT "Exit Redline"` — exactly two,
+  TRAY-001/002), embedded Space Grotesk font, hover band, ESC/kill-focus dismiss, work-area
+  edge flipping. Geometry contract: 04; capture recipe: 05.
 - **Build / test / visual-verify on this machine — the ONLY working recipe (memorize this):**
   the default MSVC toolchain has **no linker installed** on this machine (`cl.exe`/`link.exe`
   absent, nothing in `C:\msys64` either), so plain `cargo build`/`cargo check` fails with
@@ -61,6 +79,11 @@ Reading order after this file:
     nav/tab controls live in a child container — `GetDlgItem` returns null for tabs, walk
     `GW_CHILD`/`GW_HWNDNEXT` recursively.
   - Tests named `read_connected_*` are opt-in read-only hardware probes (ignored by default).
+  - `appearance::rect` / `appearance::draw_text` take `[x, y, width, height]` — never LTRB.
+    The 2026-12-14 tray-menu clipping bug was an LTRB array passed to `draw_text` (`91da7be`).
+  - Tray-menu captures: the menu is its own top-level window (class `RedlineTrayMenu`); open
+    it by posting `TRAY_CALLBACK` (`0x8008`) with `WM_RBUTTONUP` in `lParam` to
+    `RgbToolSettings`, then PrintWindow-capture by class name. Recipe + harness: 05.
 
 ## Environment & workspace notes (2026-12-14)
 
@@ -76,8 +99,8 @@ Reading order after this file:
   GitHub (`origin` = `github.com/michael31655/Redline`) as the new remote branch `qwen-test`
   at `9d9d2e7` with upstream tracking; `origin/main` untouched, so merging later is a
   fast-forward. Working
-  tree clean; HEAD = this git-state pin, on top of the headset-device simplification
-  commit `00ab558` (code: minutes-of-inactivity field removed from Headset > Device);
+  tree clean at the docs commit following `91da7be`; on top of the headset-device
+  simplification `00ab558` (minutes-of-inactivity field removed) and the tray-menu fix `91da7be`;
   code before that at `4be77e4` (App profile combo removed from
   the Mouse page, APP-001). Commits on top of baseline: `e3f44be` (design tokens, defect
   fixes, UI-STD-001), `34c5558` (KB-001 gutter), `b8b853b` (UI-STD-002), `5dac0b2` (docs
@@ -85,7 +108,7 @@ Reading order after this file:
   `7ea6f34` (UI-STD-004 follow-up), `c20c8b2` (mouse photo top), `4be77e4` (App profile
   combo removal), `fc7244e` (docs), `b7d9f9c` (docs sweep), `b9a9baa` (capture helpers),
   `9d9d2e7` (git-state pin), `aa4a686` (push record), `00ab558` (headset device
-  simplification).
+  simplification), `91da7be` (tray menu window + geometry fix).
   Green: `build.cmd --windows-gnu`
   ("Finished `release` profile"); `cargo +stable-x86_64-pc-windows-gnu test` → redline 60
   pass/0 fail/5 ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
@@ -108,8 +131,11 @@ Reading order after this file:
 - **MAC-001** — `src/window/panels/macros.rs:835`; validation :1150; test
   `repeat_flag_preserves_backward_compatibility`.
 - **AUD-001** — `src/window/headset.rs` ~787 `WINDOWS_SONIC` = 594; states 1070–1074.
-- **TRAY-002** — already satisfied: `src/window/background.rs:159,163` menu is exactly
-  Open/Exit.
+- **TRAY-002** — satisfied: `MENU_ITEMS` in `src/window/background.rs` is exactly Open/Exit.
+- **TRAY-004 — FIXED (2026-12-14, `91da7be`):** menu paint passed LTRB rects to
+  `appearance::draw_text` (xywh convention) → item 2's text center landed at logical y≈73 in
+  the 76px window, clipped at 125% DPI. Paint loop now builds `[x, y, w, h]` arrays;
+  capture-verified at 3× zoom; user desktop review pending.
 
 ## Open decisions
 
@@ -147,8 +173,9 @@ Reading order after this file:
 
 - Entry points: `src/main.rs` → `src/window.rs`; pages in `src/window/panels.rs`,
   `src/window/led_pages/`, `cooling.rs`, `headset.rs`; hardware DLL backends in `hardware/`.
-- Next safe actions (priority order): 1) MAC-001 — get the Redline-feature port list from the
-  user; 2) DEC-002 — the pending question must be restated (06 register); 3) PERF-001/MEM-001
-  measurements per `03_PERFORMANCE_AND_LIFECYCLE.md`; 4) Phase D page migration per
-  `01_UI_DESIGN_SYSTEM.md` §10 (representative page = Macros; user review after each page).
-  Re-run `build.cmd --windows-gnu` + workspace tests after every change (see 05).
+- Next safe actions (priority order): 0) confirm the tray menu with the user on the real
+  desktop at 125% DPI (capture-verified only, `91da7be`); 1) MAC-001 — get the Redline-feature
+  port list from the user; 2) DEC-002 — the pending question must be restated (06 register);
+  3) PERF-001/MEM-001 measurements per `03_PERFORMANCE_AND_LIFECYCLE.md`; 4) Phase D page
+  migration per `01_UI_DESIGN_SYSTEM.md` §10 (representative page = Macros; user review after
+  each page). Re-run `build.cmd --windows-gnu` + workspace tests after every change (see 05).
