@@ -608,6 +608,14 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
+        cooling::SCAN_DONE => {
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() {
+                    controls.cooling.apply_scan();
+                }
+            });
+            0
+        }
         background::TRAY_CALLBACK => {
             background::handle_icon(window, l as u32);
             0

@@ -51,10 +51,13 @@ any optimization work begins.
 | Tray hide/restore | hide 0 ms; REOPEN → visible ~2.5 s; menu Exit → process gone in 68 ms | — | `perf.ps1`; hide = WM_CLOSE, restore = REOPEN post, exit = menu hover+click item 2. |
 | Memory lifecycle (MEM-001) | open ~32.4 MB; device page adds ~0.2 MB; tray WS trims to 1.9 MB; flat across 5 open/close cycles | — | `mem.ps1` (2026-12-14). No unbounded growth; WS trim while hidden is expected. |
 | COLD start → HWND / REOPEN | ~350 ms / ~340 ms | ~293 ms / ~253 ms | PERF-002 (2026-12-15): async device scan (scan thread + `WM_APP+10` result post; HWND untouched off-thread) and windows-subsystem exe (console-alloc tax removed). 64 tests green; page captures match baseline (≤2 edge px). |
+| Cooling page (173) open / re-open | open froze ~481–486 ms (`HidApi::new()` on the UI thread, 101 HID devices); first sample ~800 ms after open (worker torn down on hide → restart + HID round-trips); no-hub pages re-enumerated every 2 s | open 99–156 ms, re-open 150–178 ms (3 cycles, 2026-12-15); first paint immediate from cached history; detect off-thread via `WM_APP+11`; worker + history survive page switches; background poll while hidden +0.015–0.03 s CPU / 12 s idle (noise-level) | PERF-003 (2026-12-15), harness `cooling_perf.ps1` (open/re-open cycles + CPU before/after). Baseline detect cost measured with temporary `settings::log` timing, removed before commit. |
 
 Poll intervals (measured, do not change without CPU before/after per Rules): cooling monitor
-`SetTimer 400 ms` (`cooling.rs:497`) and 2 000 ms (`:738`); LED dashboard `180 ms`
-(`led_pages.rs:401`); resize debounce `16 ms` (`window.rs:832`).
+`SetTimer 400 ms` (`cooling.rs:515`; re-open timer `:464`) and 2 000 ms (`:780`); LED dashboard `180 ms`
+(`led_pages.rs:401`); resize debounce `16 ms` (`window.rs:832`). Since PERF-003 the cooling sensor
+worker keeps polling while the page is hidden (hide = `KillTimer` only) — measured cost +0.015–0.03 s
+CPU per 12 s idle, noise-level.
 
 ## Rules
 

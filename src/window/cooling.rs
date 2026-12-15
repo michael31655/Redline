@@ -11,11 +11,16 @@ pub use sensors::drive::{pump_hardware, pump_result, set_pump_frame};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
     time::Instant,
 };
 use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
 pub const TIMER: usize = 944;
+pub const SCAN_DONE: u32 = WM_APP + 11;
 pub const DESIGN_WIDTH: i32 = 800;
 pub const DESIGN_HEIGHT: i32 = CHART_TOP + 316;
 const CARD_TOP: i32 = 233;
@@ -190,6 +195,9 @@ struct Source {
     name: String,
     key: String,
 }
+
+static DETECT_BUSY: AtomicBool = AtomicBool::new(false);
+static DETECT_RESULT: Mutex<Option<Vec<Source>>> = Mutex::new(None);
 
 fn detect() -> Vec<Source> {
     let mut sources: Vec<Source> = Vec::new();
@@ -450,9 +458,19 @@ impl Controls {
             if !self.loaded.replace(true) {
                 self.plans.replace(load_plans());
             }
-            self.refresh();
+            if self.monitor.borrow().is_some() {
+                // Re-opened: the sensor worker and history stayed alive, so only
+                // the chart timer needs restarting.
+                unsafe { SetTimer(self.window, TIMER, 400, None) };
+            } else if !self.sources.borrow().is_empty() {
+                self.show_source();
+            } else {
+                self.detect_async();
+            }
         } else {
-            self.stop_monitor();
+            // Leaving the page pauses chart refresh only; polling and history
+            // survive so re-opening shows data immediately.
+            unsafe { KillTimer(self.window, TIMER) };
         }
         self.show_planner(visible);
     }
@@ -502,7 +520,7 @@ impl Controls {
 
     pub fn tick(&self) {
         if !self.has_hub.get() {
-            self.refresh();
+            self.detect_async();
             return;
         }
         if drive::finished() {
@@ -518,7 +536,7 @@ impl Controls {
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(_) => {
                     drop(monitor);
-                    self.refresh();
+                    self.detect_async();
                     return;
                 }
             }
@@ -695,9 +713,33 @@ impl Controls {
         }
     }
 
-    fn refresh(&self) {
-        self.sources.replace(detect());
-        self.show_source();
+    /// HID enumeration takes ~0.5 s on a busy system, so it runs on a worker
+    /// thread and posts the result back (same pattern as the dashboard scan).
+    fn detect_async(&self) {
+        if DETECT_BUSY.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let window = unsafe { GetAncestor(self.window, GA_ROOT) } as isize;
+        std::thread::spawn(move || {
+            let sources = detect();
+            if let Ok(mut slot) = DETECT_RESULT.lock() {
+                *slot = Some(sources);
+            }
+            if unsafe { PostMessageW(window as HWND, SCAN_DONE, 0, 0) } == 0 {
+                DETECT_BUSY.store(false, Ordering::Release);
+            }
+        });
+    }
+
+    pub fn apply_scan(&self) {
+        DETECT_BUSY.store(false, Ordering::Release);
+        let sources = DETECT_RESULT.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(sources) = sources {
+            if super::active_page() == super::COOLING {
+                self.sources.replace(sources);
+                self.show_source();
+            }
+        }
     }
 
     fn show_source(&self) {
