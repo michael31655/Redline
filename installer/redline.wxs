@@ -40,6 +40,12 @@
           <Component Id="KeyboardBackend">
             <File Source="$(KeyboardBackend)" Name="RedlineKeyboard.dll" />
           </Component>
+          <Component Id="AuraBackend">
+            <File Source="$(AuraBackend)" Name="RedlineAura.dll" />
+          </Component>
+          <Component Id="RamBackend">
+            <File Source="$(RamBackend)" Name="RedlineRam.dll" />
+          </Component>
         </Directory>
       </Directory>
     </StandardDirectory>

@@ -90,6 +90,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "redline-aura"
+version = "0.1.0"
+dependencies = [
+ "hidapi",
+]
+
+[[package]]
 name = "redline-firefly"
 version = "0.1.0"
 dependencies = [
@@ -101,6 +108,13 @@ name = "redline-keyboard"
 version = "0.1.0"
 dependencies = [
  "hidapi",
+]
+
+[[package]]
+name = "redline-ram"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
 ]
 
 [[package]]

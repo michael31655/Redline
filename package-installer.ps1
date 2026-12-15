@@ -43,7 +43,8 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/
     Set-Content -LiteralPath $marker -Value $id -Encoding ascii
     $file = [Security.SecurityElement]::Escape($marker)
     $extra = switch ($id) {
-        'ram' { '<ComponentRef Id="SmbusModule" /><ComponentRef Id="SmbusSource" /><ComponentRef Id="PawnIoNotice" />' }
+        'aura' { '<ComponentRef Id="AuraBackend" />' }
+        'ram' { '<ComponentRef Id="RamBackend" /><ComponentRef Id="SmbusModule" /><ComponentRef Id="SmbusSource" /><ComponentRef Id="PawnIoNotice" />' }
         'headset' {
             '<?include audio-registration.wxi ?><ComponentRef Id="AudioLibraryComponent" />'
             if ($PrivateAudio) { '<ComponentGroupRef Id="PrivatePlayback" />' }
@@ -84,11 +85,13 @@ if ($PrivateAudio) {
     $theme = $theme.Replace('Height="375"', 'Height="425"').Replace('Caption="Redline Setup"', 'Caption="Redline Private Audio Setup"')
 }
 Set-Content -LiteralPath $themePath -Value $theme.Replace('<!-- devices -->', ($checkboxes -join "`r`n")) -Encoding UTF8
-$firefly = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineFirefly.dll'
-$keyboard = Join-Path $PSScriptRoot 'target/release/Hardware/RedlineKeyboard.dll'
-if (-not (Test-Path -LiteralPath $firefly -PathType Leaf) -or
-    -not (Test-Path -LiteralPath $keyboard -PathType Leaf)) {
-    throw 'Build the hardware modules with build.cmd before packaging.'
+$backendArgs = @()
+foreach ($backend in @('Aura', 'Firefly', 'Keyboard', 'Ram')) {
+    $library = Join-Path $PSScriptRoot "target/release/Hardware/Redline$backend.dll"
+    if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
+        throw "Build the $backend module with build.cmd before packaging."
+    }
+    $backendArgs += @('-d', "${backend}Backend=$library")
 }
 
 function Invoke-Wix {
@@ -119,9 +122,9 @@ try {
     }
     Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
         @privateArgs `
+        @backendArgs `
         -i (Join-Path $PSScriptRoot 'installer') `
-        -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" -d "FireflyBackend=$firefly" `
-        -d "KeyboardBackend=$keyboard" `
+        -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" `
         -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "RedlineAudio=$audio" `
         -d "SmbusModule=$($pawnIo.Module)" -d "SmbusSource=$($pawnIo.Source)" `
         -d ("PawnIoNotice=" + (Join-Path $PSScriptRoot 'PAWNIO-NOTICE.md')) `

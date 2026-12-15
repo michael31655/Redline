@@ -1,5 +1,5 @@
 use super::{
-    aura_topology, format_color, hardware, lighting_interface, load_profile, parse_color, save_profile,
+    format_color, hardware, lighting_interface, load_profile, parse_color, save_profile,
     startup, Profile, Result, DEVICES,
 };
 use hidapi::HidApi;
@@ -1181,6 +1181,11 @@ impl Controls {
                 continue;
             }
             let module = match pid {
+                0x19af => hardware::aura::open().and_then(|board| board.topology()).map(|topology| {
+                    header_count = topology.headers;
+                    detected = topology.connected;
+                    Some(())
+                }),
                 0x0c04 => hardware::firefly::dispatch(None),
                 0x1b49 => hardware::keyboard::dispatch(0, &[]).map(Some),
                 _ => Ok(None),
@@ -1204,16 +1209,7 @@ impl Controls {
             });
             let status = match (matches.next(), matches.next()) {
                 (Some(info), None) => match info.open_device(&api) {
-                    Ok(device) => {
-                        if index == 0 {
-                            let topology = aura_topology(&device).ok();
-                            if let Some(topology) = topology {
-                                header_count = topology.headers;
-                                detected = topology.connected;
-                            }
-                        }
-                        "Ready"
-                    }
+                    Ok(_) => "Ready",
                     Err(_) => "Unavailable",
                 },
                 (Some(_), Some(_)) => "Multiple matches",
