@@ -8,13 +8,21 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 ## STATE AS OF 2026-12-15  ← overwrite this block every session
 
 - Branch `qwen-modular`, worktree `E:\Local AI Projects\RGB Tool - qwen modular`,
-  based on frozen `qwen-test` @ `8c20ec2`. **Tasks 0–6 are committed and pushed**
-  (2026-12-15); on-screen verification of the bridge is the next open item.
+  based on frozen `qwen-test` @ `8c20ec2`. **Tasks 0–6 committed and pushed**;
+  plus a hub-presence fix (see below). On-screen verification is the next open item.
 - Done (code): tasks 0–6 per PROGRESS task board. The Cooling page is ported into
   `hardware/commander` (backend ops 0–13, UI ops 14–25) and the host bridge
   `src/window/commander_bridge.rs` renders it (module bit 3, nav 173, one 250 ms
   timer armed by the host with the op-14 id). The native cooling page is the
   fallback while the bridge is disarmed.
+- **Hotfix (this session):** with the bridge armed the module page showed
+  "No supported USB fan controller detected." forever — the hidden native page
+  never ran detection, so `hub_present()` stayed false and op 16 always got
+  flag 1. Fixed host-side: `set_page` kicks `cooling.detect_async()` when
+  entering Cooling via the bridge; `cooling::SCAN_DONE` re-hides any leaked
+  native widgets, re-shows the module with the fresh hub flag, and re-arms the
+  native timer (2 s detection retry / 400 ms chart drain). `detect_async` is
+  now `pub`. Op-17 sample forwarding is still not wired (step 1 below).
 - Code in the commit: `src/window.rs`, `src/window/commander_bridge.rs` (new),
   `src/window/cooling.rs`, `src/window/panels/scale.rs`,
   `hardware/commander/src/{lib,plan,ui}.rs`. Docs updated across `docs/` +
@@ -28,9 +36,10 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 
 ## Next steps (in order; each has its own done-criteria)
 
-1. **Wire op-7 sensor samples into host detect/scan** — done = `hub_present` is
-   derived from real op-7 probe results (no longer hardcoded `false`), with a unit
-   test covering the parse.
+1. **Wire op-7/op-17 sensor samples into the bridge** — done = host tick forwards
+   real sensor samples to the module (op 17) so the chart/detail lines go live;
+   `hub_present` already flows from native detection (hotfix above). Unit test
+   covering the sample framing.
 2. **Decide op-25 `ui_set_text` wiring for the status text** — done = decision
    recorded in the PROGRESS decision log; if wired, the status text updates on screen.
 3. **Apply `panels::scale::percent` at module child creation/relayout** — done =

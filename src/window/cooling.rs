@@ -730,7 +730,9 @@ impl Controls {
 
     /// HID enumeration takes ~0.5 s on a busy system, so it runs on a worker
     /// thread and posts the result back (same pattern as the dashboard scan).
-    fn detect_async(&self) {
+    /// Public: the commander bridge keeps the hidden native page's detection
+    /// running so the module page gets its hub-presence hint (flag 2).
+    pub fn detect_async(&self) {
         if DETECT_BUSY.swap(true, Ordering::AcqRel) {
             return;
         }

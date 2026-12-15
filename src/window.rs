@@ -633,6 +633,20 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.cooling.apply_scan();
+                    if let Some(bridge) = &controls.commander {
+                        // show_source may have revealed native widgets; hide
+                        // them again, refresh the module's hub hint, and keep
+                        // the native timer alive exactly as the visible page
+                        // would: 2 s detection retry while no hub, 400 ms
+                        // chart drain once one is present.
+                        controls.cooling.show(false);
+                        if active_page() == COOLING {
+                            bridge.show(true, &controls.cooling);
+                            let interval =
+                                if controls.cooling.hub_present() { 400 } else { 2_000 };
+                            unsafe { SetTimer(window, cooling::TIMER, interval, None) };
+                        }
+                    }
                 }
             });
             0
@@ -1317,6 +1331,12 @@ impl Controls {
         match &self.commander {
             Some(bridge) => {
                 self.cooling.show(false);
+                if page == COOLING && !self.cooling.hub_present() {
+                    // The native page stays hidden, but the host still owns
+                    // detection: kick it so the module gets flag 2 once the
+                    // scan lands (cooling::SCAN_DONE below).
+                    self.cooling.detect_async();
+                }
                 bridge.show(page == COOLING, &self.cooling);
             }
             None => self.cooling.show(page == COOLING),
