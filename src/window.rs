@@ -1302,11 +1302,13 @@ impl Controls {
     fn apply_scan(&self, outcome: ScanOutcome) {
         if let Some(error) = outcome.hid_error {
             set_text(self.summary, &error);
+            unsafe { InvalidateRect(self.summary, null(), 1) };
             return;
         }
         for (index, status) in outcome.statuses.into_iter().enumerate() {
             if let Some(status) = status {
                 set_text(self.availability[index], &status);
+                unsafe { InvalidateRect(self.availability[index], null(), 1) };
             }
         }
         for (index, field) in self.availability[4..].iter().enumerate() {
@@ -1334,6 +1336,7 @@ impl Controls {
             "ASUS Aura lighting interface is unavailable.".into()
         };
         set_text(self.summary, &summary);
+        unsafe { InvalidateRect(self.summary, null(), 1) };
     }
     fn editor_colors(&self, page: Option<usize>) -> Result<Profile> {
         let mut profile = [None; 7];
