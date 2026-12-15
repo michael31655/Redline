@@ -18,7 +18,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 0 | Worktree + branch + push; baseline gate | **done** 2026-12-15 |
 | 1a | `docs/modular/` CONTRACT + PROGRESS | **done** (this commit) |
 | 1b | Dormant host infra (`src/modules.rs`) + tests | **done** 2026-12-15 |
-| 2 | Commander backend module (probe → ops → DLL) | blocked on Q1/Q3 |
+| 2 | Commander backend module (probe → ops → DLL) | **unblocked** — Q1/Q3 answered; ready to start |
 | 3 | Cooling UI page module (ui_* ops) | after 2 |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | after 3 |
 
@@ -32,21 +32,29 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   `0x4900..=0x49FF` (16-id blocks per module; Commander `0x4900..=0x490F`).
 - **D4** — Separate release folder (`releases\modular\`) so the project folder's
   current working release stays accessible and untouched.
-- **D5** — Pump-lighting tab scope is **open** (Q2); led_pages.rs is shared with
-  the RAM page, so moving it is not a pure Cooling-module change.
+- **D5** — Pump lighting **moves to the Commander module** (resolved 2026-12-15,
+  see Q2). `led_pages.rs` splits accordingly: pump layout/editor/state move to
+  the Commander module; the RAM page stays host-side.
 - **D6** — Legacy keyboard/firefly ABIs are frozen; no migration without an
   explicit approved task.
 - **D7** — Worktree separation (`RGB Tool - qwen modular`) instead of checking out
   `qwen-modular` in the qwen-test folder, keeping that folder's build intact.
+- **D8** — Cooling module scope (Q3): **lighting + fan curves only** for now;
+  other firmware features are explicitly out of scope.
 
-## Open questions
+## Open questions — all answered 2026-12-15
 
-- **Q1** — Is physical Commander ST hardware (`1b1c:0c32`) available for
-  read-only probes? (No probing without it; ops stay undefined.)
-- **Q2** — Does the Pump lighting tab move into the Commander module, or stay
-  host-side? (Affects `led_pages.rs` split; D5.)
-- **Q3** — Which Coolance/Commander firmware features must Cooling expose beyond
-  fan curves + lighting? (Scope for Phase 2 ops.)
+- **Q1** — **Answered: yes.** A physical Commander ST (`1b1c:0c32`) is
+  installed in this system, so Phase 2 may run read-only probes on real
+  hardware before defining ops.
+- **Q2** — **Answered by code tracing + user rule:** pump lighting **is routed
+  through the Commander** — `cooling::sensors::drive` writes pump frames over
+  HID directly to controllers `0x0c32|0x0c1c` (drive.rs:225), pump detection is
+  shared with Cooling (cooling.rs:229,238-244), and `hardware.rs:54` maps
+  `Device::Pump → RedlineCommander.dll`. Per the user's rule, pump lighting
+  belongs in the **Commander module** (D5).
+- **Q3** — **Answered:** Cooling exposes **lighting + fan curves only** (D8);
+  nothing else is in scope for now.
 
 ## Validation log
 
@@ -59,3 +67,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   `Device`/`NavGate` + `pub(crate)` on `window::{appearance, led_pages}`. Tests:
   72 passed / 0 failed host (+6 new), submodules unchanged; release build OK in
   11 s. Nothing wired into the UI — zero behavior change by construction.
+- **2026-12-15, Q1–Q3 resolved** — user confirmed hardware availability, the
+  lighting/fan-curve-only Cooling scope, and the rule "pump follows Commander if
+  routed through it." Q2 traced in code (drive.rs:225, cooling.rs:229/238-244,
+  hardware.rs:54): pump lighting goes over HID to Commander-family controllers,
+  so it moves to the Commander module. No code changed; docs-only commit.
