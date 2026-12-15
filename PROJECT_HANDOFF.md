@@ -151,7 +151,7 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 
 ## Session log
 
-### 2026-12-15 — Modular workstream: Commander DLL + host registry wiring (qwen-modular)
+### 2026-12-15 — Modular workstream: Commander DLL + host registry wiring + Cooling page port (qwen-modular)
 
 - New branch `qwen-modular` in worktree `E:\Local AI Projects\RGB Tool - qwen modular`
   (project folder and `qwen-test` untouched). Authoritative docs: `docs/modular/CONTRACT.md`
@@ -161,9 +161,20 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
   row/nav glyphs now read the `src/modules.rs` registry, zero behavior change.
   `build.cmd` now produces `RedlineCommander.dll`, but no production host path loads
   ops 0–13 yet.
-- Next: the CONTRACT §10 paint addendum (D11, ops 21–22) landed; task 5 = full Cooling
-  page port into the Commander module (in progress — 5a paint ABI landed, 5b full page port next).
-- Gate: workspace tests **92 passed / 0 failed**; `build.cmd --windows-gnu` OK.
+- Full Cooling page port (task 5) module side is done across three commits:
+  - **5a** (`8cca2e9`) — paint ABI ops 21–22 (`ui_paint`/`ui_paint_item`) + harness coverage.
+  - **5b** (`20b0ba9`) — full Cooling page render: module-owned theme TTFs (Oxanium +
+    Space Grotesk, `AddFontMemResourceEx`), ported `paint_page` (fan cards, preset/sensor
+    panels, chart grid, live-history trace, planned-curve preview), owner-draw items.
+  - **5c** (`53ff5c3`) — live sensor-session feed: `ui.rs::observe` (1:1 port of the host
+    cooling tick) wired into the op-17 `ui_timer`; added `session::pump()`. The page paints
+    from fed state but is **inert until the host forwards `WM_TIMER`/`WM_PAINT`** — zero
+    behavior change by construction.
+- Next: host forwarding of ops 17/21–22 so the ported Cooling page reaches the screen
+  (needs on-screen verification), then the deferred fan-control rewiring (app calls the
+  DLL session ops — held off; risky, needs hardware verification).
+- Gate: commander **26 passed / 0 failed**; `build.cmd --windows-gnu` OK;
+  `cargo build -p redline` clean (host compiles against the module `plan`/`wire` types).
 
 ### 2026-12-15 — Backend split merged (Aura + RAM DLLs) and Mobo pill repaint
 
