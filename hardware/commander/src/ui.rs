@@ -21,14 +21,18 @@ use windows_sys::Win32::{
     },
     UI::WindowsAndMessaging::{
         GetWindowTextW,
-        CreateWindowExW, DestroyWindow, SetWindowPos, SetWindowTextW, ShowWindow, SW_HIDE,
-        SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNA, WS_CHILD, WS_VISIBLE,
+        CreateWindowExW, DestroyWindow, SetWindowLongW, SetWindowPos, SetWindowTextW,
+        ShowWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNA, WS_CHILD, WS_VISIBLE,
+        WS_EX_RIGHT, GWL_ID,
     },
 };
 
 // Standard button styles are not exported by windows-sys 0.61; BS_PUSHBUTTON
 // is the documented Win32 value (userenv.h / winuser.h).
 const BS_PUSHBUTTON: u32 = 0;
+// Owner-draw button style (winuser.h); the module draws fan cards and preset
+// options itself via op 22, so it creates them BS_OWNERDRAW and sets GWL_ID.
+const BS_OWNERDRAW: u32 = 0x0B;
 
 // Page id 173 mirrors window::COOLING; the device bit indexes the host's
 // Device enum (Cooling = 3). Control and timer ids live in the module
@@ -47,6 +51,10 @@ pub const MARKER_FILE: &str = "commander-poc.txt";
 // cooling layout (ids 530/550 there) inside the module block.
 pub const FAN_CARDS: u32 = 0x1010;
 pub const OPTIONS: u32 = 0x1020;
+// Host cooling VIEW (preview) command id, mirrored so op 18 can toggle the
+// preview from a button click. The host does not forward this to the module
+// yet; the module handles it locally for drivable interaction.
+const VIEW_COMMAND: u32 = 11;
 
 const PRESET_NAMES: [&str; 8] = [
     "Quiet",
@@ -129,6 +137,7 @@ struct Page {
     dir: Option<std::path::PathBuf>,
     label: Hwnd,
     button: Hwnd,
+    controls: Vec<Hwnd>,
     font: Font,
     brand: Font,
     fonts: [Registration; 2],
@@ -226,42 +235,127 @@ pub unsafe fn create(
         }
         return 5;
     }
-    unsafe {
-        let label = CreateWindowExW(
+    // D11: the page body is owner-drawn by the module (ops 21-22), so the
+    // interactive fan cards and preset options are created here as invisible
+    // BS_OWNERDRAW children the host's WM_DRAWITEM/WM_COMMAND forward. The PoC
+    // label/button are hidden but kept for the marker harness (op 18).
+    let label = unsafe {
+        CreateWindowExW(
             0, wide("STATIC").as_ptr(), wide(LABEL_TEXT).as_ptr(),
             WS_CHILD | WS_VISIBLE, 20, 40, 300, 30, hwnd as HWND, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
-        );
-        let button = CreateWindowExW(
+        )
+    };
+    let button = unsafe {
+        CreateWindowExW(
             0, wide("BUTTON").as_ptr(), wide(BUTTON_TEXT).as_ptr(),
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 20, 90, 200, 34,
             hwnd as HWND, BUTTON_ID as _, std::ptr::null_mut(), std::ptr::null(),
-        );
-        if label == std::ptr::null_mut() || button == std::ptr::null_mut() {
-            if label != std::ptr::null_mut() { DestroyWindow(label); }
-            if button != std::ptr::null_mut() { DestroyWindow(button); }
+        )
+    };
+    let created: Vec<Hwnd> = {
+        let mut created = Vec::with_capacity(17);
+        for index in 0..8 {
+            let [x, y, width, height] = fan_bounds(index);
+            created.push(Hwnd(create_control(
+                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, 0,
+            )));
+        }
+        for index in 0..8 {
+            let [x, y, width, height] = input_bounds(index);
+            created.push(Hwnd(create_control(
+                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, WS_EX_RIGHT,
+            )));
+        }
+        created
+    };
+    let label_ok = !label.is_null() && !button.is_null();
+    let control_ok = created.iter().all(|control| !control.0.is_null());
+    if !label_ok || !control_ok {
+        unsafe {
+            DestroyWindow(label);
+            DestroyWindow(button);
+            for control in created {
+                if !control.0.is_null() {
+                    DestroyWindow(control.0);
+                }
+            }
             DeleteObject(font.0);
             DeleteObject(brand.0);
             for registration in fonts {
-                if !registration.0.is_null() { RemoveFontMemResourceEx(registration.0); }
+                if !registration.0.is_null() {
+                    RemoveFontMemResourceEx(registration.0);
+                }
             }
-            return 5;
         }
-        match PAGES.lock() {
-            Ok(mut pages) => pages.push(Page { handle: id, dir, label: Hwnd(label), button: Hwnd(button), font, brand, fonts, state: PageState::default(), ticks: 0, width: 0, height: 0 }),
-            Err(_) => {
+        return if label_ok { 5 } else { 2 };
+    }
+    match PAGES.lock() {
+        Ok(mut pages) => pages.push(Page {
+            handle: id,
+            dir,
+            label: Hwnd(label),
+            button: Hwnd(button),
+            controls: created,
+            font,
+            brand,
+            fonts,
+            state: PageState::default(),
+            ticks: 0,
+            width: 0,
+            height: 0,
+        }),
+        Err(_) => {
+            unsafe {
                 DestroyWindow(label);
                 DestroyWindow(button);
+                for control in created {
+                    if !control.0.is_null() {
+                        DestroyWindow(control.0);
+                    }
+                }
                 DeleteObject(font.0);
                 DeleteObject(brand.0);
                 for registration in fonts {
-                    if !registration.0.is_null() { RemoveFontMemResourceEx(registration.0); }
+                    if !registration.0.is_null() {
+                        RemoveFontMemResourceEx(registration.0);
+                    }
                 }
-                return 4;
             }
+            return 4;
         }
-        *page_handle = id;
     }
+    // Hide the PoC label/button; the page paints its own body (op 21).
+    unsafe {
+        ShowWindow(label, SW_HIDE);
+        ShowWindow(button, SW_HIDE);
+    }
+    *page_handle = id;
     0
+}
+
+fn create_control(
+    parent: u64,
+    class: *const u16,
+    id: u32,
+    style: u32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    ex: u32,
+) -> HWND {
+    unsafe {
+        let handle = CreateWindowExW(
+            ex, class, std::ptr::null(), style, x, y, width, height, parent as HWND,
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
+        );
+        if !handle.is_null() {
+            // Owner-draw buttons carry no hMenu; set the control id the host's
+            // WM_COMMAND/WM_DRAWITEM forward reads via GetWindowLong(GWL_ID).
+            SetWindowLongW(handle, GWL_ID, id as i32);
+        }
+        handle
+    }
 }
 /// # Safety
 /// `handle` must have been returned by `create` and not yet destroyed.
@@ -271,9 +365,16 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, show: bool) -> i32 {
     let Some(page_ref) = pages.get_mut(index) else { return 2 };
     if page == PAGE_ID {
         unsafe {
-            for control in [page_ref.label.0, page_ref.button.0] {
+            let mut controls = vec![page_ref.label.0, page_ref.button.0];
+            controls.extend(page_ref.controls.iter().map(|control| control.0));
+            for control in controls {
                 ShowWindow(control, if show { SW_SHOWNA } else { SW_HIDE });
             }
+        }
+        // The PoC label/button stay hidden; the page paints its own body.
+        unsafe {
+            ShowWindow(page_ref.label.0, SW_HIDE);
+            ShowWindow(page_ref.button.0, SW_HIDE);
         }
     }
     0
@@ -299,11 +400,26 @@ pub unsafe extern "system" fn timer(handle: u64) -> i32 {
 
 /// # Safety
 /// `handle` must have been returned by `create` and not yet destroyed.
-pub unsafe extern "system" fn command(handle: u64, _command: u32) -> i32 {
+pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     let Some(index) = find(handle) else { return 1 };
-    let Ok(pages) = PAGES.lock() else { return 2 };
-    let Some(dir) = pages.get(index).and_then(|page| page.dir.clone()) else { return 2 };
-    let _ = std::fs::write(dir.join(MARKER_FILE), b"clicked\n");
+    let Ok(mut pages) = PAGES.lock() else { return 2 };
+    let Some(page) = pages.get_mut(index) else { return 2 };
+    // Fan cards select a channel (and leave preview); preset options and the
+    // VIEW button toggle preview. Mirrors the host cooling `handle`.
+    if (FAN_CARDS..FAN_CARDS + 8).contains(&command_id) {
+        page.state.selected = (command_id - FAN_CARDS) as usize;
+        page.state.preview = false;
+    } else if (OPTIONS..OPTIONS + 8).contains(&command_id) && page.state.selected < 6 {
+        page.state.preview = true;
+    } else if command_id == VIEW_COMMAND {
+        page.state.preview = !page.state.preview;
+    }
+    // PoC marker: the check-module-ui harness asserts this on the button id.
+    if command_id == BUTTON_ID {
+        if let Some(dir) = page.dir.clone() {
+            let _ = std::fs::write(dir.join(MARKER_FILE), b"clicked\n");
+        }
+    }
     0
 }
 
@@ -333,6 +449,11 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
     unsafe {
         DestroyWindow(page.label.0);
         DestroyWindow(page.button.0);
+        for control in &page.controls {
+            if !control.0.is_null() {
+                DestroyWindow(control.0);
+            }
+        }
         DeleteObject(page.font.0);
         DeleteObject(page.brand.0);
         for registration in page.fonts {
@@ -1001,6 +1122,7 @@ mod tests {
             dir: None,
             label: Hwnd(std::ptr::null_mut()),
             button: Hwnd(std::ptr::null_mut()),
+            controls: vec![],
             font: Font(std::ptr::null_mut()),
             brand: Font(std::ptr::null_mut()),
             fonts: [Registration(std::ptr::null_mut()); 2],
@@ -1092,6 +1214,7 @@ mod tests {
             dir: None,
             label: Hwnd(std::ptr::null_mut()),
             button: Hwnd(std::ptr::null_mut()),
+            controls: vec![],
             font,
             brand,
             fonts,

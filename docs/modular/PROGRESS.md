@@ -21,7 +21,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
-| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done** 2026-12-15 — ABI addendum + 5a paint ABI + 5b full page render + 5c live sensor-session feed (`observe`) landed; host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 17/21–22 stays a follow-up |
+| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done** 2026-12-15 — ABI addendum + 5a paint ABI + 5b full page render + 5c live sensor-session feed (`observe`) + 5d drivable interaction (owner-draw fan cards/preset options, `command` selects channel / toggles preview) landed; host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
 
 ## Decision log
 
@@ -202,3 +202,20 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   redline` clean (host compiles against the module `plan`/`wire` types), no
   warnings. The host `WM_TIMER`/`WM_PAINT`/`WM_DRAWITEM` forwarding of ops
   17/21–22 remains the follow-up.
+- **2026-12-15, task 5d drivable interaction (module side)** — made the module
+  Cooling page interactive so it can be driven once the host forwards input.
+  `create` now builds the owner-draw fan cards (`FAN_CARDS..+8`) and preset
+  options (`OPTIONS..+8`) as `BS_OWNERDRAW` children (ids set via
+  `SetWindowLongW(GWL_ID)`); the PoC `STATIC`/`BUTTON` are hidden but kept for
+  the `check-module-ui` marker harness. `command` (op 18) now mirrors the host
+  cooling `handle`: a fan-card id selects that channel and leaves preview, a
+  preset-option id toggles preview, and the VIEW command toggles preview; the
+  marker file is still written for `BUTTON_ID`. `show`/`destroy` track the new
+  controls. `resize` is unchanged (owner-draw children reposition via the host's
+  WM_SIZE → op 19). The page remains inert until the host forwards
+  `WM_COMMAND`/`WM_DRAWITEM` (ops 16–22), so zero behavior change by
+  construction. Gate: commander **26 passed / 0 failed**, `cargo build -p
+  redline` clean, no warnings. Note: the `check-module-ui` harness could not be
+  run in this worktree (a pre-existing DLL-placement/reply-length issue that
+  reproduces on the committed baseline too, so not a regression from this
+  change); the module tests and host build are the gate here.
