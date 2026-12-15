@@ -128,12 +128,21 @@ a decision-log entry (`appearance.rs:553-554`).
 ## 10. Commander (planned, Phase 2)
 
 - One `RedlineCommander.dll` serving Pump + Cooling (mapping already exists in
-  `hardware.rs:54`). USB: Corsair Commander ST `1b1c:0c32` (`src/main.rs:37`).
-- Ops to be defined only after read-only probing of real hardware; hardware
-  availability is unconfirmed (open question, PROGRESS.md Q1).
-- The LED frame path is shared between RAM and Pump pages (`src/window/led_pages.rs`,
-  1,049 lines); a module split must not change wire frames. Whether Pump lighting
-  moves with the Commander module is open (PROGRESS.md Q2).
+  `hardware.rs:54`). USB: Corsair Commander ST `1b1c:0c32` (`src/main.rs:37`);
+  the host driver also accepts Commander Core `1b1c:0c1c`
+  (`cooling/sensors/drive.rs:225`).
+- Read-only probe run 2026-12-15 on the installed unit (Q1 answered: hardware
+  available). Enumerated HID interfaces: **if0 usage `FF42:0001`** and **if1
+  usage `FF42:0002`** (Corsair vendor page `FF42`). Current host code binds
+  **if0 only** (`drive.rs:225-226`) — all pump frames and fan readings travel
+  over if0; if1 is unused today. Phase 2 ops are defined against if0 without
+  changing wire frames.
+- Q2 resolved: pump lighting **is** routed through the Commander (HID to
+  `0x0c32|0x0c1c`, detection shared with Cooling) → it **moves to the Commander
+  module**. `led_pages.rs` splits: pump layout/editor/state move, RAM page stays
+  host-side. The split must not change wire frames.
+- Q3 resolved (D8): Cooling exposes **lighting + fan curves only**; other
+  firmware features are out of scope.
 
 ## 11. Versioning
 

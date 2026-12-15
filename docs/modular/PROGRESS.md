@@ -72,3 +72,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   routed through it." Q2 traced in code (drive.rs:225, cooling.rs:229/238-244,
   hardware.rs:54): pump lighting goes over HID to Commander-family controllers,
   so it moves to the Commander module. No code changed; docs-only commit.
+- **2026-12-15, read-only hardware probe** — `Redline.exe list` on this system:
+  Commander ST `1B1C:0C32` present, HID if0 `FF42:0001` + if1 `FF42:0002`;
+  host binds if0 only (`drive.rs:225-226`). Also present: ASUS Aura board
+  (3 ARGB headers, "Unknown"), K70 `1B49`, Naga `0067`, Firefly `0C04`,
+  Virtuoso receiver `0A3E`. Facts recorded in CONTRACT.md §10.
