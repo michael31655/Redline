@@ -87,6 +87,10 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-14 — tray popup ~30% smaller (user):** `MENU_WIDTH` 184→129,
+  `MENU_ITEM_HEIGHT` 32→22, `MENU_PADDING` 6→4, font 15→11 (700) in
+  `background.rs`. Capture at 125%: 161×65 physical (128.8×52 logical), items
+  centered and unclipped. 01 §2 tray row updated in the same commit.
 - **2026-12-14 — DS-002/005/006 standardization (DS work package):** `appearance.rs`
   gains the `DESTRUCTIVE` token and disabled/destructive handling in `draw_button`
   (disabled: FIELD fill / MUTED ink / OUTLINE edge; destructive: secondary fill + red

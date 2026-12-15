@@ -60,7 +60,7 @@ faces (Oxanium-Bold, Space Grotesk) and Bahnschrift fallbacks.
 | Nav glyphs | Segoe Fluent Icons | 19 | 400 | `fluent` |
 | System glyphs (gear, device icons) | Segoe MDL2 Assets | 16 | 400 | `symbol` |
 | Keycap text (auto-fit) | Bahnschrift SemiCondensed | 10 / 12 | 500 | `key_small` / `key_medium` via `key_font()` |
-| Tray menu items | Oxanium (fallback Bahnschrift) | 15 | 700 | embedded separately in `background.rs:menu_font` |
+| Tray menu items | Oxanium (fallback Bahnschrift) | 11 | 700 | embedded separately in `background.rs:menu_font`; popup shrunk ~30% overall (width 129, row 22, pad 4) |
 
 Label style ids: `LABEL_MUTED` (901), `LABEL_CARD` (902), `LABEL_SIDEBAR` (903),
 `LABEL_CARD_MUTED` (904), `LABEL_SECTION` (905), `LABEL_STATUS` (906),

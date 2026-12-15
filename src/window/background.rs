@@ -27,9 +27,9 @@ const FILE: &str = "background-mode.txt";
 const OPEN: usize = 1;
 const QUIT: usize = 3;
 const MENU_CLASS: *const u16 = windows_sys::core::w!("RedlineTrayMenu");
-const MENU_WIDTH: i32 = 184;
-const MENU_ITEM_HEIGHT: i32 = 32;
-const MENU_PADDING: i32 = 6;
+const MENU_WIDTH: i32 = 129;
+const MENU_ITEM_HEIGHT: i32 = 22;
+const MENU_PADDING: i32 = 4;
 const MENU_ITEMS: [(&str, usize); 2] = [("Open Redline", OPEN), ("Exit Redline", QUIT)];
 const MENU_FONT_BYTES: &[u8] = include_bytes!("../../assets/Oxanium-Bold.ttf");
 
@@ -261,7 +261,7 @@ fn menu_font() -> HWND {
     let face = if registration.is_null() { "Bahnschrift" } else { "Oxanium" };
     let font = unsafe {
         CreateFontW(
-            -15, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr(),
+            -11, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr(),
         )
     };
     MENU_FONT.set(font);
