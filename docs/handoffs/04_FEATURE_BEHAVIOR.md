@@ -13,6 +13,9 @@ change that alters any listed behavior without a recorded decision (06) is a reg
 - Multi-cooler rule: `detect_pump_lighting()` (`cooling.rs:234`) still raises an error when
   more than one cooler is connected — safety guard only; never triggers on this machine.
 - Sensors are polled (see 03); drive controls write through the selected cooler's backend.
+- Branch `qwen-modular`: the Cooling page is also rendered from
+  `RedlineCommander.dll` via `src/window/commander_bridge.rs` (ops 17/21–22 forwarding); the
+  native path above stays the fallback while the bridge is disarmed — see `docs/modular/PROGRESS.md` task 6.
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 
@@ -76,5 +79,5 @@ change that alters any listed behavior without a recorded decision (06) is a reg
 
 ## Hardware backends (`hardware/`)
 
-- `hardware/{aura,firefly,keyboard,ram}` + `hardware/backend.rs` (in-progress split). Loaded
+- `hardware/{aura,firefly,keyboard,ram}` (+ `commander` on `qwen-modular`) + `hardware/backend.rs` (in-progress split). Loaded
   on demand by absolute path; missing DLL must degrade the page gracefully, never crash.

@@ -27,6 +27,7 @@ use windows_sys::Win32::{
 mod aura_firmware;
 mod background;
 mod color_picker;
+mod commander_bridge;
 mod cooling;
 mod dpi_toast;
 mod fields;
@@ -180,6 +181,7 @@ struct Controls {
     title: HWND,
     caption: HWND,
     cooling: cooling::Controls,
+    commander: Option<commander_bridge::Bridge>,
     headset: headset::Controls,
     leds: led_pages::Controls,
     dashboard: HWND,
@@ -400,6 +402,16 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             CONTROLS.with_borrow(|stored| { if let Some(controls) = stored.as_ref() { controls.leds.tick(); } });
             0
         }
+        WM_TIMER if CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander.as_ref().is_some_and(|bridge| bridge.timer_id() == w as usize))) => {
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() {
+                    if let Some(bridge) = &controls.commander {
+                        bridge.timer();
+                    }
+                }
+            });
+            0
+        }
         WM_LBUTTONDOWN | led_pages::POINTER_DOWN if led_pages::is_page(active_page()) => {
             let started = CONTROLS.with_borrow(|stored| {
                 stored.as_ref().is_some_and(|view| view.leds.begin_drag(active_page(), w, l))
@@ -522,6 +534,23 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             } else if matches!(w & 0xffff, panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB) {
                 panels::select_mouse_tab(window, w & 0xffff);
             }
+            0
+        }
+        WM_COMMAND if active_page() == COOLING && CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander.as_ref().is_some_and(|bridge| bridge.owns_command((w & 0xffff) as u16)))) => {
+            let id = (w & 0xffff) as u16;
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() {
+                    if let Some(bridge) = &controls.commander {
+                        if id == bridge.run_control_id() {
+                            if let Err(error) = bridge.toggle_run(&controls.cooling) {
+                                controls.cooling.notice(&error.to_string());
+                            }
+                        } else if let Err(error) = bridge.command(id) {
+                            crate::settings::log("commander", &error.to_string());
+                        }
+                    }
+                }
+            });
             0
         }
         WM_COMMAND if active_page() == COOLING && cooling::handles(w) => {
@@ -680,7 +709,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_POWERBROADCAST if w == PBT_APMSUSPEND as usize => {
             dpi_toast::stop_monitor();
             dpi_toast::dismiss();
-            cooling::stop_control();
+            stop_cooling_session();
             1
         }
         WM_POWERBROADCAST if w == 0x12 => {
@@ -786,6 +815,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             if fields::draw_combo_item(item) {
                 return 1;
             }
+            if CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander.as_ref().is_some_and(|bridge| bridge.paint_item(item)))) {
+                return 1;
+            }
             if cooling::owns_button(item.CtlID as usize) {
                 CONTROLS.with(|stored| {
                     if let Some(controls) = stored.borrow().as_ref() {
@@ -889,7 +921,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_ENDSESSION if w != 0 => {
-            cooling::stop_control();
+            stop_cooling_session();
             0
         }
         WM_DESTROY => {
@@ -914,12 +946,30 @@ fn save_editor_profile() -> Result<()> {
         let stored = stored.borrow();
         if let Some(controls) = stored.as_ref() {
             let colors = controls.editor_colors(None)?;
-            controls.cooling.save_plan()?;
+            if let Some(bridge) = &controls.commander {
+                bridge.save(&controls.cooling)?;
+            } else {
+                controls.cooling.save_plan()?;
+            }
             panels::save_open_editors()?;
             save_profile(colors, controls.counts)?;
         }
         Ok(())
     })
+}
+
+/// Stops native fan control and any running module session (sleep / session end).
+fn stop_cooling_session() {
+    cooling::stop_control();
+    CONTROLS.with(|stored| {
+        if let Ok(stored) = stored.try_borrow() {
+            if let Some(controls) = stored.as_ref() {
+                if let Some(bridge) = &controls.commander {
+                    bridge.stop_session();
+                }
+            }
+        }
+    });
 }
 
 fn reload_editor(window: HWND) {
@@ -1213,6 +1263,7 @@ impl Controls {
             }
         }
         let cooling = cooling::Controls::new(window);
+        let commander = commander_bridge::Bridge::new(window);
         let headset = headset::Controls::new(window);
         let leds = led_pages::Controls::new(window);
         panels::scale::capture_children(window);
@@ -1229,6 +1280,7 @@ impl Controls {
             title,
             caption,
             cooling,
+            commander,
             headset,
             leds,
             dashboard: window,
@@ -1262,7 +1314,13 @@ impl Controls {
         if page == game_profiles::PAGE {
             game_profiles::refresh(self.dashboard, None);
         }
-        self.cooling.show(page == COOLING);
+        match &self.commander {
+            Some(bridge) => {
+                self.cooling.show(false);
+                bridge.show(page == COOLING, &self.cooling);
+            }
+            None => self.cooling.show(page == COOLING),
+        }
         self.headset.show(unsafe { GetAncestor(self.dashboard, GA_ROOT) }, page);
         self.leds.show(page);
     }
@@ -1492,7 +1550,15 @@ fn paint_dashboard(dc: HDC) {
     if page == COOLING {
         CONTROLS.with(|stored| {
             if let Ok(stored) = stored.try_borrow() {
-                if let Some(controls) = stored.as_ref() { controls.cooling.paint(dc); }
+                if let Some(controls) = stored.as_ref() {
+                    if let Some(bridge) = &controls.commander {
+                        let mut client = Default::default();
+                        unsafe { GetClientRect(controls.dashboard, &mut client) };
+                        bridge.paint(dc as u64, [0, 0, client.right, client.bottom]);
+                    } else {
+                        controls.cooling.paint(dc);
+                    }
+                }
             }
         });
         return;
@@ -1539,6 +1605,17 @@ fn relayout(window: HWND) {
         SetWindowPos(settings, null_mut(), settings_x, client.bottom - 59, 44, 44, flags);
     }
     panels::layout(window, active_page());
+    CONTROLS.with(|stored| {
+        if let Ok(stored) = stored.try_borrow() {
+            if let Some(controls) = stored.as_ref() {
+                if let Some(bridge) = &controls.commander {
+                    let mut client = Default::default();
+                    unsafe { GetClientRect(controls.dashboard, &mut client) };
+                    bridge.resize(client.right, client.bottom);
+                }
+            }
+        }
+    });
     panels::scale::invalidate_children(window);
 }
 

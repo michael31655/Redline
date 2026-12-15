@@ -10,7 +10,7 @@ requirements may never exceed `Implemented` without an official hardware session
 | ID | Area | Requirement (short) | Status | Files (evidence) |
 |----|------|--------------------|--------|------------------|
 | DS-001 | Design system | Token module + shared GDI helpers | **Implemented** (2026-12-14; spec finalized in 01, tokens consolidated in `appearance.rs`, build+tests green, user-reviewed 2026-12-14) | `src/window/appearance.rs:526–549` + literal swaps in `draw_button`/`color_button`/`status`/`swatch`/`card` |
-| COOL-001 | Cooling | Device selector removed per DEC-001 | **Implemented** (pending user manual test) | `cooling.rs` — `SELECT`=510 deleted; `source_index()` auto-select |
+| COOL-001 | Cooling | Device selector removed per DEC-001 | **Implemented** (pending user manual test) | `cooling.rs` — `SELECT`=510 deleted; `source_index()` auto-select. Modular: `hardware/commander/src/ui.rs` page shows fan cards only for detected channels (`apply_presence`, step 5d) |
 | COOL-002 | Cooling | Show only fans detected on the Commander (DEC-004) | **Implemented** (2026-12-14; pending user manual test) | `cooling.rs` — `present` bitmask, `presence()`, `apply_presence()`; test `presence_marks_only_ports_with_a_fan` |
 | KB-001 | Keyboard | "Choose color" button malformed vs neighbors; button size varied per page | **Implemented** (2026-12-14, committed `e3f44be`+`34c5558`: canonical 140×46 stacked chip+caption "Choose color" button standardized at every call site; header stack shifted up 12px to keep the gutter above the key-grid card; capture-verified on Mobo/Keyboard/RAM pages) | `appearance.rs color_button`, `panels.rs`, `window.rs`, `led_pages.rs` |
 | UI-STD-002 | Design system | Empty Choose-color chip uses the same chip slot (fill + outline) as assigned chips; toolbar siblings top-flush with the picker | **Implemented** (2026-12-14, committed `b8b853b`; capture-verified on Mobo Lighting) | `appearance.rs color_button`, `window.rs` |
@@ -30,6 +30,9 @@ requirements may never exceed `Implemented` without an official hardware session
 | UI-002 | Window | Mobo-lighting page missing the shared Save button | **Implemented** (2026-12-14; pending user visual review) | `window.rs` `save_apply_command` LIGHTING⇒APPLY, `Group::LightingApply`; `panels.rs` has_save |
 | UI-003 | Window | Build/test recipe + hands-free window capture documented so agents never lose the toolchain knowledge | **Implemented** (2026-12-14) | `docs/handoffs/00_MASTER_HANDOFF.md` build block; `docs/handoffs/05_TEST_AND_VALIDATION.md`; `scripts/capture_window.ps1` |
 
+> Modular workstream: branch `qwen-modular` tracks the DLL split in `docs/modular/PROGRESS.md`
+> (Cooling page ported into `hardware/commander`, rendered via `src/window/commander_bridge.rs`,
+> task 6 — code done). This register stays scoped to `qwen-test` product requirements.
 ## Traceability matrix (first pass)
 
 Spec section → requirement IDs → docs:

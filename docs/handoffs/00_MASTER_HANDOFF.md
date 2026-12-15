@@ -14,13 +14,14 @@ Reading order after this file:
 8. `07_MODULE_SPLIT_STRATEGY.md` — hardware module ABI contract, dependency rules, and per-device
    split plan for drop-in replaceable modules (Codex task brief). Superseded in §3 by
    `docs/modular/CONTRACT.md` (modular workstream, branch `qwen-modular`).
+   For modular (`qwen-modular`) work, start at `docs/modular/START.md` instead.
 
-## Where we are (snapshot, late 2026-12-14 session)
+## Where we are (snapshot 2026-12-14; git state refreshed 2026-12-15)
 
 - On `qwen-test`: last code commit `91da7be` (custom tray menu window + geometry fix), then
-  the docs commit for this sweep; both on `origin/qwen-test`; working tree clean.
-- Uncommitted: `0c4d715` + `236204b` + RAM/Macros phase-D fixes (RAM cards centered,
-  empty-chip swatch, Macros subtitle) — capture-verified 2026-12-14, NOT committed/pushed.
+  qwen-test has since moved on: HEAD `8c20ec2`, in sync with `origin/qwen-test`, tree clean.
+- The phase-D fixes once listed as uncommitted were swept into later commits (e.g. `01e8697`
+  Phase D capture sweep); full chain since `91da7be`: `git log 91da7be..8c20ec2` (19 commits).
 - Phase D started: all top-level pages capture-verified inside the 1044×688 viewport
   (Mobo/Pump/RAM/Cooling, Keyboard, Mouse sub-tabs, Headset, Macros); any future page work
   per `01_UI_DESIGN_SYSTEM.md` §10.
@@ -29,7 +30,7 @@ Reading order after this file:
 - Capture harness rewritten: use `%TEMP%\cap.ps1` (EnumWindows + CopyFromScreen), NOT the
   old `FindWindowW("R","R")` recipe (see 05).
 - Build green (`build.cmd --windows-gnu`, signal = "Finished `release` profile"); workspace
-  tests re-run post-fix: redline 60/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0.
+  tests re-run post-fix: redline 60/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0 (host is 66/0/5 at `8c20ec2` — PROGRESS.md baseline).
 - Display scaling is **125%**. The app is per-monitor DPI-unaware: `GetCursorPos` /
   `SetWindowPos` work in virtualized logical pixels and DWM scales the finished window
   (tray menu 184×76 logical → 230×95 physical). Never "fix" geometry by scaling constants;
@@ -40,6 +41,11 @@ Reading order after this file:
 - Modular workstream (since 2026-12-15): branch `qwen-modular`, worktree
   `E:\Local AI Projects\RGB Tool - qwen modular`; start from `docs/modular/CONTRACT.md` +
   `docs/modular/PROGRESS.md`, not from this snapshot (this snapshot tracks `qwen-test`).
+  Latest (2026-12-15): task 5 module port complete incl. the Cooling plan editor
+  and draft ops 23–25 (CONTRACT §7/§10); task 6 host bridge landed in the worktree
+  (`src/window/commander_bridge.rs` — WM_TIMER/PAINT/DRAWITEM/COMMAND/SIZE forwarding
+  through ops 0–19, ABI reconciled, native page kept as fallback) — on-screen
+  verification, remaining gates, and the commit are pending (PROGRESS.md task 6).
 
 ## Application summary
 
@@ -113,8 +119,8 @@ Reading order after this file:
 - Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Pushed to
   GitHub (`origin` = `github.com/michael31655/Redline`) as the new remote branch `qwen-test`
   at `9d9d2e7` with upstream tracking; `origin/main` untouched, so merging later is a
-  fast-forward. Working
-  tree clean at the docs commit following `91da7be`; on top of the headset-device
+  fast-forward. Working tree clean and in sync at `8c20ec2` (2026-12-15); the chain below is
+  historical (ends at `91da7be`). On top of the headset-device
   simplification `00ab558` (minutes-of-inactivity field removed) and the tray-menu fix `91da7be`;
   code before that at `4be77e4` (App profile combo removed from
   the Mouse page, APP-001). Commits on top of baseline: `e3f44be` (design tokens, defect
@@ -123,7 +129,7 @@ Reading order after this file:
   `7ea6f34` (UI-STD-004 follow-up), `c20c8b2` (mouse photo top), `4be77e4` (App profile
   combo removal), `fc7244e` (docs), `b7d9f9c` (docs sweep), `b9a9baa` (capture helpers),
   `9d9d2e7` (git-state pin), `aa4a686` (push record), `00ab558` (headset device
-  simplification), `91da7be` (tray menu window + geometry fix).
+  simplification), `91da7be` (tray menu window + geometry fix); after it: 19 commits through `8c20ec2` (DS/tray sweeps, PERF-002/003, `59f43d8` split merge, `36b3268` startup hardening, README/docs — `git log 91da7be..8c20ec2`).
   Green: `build.cmd --windows-gnu`
   ("Finished `release` profile"); `cargo +stable-x86_64-pc-windows-gnu test` → redline 60
   pass/0 fail/5 ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.

@@ -21,9 +21,9 @@ use windows_sys::Win32::{
     },
     UI::WindowsAndMessaging::{
         GetWindowTextW,
-        CreateWindowExW, DestroyWindow, SetWindowLongW, SetWindowPos, SetWindowTextW,
-        ShowWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNA, WS_CHILD, WS_VISIBLE,
-        WS_EX_RIGHT, GWL_ID,
+        CreateWindowExW, DestroyWindow, SendMessageW, SetWindowLongW, SetWindowPos,
+        SetWindowTextW, ShowWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
+        SW_SHOWNA, WS_CHILD, WS_VISIBLE, WS_EX_RIGHT, GWL_ID, ES_NUMBER, WM_SETFONT, WS_TABSTOP,
     },
 };
 
@@ -55,6 +55,24 @@ pub const OPTIONS: u32 = 0x1020;
 // preview from a button click. The host does not forward this to the module
 // yet; the module handles it locally for drivable interaction.
 const VIEW_COMMAND: u32 = 11;
+
+// Plan-editor and action controls, mirroring the host cooling planner
+// (POINT_FIELD/RUN there, ids 540/514): six point EDITs, two fixed EDITs, the
+// "Use firmware" button and five STATIC labels. Ids stay inside the CONTRACT
+// §7 module block 0x1000..=0x103F. The host routes their WM_COMMAND through
+// op 18 (RUN is handled host-side via ops 23/4/5/25) and pushes status text
+// through op 25.
+pub const POINT_FIELDS: u32 = 0x1029;
+pub const FIXED_FIELDS: u32 = 0x102F;
+pub const RUN_BUTTON: u32 = 0x1031;
+pub const CHART_TITLE: u32 = 0x1032;
+pub const EDIT_TITLE: u32 = 0x1033;
+pub const UNITS: u32 = 0x1034;
+pub const DETAIL: u32 = 0x1035;
+pub const MESSAGE: u32 = 0x1036;
+const RUN_TEXT: &str = "Use firmware";
+const NO_PAGE: &str = "The module UI page was already closed.";
+const BUSY: &str = "The module UI registry is busy.";
 
 const PRESET_NAMES: [&str; 8] = [
     "Quiet",
@@ -116,6 +134,9 @@ struct PageState {
     preview: bool,
     history: VecDeque<(Instant, Sample)>,
     plan: Plan,
+    /// True once the EDIT fields were seeded from `plan` (host `show_source`
+    /// seeding); set on the first hub show and by the op-24 draft import.
+    seeded: bool,
 }
 
 impl Default for PageState {
@@ -128,6 +149,7 @@ impl Default for PageState {
             preview: false,
             history: VecDeque::new(),
             plan: Plan::default(),
+            seeded: false,
         }
     }
 }
@@ -138,6 +160,18 @@ struct Page {
     label: Hwnd,
     button: Hwnd,
     controls: Vec<Hwnd>,
+    // Plan-editor EDITs, the RUN button and the planner STATIC labels; all
+    // also live in `controls` (show/destroy iterate the flat vector).
+    // Index order in `controls`: fan 0..8, options 8..16, points 16..22,
+    // fixed 22..24, run 24, statics 25..30.
+    points: [Hwnd; 6],
+    fixed: [Hwnd; 2],
+    run: Hwnd,
+    chart_title: Hwnd,
+    edit_title: Hwnd,
+    units: Hwnd,
+    detail: Hwnd,
+    message: Hwnd,
     font: Font,
     brand: Font,
     fonts: [Registration; 2],
@@ -253,7 +287,7 @@ pub unsafe fn create(
         )
     };
     let created: Vec<Hwnd> = {
-        let mut created = Vec::with_capacity(17);
+        let mut created = Vec::with_capacity(30);
         for index in 0..8 {
             let [x, y, width, height] = fan_bounds(index);
             created.push(Hwnd(create_control(
@@ -261,13 +295,54 @@ pub unsafe fn create(
             )));
         }
         for index in 0..8 {
-            let [x, y, width, height] = input_bounds(index);
+            let [x, y, width, height] = option_bounds(index);
             created.push(Hwnd(create_control(
                 hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, WS_EX_RIGHT,
             )));
         }
+        // Plan-editor EDITs (host POINT_FIELD), the RUN button and the
+        // planner STATIC labels at the host cooling geometry. `show` refines
+        // visibility exactly like the host's show_planner/show_editor/
+        // apply_presence, and `observe` drives the status labels once a
+        // session feed runs.
+        for index in 0..6 {
+            let [x, y, width, height] = input_bounds(index);
+            created.push(Hwnd(create_control(
+                hwnd, wide("EDIT").as_ptr(), POINT_FIELDS + index as u32, WS_TABSTOP | ES_NUMBER as u32, x, y, width, height, 0,
+            )));
+        }
+        for index in 0..2 {
+            let [x, y, width, height] = input_bounds(6 + index);
+            created.push(Hwnd(create_control(
+                hwnd, wide("EDIT").as_ptr(), FIXED_FIELDS + index as u32, WS_TABSTOP | ES_NUMBER as u32, x, y, width, height, 0,
+            )));
+        }
+        let [x, y, width, height] = [RIGHT - 298, CHART_TOP + 266, 136, 36];
+        created.push(Hwnd(create_control(
+            hwnd, wide("BUTTON").as_ptr(), RUN_BUTTON, WS_TABSTOP | BS_OWNERDRAW, x, y, width, height, 0,
+        )));
+        for (id, [x, y, width, height]) in [
+            (CHART_TITLE, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
+            (EDIT_TITLE, [FIELD_X, CHART_TOP + 55, 166, 22]),
+            (UNITS, [FIELD_X, CHART_TOP + 78, 176, 22]),
+            (DETAIL, [247, 205, RIGHT - 247, 26]),
+            (MESSAGE, [247, CHART_TOP + 264, RIGHT - 558, 42]),
+        ] {
+            created.push(Hwnd(create_control(
+                hwnd, wide("STATIC").as_ptr(), id, 0, x, y, width, height, 0,
+            )));
+        }
         created
     };
+    // The RUN button carries the host's label; EDITs and STATIC labels take
+    // the body font so their text matches the owner-drawn page (color stays
+    // host-side via WM_CTLCOLOREDIT/STATIC, D11).
+    unsafe {
+        SetWindowTextW(created[24].0, wide(RUN_TEXT).as_ptr());
+        for control in &created[16..] {
+            SendMessageW(control.0, WM_SETFONT, font.0 as usize, 1);
+        }
+    }
     let label_ok = !label.is_null() && !button.is_null();
     let control_ok = created.iter().all(|control| !control.0.is_null());
     if !label_ok || !control_ok {
@@ -295,6 +370,14 @@ pub unsafe fn create(
             dir,
             label: Hwnd(label),
             button: Hwnd(button),
+            points: created[16..22].try_into().unwrap(),
+            fixed: created[22..24].try_into().unwrap(),
+            run: created[24],
+            chart_title: created[25],
+            edit_title: created[26],
+            units: created[27],
+            detail: created[28],
+            message: created[29],
             controls: created,
             font,
             brand,
@@ -359,22 +442,64 @@ fn create_control(
 }
 /// # Safety
 /// `handle` must have been returned by `create` and not yet destroyed.
-pub unsafe extern "system" fn show(handle: u64, page: u32, show: bool) -> i32 {
+pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.lock() else { return 2 };
     let Some(page_ref) = pages.get_mut(index) else { return 2 };
     if page == PAGE_ID {
+        // flag: 0 = hide, 1 = show, 2 = show + force has_hub. The host's hub
+        // hint lets the planner light up before any module session samples.
+        if flag == 2 {
+            page_ref.state.has_hub = true;
+        }
         unsafe {
-            let mut controls = vec![page_ref.label.0, page_ref.button.0];
-            controls.extend(page_ref.controls.iter().map(|control| control.0));
-            for control in controls {
-                ShowWindow(control, if show { SW_SHOWNA } else { SW_HIDE });
+            for control in &page_ref.controls {
+                ShowWindow(control.0, if flag != 0 { SW_SHOWNA } else { SW_HIDE });
             }
         }
         // The PoC label/button stay hidden; the page paints its own body.
         unsafe {
             ShowWindow(page_ref.label.0, SW_HIDE);
             ShowWindow(page_ref.button.0, SW_HIDE);
+        }
+        if flag != 0 {
+            if page_ref.state.has_hub {
+                // Host show_source seeding: the EDIT fields start from the
+                // plan's custom curve and fixed pair, once per page.
+                if !page_ref.state.seeded {
+                    seed_fields(page_ref);
+                    set_control_text(page_ref.chart_title, &channel_name(page_ref.state.selected));
+                    page_ref.state.seeded = true;
+                }
+                apply_presence(page_ref);
+                show_editor(page_ref);
+                let active = crate::session::active();
+                unsafe {
+                    ShowWindow(page_ref.run.0, if active { SW_SHOWNA } else { SW_HIDE });
+                    set_control_text(
+                        page_ref.detail,
+                        if active { "Redline fan control" } else { "Reading sensors…" },
+                    );
+                }
+            } else {
+                // Host show_planner(!hub): planner widgets hidden, the
+                // detail line explains why.
+                unsafe {
+                    for control in &page_ref.controls[..24] {
+                        ShowWindow(control.0, SW_HIDE);
+                    }
+                    for control in [
+                        &page_ref.chart_title,
+                        &page_ref.edit_title,
+                        &page_ref.units,
+                        &page_ref.run,
+                        &page_ref.message,
+                    ] {
+                        ShowWindow(control.0, SW_HIDE);
+                    }
+                    set_control_text(page_ref.detail, "No supported USB fan controller detected.");
+                }
+            }
         }
     }
     0
@@ -409,10 +534,19 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     if (FAN_CARDS..FAN_CARDS + 8).contains(&command_id) {
         page.state.selected = (command_id - FAN_CARDS) as usize;
         page.state.preview = false;
-    } else if (OPTIONS..OPTIONS + 8).contains(&command_id) && page.state.selected < 6 {
-        page.state.preview = true;
+    } else if (OPTIONS..OPTIONS + 8).contains(&command_id) {
+        select_preset(page, (command_id - OPTIONS) as usize);
     } else if command_id == VIEW_COMMAND {
         page.state.preview = !page.state.preview;
+    }
+    // Mirror the host's update_title: the chart title follows the selected
+    // channel and the editor visibility follows the preset kind.
+    if (FAN_CARDS..FAN_CARDS + 8).contains(&command_id)
+        || (OPTIONS..OPTIONS + 8).contains(&command_id)
+        || command_id == VIEW_COMMAND
+    {
+        set_control_text(page.chart_title, &channel_name(page.state.selected));
+        show_editor(page);
     }
     // PoC marker: the check-module-ui harness asserts this on the button id.
     if command_id == BUTTON_ID {
@@ -679,11 +813,25 @@ fn observe(page: &mut Page, reading: &Reading, pump: bool, now: Instant) {
     page.state.pump = pump;
     if let Ok(sample) = reading {
         page.state.present = presence(sample);
+        apply_presence(page);
     }
     let mut history = std::mem::take(&mut page.state.history);
     history.retain(|(time, _)| now.duration_since(*time).as_secs() < 60);
     history.push_back((now, reading.as_ref().ok().copied().unwrap_or([None; 8])));
     page.state.history = history;
+    // Host tick status line: a failed read surfaces the error; otherwise the
+    // live-monitor string, or the controlling string while the session runs.
+    let detail = match reading {
+        Err(error) => *error,
+        Ok(_) => {
+            if crate::session::active() {
+                "Redline is controlling the fans"
+            } else {
+                "Live readings every 2 s  ·  Preview"
+            }
+        }
+    };
+    set_control_text(page.detail, detail);
 }
 
 fn history_seconds(history: &VecDeque<(Instant, Sample)>) -> i32 {
@@ -720,12 +868,143 @@ fn input_bounds(index: usize) -> [i32; 4] {
     }
 }
 
+// Preset option buttons form the vertical list to the left of the chart,
+// mirroring the host cooling layout (options[index] at 257, CHART_TOP+40+i*25).
+fn option_bounds(index: usize) -> [i32; 4] {
+    [257, CHART_TOP + 40 + index as i32 * 25, 136, 24]
+}
+
 fn selected_preset(page: &Page) -> u8 {
     if page.state.selected < 6 {
         page.state.plan.presets[page.state.selected]
     } else {
         u8::MAX
     }
+}
+
+// Clicking a preset option writes that preset to the currently selected fan
+// channel and turns on the preview, mirroring the host cooling `handle` which
+// sets the channel's combo selection. Pump and coolant (channels 6/7) have no
+// preset list, so the write is ignored for them.
+fn select_preset(page: &mut Page, index: usize) {
+    if page.state.selected < 6 {
+        page.state.plan.presets[page.state.selected] = index as u8;
+        page.state.preview = true;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Plan-editor plumbing (host cooling show_editor/apply_presence/current_plan
+// and the show_source seeds). The EDIT controls are the source of truth for
+// the custom/fixed values; `state.plan.presets` tracks the preset selections.
+// Ops 23-25 expose the draft to the host (export/import/status text).
+// ---------------------------------------------------------------------------
+
+fn set_control_text(control: Hwnd, text: &str) {
+    unsafe { SetWindowTextW(control.0, wide(text).as_ptr()) };
+}
+
+fn control_text(control: Hwnd) -> String {
+    let mut buffer = [0u16; 32];
+    let length = unsafe { GetWindowTextW(control.0, buffer.as_mut_ptr(), buffer.len() as i32) };
+    String::from_utf16_lossy(&buffer[..length.max(0) as usize])
+}
+
+/// Mirrors the host apply_presence: fan cards show for present fan channels,
+/// pump/coolant cards only while the pump is present.
+fn apply_presence(page: &Page) {
+    unsafe {
+        for index in 0..8 {
+            let visible = if index < 6 {
+                page.state.present & (1 << index) != 0
+            } else {
+                page.state.pump
+            };
+            ShowWindow(page.controls[index].0, if visible { SW_SHOWNA } else { SW_HIDE });
+        }
+    }
+}
+
+/// Mirrors the host show_editor: option buttons only for fan channels, the
+/// six point EDITs for Custom Curve, the matching fixed EDIT for Fixed % /
+/// Fixed RPM, and the two editor headings for all three editable kinds.
+fn show_editor(page: &Page) {
+    let kind = if page.state.preview && page.state.selected < 6 {
+        selected_preset(page)
+    } else {
+        u8::MAX
+    };
+    let shows = matches!(kind, CUSTOM | FIXED_PERCENT | FIXED_RPM);
+    let (heading, label) = match kind {
+        FIXED_PERCENT => ("Fixed %", "Fan duty (0–100%)"),
+        FIXED_RPM => ("Fixed RPM", "Target RPM (1–6,000)"),
+        _ => ("Custom Curve", "Coolant °C / fan %"),
+    };
+    unsafe {
+        for index in 0..8 {
+            ShowWindow(
+                page.controls[8 + index].0,
+                if page.state.selected < 6 { SW_SHOWNA } else { SW_HIDE },
+            );
+        }
+        set_control_text(page.edit_title, heading);
+        set_control_text(page.units, label);
+        for index in 0..6 {
+            ShowWindow(
+                page.points[index].0,
+                if kind == CUSTOM { SW_SHOWNA } else { SW_HIDE },
+            );
+        }
+        for index in 0..2 {
+            ShowWindow(
+                page.fixed[index].0,
+                if kind == FIXED_PERCENT + index as u8 { SW_SHOWNA } else { SW_HIDE },
+            );
+        }
+        for control in [&page.edit_title, &page.units] {
+            ShowWindow(control.0, if shows { SW_SHOWNA } else { SW_HIDE });
+        }
+    }
+}
+
+/// Mirrors the host show_source seeding: the EDIT fields start from the
+/// plan's custom curve and fixed pair.
+fn seed_fields(page: &Page) {
+    for (index, &(temperature, speed)) in page.state.plan.custom.iter().enumerate() {
+        set_control_text(page.points[2 * index], &temperature.to_string());
+        set_control_text(page.points[2 * index + 1], &speed.to_string());
+    }
+    set_control_text(page.fixed[0], &page.state.plan.fixed_percent.to_string());
+    set_control_text(page.fixed[1], &page.state.plan.fixed_rpm.to_string());
+}
+
+/// Mirrors the host current_plan: presets come from the page state (the
+/// module's preset selections), the eight EDIT fields are parsed and
+/// validated with the host's exact messages.
+fn read_plan(page: &Page, fields: [&str; 8]) -> Result<Plan, &'static str> {
+    let mut plan = page.state.plan;
+    for (index, (temperature, speed)) in plan.custom.iter_mut().enumerate() {
+        *temperature = fields[2 * index]
+            .parse()
+            .map_err(|_| "Enter a whole-number temperature")?;
+        *speed = fields[2 * index + 1]
+            .parse()
+            .map_err(|_| "Enter a whole-number fan percentage")?;
+    }
+    if !valid_curve(plan.custom) {
+        return Err("Use temperatures from 15 to 65 °C, increasing from top to bottom, and fan speeds from 30 to 100% that do not decrease.");
+    }
+    plan.fixed_percent = fields[6]
+        .parse::<u8>()
+        .ok()
+        .filter(|&value| value <= 100)
+        .ok_or("Fixed percent must be a whole number from 0 to 100.")?;
+    plan.fixed_rpm = fields[7]
+        .parse::<u16>()
+        .ok()
+        .filter(|&value| (1..=6000).contains(&value))
+        .ok_or("Fixed RPM must be a whole number from 1 to 6,000.")?;
+    Ok(plan)
 }
 
 fn graph_bounds(page: &Page) -> [i32; 4] {
@@ -979,6 +1258,7 @@ fn paint_item_page(
     hwnd_item: u64,
 ) -> bool {
     let owned = ctl_id == BUTTON_ID
+        || ctl_id == RUN_BUTTON
         || (FAN_CARDS..FAN_CARDS + 8).contains(&ctl_id)
         || (OPTIONS..OPTIONS + 8).contains(&ctl_id);
     if !owned {
@@ -1003,13 +1283,14 @@ fn paint_item_page(
     let bounds = [0, 0, design(right - left), design(bottom - top)];
     let (width, height) = (bounds[2], bounds[3]);
     match ctl_id {
-        BUTTON_ID => {
+        BUTTON_ID | RUN_BUTTON => {
             let mut title = [0u16; 64];
             let length = unsafe {
                 GetWindowTextW(hwnd_item as HWND, title.as_mut_ptr(), title.len() as i32)
             };
             let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
-            let title = if title.is_empty() { BUTTON_TEXT.to_string() } else { title };
+            let fallback = if ctl_id == BUTTON_ID { BUTTON_TEXT } else { RUN_TEXT };
+            let title = if title.is_empty() { fallback.to_string() } else { title };
             let focused = item_state & 0x10 != 0;
             let fill = if item_state & 1 != 0 || focused { rgb(39, 15, 17) } else { SURFACE };
             beveled(dc, bounds, fill, if focused { ACCENT } else { OUTLINE }, CUT_BUTTON);
@@ -1109,6 +1390,62 @@ pub unsafe fn paint_item(
         1
     }
 }
+
+/// Reads the EDIT fields into the draft plan and returns its bytes (op 23).
+/// The host's SAVE exports the draft, writes the plan file, then feeds op 6;
+/// RUN exports the draft and starts the session (op 4).
+///
+/// # Safety
+/// `handle` must have been returned by `create` and not yet destroyed.
+pub unsafe fn export_plan(handle: u64) -> Result<Vec<u8>, &'static str> {
+    let Some(index) = find(handle) else { return Err(NO_PAGE) };
+    let Ok(pages) = PAGES.lock() else { return Err(BUSY) };
+    let Some(page) = pages.get(index) else { return Err(NO_PAGE) };
+    let mut owned: [String; 8] = Default::default();
+    for (slot, control) in owned.iter_mut().enumerate() {
+        *control = control_text(if slot < 6 { page.points[slot] } else { page.fixed[slot - 6] });
+    }
+    let fields: [&str; 8] = std::array::from_fn(|index| owned[index].as_str());
+    Ok(read_plan(page, fields)?.to_bytes())
+}
+
+/// Seeds the draft from exported bytes (op 24): the host's source switch and
+/// saved-plan load push the plan file contents back into the page.
+///
+/// # Safety
+/// `handle` must have been returned by `create` and not yet destroyed.
+pub unsafe fn import_plan(handle: u64, bytes: &[u8]) -> Result<(), &'static str> {
+    let plan = Plan::from_bytes(bytes)?;
+    let Some(index) = find(handle) else { return Err(NO_PAGE) };
+    let Ok(mut pages) = PAGES.lock() else { return Err(BUSY) };
+    let Some(page) = pages.get_mut(index) else { return Err(NO_PAGE) };
+    page.state.plan = plan;
+    page.state.selected = 0;
+    page.state.preview = false;
+    seed_fields(page);
+    set_control_text(page.chart_title, &channel_name(0));
+    set_control_text(page.message, "");
+    page.state.seeded = true;
+    Ok(())
+}
+
+/// Pushes host status text into a planner label (op 25): slot 0 is the
+/// detail line above the chart, slot 1 the message line under it.
+///
+/// # Safety
+/// `handle` must have been returned by `create` and not yet destroyed.
+pub unsafe fn set_text(handle: u64, slot: u8, text: &str) -> Result<(), &'static str> {
+    let Some(index) = find(handle) else { return Err(NO_PAGE) };
+    let Ok(pages) = PAGES.lock() else { return Err(BUSY) };
+    let Some(page) = pages.get(index) else { return Err(NO_PAGE) };
+    let control = match slot {
+        0 => page.detail,
+        1 => page.message,
+        _ => return Err("Invalid module UI text slot."),
+    };
+    set_control_text(control, text);
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1122,7 +1459,15 @@ mod tests {
             dir: None,
             label: Hwnd(std::ptr::null_mut()),
             button: Hwnd(std::ptr::null_mut()),
-            controls: vec![],
+            points: [Hwnd(std::ptr::null_mut()); 6],
+            fixed: [Hwnd(std::ptr::null_mut()); 2],
+            run: Hwnd(std::ptr::null_mut()),
+            chart_title: Hwnd(std::ptr::null_mut()),
+            edit_title: Hwnd(std::ptr::null_mut()),
+            units: Hwnd(std::ptr::null_mut()),
+            detail: Hwnd(std::ptr::null_mut()),
+            message: Hwnd(std::ptr::null_mut()),
+            controls: vec![Hwnd(std::ptr::null_mut()); 30],
             font: Font(std::ptr::null_mut()),
             brand: Font(std::ptr::null_mut()),
             fonts: [Registration(std::ptr::null_mut()); 2],
@@ -1183,12 +1528,19 @@ mod tests {
         assert!(FAN_CARDS >= 0x1000 && FAN_CARDS + 8 <= 0x1040);
         assert!(OPTIONS >= 0x1000 && OPTIONS + 8 <= 0x1040);
         assert!(FAN_CARDS > BUTTON_ID);
+        // Planner widgets: 6 point EDITs, 2 fixed EDITs, RUN, 5 labels.
+        assert_eq!(POINT_FIELDS, 0x1029);
+        assert!(POINT_FIELDS > OPTIONS + 8);
+        assert_eq!(FIXED_FIELDS, POINT_FIELDS + 6);
+        assert_eq!(RUN_BUTTON, FIXED_FIELDS + 2);
+        assert_eq!(MESSAGE, RUN_BUTTON + 5);
+        assert!(MESSAGE <= 0x103F);
     }
 
     #[test]
     fn lifecycle_is_rejected_when_not_found() {
         let handle = u64::MAX;
-        assert_eq!(unsafe { show(handle, PAGE_ID, true) }, 1);
+        assert_eq!(unsafe { show(handle, PAGE_ID, 1) }, 1);
         assert_eq!(unsafe { timer(handle) }, 1);
         assert_eq!(unsafe { command(handle, 0) }, 1);
         assert_eq!(unsafe { resize(handle, 100, 50) }, 1);
@@ -1214,6 +1566,14 @@ mod tests {
             dir: None,
             label: Hwnd(std::ptr::null_mut()),
             button: Hwnd(std::ptr::null_mut()),
+            points: [Hwnd(std::ptr::null_mut()); 6],
+            fixed: [Hwnd(std::ptr::null_mut()); 2],
+            run: Hwnd(std::ptr::null_mut()),
+            chart_title: Hwnd(std::ptr::null_mut()),
+            edit_title: Hwnd(std::ptr::null_mut()),
+            units: Hwnd(std::ptr::null_mut()),
+            detail: Hwnd(std::ptr::null_mut()),
+            message: Hwnd(std::ptr::null_mut()),
             controls: vec![],
             font,
             brand,
@@ -1232,6 +1592,7 @@ mod tests {
                     ],
                 )]),
                 plan: Plan::default(),
+                seeded: false,
             },
             ticks: 0,
             width: 0,
@@ -1245,6 +1606,28 @@ mod tests {
         let bitmap = unsafe { CreateCompatibleBitmap(screen, width, height) };
         unsafe { SelectObject(dc, bitmap) };
         (dc, screen, bitmap)
+    }
+
+    #[test]
+    fn option_buttons_form_the_preset_list() {
+        for index in 0..8 {
+            let [x, y, width, height] = option_bounds(index);
+            assert_eq!([x, y, width, height], [257, CHART_TOP + 40 + index as i32 * 25, 136, 24]);
+        }
+    }
+
+    #[test]
+    fn option_click_writes_the_channel_preset() {
+        let mut page = fixture(false);
+        page.state.selected = 2;
+        select_preset(&mut page, 5);
+        assert_eq!(page.state.plan.presets[2], 5);
+        assert!(page.state.preview);
+        page.state.selected = 6;
+        page.state.preview = false;
+        select_preset(&mut page, 3);
+        assert_eq!(page.state.plan.presets[2], 5);
+        assert!(!page.state.preview);
     }
 
     #[test]
@@ -1335,10 +1718,39 @@ mod tests {
     }
 
     #[test]
+    fn read_plan_mirrors_host_current_plan() {
+        let mut page = empty_page();
+        page.state.plan.presets = [0, 5, 3, 4, 6, 7];
+        let mut fields = ["25", "40", "35", "65", "45", "100", "40", "1000"];
+        let plan = read_plan(&page, fields).unwrap();
+        // Presets come from the page state (the preset selections); the
+        // EDIT fields are parsed and validated with the host's messages.
+        assert_eq!(plan.presets, [0, 5, 3, 4, 6, 7]);
+        assert_eq!(plan.custom, [(25, 40), (35, 65), (45, 100)]);
+        assert_eq!((plan.fixed_percent, plan.fixed_rpm), (40, 1000));
+        let bad = |index: usize, value: &str| {
+            let mut fields = ["25", "40", "35", "65", "45", "100", "40", "1000"];
+            fields[index] = value;
+            match read_plan(&page, fields) {
+                Err(message) => message,
+                Ok(_) => panic!("read_plan accepted an invalid field"),
+            }
+        };
+        assert_eq!(bad(0, "x"), "Enter a whole-number temperature");
+        assert_eq!(bad(1, "x"), "Enter a whole-number fan percentage");
+        assert_eq!(bad(6, "101"), "Fixed percent must be a whole number from 0 to 100.");
+        assert_eq!(bad(7, "0"), "Fixed RPM must be a whole number from 1 to 6,000.");
+        // A decreasing curve fails the host's range check.
+        fields = ["45", "100", "35", "65", "25", "40", "40", "1000"];
+        assert!(read_plan(&page, fields).is_err());
+    }
+
+    #[test]
     fn cooling_item_paint_dispatches_module_ids_only() {
         let page = fixture(false);
         let (dc, screen, bitmap) = memory_dc(200, 100);
         assert!(paint_item_page(&page, BUTTON_ID, 0x10, [0, 0, 200, 34], dc, 0));
+        assert!(paint_item_page(&page, RUN_BUTTON, 0x10, [0, 0, 136, 36], dc, 0));
         assert!(paint_item_page(&page, FAN_CARDS, 0x11, [0, 0, 178, 82], dc, 0));
         assert!(paint_item_page(&page, OPTIONS + 1, 0, [0, 0, 136, 24], dc, 0));
         assert!(!paint_item_page(&page, 0x9999, 0, [0, 0, 10, 10], dc, 0));

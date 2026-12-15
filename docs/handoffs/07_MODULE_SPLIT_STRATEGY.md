@@ -4,6 +4,10 @@
 loadable module so any module can be dropped, replaced, or swapped for new hardware without
 breaking other systems. Written as an executable brief: exact paths, line references, no
 ambiguity. Related: `PROJECT_HANDOFF.md` §Hardware modules and installer; `hardware/backend.rs`.
+> **Status 2026-12-15:** superseded in part by `docs/modular/CONTRACT.md` (that file wins on
+> conflicts) and the modular workstream runs on branch `qwen-modular` in the worktree
+> `RGB Tool - qwen modular` — not `origin/qwen-test`. Split plan 1 (Commander) is done:
+> `hardware/commander` ships backend ops 0–13 + UI ops 14–25; see `docs/modular/PROGRESS.md`.
 
 ## Goal
 
@@ -90,7 +94,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 
 ## Per-device split plans
 
-1. **Commander (pump + cooling)** — highest risk, do first. New `hardware/commander` cdylib
+1. **Commander (pump + cooling)** — **done 2026-12-15** (crate + ops 0–25 + host bridge; see `docs/modular/`). Highest risk, do first. New `hardware/commander` cdylib
    crate. Move `sensors.rs` query/endpoint logic and `drive.rs` fan/color/pump logic into the
    crate; `HANDLE`/`ACCESS` mutex/session state lives inside the DLL (shared across Pump+Cooling
    loads via Windows ref-counting). Host: `src/hardware/commander.rs` wrapper; replace the inline
@@ -135,7 +139,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 ## Migration order (Codex task breakdown)
 
 Each task = crate + host wrapper + `build.cmd`/installer/packaging wiring + tests + changelog
-entry; commit and push to `origin/qwen-test` only; `main` untouched.
+entry; commit on branch `qwen-modular` (worktree) per `docs/modular/CONTRACT.md` §1; `main` untouched.
 
 1. Commander crate (shared-transport singleton design first).
 2. Naga crate + razer vendoring + `#[path]` removal from `src/devices.rs`.

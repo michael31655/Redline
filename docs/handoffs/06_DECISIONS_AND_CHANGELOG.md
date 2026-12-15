@@ -104,6 +104,8 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-15 — Modular workstream (qwen-modular), task 6 host bridge (Cooling rendered by `RedlineCommander.dll`; code done, committed 2026-12-15):** new `src/window/commander_bridge.rs` — loads the Commander DLL, creates the page (op 15), arms one 250 ms `SetTimer` with the op-14 id (the module never self-arms), forwards WM_TIMER→17 / WM_PAINT→21 / WM_DRAWITEM→22 / WM_COMMAND→18 / WM_SIZE→19, plus nav show/hide, scan ticks and session start/stop (ops 4/5); the native cooling path stays the fallback while the bridge is disarmed. ABI reconciled against the module op table (op 4 layout, ops 5/11 empty inputs, op 15 NUL-terminated dir, op 18 `u32` command id, op 22 raw `item_state`); CONTRACT §7/§8/§10 updated to match. Gate: `cargo check --workspace` clean, commander 31/31, `check-module-ui` exit 0 (`CARGO_TARGET_DIR=target\build-cache`). Gates green at commit: workspace tests 107 passed / 0 failed / 6 ignored, `build.cmd --windows-gnu` OK (publish included); on-screen pass pending — see `docs/modular/PROGRESS.md` task 6.
+- **2026-12-15 — Modular workstream (qwen-modular), Cooling plan editor + draft ops 23–25 (step 5d complete):** `hardware/commander` page gains the host planner's standard controls (6 point EDITs `0x1029..=0x102E`, 2 fixed EDITs `0x102F..=0x1030`, RUN `0x1031` owner-draw, labels `0x1032..=0x1036`) with host-mirrored visibility/seeding/status behavior, plus ops 23 `ui_export_plan` / 24 `ui_import_plan` / 25 `ui_set_text` (CONTRACT §7/§10). Harness fixed (`4e33c27`) and `check-module-ui` passes. Gate: commander **31 passed / 0 failed**; workspace **107 passed / 0 failed**; `build.cmd --windows-gnu` OK.
 - **2026-12-15 — Modular workstream (branch `qwen-modular`, worktree `RGB Tool - qwen modular`):**
   new workstream splitting hardware families and pages into loadable DLL modules.
   Authoritative logs: `docs/modular/CONTRACT.md` (ABI/registry contract, supersedes 07 §3)
@@ -113,7 +115,7 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   check-module-ui` harness passes); host wiring — nav/system pages/tab row/nav glyphs read
   the registry, zero behavior change. Latest: CONTRACT §10 paint addendum (D11) — ops 21
   `ui_paint` / 22 `ui_paint_item` unblock the full Cooling page port (task 5, planned).
-  Ops 0–13 are not loaded by any production host path yet. Gate: workspace tests
+  Ops 0–13 are not loaded by any production host path yet (historical — superseded by the task 6 entry above). Gate: workspace tests
   **91 passed / 0 failed**; `build.cmd --windows-gnu` OK.
 - **2026-12-15 — Startup-registration hardening (Run value rename + self-heal):** the Run key
   value is renamed from the legacy `RgbTool` to `Redline`; every settings write deletes the

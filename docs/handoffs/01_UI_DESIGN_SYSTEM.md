@@ -217,7 +217,7 @@ not justified unless the HELP-002 migration proves this insufficient.
 - Standard dialogs: none custom yet; Win32 common dialogs are unstyled. A Redline-styled
   dialog is only needed if a defect requires one (e.g. the MAC-002 executable picker).
 
-## 10. Migration rules (Phase D, not started)
+## 10. Migration rules (Phase D — all top-level pages verified 2026-12-14)
 
 1. Tokens + helpers live in `appearance.rs` only â€” never duplicate a value in a page.
 2. Migrate one page at a time; resize tests are the safety net; behavior (command ids,
@@ -243,7 +243,7 @@ not justified unless the HELP-002 migration proves this insufficient.
    (roles in Â§3); rounded corners only for chips/swatches/pills.
 4. After any UI change run, in order: `.\build.cmd --windows-gnu`, then
    `cargo +stable-x86_64-pc-windows-gnu test -p redline --locked --target-dir
-   target\build-cache` (expect 60 passed / 0 failed / 5 ignored), then capture
+   target\build-cache` (expect 66 passed / 0 failed / 5 ignored at `8c20ec2` — PROGRESS.md baseline), then capture
    with `scripts\capture_window.ps1 -NavId <id> -Out $env:TEMP\x.png`
    (`-NavId 0` = current page; save to `$env:TEMP` â€” repo-relative paths fail
    GDI+ Save; nav/tab controls live in a child container so `GetDlgItem`

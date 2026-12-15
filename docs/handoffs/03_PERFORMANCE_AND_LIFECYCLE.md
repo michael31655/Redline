@@ -7,7 +7,7 @@ any optimization work begins.
 ## Lifecycle policy
 
 - **Startup:** `src/main.rs` creates the main `HWND` (`src/window.rs`) and registers page
-  command IDs. Hardware DLL backends (`hardware/{aura,firefly,keyboard,ram}`) are **not**
+  command IDs. Hardware DLL backends (`hardware/{aura,firefly,keyboard,ram}`; + `commander` on `qwen-modular`) are **not**
   loaded at startup; they load on demand by absolute path when the user touches the
   corresponding device page. Startup cost must stay allocation-light: no device enumeration,
   no DLL loads before first use.

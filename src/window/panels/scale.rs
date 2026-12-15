@@ -249,7 +249,7 @@ pub fn logical_point(window: HWND, point: POINT) -> POINT {
     }
 }
 
-fn percent(window: HWND) -> i32 {
+pub(crate) fn percent(window: HWND) -> i32 {
     PAGES.with(|pages| pages.borrow().get(&window).map_or(100, |page| page.percent))
 }
 

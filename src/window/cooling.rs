@@ -6,6 +6,7 @@ use super::{
 };
 use hidapi::HidApi;
 use sensors::drive;
+pub use sensors::Controller;
 pub use sensors::PumpLighting;
 pub use sensors::drive::{pump_hardware, pump_result, set_pump_frame};
 use std::{
@@ -133,6 +134,20 @@ fn valid_curve(points: Curve) -> bool {
     }) && points
         .windows(2)
         .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 <= pair[1].1)
+}
+
+fn plan_values(plan: Plan) -> [u16; 14] {
+    let mut values = [0u16; 14];
+    for index in 0..6 {
+        values[index] = u16::from(plan.presets[index]);
+    }
+    for index in 0..3 {
+        values[6 + 2 * index] = u16::from(plan.custom[index].0);
+        values[7 + 2 * index] = u16::from(plan.custom[index].1);
+    }
+    values[12] = u16::from(plan.fixed_percent);
+    values[13] = plan.fixed_rpm;
+    values
 }
 
 fn load_plans() -> BTreeMap<String, Plan> {
@@ -613,7 +628,7 @@ impl Controls {
         }
     }
 
-    fn notice(&self, message: &str) {
+    pub fn notice(&self, message: &str) {
         unsafe {
             MessageBoxW(
                 self.window,
@@ -938,6 +953,67 @@ impl Controls {
                     "{key}\t{}",
                     numbers
                         .map(|number| number.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        crate::devices::put_file(PLAN_FILE, &lines)?;
+        self.plans.replace(plans);
+        Ok(())
+    }
+
+    /// Hub-presence hint for the module bridge (`flag == 2` on `ui_show`).
+    pub fn hub_present(&self) -> bool {
+        self.has_hub.get()
+    }
+
+    /// The currently selected unit's controller, for the module `RUN` op 4.
+    pub fn controller(&self) -> Option<Controller> {
+        self.sources
+            .borrow()
+            .get(self.source_index())
+            .and_then(|source| source.controller.clone())
+    }
+
+    /// Saved plan for the selected unit in plan-file value order, so the
+    /// bridge can seed the module page's draft (op 24) on first show.
+    pub fn saved_plan_values(&self) -> Option<[u16; 14]> {
+        let key = self.key.borrow().clone()?;
+        let plan = *self.plans.borrow().get(&key)?;
+        Some(plan_values(plan))
+    }
+
+    /// Saves a plan exported by the module page (op 23): merges it into the
+    /// plan file under the selected unit's key, mirroring `save_plan`.
+    pub fn save_module_plan(&self, values: [u16; 14]) -> crate::Result<()> {
+        if !self.has_hub.get() {
+            return Ok(());
+        }
+        let key = self
+            .key
+            .borrow()
+            .clone()
+            .ok_or("Select a Corsair cooling unit")?;
+        let plan = Plan {
+            presets: std::array::from_fn(|index| values[index] as u8),
+            custom: std::array::from_fn(|index| {
+                (values[6 + 2 * index] as u8, values[7 + 2 * index] as u8)
+            }),
+            fixed_percent: values[12] as u8,
+            fixed_rpm: values[13],
+        };
+        let mut plans = self.plans.borrow().clone();
+        plans.insert(key, plan);
+        let lines = plans
+            .iter()
+            .map(|(key, plan)| {
+                format!(
+                    "{key}\t{}",
+                    plan_values(*plan)
+                        .iter()
+                        .map(u16::to_string)
                         .collect::<Vec<_>>()
                         .join(",")
                 )

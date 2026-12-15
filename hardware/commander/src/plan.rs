@@ -58,6 +58,21 @@ impl Plan {
         (curve.map(|(temp, speed)| (temp, u16::from(speed))), 100)
     }
 
+    // 14 little-endian u16 values in plan-file order: six presets, six curve
+    // values (temperature, speed pairs), then the fixed-percent/fixed-RPM pair.
+    // Round-trips with `from_bytes` for any valid plan.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut values: Vec<u16> = Vec::with_capacity(14);
+        values.extend(self.presets.iter().map(|&preset| u16::from(preset)));
+        for &(temperature, speed) in &self.custom {
+            values.push(u16::from(temperature));
+            values.push(u16::from(speed));
+        }
+        values.push(u16::from(self.fixed_percent));
+        values.push(self.fixed_rpm);
+        values.iter().flat_map(|value| value.to_le_bytes()).collect()
+    }
+
     // 12 or 14 little-endian u16 values, same order as the plan file.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
         if bytes.len() % 2 != 0 || !matches!(bytes.len(), 24 | 28) {
@@ -196,5 +211,23 @@ mod tests {
         assert_eq!((short.fixed_percent, short.fixed_rpm), (40, 1000));
         assert!(Plan::from_bytes(&[0; 26]).is_err());
         assert!(Plan::from_bytes(&[0xff; 24]).is_err());
+    }
+
+    #[test]
+    fn to_bytes_round_trips_through_from_bytes() {
+        let mut plan = Plan::default();
+        plan.presets = [0, 5, 3, 4, 6, 7];
+        plan.custom = [(15, 30), (40, 60), (65, 100)];
+        plan.fixed_percent = 55;
+        plan.fixed_rpm = 4321;
+        assert_eq!(Plan::from_bytes(&plan.to_bytes()).unwrap().presets, plan.presets);
+        assert_eq!(Plan::from_bytes(&plan.to_bytes()).unwrap().custom, plan.custom);
+        // The 14-value form carries the fixed pair; the default plan round-trips.
+        assert_eq!(plan.to_bytes().len(), 28);
+        let default = Plan::default();
+        let restored = Plan::from_bytes(&default.to_bytes()).unwrap();
+        assert_eq!(restored.presets, default.presets);
+        assert_eq!(restored.custom, default.custom);
+        assert_eq!(restored.fixed_rpm, default.fixed_rpm);
     }
 }

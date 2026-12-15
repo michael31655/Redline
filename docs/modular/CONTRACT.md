@@ -1,9 +1,11 @@
 # Redline Module Contract (v1)
+> Start here for current state / next steps / rules / gotchas: `docs/modular/START.md`.
 
 Status: **draft, governing**. Written 2026-12-15 against `qwen-modular` @ `8c20ec2`.
 Where this differs from `docs/handoffs/07_MODULE_SPLIT_STRATEGY.md`, this file wins
 (decision log: `docs/modular/PROGRESS.md` D1/D2). Every value below was verified in
-code on that commit; line references are to the files as they stood then.
+code on that commit; line references are to the files as they stood then. §7/§8/§10 were
+re-verified against the module implementation during the task 6 host-bridge reconciliation (2026-12-15).
 
 ## 1. Branch and repo rules
 
@@ -91,12 +93,14 @@ Reserved for modules (declared here before first use, decision D3):
 
 - **WM_APP `0x0100..=0x07FF`** — module-to-host window messages.
 - **Timers `0x4900..=0x49FF`** — module-owned `SetTimer` ids, allocated per module
-  in 16-id blocks (Commander gets `0x4900..=0x490F` when it lands).
+  in 16-id blocks. The module never calls `SetTimer` itself: the host arms the id returned by op 14 (Commander: one 250 ms timer at `0x4900`, task 6 bridge).
 - **Control ids `0x1000..=0x103F`** — module-owned owner-draw control ids
   (Commander: PoC button `0x1000`, fan cards `0x1010..=0x1017`, preset
-  options `0x1020..=0x1027`; planner widgets reserve `0x1030..=0x103F`).
+  options `0x1020..=0x1027`, planner point EDITs `0x1029..=0x102E`, fixed
+  EDITs `0x102F..=0x1030`, RUN button `0x1031`, planner labels
+  `0x1032..=0x1036` — assigned 2026-12-15, step 5d).
 
-## 8. UI surface (implemented as PoC 2026-12-15; supersedes 07 §3 — decision D1)
+## 8. UI surface (PoC + full Cooling port 2026-12-15; supersedes 07 §3 — decision D1)
 
 Modules own page code, not just backend ops. The `ui_*` lifecycle rides the
 **same v1 backend ABI and op table** as the hardware ops (decision D10): ops
@@ -107,8 +111,8 @@ under the host window without the host ever handing over a pointer struct.
 Proof harness: `Redline.exe check-module-ui` (`window.rs::check_module_ui`)
 exercises the full lifecycle against the Commander PoC page (page 173,
 standard STATIC + BUTTON controls, marker-file write on command, tick
-counter on timer). The full Cooling page port stays incremental on top of
-this ABI (paint/owner-draw ops 21–22, §10 addendum, decision D11).
+counter on timer). The full Cooling page port (ops 21–25) is implemented on top
+this ABI; the task 6 host bridge (`src/window/commander_bridge.rs`) forwards WM_TIMER/PAINT/DRAWITEM/COMMAND/SIZE through it.
 
 Current hardcoded facts the registry must mirror (dormant copy: `src/modules.rs`):
 
@@ -136,7 +140,7 @@ Grotesk (body), Consolas (data), Segoe Fluent Icons + MDL2 Assets (glyphs);
 Bahnschrift fallback (`appearance.rs:48-74`). Token values must not change without
 a decision-log entry (`appearance.rs:553-554`).
 
-## 10. Commander (planned, Phase 2)
+## 10. Commander (implemented — Phase 2 backend + UI ops)
 
 - One `RedlineCommander.dll` serving Pump + Cooling (mapping already exists in
   `hardware.rs:54`). USB: Corsair Commander ST `1b1c:0c32` (`src/main.rs:37`);
@@ -176,19 +180,22 @@ a decision-log entry (`appearance.rs:553-554`).
   | 13 | — | `u8 ready` (+`u8 firmware[3]` +`u16×7`) | session-cached topology (op 2 is busy while a session holds ACCESS) |
   | 14 | `u32 struct_size` | `u32 page_id`, `u8 device_bit`, `u32 button_id`, `u32 timer_id`, `u32 version` | module UI metadata (§8); PoC: 173 / 3 / `0x1000` / `0x4900` / 1 |
   | 15 | `u64 parent_hwnd` + path (dir) | `u64 page_handle` | `ui_create`: module makes its child controls under the parent |
-  | 16 | `u64 page_handle` + `u32 page_id` + `u8 show` | — | `ui_show` |
+  | 16 | `u64 page_handle` + `u32 page_id` + `u8 flag` | — | `ui_show`: `flag` 0=hide, 1=show, 2=show + force `has_hub` (host hub hint before any module session samples) |
   | 17 | `u64 page_handle` | — | `ui_timer` tick |
   | 18 | `u64 page_handle` + `u32 command_id` | — | `ui_command` (WM_COMMAND forwarded) |
   | 19 | `u64 page_handle` + `i32 width` + `i32 height` | — | `ui_resize` (client size) |
   | 20 | `u64 page_handle` | — | `ui_destroy`; later lifecycle ops on the handle fail |
   | 21 | `u64 page_handle` + `u64 hdc` + `i32×4` rect + `u32 percent` + `u32 origin` | `u8 handled` | `ui_paint`: WM_PAINT/WM_PRINTCLIENT page body; host keeps BeginPaint/EndPaint + double-buffering |
   | 22 | `u64 page_handle` + `u32 ctl_id` + `u32 item_action` + `u32 item_state` + `i32×4` item_rect + `u64 hdc` + `u64 hwnd_item` | `u8 handled` | `ui_paint_item`: WM_DRAWITEM on a module-created control; `handled=0` → host draws its generic button |
+  | 23 | `u64 page_handle` | `u32 len` + `len` bytes | `ui_export_plan`: reads the page's draft plan from the EDIT controls; validation errors return the host's exact message as `u32 len` + NUL-terminated UTF-8 |
+  | 24 | `u64 page_handle` + `u32 len` + `len` plan bytes | — | `ui_import_plan`: seeds the draft (host source switch / saved-plan load) |
+  | 25 | `u64 page_handle` + `u8 slot` + `u32 len` + NUL-terminated UTF-8 | — | `ui_set_text`: pushes host status text into a planner label (slot 0 detail line, slot 1 message line) |
 
   Plan = 12 or 14 LE `u16`s in `cooling-plans.txt` value order (6 presets,
   6 curve values, optional fixed_percent + fixed_rpm). `build.cmd` publishes
-  `RedlineCommander.dll` next to the exe; ops 0–13 are **not loaded by any
-  production host path yet** (Phase 4 wiring) — only the `check-module-ui`
-  harness loads the DLL. Unknown ops fail without opening a device (§4).
+  `RedlineCommander.dll` next to the exe; the **task 6 host bridge**
+  (`src/window/commander_bridge.rs`, qwen-modular) loads
+  ops 0–19/21–22 to render the Cooling page (native path stays the fallback); `check-module-ui` exercises the rest. Unknown ops fail without opening a device (§4).
 
   **Paint addendum (ops 21–22, decision D11, 2026-12-15).** Ops 14–20 cover
   lifecycle + `WM_COMMAND` only; the full Cooling page port additionally needs
@@ -221,6 +228,16 @@ a decision-log entry (`appearance.rs:553-554`).
     the raw `WM_DRAWITEM` `rcItem` (`left, top, right, bottom`, parent
     coordinates) and the module draws from the DC origin as `[0, 0,
     right - left, bottom - top]`.
+  **Draft addendum (ops 23–25, step 5d, 2026-12-15).** The ported Cooling page
+  ships the host planner's standard EDIT controls (point/fixed fields), the RUN
+  button and the planner labels (ids §7), all created in op 15. Their values
+  never cross the ABI as strings: op 23 `ui_export_plan` reads the eight EDITs,
+  validates with the host's exact `current_plan` messages and returns the draft
+  as plan bytes — feeding the host's SAVE (write file + op 6 live update) and
+  RUN (op 4 session start) paths. Op 24 `ui_import_plan` seeds the draft from
+  bytes (source switch / saved-plan load). Op 25 `ui_set_text` pushes host
+  status text into the detail/message labels. Standard control paints and
+  `WM_CTLCOLOR*` stay host-side (the contract rule above, unchanged).
 
 ## 11. Versioning
 

@@ -1,6 +1,7 @@
 # Modular Redline — Progress
 
 Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
+> Current state / next steps / rules / gotchas: `docs/modular/START.md`.
 
 ## Ground rules
 
@@ -21,7 +22,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
-| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done** 2026-12-15 — ABI addendum + 5a paint ABI + 5b full page render + 5c live sensor-session feed (`observe`) + 5d drivable interaction (owner-draw fan cards/preset options, `command` selects channel / toggles preview) landed; host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
+| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done incl. 5d plan editor + ops 23–25** 2026-12-15 — 5a paint ABI + 5b full page render + 5c live sensor feed + 5d drivable interaction (owner-draw cards/options + planner EDITs/RUN/labels, plan import/export ops 23–25); host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
+| 6 | Host bridge: Cooling page rendered by the DLL (`src/window/commander_bridge.rs`) | **code done + committed; on-screen verification pending** 2026-12-15 — WM_TIMER (250 ms, id from op 14), WM_PAINT→21, WM_DRAWITEM→22, WM_COMMAND→18, WM_SIZE→19 forwarding; nav + `owns_command` + `show_source` + tick + session start/stop through ops 0–17; ABI reconciled against the module op table (op 4 path+pump bytes, op 5 empty in/out, op 11 empty in, op 15 dir always NUL-terminated, op 18 `u32` cmd id, op 22 raw `item_state`); native cooling page kept as fallback while the bridge is disarmed |
 
 ## Decision log
 
@@ -219,3 +221,44 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   run in this worktree (a pre-existing DLL-placement/reply-length issue that
   reproduces on the committed baseline too, so not a regression from this
   change); the module tests and host build are the gate here.
+- **2026-12-15, task 5d plan editor + draft ops 23–25** — completed the module
+  port: `create` builds the host planner's standard controls — 6 point EDITs
+  (`0x1029..=0x102E`), 2 fixed EDITs (`0x102F..=0x1030`), RUN button
+  (`0x1031`, owner-draw via op 22), planner labels (`0x1032..=0x1036`);
+  `show`/`command`/`observe` mirror host `show_source`/`show_planner`/
+  `apply_presence`/`show_editor`/`update_title`/tick visibility and status
+  strings, and field seeding runs once per page. New ops: 23 `ui_export_plan`
+  (EDIT fields → draft bytes, host's exact `current_plan` validation
+  messages), 24 `ui_import_plan` (bytes → draft), 25 `ui_set_text` (host
+  status → label slot). CONTRACT §7/§10 updated. Note: the harness-blocking
+  issue above was fixed by `4e33c27` (op-14 meta buffer 17 B, NULL wndproc
+  CFG fault, op-17 timer guard); `check-module-ui` passes on this machine.
+  Gate: commander **31 passed / 0 failed**; workspace **107 passed / 0
+  failed** (72 host + 2 aura + 31 commander + 1 keyboard + 1 ram, 6 ignored);
+  `build.cmd --windows-gnu` OK; harness exit 0.
+
+- **2026-12-15, task 6 host bridge wiring (Cooling via the DLL)** — new
+  `src/window/commander_bridge.rs`: a `Bridge` that loads `Device::Cooling`'s
+  DLL (module bit 3, nav 173), creates the page (op 15 with the profile dir —
+  always NUL-terminated, even when empty), shows/hides it on nav
+  (`show_source`→1/0, op 3), arms **one 250 ms `SetTimer` with the id from op
+  14** (module never self-arms), and forwards WM_TIMER→17, WM_PAINT→21,
+  WM_DRAWITEM→22 (ids from the declared `0x1000..=0x103F` block via
+  `owns_command`), WM_COMMAND→18, WM_SIZE→19; cooling scan ticks, session
+  start/stop (op 4 with the 21-point default rect + pump flags, op 5), and
+  presence/feed mirror the native page. The native `cooling::paint`/
+  `draw_button`/`handle`/`tick` stay as the fallback while the bridge is
+  disarmed. ABI reconciled against the module's op table (op 4 =
+  `path_len+NUL path + u8 pump + u8 pump_module + u32 plan_len + plan +
+  u32 frame_len + u8 has_color`; ops 5/11 empty inputs; op 18 command id is
+  `u32`; op 22 gets raw `item_state` — the module checks `ODS_SELECTED`/
+  `ODS_FOCUS` itself). Module test fixed (`show(handle, PAGE_ID, true)` → `1`).
+  Gate: `cargo +stable-x86_64-pc-windows-gnu check --workspace` clean, zero
+  warnings; commander tests **31 passed / 0 failed**; `check-module-ui`
+  exit 0 **with `CARGO_TARGET_DIR=target\build-cache`** (without it the exe
+  lands in `target\debug`, away from `Hardware\RedlineCommander.dll` →
+  os error 126). **Not yet done:** workspace tests + `build.cmd` gate, the
+  on-screen pass (paint/clicks/ticks), op-7 sensor samples into the host
+  detect/scan (`hub_present` still always false), op 25 `ui_set_text` wiring
+  for the status text, `panels::scale::percent` at module child
+  creation/relayout, and the commit.

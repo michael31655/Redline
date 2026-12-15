@@ -367,7 +367,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             if !rest.is_empty() {
                 return Err(INVALID);
             }
-            let code = unsafe { ui::show(handle, page, flag != 0) };
+            let code = unsafe { ui::show(handle, page, flag) };
             if code != 0 {
                 return Err(ui_error(code));
             }
@@ -459,6 +459,55 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             writer.u8(u8::from(code == 0))?;
             writer.done()
         }
+        23 => {
+            // ui_export_plan: page handle -> u32 len + draft plan bytes,
+            // read from the EDIT controls (feeds host SAVE plan-file write,
+            // op 6 live update and RUN session start via op 4).
+            let handle = read_handle(input)?;
+            let bytes = unsafe { ui::export_plan(handle) }?;
+            let mut writer = Writer::new(output);
+            writer.u32(bytes.len() as u32)?;
+            writer.bytes(&bytes)?;
+            writer.done()
+        }
+        24 => {
+            // ui_import_plan: page handle + u32 len + plan bytes; seeds the
+            // draft (host source switch / saved-plan load).
+            let (handle, rest) = read_u64(input)?;
+            let (len, rest) = read_u32(rest)?;
+            if len > 64 {
+                return Err(INVALID);
+            }
+            let (bytes, rest) = take(rest, len as usize)?;
+            if !rest.is_empty() {
+                return Err(INVALID);
+            }
+            unsafe { ui::import_plan(handle, bytes) }?;
+            Ok(0)
+        }
+        25 => {
+            // ui_set_text: page handle, slot (0 detail, 1 message), u32 len +
+            // NUL-terminated UTF-8; pushes host status text into the labels.
+            let (handle, rest) = read_u64(input)?;
+            let (slot, rest) = match rest {
+                [slot, rest @ ..] => (*slot, rest),
+                _ => return Err(TRUNCATED),
+            };
+            let (len, rest) = read_u32(rest)?;
+            if len > 512 {
+                return Err(INVALID);
+            }
+            let (text, rest) = take(rest, len as usize)?;
+            if text.last() != Some(&0) {
+                return Err(INVALID);
+            }
+            let text = std::str::from_utf8(&text[..text.len() - 1]).map_err(|_| INVALID)?;
+            if !rest.is_empty() {
+                return Err(INVALID);
+            }
+            unsafe { ui::set_text(handle, slot, text) }?;
+            Ok(0)
+        }
         _ => Err(INVALID),
     }
 }
@@ -489,10 +538,35 @@ mod tests {
 
     #[test]
     fn paint_ops_reject_malformed_input() {
-        // Op 21 truncated handle/rect, op 22 truncated handle, op 23 unknown.
+        // Op 21 truncated handle/rect, op 22 truncated handle, op 23 unknown
+        // page or truncated handle.
         assert!(dispatch(21, &[1, 2, 3], &mut [0; 8]).is_err());
         assert!(dispatch(22, &[1], &mut [0; 8]).is_err());
         assert!(dispatch(23, &[], &mut []).is_err());
+        assert!(dispatch(23, &[1, 2, 3], &mut [0; 8]).is_err());
+        assert!(dispatch(23, &0u64.to_le_bytes(), &mut [0; 8]).is_err());
+    }
+
+    #[test]
+    fn draft_ops_reject_malformed_input() {
+        // Op 24: truncated length, oversized plan, unknown page / bad bytes.
+        assert!(dispatch(24, &[0; 8], &mut [0; 8]).is_err());
+        let mut oversized = Vec::new();
+        oversized.extend(0u64.to_le_bytes());
+        oversized.extend(65u32.to_le_bytes());
+        oversized.extend([0u8; 65]);
+        assert!(dispatch(24, &oversized, &mut [0; 8]).is_err());
+        assert!(dispatch(24, &[0; 12], &mut [0; 8]).is_err());
+        // Op 25: missing slot/length, non-NUL-terminated text.
+        assert!(dispatch(25, &[], &mut []).is_err());
+        assert!(dispatch(25, &[0; 8], &mut []).is_err());
+        assert!(dispatch(25, &[0; 9], &mut []).is_err());
+        let mut text = Vec::new();
+        text.extend(0u64.to_le_bytes());
+        text.push(1);
+        text.extend(3u32.to_le_bytes());
+        text.extend(b"abc");
+        assert!(dispatch(25, &text, &mut []).is_err());
     }
 
     #[test]

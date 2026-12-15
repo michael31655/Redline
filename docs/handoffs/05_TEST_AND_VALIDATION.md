@@ -56,6 +56,9 @@ Gotchas that cost real debugging time (2026-12-14):
   logical pixels; compare physical capture sizes against logical constants × 1.25.
 
 ## Recorded results
+- Modular workstream (branch `qwen-modular`): results live in `docs/modular/PROGRESS.md`
+  (validation log); its gate adds `Redline.exe check-module-ui`, which must run with
+  `CARGO_TARGET_DIR=target\build-cache` so the exe lands beside `Hardware\*.dll`.
 
 ### Baseline (commit 236204b, 2026-12-13/14, log `redline-test4.log`)
 
@@ -136,12 +139,12 @@ the pass signal is "Finished `release` profile" in the output, never the exit co
 3. Visual changes: launch `target/release/Redline.exe`, exercise the touched page, check
    resize behavior (controls reflow, no overlap).
 4. Behavior changes: verify against `04_FEATURE_BEHAVIOR.md` contract; record decision in 06.
-5. Commit on branch `qwen-test` only; never touch `main`/`origin` of the original repo.
+5. Commit on the working branch only — `qwen-test`, or `qwen-modular` in its worktree per `docs/modular/PROGRESS.md`; never touch `main`/`origin` of the original repo.
 
 ## Environment validation notes (2026-12-14)
 
 - Shell integration for AI-agent command observation was broken by `ExecutionPolicy =
   Restricted`; fixed via `RemoteSigned` (CurrentUser). If "completion could not be observed"
   reappears, check `Get-ExecutionPolicy -List` first.
-- Project root: `E:\Local AI Projects\RGB Tool - qwen test`. Do not move it back into
+- Project root: `E:\Local AI Projects\RGB Tool - qwen test`; modular worktree: `E:\Local AI Projects\RGB Tool - qwen modular` (branch `qwen-modular`). Do not move it back into
   OneDrive (sync locks corrupt `target/` deletes; MOTW triggers publisher prompts).
