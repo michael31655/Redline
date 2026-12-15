@@ -7,6 +7,10 @@ use std::{
     cell::{Cell, RefCell},
     io,
     ptr::{null, null_mut},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
 };
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -63,6 +67,18 @@ const LIGHTING: usize = 106;
 const MOUSEPAD: usize = 108;
 const COOLING: usize = 173;
 pub(super) const MOUSE_LIGHTING: usize = 175;
+const SCAN_DONE: u32 = WM_APP + 10;
+
+static SCAN_BUSY: AtomicBool = AtomicBool::new(false);
+static SCAN_RESULT: Mutex<Option<ScanOutcome>> = Mutex::new(None);
+
+struct ScanOutcome {
+    hid_error: Option<String>,
+    statuses: [Option<String>; 4],
+    header_count: u8,
+    detected: [bool; 3],
+    owners: String,
+}
 const SYSTEM_LIGHTING_TAB: usize = 176;
 const HEX_CONTROL: usize = 150;
 const PICK_COLOR: usize = 180;
@@ -580,6 +596,18 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             background::show(window);
             0
         }
+        SCAN_DONE => {
+            SCAN_BUSY.store(false, Ordering::Release);
+            let outcome = SCAN_RESULT.lock().ok().and_then(|mut slot| slot.take());
+            if let Some(outcome) = outcome {
+                CONTROLS.with(|stored| {
+                    if let Some(controls) = stored.borrow().as_ref() {
+                        controls.apply_scan(outcome);
+                    }
+                });
+            }
+            0
+        }
         background::TRAY_CALLBACK => {
             background::handle_icon(window, l as u32);
             0
@@ -926,6 +954,72 @@ fn release_controls(window: HWND) {
     appearance::release_editor_resources();
 }
 
+fn scan_devices() -> ScanOutcome {
+    let mut statuses: [Option<String>; 4] = [const { None }; 4];
+    let mut header_count = 0u8;
+    let mut detected = [false; 3];
+    let api = match HidApi::new() {
+        Ok(api) => api,
+        Err(error) => {
+            return ScanOutcome {
+                hid_error: Some(format!("Could not scan HID devices: {error}")),
+                statuses,
+                header_count,
+                detected,
+                owners: String::new(),
+            };
+        }
+    };
+    for (index, &(vid, pid, _)) in DEVICES[..4].iter().enumerate() {
+        if !hardware::Device::LIGHTING[index].enabled() {
+            continue;
+        }
+        let module = match pid {
+            0x19af => hardware::aura::open().and_then(|board| board.topology()).map(|topology| {
+                header_count = topology.headers;
+                detected = topology.connected;
+                Some(())
+            }),
+            0x0c04 => hardware::firefly::dispatch(None),
+            0x1b49 => hardware::keyboard::dispatch(0, &[]).map(Some),
+            _ => Ok(None),
+        };
+        match module {
+            Ok(Some(())) => {
+                statuses[index] = Some("Ready".into());
+                continue;
+            }
+            Err(error) => {
+                let status = if error.to_string().contains("disconnected") { "Disconnected" } else { "Unavailable" };
+                statuses[index] = Some(status.into());
+                continue;
+            }
+            Ok(None) => {}
+        }
+        let mut matches = api.device_list().filter(|device| {
+            device.vendor_id() == vid
+                && device.product_id() == pid
+                && lighting_interface(pid, device)
+        });
+        let status = match (matches.next(), matches.next()) {
+            (Some(info), None) => match info.open_device(&api) {
+                Ok(_) => "Ready",
+                Err(_) => "Unavailable",
+            },
+            (Some(_), Some(_)) => "Multiple matches",
+            _ => "Disconnected",
+        };
+        statuses[index] = Some(status.into());
+    }
+    ScanOutcome {
+        hid_error: None,
+        statuses,
+        header_count,
+        detected,
+        owners: background::competing_apps(),
+    }
+}
+
 impl Controls {
     fn new(owner: HWND) -> Result<Self> {
         let window = panels::create_dashboard(owner)?;
@@ -1182,63 +1276,35 @@ impl Controls {
     }
 
     fn refresh(&self) {
-        let api = match HidApi::new() {
-            Ok(api) => api,
-            Err(error) => {
-                set_text(
-                    self.summary,
-                    &format!("Could not scan HID devices: {error}"),
-                );
-                return;
+        if SCAN_BUSY.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let window = unsafe { GetAncestor(self.dashboard, GA_ROOT) } as isize;
+        std::thread::spawn(move || {
+            let outcome = scan_devices();
+            if let Ok(mut slot) = SCAN_RESULT.lock() {
+                *slot = Some(outcome);
             }
-        };
-        let mut header_count = 0;
-        let mut detected = [false; 3];
-        for (index, &(vid, pid, _)) in DEVICES[..4].iter().enumerate() {
-            if !hardware::Device::LIGHTING[index].enabled() {
-                continue;
+            let window = window as HWND;
+            if unsafe { PostMessageW(window, SCAN_DONE, 0, 0) } == 0 {
+                SCAN_BUSY.store(false, Ordering::Release);
             }
-            let module = match pid {
-                0x19af => hardware::aura::open().and_then(|board| board.topology()).map(|topology| {
-                    header_count = topology.headers;
-                    detected = topology.connected;
-                    Some(())
-                }),
-                0x0c04 => hardware::firefly::dispatch(None),
-                0x1b49 => hardware::keyboard::dispatch(0, &[]).map(Some),
-                _ => Ok(None),
-            };
-            match module {
-                Ok(Some(())) => {
-                    set_text(self.availability[index], "Ready");
-                    continue;
-                }
-                Err(error) => {
-                    let status = if error.to_string().contains("disconnected") { "Disconnected" } else { "Unavailable" };
-                    set_text(self.availability[index], status);
-                    continue;
-                }
-                Ok(None) => {}
+        });
+    }
+    fn apply_scan(&self, outcome: ScanOutcome) {
+        if let Some(error) = outcome.hid_error {
+            set_text(self.summary, &error);
+            return;
+        }
+        for (index, status) in outcome.statuses.into_iter().enumerate() {
+            if let Some(status) = status {
+                set_text(self.availability[index], &status);
             }
-            let mut matches = api.device_list().filter(|device| {
-                device.vendor_id() == vid
-                    && device.product_id() == pid
-                    && lighting_interface(pid, device)
-            });
-            let status = match (matches.next(), matches.next()) {
-                (Some(info), None) => match info.open_device(&api) {
-                    Ok(_) => "Ready",
-                    Err(_) => "Unavailable",
-                },
-                (Some(_), Some(_)) => "Multiple matches",
-                _ => "Disconnected",
-            };
-            set_text(self.availability[index], status);
         }
         for (index, field) in self.availability[4..].iter().enumerate() {
-            let status = if index >= usize::from(header_count) {
+            let status = if index >= usize::from(outcome.header_count) {
                 "Unavailable"
-            } else if detected[index] {
+            } else if outcome.detected[index] {
                 "Connected"
             } else {
                 "Unknown"
@@ -1246,16 +1312,15 @@ impl Controls {
             set_text(*field, status);
             unsafe { InvalidateRect(*field, null(), 1) };
         }
-        let owners = background::competing_apps();
         let page = active_page();
-        let relevant: Vec<_> = owners.split(", ").filter(|owner| {
+        let relevant: Vec<_> = outcome.owners.split(", ").filter(|owner| {
             matches!((page, *owner), (LIGHTING, "Aura") | (MOUSE_LIGHTING | MOUSEPAD, "Synapse"))
         }).collect();
         let summary = if !relevant.is_empty() {
             format!("{} is running and may overwrite this lighting.", relevant.join(", "))
         } else if page != LIGHTING {
             String::new()
-        } else if header_count > 0 {
+        } else if outcome.header_count > 0 {
             "Connected means Aura reported an attached device. Unknown can include older strips.".into()
         } else {
             "ASUS Aura lighting interface is unavailable.".into()

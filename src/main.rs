@@ -1,3 +1,4 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::{env, error::Error, io, process::ExitCode};
 
