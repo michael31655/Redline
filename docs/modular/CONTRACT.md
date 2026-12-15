@@ -1,0 +1,145 @@
+# Redline Module Contract (v1)
+
+Status: **draft, governing**. Written 2026-12-15 against `qwen-modular` @ `8c20ec2`.
+Where this differs from `docs/handoffs/07_MODULE_SPLIT_STRATEGY.md`, this file wins
+(decision log: `docs/modular/PROGRESS.md` D1/D2). Every value below was verified in
+code on that commit; line references are to the files as they stood then.
+
+## 1. Branch and repo rules
+
+- `main` (project folder, OneDrive) is never touched by modular work.
+- `qwen-test` is frozen at `8c20ec2`; no new commits.
+- All modular work happens on `qwen-modular`, in the worktree
+  `E:\Local AI Projects\RGB Tool - qwen modular`, pushed to `origin/qwen-modular`.
+- Modular release artifacts are copied to
+  `<project folder>\releases\modular\` (portable layout + `BUILD-INFO.txt`). The
+  project folder's current working release (`target\release\`, `target\setup\`,
+  `target\portable-test\`) is never modified.
+
+## 2. Physical layout and loading (verified: `src/hardware.rs`)
+
+- Portable exe `Redline.exe`; modules live in `Hardware\*.dll` next to the exe.
+- Loading: `LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`
+  against `<exe dir>\Hardware\<file>` (`hardware.rs:153-167`).
+- Managed installs drop `catalog-v1` + one `{device}.module` marker per selected
+  device (`Selection::at`, `hardware.rs:102-118`); portable runs enable all devices
+  (`enabled = u8::MAX`).
+- Catalog keys (`hardware/catalog.txt`): `aura`, `keyboard`, `ram`, `mouse`, `pump`,
+  `cooling`, `firefly`, `headset`. Device bit order in the enable mask is the
+  `Device` enum declaration order (`hardware.rs:7-16`) — changing that order is a
+  breaking change for existing installs' `.module` markers.
+
+## 3. Module inventory (verified: `src/hardware.rs:44-59`, `:184-222`)
+
+| Device(s)      | DLL                     | Entry point             | ABI    |
+|----------------|-------------------------|-------------------------|--------|
+| Aura           | `RedlineAura.dll`       | `redline_backend_v1`    | v1     |
+| Ram            | `RedlineRam.dll`        | `redline_backend_v1`    | v1     |
+| Headset        | `RedlineHeadset.dll`    | `redline_backend_v1`    | v1     |
+| Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1     |
+| Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (planned — DLL does not exist yet) |
+| Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1`   | legacy |
+| Firefly        | `RedlineFirefly.dll`    | `redline_firefly_v1`    | legacy |
+
+Note: `docs/handoffs/07` names the hardware list "Aura/Keyboard/RAM/USB"; the
+catalog above is the source of truth.
+
+## 4. v1 backend ABI (`hardware/backend.rs`, `export_backend!`)
+
+```c
+int redline_backend_v1(uint32_t operation,
+                       const uint8_t *input, uint32_t input_len,
+                       uint8_t *output, uint32_t output_len,
+                       uint8_t *error, uint32_t error_len);
+```
+
+- Host owns every buffer; success returns output byte count `>= 0`; failure returns
+  `-1` with a NUL-terminated message in `error`.
+- `input`/`output` must be non-null when their length is non-zero, disjoint, and
+  `<= 16_384` bytes; the module borrows them for the call only.
+- The macro wraps dispatch in `catch_unwind`; a module must never let a panic
+  escape (it becomes "The hardware module failed unexpectedly.").
+- Unknown operations must fail **without opening a device** (established test
+  pattern: `hardware/keyboard/src/lib.rs:54-59`).
+
+## 5. Legacy ABIs (frozen)
+
+- Keyboard: `redline_keyboard_v1(operation, input, len, message, capacity) -> u32`
+  (0 = ok, 1 = error + message). Ops: 0 probe/open, 1 apply 144-key frame,
+  2 firmware playback (`hardware/keyboard/src/lib.rs`).
+- Firefly: `redline_firefly_v1(present, rgb, message, capacity) -> u32`
+  (`src/hardware.rs:188-199`).
+- Neither migrates to v1 without an explicit approved task (decision D6).
+
+## 6. Threading
+
+The host serializes calls per module family with static mutexes (`REPORTS` in
+`src/hardware/aura.rs:5`, `src/hardware.rs:208`). A module may assume single
+threaded entry per DLL.
+
+## 7. ID reservations (verified host usage 2026-12-15)
+
+Host WM_APP in use: `+1` (panels KEYBOARD_DOWN), `+8` (TRAY_CALLBACK), `+9`
+(REOPEN), `+10` (window SCAN_DONE), `+11` (cooling SCAN_DONE), `+18` (DPI_READBACK),
+`+19` (headset READY), `+20` (headset TRAY), `+46` (led_pages POINTER_DOWN).
+
+Host timer IDs in use: `1` (dpi_toast), `944` (cooling), `945` (window RESIZE),
+`950` (led_pages), `0x4741` ('GA', game_profiles), `0x4853` ('HS', headset),
+`0x5247` ('RG', background refresh).
+
+Reserved for modules (declared here before first use, decision D3):
+
+- **WM_APP `0x0100..=0x07FF`** — module-to-host window messages.
+- **Timers `0x4900..=0x49FF`** — module-owned `SetTimer` ids, allocated per module
+  in 16-id blocks (Commander gets `0x4900..=0x490F` when it lands).
+
+## 8. UI surface (planned; supersedes 07 §3 — decision D1)
+
+Modules own page code, not just backend ops. Planned ops (allocated in §7 ranges
+when implemented): page metadata (id, label, nav icon, gating), `ui_create`,
+`ui_show`, `ui_timer`, `ui_command`, `ui_resize`, `ui_destroy`.
+
+Current hardcoded facts the registry must mirror (dormant copy: `src/modules.rs`):
+
+- Top nav (`window.rs:276-284`): System→106, Keyboard→103, Mouse→104, Headset→107,
+  Macros→105. Nav icons (`appearance.rs:475-518`): Keyboard `\u{e92e}`, Mouse
+  `\u{e962}`, Macros `\u{e945}` (Segoe Fluent Icons, MDL2 fallback); Lighting draws a
+  custom motherboard icon; Headset draws its own.
+- System pages + gating (`window.rs:249-274`): Lighting 106↔Aura, Pump lighting
+  179↔Pump, RAM lighting 178↔Ram, Cooling 173↔Cooling; Keyboard 103↔Keyboard;
+  Mouse 104 + Mouse lighting 175↔Mouse; Mousepad 108↔Firefly; headset pages↔Headset.
+- System tab row (`window.rs:1112-1129`): "Mobo Lighting" 176→page 106, "Pump
+  lighting" 179, "RAM lighting" 178, "Cooling" 173; y=117, width=140, gap=8.
+- Geometry standards (`src/window/appearance.rs:535-540`): `TAB_ROW_Y=117`,
+  `TAB_CONTENT_GAP=24`; Save-and-apply 151×37 at margin 24 (`:588-600`).
+
+## 9. Theme tokens (verified: `src/window/appearance.rs:18-20, 535-586`)
+
+Colors are `0x00RRGGBB` (`rgb(r,g,b) = r | g<<8 | b<<16`): BACKGROUND `rgb(0,0,0)`,
+FIELD `rgb(24,24,24)`, TEXT `rgb(245,245,245)`, SIDEBAR `rgb(8,8,8)`, SURFACE
+`rgb(13,13,13)`, OUTLINE `rgb(40,40,40)`, MUTED `rgb(169,169,169)`, ACCENT
+`rgb(255,83,92)`; design-token groups ACTION_*, NAV_*, STATUS_* and DESTRUCTIVE
+`rgb(203,34,49)` (exact values: `appearance.rs:555-574`). Cuts: BUTTON 7, NAV 10,
+CARD 12; button edge width 2. Fonts: Oxanium Bold (title/section/brand), Space
+Grotesk (body), Consolas (data), Segoe Fluent Icons + MDL2 Assets (glyphs);
+Bahnschrift fallback (`appearance.rs:48-74`). Token values must not change without
+a decision-log entry (`appearance.rs:553-554`).
+
+## 10. Commander (planned, Phase 2)
+
+- One `RedlineCommander.dll` serving Pump + Cooling (mapping already exists in
+  `hardware.rs:54`). USB: Corsair Commander ST `1b1c:0c32` (`src/main.rs:37`).
+- Ops to be defined only after read-only probing of real hardware; hardware
+  availability is unconfirmed (open question, PROGRESS.md Q1).
+- The LED frame path is shared between RAM and Pump pages (`src/window/led_pages.rs`,
+  1,049 lines); a module split must not change wire frames. Whether Pump lighting
+  moves with the Commander module is open (PROGRESS.md Q2).
+
+## 11. Versioning
+
+- Additive ops within `redline_backend_v1` are fine; document them here.
+- Breaking ABI change ⇒ new entry point (`redline_backend_v2`); the host loader is
+  entry-name generic (`Module::call`, `hardware.rs:67-69`).
+- New module crates join `[workspace] members` in the root `Cargo.toml` and follow
+  the `hardware/<name>/src/lib.rs` + `#[path = "../../backend.rs"]` pattern
+  (`hardware/aura/src/lib.rs:1-2`).
