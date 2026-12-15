@@ -4,6 +4,12 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Decisions
 
+- **2026-12-15 — Modular workstream decisions live in `docs/modular/PROGRESS.md`** (D1–D11:
+  module UI scope, host-prep-first, WM_APP/timer reservations, separate release folder,
+  pump→Commander, frozen legacy ABIs, worktree separation, Cooling scope, session
+  ownership, v1-ABI `ui_*` lifecycle ops, §10 paint addendum). The ABI contract itself
+  is `docs/modular/CONTRACT.md` (supersedes 07 §3); this register keeps only the pointer.
+
 - **2026-12-15 — PERF-003 — user: cooling page (173) opens with noticeable lag (brief freeze + slow data).** Root causes (measured, temporary `settings::log` timing, removed before commit): (1) `cooling.show(true)` → `refresh()` → `detect()` ran `HidApi::new()` (enumerates 101 HID devices on this machine) synchronously on the UI thread on **every open** — 481–486 ms; (2) `show(false)` tore down the sensor worker and history (`stop_monitor`), so every re-open re-enumerated, re-opened the device and waited ~800 ms for the first sample (empty cards/chart meanwhile); (3) with no hub detected, `tick()` re-ran the full enumeration every 2 s while the page stayed open. `load_plans()` was already gated by a `loaded` flag (not a factor). Fix: async detect (same pattern as PERF-002's dashboard scan), monitor + history survive page switches (hide = `KillTimer` only), no-hub retry re-triggers the async scan. See changelog.
 
 - **2026-12-15 — User confirmed: tray menu clicks fixed and the transparent window flash (startup + tray reopen) is gone.** `docs/window-flash-investigation.md` deleted at the user's request; issue closed. No code change.
@@ -98,6 +104,17 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-15 — Modular workstream (branch `qwen-modular`, worktree `RGB Tool - qwen modular`):**
+  new workstream splitting hardware families and pages into loadable DLL modules.
+  Authoritative logs: `docs/modular/CONTRACT.md` (ABI/registry contract, supersedes 07 §3)
+  and `docs/modular/PROGRESS.md` (task board, decisions D1–D11, validation log). Landed:
+  worktree + baseline gate; dormant host registry `src/modules.rs`; `hardware/commander`
+  DLL (`RedlineCommander.dll`: backend ops 0–13 + `ui_*` PoC ops 14–20; `Redline.exe
+  check-module-ui` harness passes); host wiring — nav/system pages/tab row/nav glyphs read
+  the registry, zero behavior change. Latest: CONTRACT §10 paint addendum (D11) — ops 21
+  `ui_paint` / 22 `ui_paint_item` unblock the full Cooling page port (task 5, planned).
+  Ops 0–13 are not loaded by any production host path yet. Gate: workspace tests
+  **91 passed / 0 failed**; `build.cmd --windows-gnu` OK.
 - **2026-12-15 — Startup-registration hardening (Run value rename + self-heal):** the Run key
   value is renamed from the legacy `RgbTool` to `Redline`; every settings write deletes the
   legacy entry, and `startup_enabled()` treats either name's presence as enabled. New

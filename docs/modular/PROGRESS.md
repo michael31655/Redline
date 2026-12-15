@@ -20,7 +20,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 1b | Dormant host infra (`src/modules.rs`) + tests | **done** 2026-12-15 |
 | 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
-| 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | after 3 |
+| 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
+| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **planned** — ABI addendum landed 2026-12-15; not started |
 
 ## Decision log
 
@@ -51,6 +52,14 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   `u64` handles; the parent HWND crosses the boundary once, as a `u64` in
   op 15, and the module creates its own child controls. Standard controls
   only in the PoC (no owner-draw/theme hooks until the full page ports).
+- **D11** — Paint/owner-draw addendum: ops 21 `ui_paint` + 22 `ui_paint_item`
+  added to CONTRACT §10 (additive within v1, §11) so the full Cooling page
+  port can forward page-body `WM_PAINT` and owner-draw `WM_DRAWITEM`. DC/HWND
+  cross per-call as `u64`, valid only during the call, never retained; the
+  host keeps `BeginPaint`/`EndPaint` + double-buffering; `WM_CTLCOLOR*` stays
+  host-side (id-based, page-independent); the module embeds its own copy of
+  the theme TTFs (`FR_PRIVATE`) and builds its own `HFONT`s. Amends D10's
+  "no owner-draw/theme hooks until the full page ports".
 
 ## Open questions — all answered 2026-12-15
 
@@ -113,3 +122,26 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   `build.cmd --windows-gnu` OK, `RedlineCommander.dll` republished. Ops 0–13
   still not on any production host path — zero behavior change by
   construction.
+- **2026-12-15, task 4 host wiring** — `window.rs` `system_pages()`, `navigation()`
+  and the system tab row now read `modules::SYSTEM_PAGES` / `NAV` / `SYSTEM_TABS`
+  (+ `SYSTEM_TAB_Y/WIDTH/GAP`); `appearance.rs::nav_icon` reads `modules::NAV_GLYPHS`.
+  The duplicated literals are deleted; `modules.rs` is no longer a dormant mirror
+  for those tables (id-reservation and theme mirrors stay test-pinned). Semantics
+  unchanged: `NavGate::visible()` matches the old `page_installed` gates, and the
+  registry's 176→106 tab redirect replaces the `SYSTEM_LIGHTING_TAB` match.
+  Gate: tests **91 passed / 0 failed** workspace-wide (72 host + 2 aura + 15
+  commander + 1 keyboard + 1 ram, 6 ignored); `build.cmd --windows-gnu` OK
+  (a stale running `Redline.exe` from this worktree blocked the publish `move`
+  once — stopped PID 18880, republished); `check-module-ui` harness still passes.
+  Zero behavior change by construction; ops 0–13 remain off production paths.
+- **2026-12-15, CONTRACT §10 paint addendum (D11)** — ops 21 `ui_paint` / 22
+  `ui_paint_item` documented (additive within v1 per §11), with pinned
+  handle-lifetime rules amending D10, buffered-paint ownership, WM_DRAWITEM
+  ownership, host-side `WM_CTLCOLOR*`, and module-embedded fonts. Recon that
+  pinned the requirements: dashboard `WM_PAINT` → `paint_shell` →
+  `cooling::paint(dc)` (buffered, `scale::paint` origin/percent context),
+  root `WM_DRAWITEM` → `cooling::draw_button` for `cooling::owns_button` ids
+  (`window.rs:784-812`), `appearance::paint` is ID-based/page-independent,
+  fonts come from embedded TTFs (`appearance.rs:48-74`). Docs-only; no code
+  touched, zero behavior change. Also repaired a leftover mangled duplicate of
+  the task-3 log chunk that had been spliced into the task-4 validation entry.

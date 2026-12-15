@@ -12,7 +12,8 @@ Reading order after this file:
 6. `06_DECISIONS_AND_CHANGELOG.md` — every user decision and code change
 7. Root `PROJECT_HANDOFF.md` — product milestones, official hardware checklist, agent session log
 8. `07_MODULE_SPLIT_STRATEGY.md` — hardware module ABI contract, dependency rules, and per-device
-   split plan for drop-in replaceable modules (Codex task brief)
+   split plan for drop-in replaceable modules (Codex task brief). Superseded in §3 by
+   `docs/modular/CONTRACT.md` (modular workstream, branch `qwen-modular`).
 
 ## Where we are (snapshot, late 2026-12-14 session)
 
@@ -36,6 +37,9 @@ Reading order after this file:
 - Pending user review: tray menu on the real desktop at 125% DPI (capture-verified only);
   COOL-001/COOL-002 manual hardware tests; UI-001/UI-002 visual review.
 - Pending user input: MAC-001 feature list; DEC-002 question restatement (06 register).
+- Modular workstream (since 2026-12-15): branch `qwen-modular`, worktree
+  `E:\Local AI Projects\RGB Tool - qwen modular`; start from `docs/modular/CONTRACT.md` +
+  `docs/modular/PROGRESS.md`, not from this snapshot (this snapshot tracks `qwen-test`).
 
 ## Application summary
 

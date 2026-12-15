@@ -129,7 +129,7 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 - `hardware/catalog.txt` is the list of supported installer choices. Each key matches `Device::id` in `src/hardware.rs`. Keep an existing key stable while supporting compatible replacements in the same module. Add a new key when two hardware models need to coexist as independent choices.
 - `package-installer.ps1` generates the WiX checkboxes, MSI feature entries, and marker files from the catalog. The choices default to selected so a disconnected device can still be included. Setup writes `Hardware/catalog-v1` and a `Hardware/<id>.module` marker for each selected feature. An installed app uses those markers to gate hardware pages and access. Earlier portable builds with no catalog file use the all-enabled convention. Keep PawnIO restricted to compatible AMD systems and selected RAM lighting. Redline's headset payload is selected separately.
 - Firefly V2 and K70 each have a Rust DLL built by `build.cmd`. `src/hardware.rs` loads them by absolute path and unloads them after probing or writing. The installed package includes each DLL only when selected. Portable builds need the adjacent `Hardware` folder. The Firefly C ABI, `redline_firefly_v1`, takes a 32-bit operation, RGB in the three low little-endian bytes, and a caller-owned bounded UTF-8 error buffer. Operation 0 opens the matching interface and operation 1 sends a solid color. The K70 C ABI, `redline_keyboard_v1`, uses an input pointer and byte length. Operation 0 opens its lighting interface, operation 1 sends a 432-byte RGB frame, and operation 2 gives the existing firmware lighting control. Zero signals success. Change the exported version if the binary contract changes. The Firefly has a legacy RGB fallback for earlier single-file portable layouts.
-- Aura and RAM have independent DLL backends (`hardware/aura`, `hardware/ram`) sharing the `redline_backend_v1` C ABI macro in `hardware/backend.rs`; host wrappers live in `src/hardware/aura.rs` and `src/hardware.rs`. Naga, pump, cooling, and headset backends are still compiled into Redline.exe. Their installer switches disable use and constrain optional payloads. Moving them to separately loadable binaries is still required for physical removal from a personalized install. `Device::module` already reserves the `RedlineNaga.dll`, `RedlineCommander.dll`, and `RedlineHeadset.dll` names for those future splits, but `build.cmd` does not produce them yet. The RAM protocol lives in `hardware/ram/src/protocol.rs`. The cooling and pump backends share one Commander transport, including its mutex. Any future split must preserve serialization for that physical controller. Pump RGB writes still require the verified Commander software session.
+- Aura and RAM have independent DLL backends (`hardware/aura`, `hardware/ram`) sharing the `redline_backend_v1` C ABI macro in `hardware/backend.rs`; host wrappers live in `src/hardware/aura.rs` and `src/hardware.rs`. Naga, pump, cooling, and headset backends are still compiled into Redline.exe. Their installer switches disable use and constrain optional payloads. Moving them to separately loadable binaries is still required for physical removal from a personalized install. `Device::module` reserves the `RedlineNaga.dll`, `RedlineCommander.dll`, and `RedlineHeadset.dll` names for those splits; `build.cmd` in the qwen-modular worktree now produces `RedlineCommander.dll` (no production host path loads its ops yet), while Naga and Headset remain unbuilt. The modular ABI contract is `docs/modular/CONTRACT.md`. The RAM protocol lives in `hardware/ram/src/protocol.rs`. The cooling and pump backends share one Commander transport, including its mutex. Any future split must preserve serialization for that physical controller. Pump RGB writes still require the verified Commander software session.
 - Backend tests should start with identity matching and fixture-based protocol validation. Use read-only hardware probes before approving active writes. Compare the new build against `list-modules` and verify that every omitted module stays inactive with existing presets and with Redline in the tray. A future loader should retain the Firefly approach of loading only on demand.
 
 ### Replacement prompts
@@ -150,6 +150,20 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 - [ ] **Together. EQ with Sonic.** Save the current preset first. With the headset in wireless mode, use a temporary preset with a clearly audible cut such as a −12 dB preamp. Check the change separately with stereo audio and a game that actively renders spatial audio. Repeat with Sonic off and on, then restore the preset. Record which paths retain the EQ. An open upstream report describes spatial content bypassing Equalizer APO while stereo EQ continued to work. [Equalizer APO issue #323](https://sourceforge.net/p/equalizerapo/tickets/323/)
 
 ## Session log
+
+### 2026-12-15 — Modular workstream: Commander DLL + host registry wiring (qwen-modular)
+
+- New branch `qwen-modular` in worktree `E:\Local AI Projects\RGB Tool - qwen modular`
+  (project folder and `qwen-test` untouched). Authoritative docs: `docs/modular/CONTRACT.md`
+  + `docs/modular/PROGRESS.md` (task board, decisions D1–D11, validation log).
+- Landed: `hardware/commander` DLL (backend ops 0–13; `ui_*` PoC ops 14–20;
+  `Redline.exe check-module-ui` harness passes) and host wiring — nav/system pages/tab
+  row/nav glyphs now read the `src/modules.rs` registry, zero behavior change.
+  `build.cmd` now produces `RedlineCommander.dll`, but no production host path loads
+  ops 0–13 yet.
+- Next: the CONTRACT §10 paint addendum (D11, ops 21–22) landed; task 5 = full Cooling
+  page port into the Commander module (planned, not started).
+- Gate: workspace tests **91 passed / 0 failed**; `build.cmd --windows-gnu` OK.
 
 ### 2026-12-15 — Backend split merged (Aura + RAM DLLs) and Mobo pill repaint
 

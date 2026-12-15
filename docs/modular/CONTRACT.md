@@ -105,7 +105,7 @@ Proof harness: `Redline.exe check-module-ui` (`window.rs::check_module_ui`)
 exercises the full lifecycle against the Commander PoC page (page 173,
 standard STATIC + BUTTON controls, marker-file write on command, tick
 counter on timer). The full Cooling page port stays incremental on top of
-this ABI.
+this ABI (paint/owner-draw ops 21–22, §10 addendum, decision D11).
 
 Current hardcoded facts the registry must mirror (dormant copy: `src/modules.rs`):
 
@@ -178,12 +178,41 @@ a decision-log entry (`appearance.rs:553-554`).
   | 18 | `u64 page_handle` + `u32 command_id` | — | `ui_command` (WM_COMMAND forwarded) |
   | 19 | `u64 page_handle` + `i32 width` + `i32 height` | — | `ui_resize` (client size) |
   | 20 | `u64 page_handle` | — | `ui_destroy`; later lifecycle ops on the handle fail |
+  | 21 | `u64 page_handle` + `u64 hdc` + `i32×4` rect + `u32 percent` + `u32 origin` | `u8 handled` | `ui_paint`: WM_PAINT/WM_PRINTCLIENT page body; host keeps BeginPaint/EndPaint + double-buffering |
+  | 22 | `u64 page_handle` + `u32 ctl_id` + `u32 item_action` + `u32 item_state` + `i32×4` item_rect + `u64 hdc` + `u64 hwnd_item` | `u8 handled` | `ui_paint_item`: WM_DRAWITEM on a module-created control; `handled=0` → host draws its generic button |
 
   Plan = 12 or 14 LE `u16`s in `cooling-plans.txt` value order (6 presets,
   6 curve values, optional fixed_percent + fixed_rpm). `build.cmd` publishes
   `RedlineCommander.dll` next to the exe; ops 0–13 are **not loaded by any
   production host path yet** (Phase 4 wiring) — only the `check-module-ui`
   harness loads the DLL. Unknown ops fail without opening a device (§4).
+
+  **Paint addendum (ops 21–22, decision D11, 2026-12-15).** Ops 14–20 cover
+  lifecycle + `WM_COMMAND` only; the full Cooling page port additionally needs
+  page-body paint (`cooling::paint(dc)` from the dashboard `WM_PAINT`) and
+  owner-draw buttons (`WM_DRAWITEM` → `cooling::draw_button`,
+  `window.rs:784-812`). Rules pinned here, amending D10's "no owner-draw until
+  the full page ports":
+
+  - **Handle lifetime** — every window/GDI handle (`HDC`, `HWND`, `HFONT`,
+    `HBRUSH`, `HANDLE`) crosses the boundary only as a per-call `u64` input, is
+    valid only for the duration of the call, is never retained by the module
+    across calls, and is never destroyed by the module unless the module created
+    it. This generalizes D10's "parent HWND crosses once" to all handles.
+  - **Paint ownership** — the host keeps `BeginPaint`/`EndPaint`/`ValidateRect`
+    and double-buffering (Cooling paints buffered); the module draws only into
+    the supplied DC. `SaveDC`/`RestoreDC` within the call is allowed (mirrors
+    `scale::paint`). `rect`/`percent`/`origin` mirror the host's scale context.
+  - **WM_DRAWITEM ownership** — the host forwards only drawitems whose control
+    came from op 15 (`ui_create`); everything else stays on the host path.
+  - **WM_CTLCOLOR\* stays host-side** — `appearance::paint` is control-ID based
+    and page-independent, so the module reuses the host's `LABEL_*` ids for
+    standard-styled controls and gets identical coloring for free.
+  - **Fonts** — the module embeds the same theme TTFs (Oxanium Bold, Space
+    Grotesk) in its own crate, registers them `FR_PRIVATE` via
+    `AddFontResourceEx` and creates its own `HFONT`s at the same faces/sizes as
+    the host `appearance` constants; host font handles never cross, module fonts
+    are freed on the module cleanup path.
 
 ## 11. Versioning
 
