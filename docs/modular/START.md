@@ -53,6 +53,12 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 
 ## Do NOT
 
+- Do not write to the Codex tree `c:\Users\micha\OneDrive\Documents\ChatGPT\RGB Tool` —
+  that folder belongs to Codex only. qwen4/qwen-model sessions live in
+  `E:\Local AI Projects\RGB Tool - qwen modular` (branch `qwen-modular`); the IDE
+  shell starting in the ChatGPT folder is not an invitation — always use absolute
+  paths into this worktree, and keep scratch files (capture scripts, PNGs) in
+  `%TEMP%`, never in the ChatGPT folder.
 - Do not touch the `RGB Tool - qwen test` folder or the `qwen-test` / `main`
   branches — modular work happens only in this worktree on `qwen-modular`.
 - Do not rewrite changelog history (`06_DECISIONS_AND_CHANGELOG.md` is

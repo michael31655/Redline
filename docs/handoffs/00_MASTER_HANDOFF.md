@@ -2,6 +2,12 @@
 
 **All future AI agents and developers must read this file first.**
 
+**Workspace ownership:** Codex is the only agent allowed to touch the ChatGPT/OneDrive
+tree (`c:\Users\micha\OneDrive\Documents\ChatGPT\RGB Tool`). qwen4/qwen-model LLM
+sessions work only in `E:\Local AI Projects\RGB Tool - qwen modular` (branch
+`qwen-modular`); if the IDE shell starts in the ChatGPT folder, that is Codex's tree —
+never write there, keep scratch in `%TEMP%`.
+
 Reading order after this file:
 
 1. `01_UI_DESIGN_SYSTEM.md` — visual system, tokens, shared component rules

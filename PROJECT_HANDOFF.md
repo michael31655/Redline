@@ -4,6 +4,12 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 ## Starting a session
 
+- Workspace ownership: Codex is the only agent allowed to touch the ChatGPT/OneDrive
+  folder (`c:\Users\micha\OneDrive\Documents\ChatGPT\RGB Tool`); qwen4/qwen-model
+  sessions work only in `E:\Local AI Projects\RGB Tool - qwen modular`
+  (branch `qwen-modular`). If the shell starts in the ChatGPT folder, never write
+  there — scratch files (capture scripts, PNGs) go to `%TEMP%`.
+
 - Check the current branch, commit, and working tree. A local build may include work that has yet to reach GitHub. Update this file when a milestone ships or a hardware test changes what we know.
 - Agent working state lives in `docs/handoffs/` — start with `00_MASTER_HANDOFF.md` (reading order, build recipe, git state, do-not-change list). This file tracks product milestones and the official hardware checklist; the agent session log is at the bottom.
 - Build with `build.cmd`, or `build.cmd --windows-gnu` on a configured GNU toolchain. The canonical executable is `target/release/Redline.exe`. `build.cmd` also builds every hardware DLL crate and copies `RedlineFirefly.dll`, `RedlineKeyboard.dll`, `RedlineAura.dll`, and `RedlineRam.dll` into `target/release/Hardware` next to the executable. Build the installed version with `package-installer.ps1` for `target/setup/Redline-Setup.exe`. Run `cargo test --workspace --locked` with the matching Windows toolchain. Tests named `read_connected_*` are opt-in read-only hardware probes.
