@@ -5,7 +5,7 @@
 // Handles are opaque u64 ids, never HWNDs; the parent HWND rides along as a
 // numeric value in op 15 so nothing pointer-shaped crosses the boundary twice.
 use crate::plan::{valid_curve, Plan, CUSTOM, FIXED_PERCENT, FIXED_RPM};
-use crate::wire::Sample;
+use crate::wire::{Reading, Sample};
 use std::{collections::VecDeque, sync::Mutex, time::Instant};
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::{
@@ -96,8 +96,9 @@ unsafe impl Send for Registration {}
 unsafe impl Sync for Registration {}
 
 /// Page state owned by the module (the host's `cooling::Controls` fields that
-/// painting reads). Fed by the sensor runtime in a later 5b slice; painting
-/// stays inert until `has_hub` flips, exactly like the host page.
+/// painting reads). Fed by `observe` from the sensor session on each ui_timer
+/// tick (5c); painting stays inert until `has_hub` flips, exactly like the host
+/// page, and reaches the screen once the host forwards paint (ops 21-22).
 #[derive(Clone)]
 struct PageState {
     has_hub: bool,
@@ -286,6 +287,13 @@ pub unsafe extern "system" fn timer(handle: u64) -> i32 {
     let Some(page) = pages.get_mut(index) else { return 2 };
     unsafe { SetWindowTextW(page.button.0, wide(&button_text(page.ticks)).as_ptr()) };
     page.ticks = page.ticks.saturating_add(1);
+    // 5c feed: pull one reading from the module's own sensor session when one
+    // is running. Dormant until the host forwards WM_TIMER/paint (task 6/7), so
+    // there is zero behavior change today; the page paints from fed state via
+    // op 21 once the host wires it.
+    if let Some(reading) = crate::session::latest() {
+        observe(page, &reading, crate::session::pump(), Instant::now());
+    }
     0
 }
 
@@ -533,12 +541,28 @@ fn measurement(channel: usize, value: Option<u16>) -> String {
     }
 }
 
-#[cfg(test)]
 fn presence(sample: &Sample) -> u8 {
     sample
         .iter()
         .enumerate()
         .fold(0, |mask, (index, value)| mask | ((value.is_some() as u8) << index))
+}
+
+/// Feeds one sensor reading into the page state, mirroring the host cooling
+/// tick (`cooling.rs`): `has_hub`/`pump` come from the live session, `present`
+/// is the sample's presence mask (left untouched on a failed read), and history
+/// keeps a 60-second window. This is the 5c feed; the page still paints inert
+/// until `has_hub` flips, and goes live on screen once the host forwards paint.
+fn observe(page: &mut Page, reading: &Reading, pump: bool, now: Instant) {
+    page.state.has_hub = true;
+    page.state.pump = pump;
+    if let Ok(sample) = reading {
+        page.state.present = presence(sample);
+    }
+    let mut history = std::mem::take(&mut page.state.history);
+    history.retain(|(time, _)| now.duration_since(*time).as_secs() < 60);
+    history.push_back((now, reading.as_ref().ok().copied().unwrap_or([None; 8])));
+    page.state.history = history;
 }
 
 fn history_seconds(history: &VecDeque<(Instant, Sample)>) -> i32 {
@@ -970,6 +994,62 @@ mod tests {
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, GetDC, GetPixel, ReleaseDC, HBITMAP,
     };
+
+    fn empty_page() -> Page {
+        Page {
+            handle: 0,
+            dir: None,
+            label: Hwnd(std::ptr::null_mut()),
+            button: Hwnd(std::ptr::null_mut()),
+            font: Font(std::ptr::null_mut()),
+            brand: Font(std::ptr::null_mut()),
+            fonts: [Registration(std::ptr::null_mut()); 2],
+            state: PageState::default(),
+            ticks: 0,
+            width: 0,
+            height: 0,
+        }
+    }
+
+    #[test]
+    fn observe_marks_hub_and_presence_and_records_history() {
+        let mut page = empty_page();
+        let reading: Reading = Ok([
+            Some(800), Some(700), Some(600), Some(500), Some(400), Some(300), Some(2200), Some(300),
+        ]);
+        observe(&mut page, &reading, true, Instant::now());
+        assert!(page.state.has_hub);
+        assert!(page.state.pump);
+        assert_eq!(page.state.present, 0xFF);
+        assert_eq!(page.state.history.len(), 1);
+    }
+
+    #[test]
+    fn observe_keeps_presence_on_a_failed_reading() {
+        let mut page = empty_page();
+        page.state.present = 0b1010_1010;
+        let now = Instant::now();
+        observe(&mut page, &Err("No sensor response."), true, now);
+        assert!(page.state.has_hub);
+        assert_eq!(page.state.present, 0b1010_1010);
+        assert_eq!(page.state.history.len(), 1);
+        assert_eq!(page.state.history.back().unwrap().1, [None; 8]);
+    }
+
+    #[test]
+    fn observe_prunes_history_older_than_a_minute() {
+        let mut page = empty_page();
+        let now = Instant::now();
+        page.state.history = VecDeque::from([
+            (now - std::time::Duration::from_secs(70), [Some(1); 8]),
+            (now - std::time::Duration::from_secs(5), [Some(2); 8]),
+        ]);
+        observe(&mut page, &Ok([Some(9); 8]), false, now);
+        assert!(!page.state.pump);
+        assert_eq!(page.state.history.len(), 2);
+        assert_eq!(page.state.history.front().unwrap().1, [Some(2); 8]);
+        assert_eq!(page.state.history.back().unwrap().1, [Some(9); 8]);
+    }
 
     #[test]
     fn ids_reserve_only_declared_blocks() {

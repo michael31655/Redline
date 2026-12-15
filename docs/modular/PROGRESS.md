@@ -21,7 +21,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
-| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done** 2026-12-15 — ABI addendum + 5a paint ABI + 5b full page render (theme TTFs, fan-card/preset/chart paint, owner-draw items) landed; host `WM_PAINT`/`WM_DRAWITEM` forwarding of ops 21–22 stays a follow-up |
+| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done** 2026-12-15 — ABI addendum + 5a paint ABI + 5b full page render + 5c live sensor-session feed (`observe`) landed; host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 17/21–22 stays a follow-up |
 
 ## Decision log
 
@@ -188,3 +188,17 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   the remaining follow-up. Env note: the GNU toolchain's `dlltool` needs
   `C:\msys64\mingw64\bin` on PATH (already a ground rule) — a shell-path
   quirk, not a code issue.
+- **2026-12-15, task 5c live sensor-session feed (module side)** — promoted
+  `presence` from `#[cfg(test)]` to production and added `ui.rs::observe`, the
+  module's page-state feed: it flips `has_hub`/`pump` from the live session, sets
+  `present` from the sample's presence mask (left untouched on a failed read),
+  and keeps the 60-second history window — a 1:1 port of the host cooling tick
+  (`cooling.rs::tick`). Wired into the op-17 `ui_timer` handler: each tick pulls
+  `session::latest()` (added `session::pump()` for the controller's pump flag)
+  and feeds it. The page paints from fed state via ops 21–22 but only flips
+  `has_hub` once a session runs, so it is **inert until the host forwards
+  `WM_TIMER`/`WM_PAINT`** — zero behavior change by construction. Gate:
+  commander **26 passed / 0 failed** (+3 `observe` feed tests), `cargo build -p
+  redline` clean (host compiles against the module `plan`/`wire` types), no
+  warnings. The host `WM_TIMER`/`WM_PAINT`/`WM_DRAWITEM` forwarding of ops
+  17/21–22 remains the follow-up.

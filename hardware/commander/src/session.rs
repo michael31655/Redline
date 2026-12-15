@@ -49,6 +49,13 @@ pub fn active() -> bool {
     slot().is_ok_and(|session| session.is_some())
 }
 
+/// Whether the live session's controller is a pump cooler (8 channels: 6 fans
+/// + pump + coolant) rather than a fan-only hub (6 channels). Read by the ui
+/// timer feed so the module page draws the right card count.
+pub fn pump() -> bool {
+    slot().is_ok_and(|session| session.as_ref().is_some_and(|s| s.controller.pump))
+}
+
 pub fn matches(path: &CString) -> bool {
     slot().is_ok_and(|session| {
         session
