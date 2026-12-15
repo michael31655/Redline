@@ -481,11 +481,11 @@ fn nav_icon(dc: HDC, id: u32, ink: u32, offset: i32) {
         motherboard_icon(dc, ink, offset);
         return;
     }
-    let glyph = match id as usize {
-        super::KEYBOARD => "\u{e92e}",
-        super::MOUSE => "\u{e962}",
-        super::MACROS => "\u{e945}",
-        _ => return,
+    let Some((_, glyph)) = crate::modules::NAV_GLYPHS
+        .iter()
+        .find(|&&(page, _)| page == id as usize)
+    else {
+        return;
     };
     let resources = resources();
     let old = unsafe { SelectObject(dc, resources.fluent) };

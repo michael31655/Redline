@@ -1,5 +1,5 @@
 use super::{
-    format_color, hardware, lighting_interface, load_profile, parse_color, save_profile,
+    format_color, hardware, lighting_interface, load_profile, modules, parse_color, save_profile,
     startup, Profile, Result, DEVICES,
 };
 use hidapi::HidApi;
@@ -247,12 +247,7 @@ fn active_page() -> usize {
 }
 
 fn system_pages() -> [(usize, hardware::Device); 4] {
-    [
-        (LIGHTING, hardware::Device::Aura),
-        (led_pages::PUMP, hardware::Device::Pump),
-        (led_pages::RAM, hardware::Device::Ram),
-        (COOLING, hardware::Device::Cooling),
-    ]
+    modules::SYSTEM_PAGES
 }
 
 fn first_system_page() -> Option<usize> {
@@ -274,13 +269,10 @@ fn page_installed(page: usize) -> bool {
 }
 
 fn navigation() -> impl Iterator<Item = (&'static str, usize)> {
-    [
-        ("System", LIGHTING, first_system_page().is_some()),
-        ("Keyboard", KEYBOARD, page_installed(KEYBOARD)),
-        ("Mouse", MOUSE, page_installed(MOUSE) || page_installed(MOUSEPAD)),
-        ("Headset", headset::DEVICE, page_installed(headset::DEVICE)),
-        ("Macros", MACROS, true),
-    ].into_iter().filter_map(|(label, page, enabled)| enabled.then_some((label, page)))
+    modules::NAV
+        .into_iter()
+        .filter(|&(_, _, gate)| gate.visible())
+        .map(|(label, page, _)| (label, page))
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -1109,23 +1101,15 @@ impl Controls {
             [247, 112, 114, 32], game_profiles::BACK), Group::GameProfiles));
         groups.extend(game_profiles::controls(window).into_iter().map(|widget| (widget, Group::GameProfiles)));
         let mut system_x = 247;
-        for (label, id, group) in [
-            ("Mobo Lighting", SYSTEM_LIGHTING_TAB, Group::System),
-            ("Pump lighting", led_pages::PUMP, Group::System),
-            ("RAM lighting", led_pages::RAM, Group::System),
-            ("Cooling", COOLING, Group::System),
-        ] {
-            let target = match id {
-                SYSTEM_LIGHTING_TAB => LIGHTING,
-                id => id,
-            };
+        for (label, id, target) in modules::SYSTEM_TABS {
             if !page_installed(target) {
                 continue;
             }
-            let width = 140;
+            let width = modules::SYSTEM_TAB_WIDTH;
             let x = system_x;
-            system_x += width + 8;
-            groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x, 117, width, 46], id), group));
+            system_x += width + modules::SYSTEM_TAB_GAP;
+            groups.push((control(window, "BUTTON", label, WS_TABSTOP,
+                [x, modules::SYSTEM_TAB_Y, width, 46], id), Group::System));
         }
 
         for (label, id, [x, y, width, height]) in panels::naga::MOUSE_TABS {

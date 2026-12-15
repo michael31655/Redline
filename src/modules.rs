@@ -1,10 +1,10 @@
-//! Dormant host-side module infrastructure for the modular plan
+//! Host-side module infrastructure for the modular plan
 //! (`docs/modular/CONTRACT.md` §§7–9, decision D1/D3 in PROGRESS.md).
 //!
-//! Nothing here is wired into the UI yet. The tables below mirror the current
-//! hardcoded values in `src/window.rs` and `src/window/appearance.rs`; unit
-//! tests pin them so the Phase 4 wiring can replace those literals with this
-//! data without drift.
+//! Wired into the UI by task 4: `window.rs` nav, system pages and the system
+//! tab row, and `appearance.rs` nav glyphs read these tables instead of local
+//! literals. The id-reservation and theme mirrors below remain pinned by unit
+//! tests for the upcoming module UI work.
 
 use crate::hardware::Device;
 use crate::window::appearance;
