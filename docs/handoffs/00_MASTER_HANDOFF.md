@@ -76,14 +76,16 @@ Reading order after this file:
   GitHub (`origin` = `github.com/michael31655/Redline`) as the new remote branch `qwen-test`
   at `9d9d2e7` with upstream tracking; `origin/main` untouched, so merging later is a
   fast-forward. Working
-  tree clean; HEAD = capture-helper persistence commit (docs sweep `b7d9f9c`); code at
-  `4be77e4` (App profile combo removed from
+  tree clean; HEAD = this git-state pin, on top of the headset-device simplification
+  commit `00ab558` (code: minutes-of-inactivity field removed from Headset > Device);
+  code before that at `4be77e4` (App profile combo removed from
   the Mouse page, APP-001). Commits on top of baseline: `e3f44be` (design tokens, defect
   fixes, UI-STD-001), `34c5558` (KB-001 gutter), `b8b853b` (UI-STD-002), `5dac0b2` (docs
   audit), `18e1aad` (UI-STD-003), `1904a17` (UI-STD-004), `5989a46`+`18184d5` (docs),
   `7ea6f34` (UI-STD-004 follow-up), `c20c8b2` (mouse photo top), `4be77e4` (App profile
   combo removal), `fc7244e` (docs), `b7d9f9c` (docs sweep), `b9a9baa` (capture helpers),
-  `9d9d2e7` (git-state pin).
+  `9d9d2e7` (git-state pin), `aa4a686` (push record), `00ab558` (headset device
+  simplification).
   Green: `build.cmd --windows-gnu`
   ("Finished `release` profile"); `cargo +stable-x86_64-pc-windows-gnu test` → redline 60
   pass/0 fail/5 ignored, redline-aura 2/0/1, redline-keyboard 1/0/0, redline-ram 1/0/0.
