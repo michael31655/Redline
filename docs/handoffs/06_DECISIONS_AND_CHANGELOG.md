@@ -1,146 +1,151 @@
-# 06_DECISIONS_AND_CHANGELOG.md
+﻿# 06_DECISIONS_AND_CHANGELOG.md
 
 Every user decision and every code change, newest first. Append; do not rewrite history.
 
 ## Decisions
 
-- **2026-12-14 — tray capture harness kept in `%TEMP%` per user request** (not committed):
+- **2026-12-14 â€” tray capture harness kept in `%TEMP%` per user request** (not committed):
   `traymenu_test2.ps1`, `pxanalyze3.ps1`, `EnumWin2.cs`, `TrayWin2.cs` + captures.
   `%TEMP%` is volatile; the recipe to recreate it lives in 05. No repo files added.
-- **2026-12-14 — APP-001 — user: "let's just get rid of the app profile button on the hotkeys
+- **2026-12-14 â€” APP-001 â€” user: "let's just get rid of the app profile button on the hotkeys
   page its causing more of a headache than its worth."** Implemented: the App profile combo
   (`APP_PROFILE`, items "App profile 1..4") removed from the Mouse page (see changelog);
   binding-profile switching remains available through game profiles.
-- **2026-12-14 — KB-002 — user: the keyboard page's "Lighting" button and its `KEYBOARD_LIGHTING`
+- **2026-12-14 â€” KB-002 â€” user: the keyboard page's "Lighting" button and its `KEYBOARD_LIGHTING`
   page are redundant; remove them.** Implemented: button (id 174) deleted from the keyboard page;
   the `KEYBOARD_LIGHTING` page removed entirely (constant, visibility group, placement/resize,
   nav routing, "Per-key editor" tab on the Lighting page, subtitle/summary entries, and the
-  `keyboard-mode.txt "solid"` write — legacy files are still honored by the readers).
+  `keyboard-mode.txt "solid"` write â€” legacy files are still honored by the readers).
   See changelog.
-- **2026-12-14 — Mobo-lighting save button — user: "the mobo lighting page should have its save
+- **2026-12-14 â€” Mobo-lighting save button â€” user: "the mobo lighting page should have its save
   and apply button in the same place as all the other pages."** Implemented: `LIGHTING` joined the
-  shared Save button (`has_save` + `save_apply_command` → `APPLY`); the old fixed `APPLY` button
+  shared Save button (`has_save` + `save_apply_command` â†’ `APPLY`); the old fixed `APPLY` button
   is hidden on `LIGHTING` via new `Group::LightingApply` (still shown on the keyboard/mouse/mousepad
   lighting sub-pages). Resolves the "Known leftover" in the shared-save-button changelog entry for
   the mobo page. See changelog.
-- **2026-12-14 — DEC-002 — PENDING:** user replied "i need more info to help you there".
+- **2026-12-14 â€” DEC-002 â€” PENDING:** user replied "i need more info to help you there".
   The original DEC-002 question was not carried into these handoff docs (register stops at
   DEC-001). User must restate the question before a resolution can be recorded.
-- **2026-12-14 — DEC-003 — user: "the keyboard page should only be reading the keyboard not
+- **2026-12-14 â€” DEC-003 â€” user: "the keyboard page should only be reading the keyboard not
   a mouse."** Verified no code change needed: the keyboard page (`panels.rs`) consumes no raw
   mouse input. Raw input (mouse usage 2 + keyboard usage 6, `naga.rs:327`) is routed only to
   `naga::raw_input`, which ignores every device that is not the Naga mouse
-  (`is_naga`, VID_1532&PID_0067) — that path is the mouse-page remap system, not the
+  (`is_naga`, VID_1532&PID_0067) â€” that path is the mouse-page remap system, not the
   keyboard page. Keyboard-page mouse events are limited to normal UI clicks on the key
   diagram (`KEYBOARD_DOWN`).
-- **2026-12-14 — DEC-004 — user: "the cooling page should be just the fans detected by my
+- **2026-12-14 â€” DEC-004 â€” user: "the cooling page should be just the fans detected by my
   commander device."** Implemented: fan cards now reflect actual sensor presence (see
   changelog). Detection remains limited to the Corsair Commander family
   (cooling.rs `detect()`, vendor 0x1b1c).
-- **2026-12-14 — TRAY-001 — user: "in the tray i only want 2 options when you right click
+- **2026-12-14 â€” TRAY-001 â€” user: "in the tray i only want 2 options when you right click
   it. one to open the ui and one to exit which would shut down the program."** Implemented:
   menu trimmed to Open Redline / Exit Redline (see changelog). Exit already shuts the
-  program down (DestroyWindow → WM_DESTROY → cooling::stop_control + PostQuitMessage).
-- **2026-12-14 — MAC-001 (updated by user): "i want to keep redlines own macro editor, i
+  program down (DestroyWindow â†’ WM_DESTROY â†’ cooling::stop_control + PostQuitMessage).
+- **2026-12-14 â€” MAC-001 (updated by user): "i want to keep redlines own macro editor, i
   just want to implement some of their functionality into redline."** Decision: the built-in
   macro editor (`panels/macros.rs`) stays; Redline software functionality is to be ported
   into it. Specific feature list pending from user.
-- **2026-12-14 — Project moved to `E:\Local AI Projects\RGB Tool - qwen test`** (user).
+- **2026-12-14 â€” Project moved to `E:\Local AI Projects\RGB Tool - qwen test`** (user).
   Reason: OneDrive sync locks and Mark-of-the-Web/publisher prompts. Original repo in
   `Documents\ChatGPT\RGB Tool` untouched.
-- **2026-12-14 — Execution policy set to `RemoteSigned` (CurrentUser)** (agent, to fix AI
+- **2026-12-14 â€” Execution policy set to `RemoteSigned` (CurrentUser)** (agent, to fix AI
   shell-integration detection blocked by `Restricted`). User informed.
-- **2026-12-14 — PSReadLine 2.4.5 experiment rolled back**; built-in 2.0.0 active. The
+- **2026-12-14 â€” PSReadLine 2.4.5 experiment rolled back**; built-in 2.0.0 active. The
   install into the OneDrive Documents module path triggered untrusted-publisher prompts.
 - **Design-system direction:** tokens + shared GDI helpers in `src/window/theme.rs`, then one
   representative page, behavior frozen, resize tests as safety net.
-- **DEC-001 — RESOLVED (2026-12-14):** user: "this is a personal piece of software for my
-  system only. i only have the 1 so i dont need that drop down." → remove the cooling device
+- **DEC-001 â€” RESOLVED (2026-12-14):** user: "this is a personal piece of software for my
+  system only. i only have the 1 so i dont need that drop down." â†’ remove the cooling device
   selector (COOL-001). Multi-cooler guard in `detect_pump_lighting()` kept as a safety error.
-- **Phase 4 design tokens — RESOLVED (2026-12-14, derived from code evidence; no user
-  question needed per spec §4 "resolve everything determinable from the repository"):**
-  - Cut-corner source of truth: `appearance::bevel_points` — already the app's only
+- **Phase 4 design tokens â€” RESOLVED (2026-12-14, derived from code evidence; no user
+  question needed per spec Â§4 "resolve everything determinable from the repository"):**
+  - Cut-corner source of truth: `appearance::bevel_points` â€” already the app's only
     cut-corner construction; the battery-icon test validates its rendering. Cut scale by
-    role: 4 micro / 5 small / 6 field / 7 button / 8–10 nav / 11–12 card.
+    role: 4 micro / 5 small / 6 field / 7 button / 8â€“10 nav / 11â€“12 card.
   - Token values: derived from the Macros Save/Apply reference (`[510,554,151,37]`,
-    primary `rgb(200,30,43)`) and existing `appearance.rs` state colors — full table in
-    `01_UI_DESIGN_SYSTEM.md` §1–§6.
-  - Palette scope: **dark-only** — DWM dark mode is forced (`appearance.rs:330`), every
+    primary `rgb(200,30,43)`) and existing `appearance.rs` state colors â€” full table in
+    `01_UI_DESIGN_SYSTEM.md` Â§1â€“Â§6.
+  - Palette scope: **dark-only** â€” DWM dark mode is forced (`appearance.rs:330`), every
     color is dark, TRAY-001 mandates a dark tray menu. No light-theme code paths exist.
 - **Design-system direction (updated):** tokens live in `appearance.rs` (it is already the
   de facto token/helper module); a separate `theme.rs` was NOT created to avoid a second
-  design system (spec §3). DS-001 consolidation done; Phase D page migration pending.
-- **DS-002 button states — RESOLVED (2026-12-14, user-approved):** disabled = `FIELD`
+  design system (spec Â§3). DS-001 consolidation done; Phase D page migration pending.
+- **DS-002 button states â€” RESOLVED (2026-12-14, user-approved):** disabled = `FIELD`
   fill, `MUTED` ink, `OUTLINE` edge, no accent ring ("dead terminal"); destructive
   variant = `ACTION_SECONDARY` fill + `DESTRUCTIVE` (`rgb(203,34,49)`) ink and edge,
   consumed by game-profile `REMOVE` and macro `DELETE` / step `REMOVE_STEP`; loading
   state N/A (audit found no async operation with UI feedback). Focus edge stays `ACCENT`.
-- **DS-006 tray menu typography — RESOLVED (2026-12-14, user: "make the tray font
+- **DS-006 tray menu typography â€” RESOLVED (2026-12-14, user: "make the tray font
   something cyberpunk themed too so it fits the style of the app"):** tray popup items
   switch from embedded Space Grotesk 400 to embedded Oxanium-Bold 700 (the app's display
   face, same as sidebar brand / section headings); Bahnschrift fallback kept.
-- **DS-005 Save and Apply — VERIFIED (2026-12-14):** the single shared bottom-right
-  button (`appearance::save_apply_rect`, 151×37, 24px margins) already covers every
+- **DS-005 Save and Apply â€” VERIFIED (2026-12-14):** the single shared bottom-right
+  button (`appearance::save_apply_rect`, 151Ã—37, 24px margins) already covers every
   `has_save` page and never moves between pages; the stale Macros-local `[510,554]`
-  reference in 01 §4 no longer exists in code. Client width ≈930px keeps the button
-  (x≈755) clear of the Macros status line (right edge 668). No code change.
+  reference in 01 Â§4 no longer exists in code. Client width â‰ˆ930px keeps the button
+  (xâ‰ˆ755) clear of the Macros status line (right edge 668). No code change.
+- **DS-008 button edge width â€” RESOLVED (2026-12-14, user: "outlines around the remove
+  and delete buttons on the macros page look a little bit thin â€¦ make sure all the
+  buttons follow the same line thickness"):** new token `appearance::BUTTON_EDGE_WIDTH`
+  = 2px applied to every control button (`draw_button` + Choose-color); cards, nav,
+  fields, swatches, chips keep 1px. Spec: 01 Â§3/Â§4.
 
 ## Changelog
 
-- **2026-12-14 — DS-007 per-page layout sweep (runtime, 12 pages):** pixel-metric
+- **2026-12-14 â€” DS-007 per-page layout sweep (runtime, 12 pages):** pixel-metric
   sweep (`%TEMP%\sweep.ps1`) navigates System/Keyboard/Mouse/Headset/Macros plus
   sub-tabs 420/421/108/173/175/176/596 and measures the rightmost non-background
-  column against the client−24px margin; scrollbar column excluded as chrome.
+  column against the clientâˆ’24px margin; scrollbar column excluded as chrome.
   Result: no violations (widest = Keyboard at ~40px margin). Resize gate
   (`fit` tests, 4/4) green. No code change required.
-- **2026-12-14 — tray popup ~30% smaller (user):** `MENU_WIDTH` 184→129,
-  `MENU_ITEM_HEIGHT` 32→22, `MENU_PADDING` 6→4, font 15→11 (700) in
-  `background.rs`. Capture at 125%: 161×65 physical (128.8×52 logical), items
-  centered and unclipped. 01 §2 tray row updated in the same commit.
-- **2026-12-14 — DS-002/005/006 standardization (DS work package):** `appearance.rs`
+- **2026-12-14 â€” tray popup ~30% smaller (user):** `MENU_WIDTH` 184â†’129,
+  `MENU_ITEM_HEIGHT` 32â†’22, `MENU_PADDING` 6â†’4, font 15â†’11 (700) in
+  `background.rs`. Capture at 125%: 161Ã—65 physical (128.8Ã—52 logical), items
+  centered and unclipped. 01 Â§2 tray row updated in the same commit.
+- **2026-12-14 â€” DS-002/005/006 standardization (DS work package):** `appearance.rs`
   gains the `DESTRUCTIVE` token and disabled/destructive handling in `draw_button`
   (disabled: FIELD fill / MUTED ink / OUTLINE edge; destructive: secondary fill + red
   ink and edge on game-profile `REMOVE`, macro `Delete`, step `Remove`); `fields.rs`
   checkbox fill now uses the token instead of a literal; tray menu font switches to
-  Oxanium-Bold 700 (cyberpunk display face, user decision). 01 §2/§4 updated in the
+  Oxanium-Bold 700 (cyberpunk display face, user decision). 01 Â§2/Â§4 updated in the
   same commit. Build + workspace tests green; tray capture re-verified at 125%
   (Oxanium-Bold items, centered, unclipped) and Macros page capture shows the
   destructive ink/edge on `Delete` / step `Remove` with the shared Save clear.
 
-- **2026-12-14 — Docs sweep (tray-menu session):** 00 gained a where-we-are snapshot, the
+- **2026-12-14 â€” Docs sweep (tray-menu session):** 00 gained a where-we-are snapshot, the
   custom tray menu description, the xywh pitfall, the tray-capture recipe and updated git
   state; 02 gained TRAY-004; 03/04 describe the custom popup menu lifecycle + geometry
   contract; 05 gained the TRAY-004 results row and the tray-capture recipe; root
   PROJECT_HANDOFF gained a pointer to the agent suite and the fix commit. No code changes.
-- **2026-12-14 — Custom tray menu window + geometry fix (commit `91da7be`):** the
+- **2026-12-14 â€” Custom tray menu window + geometry fix (commit `91da7be`):** the
   owner-drawn tray popup (class `RedlineTrayMenu`) built in the prior session was
   uncommitted; committed here together with the fix for the user-reported 125%-DPI
   clipping: the paint loop passed LTRB rects to `appearance::draw_text` (xywh convention),
-  putting item 2's text center at logical y≈73 in the 76px window. Paint now builds
+  putting item 2's text center at logical yâ‰ˆ73 in the 76px window. Paint now builds
   `[x, y, w, h]` arrays for both the text and the hover band. A runtime debug log (since
   removed) confirmed the app is DPI-unaware (virtualized cursor coords), so constants stay
   logical and DWM scales. Verified: `build.cmd --windows-gnu` "Finished `release` profile";
-  workspace tests re-run post-fix (60/0/5 + 2/0/1 + 1/0/0 + 1/0/0); 3× zoom capture shows
+  workspace tests re-run post-fix (60/0/5 + 2/0/1 + 1/0/0 + 1/0/0); 3Ã— zoom capture shows
   both items centered, band aligned, nothing clipped. User desktop review pending.
   See 04 (contract), 05 (capture recipe).
-- **2026-12-14 — `qwen-test` pushed to GitHub (origin = `michael31655/Redline`):** new
+- **2026-12-14 â€” `qwen-test` pushed to GitHub (origin = `michael31655/Redline`):** new
   remote branch at `9d9d2e7` with upstream tracking; `origin/main` stays at baseline
   `236204b`, so a later merge into `main` is a fast-forward (GitHub offered a PR link:
   `pull/new/qwen-test`). Pre-push scan of all 91 tracked files for tokens/keys/passwords:
   no matches. Git-state line in 00 updated to include `9d9d2e7`. No code changes.
-- **2026-12-14 — Capture helpers persisted into the repo:** `tab_cap.ps1` and `tab_diag.ps1`
+- **2026-12-14 â€” Capture helpers persisted into the repo:** `tab_cap.ps1` and `tab_diag.ps1`
   copied from `%TEMP%` (volatile) into `scripts\` so the sub-tab capture tooling survives
   session shutdown; referenced from 00 and 05. No code changes.
-- **2026-12-14 — Docs sweep (all seven handoff docs audited against code + HEAD):** fixed
+- **2026-12-14 â€” Docs sweep (all seven handoff docs audited against code + HEAD):** fixed
   stale KB-002 audit line in 00 (id 174/page are gone, not "posts to 174"); keyboard pick
   geometry in 04 corrected to `[27,117,140,46]` / `KEY_GRID.top` 187; git state in 00 moved
   to HEAD with the full commit chain; APP-001 added to 00 decisions + 02 register; new Mouse
   behavior section in 04 (tabs, layout contract, APP-001, raw-input routing); 710px
-  content-width contract documented in 01 §6 and 00 do-not-change; build/capture gotchas
+  content-width contract documented in 01 Â§6 and 00 do-not-change; build/capture gotchas
   (exit-1 false-positive, kill Redline, lazy Mouse page, hidden duplicate tab buttons, git
   not on PATH) added to 00 and 05; 05 results table extended through `4be77e4`. No code
   changes in this commit.
-- **2026-12-14 — App profile combo removed from the Mouse page (commit `4be77e4`):** after
+- **2026-12-14 â€” App profile combo removed from the Mouse page (commit `4be77e4`):** after
   UI-STD-004's +28 shift the selector no longer fit: at its old spot it overlapped the Mousepad
   tab, and right of the tab row it clipped at the 710 px content width (`CONTENT_WIDTHS`).
   Per APP-001 it is gone: combo, `app_profile` field, `APP_PROFILE` constant, its
@@ -148,55 +153,55 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   routing entry removed. Binding profiles remain selectable via game profiles
   (`game_profiles.rs` still validates slots 1..=APP_PROFILES). Build green; tests 60/0/5;
   capture-verified DPI and Hot Keys tabs clean.
-- **2026-12-14 — UI-STD-004 follow-up (commit `c20c8b2`):** the "Detected inputs" button
+- **2026-12-14 â€” UI-STD-004 follow-up (commit `c20c8b2`):** the "Detected inputs" button
   (y 229..259 after the +28 shift) still overlapped the mouse photo top (241..259), covering
   the top of the mouse head; `MOUSE_TOP` had not moved with the shifted control row. Raised to
-  269, restoring the pre-shift 10 px gap (button bottom 259 → photo top 269) and keeping the
+  269, restoring the pre-shift 10 px gap (button bottom 259 â†’ photo top 269) and keeping the
   photo (269..521) and the five callout rows (274..488, base +5 below photo top) inside the
   card (bottom 527). Capture-verified Hot Keys; tests 60/0/5.
 
-- **2026-12-14 — UI-STD-004 follow-up (commit `7ea6f34`):** fixed two mouse-page
+- **2026-12-14 â€” UI-STD-004 follow-up (commit `7ea6f34`):** fixed two mouse-page
   regressions left by the +28 content shift. (1) The DPI/Hot Keys main card rects had
   been written as `SIDEBAR_WIDTH + 25` although this page's paint DC and child controls
-  are already in viewport coordinates (origin at the sidebar's right edge) — a double
+  are already in viewport coordinates (origin at the sidebar's right edge) â€” a double
   +217 px offset; cards back to x=25, top kept at `TAB_ROW_Y + 46 + TAB_CONTENT_GAP`
   = 187. (2) The Hot Keys callout band stayed at y=246 while the map-view combo moved
   to 230, so the first callout row clipped under the combo; band base moved to 274 (all
   five rows stay inside the card, bottom 527). Capture-verified DPI + Hot Keys;
   tests 60/0/5.
 
-- **2026-12-14 — UI-STD-004 (commit `1904a17`):** canonical vertical gutter between
+- **2026-12-14 â€” UI-STD-004 (commit `1904a17`):** canonical vertical gutter between
   each page's top tab/button row and the content below. New tokens
   `appearance::TAB_ROW_Y` (117) and `appearance::TAB_CONTENT_GAP` (24): tab rows sit
   at 117, first content element at `TAB_ROW_Y + 46 + TAB_CONTENT_GAP` = 187. Content
   shifted per page (mouse +28 in `panels/naga.rs`, headset +21 in `headset.rs`,
   system tiles/firmware card/divider +14 in `window.rs`, keyboard grid band 187..460
-  with key rows `193 + 37·row` in `panels.rs`); no painter changes. Keyboard resize
+  with key rows `193 + 37Â·row` in `panels.rs`); no painter changes. Keyboard resize
   tests re-based: design-space key rects moved with the grid band and the compact
-  case now uses the app's real minimum window height 552 (`ptMinTrackSize.y`) — the
+  case now uses the app's real minimum window height 552 (`ptMinTrackSize.y`) â€” the
   old 510 was below any reachable window size and the tighter clamp made the key
   height contract unmeetable. Tests 60/0/5; capture-verified on System, Mouse,
-  Keyboard; headset verified by code math only (no headset device). Docs: 01 §6/§7/§11,
+  Keyboard; headset verified by code math only (no headset device). Docs: 01 Â§6/Â§7/Â§11,
   02 register, 05 table, 00 git state.
 
-- **2026-12-14 — UI-STD-003 (tab rows, commit `18e1aad`):** user requested the remaining
+- **2026-12-14 â€” UI-STD-003 (tab rows, commit `18e1aad`):** user requested the remaining
   top-of-page buttons match the canonical Choose color sizing. System row (Mobo Lighting,
   Pump lighting, RAM lighting, Cooling), mouse tabs (DPI, Hot Keys, Lighting, Mousepad),
-  and headset tabs (Device, Audio, Lighting, EQ) → 140×46 with 8px gaps. "Save firmware
+  and headset tabs (Device, Audio, Lighting, EQ) â†’ 140Ã—46 with 8px gaps. "Save firmware
   color" kept 159 wide (its 19-char label clips at 140) at height 46, top-flush with its
   picker. Headset row not capture-verified (no headset device installed; the row is
-  code-identical to the verified system row). Docs: 01 §7/§11, 02 register, 05 table.
+  code-identical to the verified system row). Docs: 01 Â§7/Â§11, 02 register, 05 table.
 
-- **2026-12-14 — Commit map (docs audit):** the "(uncommitted…)" labels below are historical;
+- **2026-12-14 â€” Commit map (docs audit):** the "(uncommittedâ€¦)" labels below are historical;
   current commit state on `qwen-test`: `e3f44be` swept the former uncommitted working tree
   (hardware split, docs creation, COOL-001, DS-001, TRAY-001, DEC-004, shared-save fixes,
   KB-001/KB-002 geometry, UI-STD-001); `34c5558` = KB-001 gutter follow-up;
   `b8b853b` = UI-STD-002. Entries above remain append-only history.
 
-- **2026-12-14 — KB-001 + KB-002/UI-003 (uncommitted, branch `qwen-test`):** keyboard-page
+- **2026-12-14 â€” KB-001 + KB-002/UI-003 (uncommitted, branch `qwen-test`):** keyboard-page
   geometry and the redundant Lighting page. `panels.rs`: deleted the Lighting button (id 174);
   dropped `KEYBOARD_LIGHTING` from the post-message forward arm, the resize-test page list and
-  `Keyboard::resize`; aligned creation-time bounds with the resize layout — help caption
+  `Keyboard::resize`; aligned creation-time bounds with the resize layout â€” help caption
   `[27,95,315,22]`, Choose color `[27,121,128,45]`, Paint selection `[170,121,142,34]`, Fill
   keyboard `[322,121,120,34]`, profile-card caption `[1012,95,132,22]` (the reported
   "overlap" was the stale creation-time bounds showing on the first frame before relayout).
@@ -205,26 +210,26 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   "Per-key editor" tab, subtitle/summary entries and the `keyboard-mode.txt "solid"` save
   (readers kept for legacy files). `build.cmd --windows-gnu` exit 0; redline tests 60/0/5;
   verified with `scripts\capture_window.ps1 -NavId 103/106`.
-- **2026-12-14 — Build recipe + capture tool documented (agent):** `00_MASTER_HANDOFF.md`
+- **2026-12-14 â€” Build recipe + capture tool documented (agent):** `00_MASTER_HANDOFF.md`
   now carries the only-working build/test recipe (GNU toolchain; MSVC has no linker on this
   machine) and the capture script lives in-repo at `scripts\capture_window.ps1` so UI changes
   can be reviewed hands-free.
-- **2026-12-14 — Shared Save button white-rectangle fix (uncommitted, branch `qwen-test`):** the
+- **2026-12-14 â€” Shared Save button white-rectangle fix (uncommitted, branch `qwen-test`):** the
   shared `SAVE_APPLY` button is a direct child of the viewport, so its owner-draw `WM_DRAWITEM` is
   delivered to `viewport_proc` (`panels.rs`), which previously handled only `WM_NCDESTROY` and
-  forwarded everything to `DefWindowProcW` — owner-draw buttons are never painted, so the button
+  forwarded everything to `DefWindowProcW` â€” owner-draw buttons are never painted, so the button
   rendered as a blank white rectangle on every `has_save` page. Added a `WM_DRAWITEM` arm to
   `viewport_proc` that dereferences the `DRAWITEMSTRUCT`, tries `fields::draw_combo_item` first and
   falls back to `appearance::draw_button` (which already styles `SAVE_APPLY` as the red primary).
   `cargo check` clean; redline tests 60/0/5.
-- **2026-12-14 — Mobo-lighting page migrated to the shared Save button (uncommitted, branch
+- **2026-12-14 â€” Mobo-lighting page migrated to the shared Save button (uncommitted, branch
   `qwen-test`; user decision above):** `LIGHTING` added to `save_apply` `has_save` (`panels.rs`) and
   mapped `LIGHTING => APPLY` in `save_apply_command` (`window.rs`) so the shared button triggers the
   existing lighting save. The old fixed `APPLY` button (id 101) moved from `Group::Lighting` to a
   new `Group::LightingApply` visible only on `KEYBOARD_LIGHTING | MOUSE_LIGHTING | MOUSEPAD`, so it
   is hidden on `LIGHTING` (now uses the shared button) while `feedback`/`summary` stay visible.
   `cargo check` clean; redline tests 60/0/5; release binary rebuilt.
-- **2026-12-14 — DEC-004 (uncommitted, branch `qwen-test`):** cooling page shows only fans
+- **2026-12-14 â€” DEC-004 (uncommitted, branch `qwen-test`):** cooling page shows only fans
   actually detected on the Commander. `cooling.rs`: new `present: Cell<u8>` bitmask (default
   0xFF = show all until first sample), pure `presence(&Sample) -> u8` helper, `apply_presence()`
   hides fan cards whose port reports no fan (pump/coolant cards keep the pump-topology rule),
@@ -232,36 +237,36 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   every Ok sample, `show_source()` resets to all-visible on rescan, `paint()` skips hidden
   cards. New test `presence_marks_only_ports_with_a_fan`. `cargo check` clean; redline tests
   60/0/5 (baseline 59 + 1).
-- **2026-12-14 — TRAY-001 (uncommitted, branch `qwen-test`):** tray right-click menu reduced
-  to exactly two items — "Open Redline" and "Exit Redline" (`background.rs`). Removed the
+- **2026-12-14 â€” TRAY-001 (uncommitted, branch `qwen-test`):** tray right-click menu reduced
+  to exactly two items â€” "Open Redline" and "Exit Redline" (`background.rs`). Removed the
   Pause/Resume, Reapply saved settings, and Return fans to firmware items plus the
   `PAUSE`/`REAPPLY`/`FIRMWARE` constants and match arms. The `PAUSED` mechanism remains but
   is no longer settable from the tray (always false); `stop_control` still runs on the exit
   paths in `window.rs`.
-- **2026-12-14 — Shared Save-and-apply button (uncommitted, branch `qwen-test`):** removed
-  all 10 legacy per-page save buttons (`headset.rs` ×4, `cooling.rs` ×1, `led_pages.rs` ×1,
-  `panels.rs` ×1, `panels/macros.rs` ×1, `panels/naga.rs` ×2); pages now rely on the shared
+- **2026-12-14 â€” Shared Save-and-apply button (uncommitted, branch `qwen-test`):** removed
+  all 10 legacy per-page save buttons (`headset.rs` Ã—4, `cooling.rs` Ã—1, `led_pages.rs` Ã—1,
+  `panels.rs` Ã—1, `panels/macros.rs` Ã—1, `panels/naga.rs` Ã—2); pages now rely on the shared
   fixed-position button (`panels.rs` `save_apply`) with `SAVE_APPLY` remapped to
   `save_apply_command(active_page())`. `cargo check` clean. Enter-key behavior unchanged
   (no removed button used `BS_DEFPUSHBUTTON`). Known leftover: `window.rs` Lighting *settings*
   page keeps its own `APPLY` button (out of removal scope; folding decision pending).
-- **2026-12-14 — DS-001 + Phase B design spec (uncommitted, branch `qwen-test`):**
+- **2026-12-14 â€” DS-001 + Phase B design spec (uncommitted, branch `qwen-test`):**
   finalized `01_UI_DESIGN_SYSTEM.md` (full token/typography/geometry/button/layout spec
   audited from code). Consolidated scattered color literals and cut values in
   `src/window/appearance.rs` into named tokens (`ACTION_*`, `NAV_SELECTED_*`,
-  `STATUS_*`, `COLOR_PRESSED`, `SWATCH_*`, `CHIP_EDGE`, `CUT_BUTTON/NAV/CARD`) — values
+  `STATUS_*`, `COLOR_PRESSED`, `SWATCH_*`, `CHIP_EDGE`, `CUT_BUTTON/NAV/CARD`) â€” values
   identical, zero visual change. Build exit 0; tests identical to baseline
-  (redline 59/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0) — see 05.
-- **2026-12-14 — COOL-001 (uncommitted, branch `qwen-test`):** removed the cooling device
+  (redline 59/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0) â€” see 05.
+- **2026-12-14 â€” COOL-001 (uncommitted, branch `qwen-test`):** removed the cooling device
   selector combobox (`SELECT` = 510) from `src/window/cooling.rs` per DEC-001. Deleted the
   control creation, `selector` field, layout entry, combobox population in `refresh()`, and
   the `SELECT` command arm; added `source_index()` (remembered key, else first detected
   cooler) used by `start_monitor()`, `toggle_control()`, the SAVE apply path, and
   `show_source()`. Updated `handles()` and the COOLING page subtitle in `src/window.rs`.
   Build `build.cmd --windows-gnu` exit 0; workspace tests green (redline 59/0/5, aura 2/0/1,
-  keyboard 1/0/0, ram 1/0/0) — see 05.
+  keyboard 1/0/0, ram 1/0/0) â€” see 05.
 - **Uncommitted (working tree, branch `qwen-test`):** `hardware/` backend split
-  (`hardware/aura.rs` → `hardware/aura/`, new `hardware/backend.rs`, `hardware/ram/`,
+  (`hardware/aura.rs` â†’ `hardware/aura/`, new `hardware/backend.rs`, `hardware/ram/`,
   `src/hardware/`), `docs/` handoff set created; modified `Cargo.toml`, `Cargo.lock`,
   `build.cmd`, `installer/redline.wxs`, `package-installer.ps1`,
   `package-portable-test.ps1`, `src/hardware.rs`, `src/main.rs`, `src/window.rs`,
@@ -269,9 +274,9 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 - **Docs (this session):** created `docs/handoffs/00_MASTER_HANDOFF.md`,
   `01_UI_DESIGN_SYSTEM.md`, `02_IMPLEMENTATION_PLAN.md`, `03_PERFORMANCE_AND_LIFECYCLE.md`,
   `04_FEATURE_BEHAVIOR.md`, `05_TEST_AND_VALIDATION.md`, `06_DECISIONS_AND_CHANGELOG.md`.
-- **2026-12-14 — UI-STD-001 (committed `e3f44be`, branch `qwen-test`):** standardized every
+- **2026-12-14 â€” UI-STD-001 (committed `e3f44be`, branch `qwen-test`):** standardized every
   "Choose color" button to one canonical stacked design (color chip on top, centered
-  "Choose color" caption below) at 140×46 — ≈30% smaller than the original Mobo
+  "Choose color" caption below) at 140Ã—46 â€” â‰ˆ30% smaller than the original Mobo
   Lighting reference. Deleted the side-by-side compact variant from
   `appearance::color_button` (single stacked layout for all sizes); set canonical
   geometry at all call sites: `LightingTile::at` previews + startup/firmware button
@@ -279,29 +284,29 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   sibling buttons shifted to `[179,121,142,34]` / `[333,121,120,34]`
   (`src/window/panels.rs`). Build exit 0; tests 60 pass / 0 fail / 5 ignored;
   capture-verified identical buttons on Mobo Lighting, Keyboard, and RAM Lighting.
-- **2026-12-14 — KB-001 gutter follow-up:** the canonical 46px-tall keyboard pick
+- **2026-12-14 â€” KB-001 gutter follow-up:** the canonical 46px-tall keyboard pick
   button closed the gutter against the key-grid card (grid top 166). Header stack
-  shifted up 12px (`HEADER_Y` 25→13, `CAPTION_Y` 76→64, help y=95→83, button row
-  y=121→109, siblings `[179,109,142,34]` / `[333,109,120,34]`); `KEY_GRID.top`
+  shifted up 12px (`HEADER_Y` 25â†’13, `CAPTION_Y` 76â†’64, help y=95â†’83, button row
+  y=121â†’109, siblings `[179,109,142,34]` / `[333,109,120,34]`); `KEY_GRID.top`
   stays 166 so the minimum-size grid-height contracts in the resize tests hold.
   Tests 60 pass / 0 fail / 5 ignored; capture-verified gutter restored.
-- **2026-12-14 — UI-STD-002 (uncommitted, branch `qwen-test`):** empty-state chip
+- **2026-12-14 â€” UI-STD-002 (uncommitted, branch `qwen-test`):** empty-state chip
   consistency. `appearance::color_button` drew unassigned chips as a flat `SURFACE`
   text box; they now use the exact same chip slot as assigned chips
   (`SWATCH_EMPTY` fill + `CHIP_EDGE` outline, radius 9) and keep the "No color"
   text as the empty marker (bare `swatch()`/`color_preview()` surfaces keep the
-  diagonal slash — they have no room for a caption). Applies app-wide through the
+  diagonal slash â€” they have no room for a caption). Applies app-wide through the
   shared painter: Mobo tiles, ARGB headers, Keyboard, RAM/Pump, firmware pick.
-  "Save firmware color" top-flush with its picker: `[784,234,159,38]` →
+  "Save firmware color" top-flush with its picker: `[784,234,159,38]` â†’
   `[784,220,159,38]` (`src/window.rs`). Build exit 0; tests 60 pass / 0 fail /
   5 ignored; capture-verified on Mobo Lighting (empty chip slot identical to
   colored chip; all three ARGB header tiles consistent).
-- **Docs (this session):** `01_UI_DESIGN_SYSTEM.md` §7 rewritten as the canonical
+- **Docs (this session):** `01_UI_DESIGN_SYSTEM.md` Â§7 rewritten as the canonical
   Choose color spec (both-state geometry contract, empty-state rule, toolbar
-  top-flush rule, KB-001 marked fixed); §6 gained the keyboard header-stack
-  exception; new §11 "Consistency protocol" so any future agent edits UI through
+  top-flush rule, KB-001 marked fixed); Â§6 gained the keyboard header-stack
+  exception; new Â§11 "Consistency protocol" so any future agent edits UI through
   tokens/painters and the documented verify loop.
-- **2026-12-14 — Headset > Device simplification (`qwen-test`):** removed the
+- **2026-12-14 â€” Headset > Device simplification (`qwen-test`):** removed the
   minutes-of-inactivity EDIT + label, the `SLEEP_MINUTES` id, the `sleep_minutes` /
   `sleep_unit` HWND fields, `update_sleep()`, and the `SLEEP` message arm from
   `src/window/headset.rs`; `SAVE_DEVICE` now maps sleep to `(checked, current)` so
@@ -312,6 +317,26 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   page: field and label gone, switch intact, no layout regression. Capture note:
   `BM_CLICK` on nav 107 from `capture_window.ps1` did not register (also on a
   restored window); direct `SendMessage(WM_COMMAND, 107 | BN_CLICKED << 16)`
-  navigates reliably — use that fallback when a nav id refuses to click.
+  navigates reliably â€” use that fallback when a nav id refuses to click.
+- **2026-12-14 â€” Phase D start + TRAY-003/PERF-001 baseline (`qwen-test`, uncommitted):**
+  RAM page migrated (DIMM cards centered in 1044Ã—688 viewport), empty DIMM slot renders the
+  standard `SWATCH_EMPTY` chip, Macros subtitle fixed; all three capture-verified via the
+  rewritten `%TEMP%\cap.ps1` (EnumWindows + CopyFromScreen; old `FindWindowW("R","R")`
+  recipe returned NULL on fresh release instances). New perf harness `%TEMP%\perf.ps1`:
+  cold start ~270 ms to HWND / ~2.0 s first paint; page switch 123â€“195 ms (stability-poll
+  protocol); tray hide 0 ms, reopen ~2.5 s, menu exit terminates process in 68 ms â†’
+  **TRAY-003 reopen/exit verified**. Menu click recipe: `0x8008`/`WM_RBUTTONUP` post +
+  find `RedlineTrayMenu` + `WM_MOUSEMOVE`/`WM_LBUTTONUP` (no `WM_COMMAND` arm exists).
+  MEM-001 `mem.ps1`: open ~32 MB, tray WS flat 1.9 MB Ã—5 cycles â€” no leak; poll intervals
+  recorded in 03 (cooling 400/2000 ms, dashboard 180 ms).
+- **2026-12-14 â€” Button outline weight unified (DS-008):** new token
+  `appearance::BUTTON_EDGE_WIDTH` = 2; `draw_button` and the Choose-color button stroke
+  edges at 2px (via `beveled_width`/`rounded_width`), cards/nav/fields/swatches stay 1px.
+  Fixes the "thin" look of the small Macros Remove/Delete buttons. Spec: 01 Â§3/Â§4.
+  Capture-verified (`cap_105.png`, `cap_179.png`), full test suite green, uncommitted.
+- **2026-12-14 â€” Headset Audio page fixes (user-reported, uncommitted):** Spatial sound card
+  extended (`headset.rs` paint AUDIO left card h 245â†’301) so the Windows Sonic button no longer
+  sticks out below the box; On/Off status label emptied â€” the button text alone now shows state
+  ("Turn on/off Windows Sonic"). Capture-verified (`cap_107.png`), full test suite green.
 - **Baseline:** commit `236204b` "Build a private Equalizer APO playback installer"
   (= `origin/main`, `main`), previous `8275ab7`.

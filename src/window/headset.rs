@@ -1014,8 +1014,8 @@ impl Controls {
             return;
         }
         let (action, status) = match state {
-            Some(State::Off) => ("Turn on Windows Sonic", "Off"),
-            Some(State::Sonic) => ("Turn off Windows Sonic", "On · Windows Sonic for Headphones"),
+            Some(State::Off) => ("Turn on Windows Sonic", ""),
+            Some(State::Sonic) => ("Turn off Windows Sonic", ""),
             Some(State::Other) => ("Use Windows Sonic", "Another spatial format is active"),
             Some(State::WindowsSettings) => ("Windows sound settings", "Change the spatial format in Windows"),
             None => ("Turn on Windows Sonic", "Connect the headset playback device"),
@@ -1278,7 +1278,7 @@ pub fn paint(dc: HDC, page: usize) {
             appearance::block(dc, [640, 452, 294, 1], appearance::OUTLINE);
         }
         AUDIO => {
-            appearance::card(dc, [247, 187, 343, 245]);
+            appearance::card(dc, [247, 187, 343, 301]);
             appearance::card(dc, [618, 187, 343, 325]);
         }
         LIGHTING => {

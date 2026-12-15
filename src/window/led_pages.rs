@@ -865,7 +865,7 @@ pub fn paint(dc: HDC, page: usize) {
     if page == RAM {
         for index in 0..4 {
             let x = 308 + index * 97;
-            appearance::beveled(dc, [x, 229, 52, 282], PUMP_SURFACE, appearance::OUTLINE, 11);
+            appearance::beveled(dc, [x, 229, 52, 282], PUMP_SURFACE, appearance::OUTLINE, appearance::CUT_CARD);
             appearance::block(dc, [x + 13, 510, 26, 4], appearance::rgb(96, 76, 46));
         }
     } else {

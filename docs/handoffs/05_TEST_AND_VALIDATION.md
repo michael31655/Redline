@@ -87,6 +87,37 @@ keyboard page, Choose-color row aligned, no "Per-key editor" tab on the Lighting
 | Mouse photo top (`c20c8b2`): `MOUSE_TOP` 241→269, restores 10px gap under the shifted control row | exit 0* | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 | APP-001 (`4be77e4`): App profile combo, handler and routing removed; capture-verified DPI + Hot Keys clean | exit 0* | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
 | TRAY-004 (`91da7be`): custom tray menu window (prior-session uncommitted work) + xywh paint-array fix; tests re-run post-fix | Finished release profile | 60/0/5 | 2/0/1 | 1/0/0 | 1/0/0 | 2026-12-14 |
+| Phase D visual verification (uncommitted `0c4d715` + `236204b`): RAM DIMM cards centered in 1044×688 viewport; empty `SWATCH_EMPTY` chip; Macros subtitle fixed | Finished release profile | 60/0/5 | n/r | n/r | n/r | 2026-12-14 |
+
+### Phase D visual verification (2026-12-14, uncommitted tree)
+
+- `build.cmd --windows-gnu` → "Finished `release` profile"; `cargo test` redline 60 pass /
+  0 fail / 5 ignored.
+- Capture harness **rewritten** (`%TEMP%\cap.ps1`, plus `EnumWin2.cs` / `SweepWin.cs`): the
+  old `capture_window.ps1` `FindWindowW("R","R")` recipe silently returns NULL on a fresh
+  release instance (visible main window class is `"RgbToolSettings"` — the `R` single-letter
+  class at startup is an unmapped window class name, class-atom truncation) and `ShowWindow`
+  left PrintWindow captures black. New recipe = `EnumWindows` + `GetClassNameW` + DPI-aware
+  `CopyFromScreen` of the window rect (window stays physical, 1525×1013 @125%). Verified on
+  RAM (`178`), Macros (`105`), Mousepad (`108`): clean.
+- RAM: four 168×392 DIMM cards centered in the 1044×688 viewport; empty DIMM 1 slot shows
+  the standard `SWATCH_EMPTY` chip; "0 LEDs selected" + Save and apply intact.
+- Macros: all rows/boxes inside the 1044×688 panel with even gutters; subtitle renders.
+- Mousepad: "Razer Firefly V2" + "No color" chip in one aligned row.
+- Follow-up sweep (same harness): Keyboard (`103`), Headset Device (`107`), Mobo Lighting
+  (`106`), Pump (`179`) all capture-verified clean inside the viewport — no further Phase D
+  page work outstanding; user review of the captures remains.
+
+### TRAY-003 + PERF-001 baseline harness (2026-12-14, `%TEMP%\perf.ps1`)
+
+- Cold start → HWND 270–283 ms; HWND → first visible paint ~2.0 s.
+- Page switch (stability-poll protocol, floor included): 123–195 ms across 8 pages;
+  first device page (~150 ms) includes the synchronous DLL load (bottleneck 2).
+- Tray: WM_CLOSE → hidden in 0 ms; REOPEN → visible ~2.5 s; menu item 1 (Open) restores;
+  menu item 2 (Exit) → process terminated in 68 ms. **TRAY-003 reopen/exit verified.**
+- Menu interaction recipe: post `0x8008`/lParam `WM_RBUTTONUP` to `RgbToolSettings`, find
+  `RedlineTrayMenu` by class, `WM_MOUSEMOVE` y≈15 (item 1) or y≈37 (item 2), then
+  `WM_LBUTTONUP`. `WM_COMMAND` does nothing (menu proc has no command arm).
 
 `n/r` = not re-run; aura/keyboard/ram crates unchanged since baseline.
 `*` = `build.cmd --windows-gnu` exited 1 on stderr noise while the build actually succeeded;

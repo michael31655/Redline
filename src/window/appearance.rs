@@ -402,7 +402,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         let selected = super::active_page() == super::background::SETTINGS_ID;
         block(item.hDC, [0, 0, width, height], SIDEBAR);
         beveled(item.hDC, [0, 0, width, height], if selected { NAV_SELECTED_FILL } else if pressed { FIELD } else { SURFACE },
-            if focus || pressed || selected { ACCENT } else { OUTLINE }, 8);
+            if focus || pressed || selected { ACCENT } else { OUTLINE }, CUT_NAV);
         draw_text(item.hDC, [0, 0, width, height], "\u{e713}", if pressed || selected { ACCENT } else { TEXT },
             resources().symbol as usize, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
@@ -453,7 +453,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     } else {
         OUTLINE
     };
-    beveled(item.hDC, [0, 0, width, height], fill, edge, CUT_BUTTON);
+    beveled_width(item.hDC, [0, 0, width, height], fill, edge, CUT_BUTTON, BUTTON_EDGE_WIDTH);
     draw_text(
         item.hDC,
         [4, 0, width - 8, height],
@@ -578,6 +578,13 @@ pub const CUT_BUTTON: i32 = 7;
 pub const CUT_NAV: i32 = 10;
 pub const CUT_CARD: i32 = 12;
 
+/// Outline pen width for every control button (design spec 01 §4, 2026-12-14):
+/// all owner-drawn buttons (draw_button + the Choose-color button) stroke their
+/// edge with this width so the whole app matches — including the small
+/// DESTRUCTIVE Remove/Delete buttons on Macros that read as "thin" at 1px.
+/// Cards, nav, fields and swatches keep the 1px edge by default.
+pub const BUTTON_EDGE_WIDTH: i32 = 2;
+
 /// Canonical size of the single shared "Save and apply" button (Macros
 /// reference [510, 554, 151, 37]). Never scaled: it lives outside page
 /// panels so it keeps one size and font on every page.
@@ -647,9 +654,13 @@ pub(super) fn bevel_points([x, y, width, height]: [i32; 4], cut: i32) -> [window
 }
 
 pub fn beveled(dc: HDC, bounds: [i32; 4], fill: u32, edge: u32, cut: i32) {
+    beveled_width(dc, bounds, fill, edge, cut, 1);
+}
+
+fn beveled_width(dc: HDC, bounds: [i32; 4], fill: u32, edge: u32, cut: i32, width: i32) {
     let path = bevel_points(bounds, cut);
     unsafe {
-        let pen = CreatePen(PS_SOLID, 1, edge);
+        let pen = CreatePen(PS_SOLID, width, edge);
         let brush = CreateSolidBrush(fill);
         let old_pen = SelectObject(dc, pen);
         let old_brush = SelectObject(dc, brush);
@@ -687,10 +698,21 @@ pub fn rounded(
     edge: Option<u32>,
     radius: i32,
 ) {
+    rounded_width(dc, bounds, fill, edge, radius, 1);
+}
+
+fn rounded_width(
+    dc: HDC,
+    bounds: windows_sys::Win32::Foundation::RECT,
+    fill: u32,
+    edge: Option<u32>,
+    radius: i32,
+    width: i32,
+) {
     unsafe {
         let brush = CreateSolidBrush(fill);
         let pen = edge
-            .map(|color| CreatePen(PS_SOLID, 1, color))
+            .map(|color| CreatePen(PS_SOLID, width, color))
             .unwrap_or(null_handle());
         let old_brush = SelectObject(dc, brush);
         let old_pen = SelectObject(
@@ -799,12 +821,13 @@ pub fn color_button(
     let font = unsafe { SendMessageW(item.hwndItem, super::WM_GETFONT, 0, 0) as usize };
     let caption = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
     block(dc, [0, 0, width, height], SURFACE);
-    rounded(
+    rounded_width(
         dc,
         rect([0, 0, width, height]),
         if pressed { COLOR_PRESSED } else { FIELD },
         Some(if focused { ACCENT } else { OUTLINE }),
         13,
+        BUTTON_EDGE_WIDTH,
     );
     // Single standardized stacked layout: color chip on top, centered
     // "Choose color" caption below. Every Choose color button in the app

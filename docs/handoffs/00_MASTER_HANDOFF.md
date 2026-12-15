@@ -16,6 +16,15 @@ Reading order after this file:
 
 - On `qwen-test`: last code commit `91da7be` (custom tray menu window + geometry fix), then
   the docs commit for this sweep; both on `origin/qwen-test`; working tree clean.
+- Uncommitted: `0c4d715` + `236204b` + RAM/Macros phase-D fixes (RAM cards centered,
+  empty-chip swatch, Macros subtitle) — capture-verified 2026-12-14, NOT committed/pushed.
+- Phase D started: all top-level pages capture-verified inside the 1044×688 viewport
+  (Mobo/Pump/RAM/Cooling, Keyboard, Mouse sub-tabs, Headset, Macros); any future page work
+  per `01_UI_DESIGN_SYSTEM.md` §10.
+- PERF-001 baseline + TRAY-003 reopen/exit + MEM-001 lifecycle measured and recorded
+  (05; 03 table — tray WS 1.9 MB flat over 5 cycles, no leak).
+- Capture harness rewritten: use `%TEMP%\cap.ps1` (EnumWindows + CopyFromScreen), NOT the
+  old `FindWindowW("R","R")` recipe (see 05).
 - Build green (`build.cmd --windows-gnu`, signal = "Finished `release` profile"); workspace
   tests re-run post-fix: redline 60/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0.
 - Display scaling is **125%**. The app is per-monitor DPI-unaware: `GetCursorPos` /
@@ -176,6 +185,6 @@ Reading order after this file:
 - Next safe actions (priority order): 0) confirm the tray menu with the user on the real
   desktop at 125% DPI (capture-verified only, `91da7be`); 1) MAC-001 — get the Redline-feature
   port list from the user; 2) DEC-002 — the pending question must be restated (06 register);
-  3) PERF-001/MEM-001 measurements per `03_PERFORMANCE_AND_LIFECYCLE.md`; 4) Phase D page
-  migration per `01_UI_DESIGN_SYSTEM.md` §10 (representative page = Macros; user review after
+  3) PERF-001 optimization + MEM-001 per `03_PERFORMANCE_AND_LIFECYCLE.md` (baseline recorded);
+  4) Phase D page migration per `01_UI_DESIGN_SYSTEM.md` §10 (Macros verified; user review after
   each page). Re-run `build.cmd --windows-gnu` + workspace tests after every change (see 05).

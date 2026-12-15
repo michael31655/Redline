@@ -32,7 +32,7 @@ any optimization work begins.
 2. Hardware DLL loads are synchronous on first page access; a slow/missing DLL blocks the UI
    thread (no async loading exists).
 3. Sensor polling (cooling, `cooling/sensors`) runs on a timer; poll interval is hardcoded —
-   TO MEASURE current interval before changing.
+   current intervals recorded below (measured 2026-12-14); re-record before changing.
 
 ## Measurement protocol (to record results)
 
@@ -45,10 +45,15 @@ any optimization work begins.
 
 | Metric | Baseline | After change | Notes |
 |---|---|---|---|
-| Cold start → first paint | TO MEASURE | — | |
-| Page switch | TO MEASURE | — | |
-| First device-page open | TO MEASURE | — | includes DLL load |
-| Tray hide/restore | TO MEASURE | — | |
+| Cold start → first paint | 270–283 ms to HWND; ~2.0 s to first visible paint | — | Release EXE, 125% DPI, harness `perf.ps1` (2026-12-14). Visible-paint latency dominated by first-page build. |
+| Page switch | 123–195 ms across pages 106/103/104/107/105/178/179/170 | — | Stability-poll protocol: 40 ms grid compare, 2 stable polls, 80 ms floor included in every figure. |
+| First device-page open | ~150 ms (page 103 first visit, includes DLL load) | — | Same protocol; DLL load synchronous on UI thread (bottleneck 2). |
+| Tray hide/restore | hide 0 ms; REOPEN → visible ~2.5 s; menu Exit → process gone in 68 ms | — | `perf.ps1`; hide = WM_CLOSE, restore = REOPEN post, exit = menu hover+click item 2. |
+| Memory lifecycle (MEM-001) | open ~32.4 MB; device page adds ~0.2 MB; tray WS trims to 1.9 MB; flat across 5 open/close cycles | — | `mem.ps1` (2026-12-14). No unbounded growth; WS trim while hidden is expected. |
+
+Poll intervals (measured, do not change without CPU before/after per Rules): cooling monitor
+`SetTimer 400 ms` (`cooling.rs:497`) and 2 000 ms (`:738`); LED dashboard `180 ms`
+(`led_pages.rs:401`); resize debounce `16 ms` (`window.rs:832`).
 
 ## Rules
 

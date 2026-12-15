@@ -44,7 +44,11 @@ change that alters any listed behavior without a recorded decision (06) is a reg
 
 ## Headset / audio (`src/window/headset.rs`, `headset/{audio,spatial,eq}`)
 
-- Windows Sonic toggle: `WINDOWS_SONIC` = 594 (~787); state handling 1070–1074 (AUD-001).
+- Windows Sonic toggle: `WINDOWS_SONIC` = 594 (~787); state handling ~1011–1026 (AUD-001).
+  The button label carries the state ("Turn on/off Windows Sonic"); the adjacent status label
+  stays empty for Off/Sonic (2026-12-14 user request) and only describes edge states (other
+  format active, Windows Settings build, no device). AUDIO left card `[247, 187, 343, 301]`
+  covers the Spatial section (was 245 — button stuck out 6px below the box).
 - EQ and spatial sub-pages hang off `headset::AUDIO/LIGHTING/EQ` command IDs.
 
 ## Tray (`src/window/background.rs`)

@@ -22,10 +22,10 @@ requirements may never exceed `Implemented` without an official hardware session
 | AUD-001 | Headset | "Turn on Windows Sonic" button layout in Playback section | Identified | `headset.rs` WINDOWS_SONIC=594, created ~787, states 1070–1074 |
 | TRAY-001 | Tray | Tray menu = exactly Open + Exit per user instruction (2026-12-14) | **Implemented** (pending user manual test) | `background.rs` — menu trimmed; PAUSE/REAPPLY/FIRMWARE removed |
 | TRAY-002 | Tray | Exactly two menu items (Open/Exit) | **Satisfied (enforced by TRAY-001, 2026-12-14)** | `background.rs` — Open/Exit only |
-| TRAY-003 | Tray | Tray behavior validation (reopen, exit, gauge) | Identified | official checklist items |
+| TRAY-003 | Tray | Tray behavior validation (reopen, exit, gauge) | **Reopen/exit verified (2026-12-14 harness)**; gauge icon unit-tested, hardware review pending | menu hover+click path; `perf.ps1`; gauge = headset battery icon (unit test) |
 | TRAY-004 | Tray | Tray menu renders unclipped at 125% DPI (custom popup geometry + xywh paint arrays) | **Implemented** (2026-12-14, commit `91da7be`; capture-verified 3× zoom; user desktop review pending) | `background.rs` `MENU_*` constants + paint loop |
-| PERF-001 | Navigation | Page-switch performance | Identified | `window.rs` routing; no baseline numbers yet — measure first (03 file) |
-| MEM-001 | Memory | Window-vs-tray resource lifecycle | Identified | `background.rs`; measure per 03 file |
+| PERF-001 | Navigation | Page-switch performance | **Baseline recorded (2026-12-14, 03 table)**; optimization work pending decision | `window.rs` routing; harness `perf.ps1` |
+| MEM-001 | Memory | Window-vs-tray resource lifecycle | **Baseline recorded** (2026-12-14, `mem.ps1`; no leak — 03 table) | `background.rs`; measure per 03 file |
 | UI-001 | Window | Shared Save button painted white on every has_save page | **Implemented** (2026-12-14; pending user visual review) | `panels.rs` `viewport_proc` — `WM_DRAWITEM` arm → `appearance::draw_button` |
 | UI-002 | Window | Mobo-lighting page missing the shared Save button | **Implemented** (2026-12-14; pending user visual review) | `window.rs` `save_apply_command` LIGHTING⇒APPLY, `Group::LightingApply`; `panels.rs` has_save |
 | UI-003 | Window | Build/test recipe + hands-free window capture documented so agents never lose the toolchain knowledge | **Implemented** (2026-12-14) | `docs/handoffs/00_MASTER_HANDOFF.md` build block; `docs/handoffs/05_TEST_AND_VALIDATION.md`; `scripts/capture_window.ps1` |
@@ -50,7 +50,10 @@ Spec section → requirement IDs → docs:
 
 ## Rules
 
-- One requirement per change; run `cargo test --workspace --locked` after each.
+- One requirement per change; run `cargo test --workspace --locked` after each (GNU shell:
+  set PATH + `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER` exactly as `build.cmd --windows-gnu`
+  does, then `cargo +stable-x86_64-pc-windows-gnu test --workspace` — plain `cargo test`
+  fails with "link.exe not found" outside that env).
 - Never mark `Validated` on package inspection alone (PROJECT_HANDOFF rule).
 - DEC-001 resolved 2026-12-14; COOL-001 implemented. Any future control removal (selector
   or otherwise) requires a recorded user decision first (precedent: DEC-001, APP-001).

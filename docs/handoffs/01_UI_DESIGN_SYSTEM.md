@@ -1,16 +1,16 @@
-# 01_UI_DESIGN_SYSTEM.md
+﻿# 01_UI_DESIGN_SYSTEM.md
 
-Status: **Phase C complete (2026-12-14) — tokens finalized from code evidence and defect
-fixes landed (KB-001, KB-002, COOL-001, TRAY-001, UI-STD-001, UI-STD-002, UI-STD-003,
-UI-STD-004).** DS-001 token
+Status: **Phase C complete + Phase D verified (2026-12-14) â€” tokens finalized from code evidence
+and defect fixes landed (KB-001, KB-002, COOL-001, TRAY-001, UI-STD-001, UI-STD-002, UI-STD-003,
+UI-STD-004); RAM page migrated, all top-level pages capture-verified inside the viewport.** DS-001 token
 consolidation implemented in `src/window/appearance.rs` (values identical to the literals
-they replace; zero visual change). Global page migration (Phase D) not started.
+they replace; zero visual change). Remaining pages migrate per Â§10.
 This file is the approved design specification for the raw Win32/GDI UI.
 
 Every value below was **audited from the running code**, not invented. Source references
 use `file:line` against the working tree on branch `qwen-test`.
 
-## 1. Palette (dark-only — confirmed)
+## 1. Palette (dark-only â€” confirmed)
 
 Scope decision: **dark-only**. Evidence: DWM immersive dark mode is forced for every
 window (`appearance.rs:330`); every color in the app is dark; the spec's tray requirement
@@ -64,17 +64,18 @@ faces (Oxanium-Bold, Space Grotesk) and Bahnschrift fallbacks.
 
 Label style ids: `LABEL_MUTED` (901), `LABEL_CARD` (902), `LABEL_SIDEBAR` (903),
 `LABEL_CARD_MUTED` (904), `LABEL_SECTION` (905), `LABEL_STATUS` (906),
-`LABEL_CARD_HEADING` (907) — mapped to the fonts above by `font_for()` (appearance.rs:526).
+`LABEL_CARD_HEADING` (907) â€” mapped to the fonts above by `font_for()` (appearance.rs:526).
 
 ## 3. Cut-corner geometry (single source of truth)
 
 `appearance::bevel_points` (appearance.rs:564) is the **only** cut-corner construction in
 the app: top-left and bottom-right corners cut, clamped to `min(width,height)/2`, drawn by
-`beveled()` as a 6-point `Polygon` with a 1px pen. The battery-icon test
+`beveled()` as a 6-point `Polygon` with a 1px pen (buttons use `beveled_width()` at
+`BUTTON_EDGE_WIDTH` = 2 â€” see Â§4 "Edge width"). The battery-icon test
 `battery_icon_uses_charge_colors_and_redline_corners` validates this construction renders
 correctly at 16px and remains the geometry regression test.
 
-Cut scale by component role (observed values → tokens in `appearance.rs`):
+Cut scale by component role (observed values â†’ tokens in `appearance.rs`):
 
 | Role | Cut | Token | Current users |
 |------|-----|-------|---------------|
@@ -82,8 +83,8 @@ Cut scale by component role (observed values → tokens in `appearance.rs`):
 | Small (fan cards) | 5 | `CUT_SMALL` | cooling.rs:1005 |
 | Field / input chrome | 6 | `CUT_FIELD` | fields.rs:200 |
 | Standard button | 7 | `CUT_BUTTON` | appearance.rs:438 (draw_button) |
-| Nav / settings button | 8–10 | `CUT_NAV` (10) | appearance.rs:362 (nav), :394 (gear, observed 8 — normalize to 10 during Phase D) |
-| Card / panel | 11–12 | `CUT_CARD` (12) | appearance.rs:561 (`card`), led_pages.rs:869 (observed 11 — normalize during Phase D), dpi_toast.rs:272 (12, DPI-scaled) |
+| Nav / settings button | 8â€“10 | `CUT_NAV` (10) | appearance.rs:362 (nav), :394 (gear, observed 8 â€” normalize to 10 during Phase D) |
+| Card / panel | 11â€“12 | `CUT_CARD` (12) | appearance.rs:561 (`card`), led_pages.rs:869 (observed 11 â€” normalize during Phase D), dpi_toast.rs:272 (12, DPI-scaled) |
 
 Rounded (non-cut) primitives use `appearance::rounded` (RoundRect): swatches radius 8,
 Choose-color button radius 13, color preview 17/12, chips 9. Rounded corners are reserved
@@ -91,21 +92,21 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
 
 ## 4. Buttons (DS-002 / DS-005)
 
-Reference pattern: Macros "Save and apply" — `button(window, "Save and apply",
-[510, 554, 151, 37], SAVE)` (panels/macros.rs:873), id 432 ∈ primary set (appearance.rs:399).
+Reference pattern: Macros "Save and apply" â€” `button(window, "Save and apply",
+[510, 554, 151, 37], SAVE)` (panels/macros.rs:873), id 432 âˆˆ primary set (appearance.rs:399).
 
 - **Primary (Save/Apply and page actions):** fill `ACTION_PRIMARY`, pressed
   `ACTION_PRIMARY_PRESSED`, edge = fill, cut `CUT_BUTTON`, label body font centered.
   Primary ids today: 1, 101, 206, 413, 429, 432, 464, 512, `led_pages::SAVE`,
-  `headset::primary_button` (appearance.rs:399–401).
+  `headset::primary_button` (appearance.rs:399â€“401).
 - **Secondary:** fill `ACTION_SECONDARY`, pressed `ACTION_SECONDARY_PRESSED`, edge
   `OUTLINE` (or `ACCENT` when focused).
 - **Selected toggle/tab:** fill `ACTION_SELECTED_FILL`, edge `ACTION_SELECTED_EDGE`, text
   `ACTION_SELECTED_TEXT`.
-- **Heights:** standard 34–35; primary bottom actions 37; compact (Record/Stop) 30.
+- **Heights:** standard 34â€“35; primary bottom actions 37; compact (Record/Stop) 30.
 - **Placement:** Save and Apply bottom-right of the usable content region (Macros: x=510,
   y=554 in a ~660-wide content area; status line below at y=610).
-- **Focus:** `ACCENT` 1px edge whenever `itemState & 0x10` (keyboard focus) — focus is
+- **Focus:** `ACCENT` 1px edge whenever `itemState & 0x10` (keyboard focus) â€” focus is
   always a visible edge change, never color-only.
 - **Disabled (DS-002, 2026-12-14):** `FIELD` fill, `MUTED` ink, `OUTLINE` edge, no accent
   ring; painted by the shared `draw_button` so every page inherits it. No page currently
@@ -113,21 +114,26 @@ Reference pattern: Macros "Save and apply" — `button(window, "Save and apply",
 - **Destructive (DS-002, 2026-12-14):** `ACTION_SECONDARY` fill + `DESTRUCTIVE`
   (`rgb(203,34,49)`) ink and edge; consumers: game-profile `REMOVE`, macro `Delete`,
   step `Remove`. Focus edge stays `ACCENT`; loading state N/A (no async UI-feedback op).
+- **Edge width (DS-008, 2026-12-14):** every control button strokes its outline at
+  `appearance::BUTTON_EDGE_WIDTH` = 2px (`draw_button` via `beveled_width`, Choose-color
+  button via `rounded_width`) â€” one thickness app-wide, adopted after the small Macros
+  Remove/Delete edges read as "thin" at 1px. Cards, nav, fields, swatches and chips keep
+  the 1px edge; do not mix widths inside one component.
 ## 5. Navigation (DS-004)
 
 - Sidebar width 217 (`panels::SIDEBAR_WIDTH`, panels.rs:291), responsive:
   `(72 + (client-790).max(0)/2).min(217)` (panels.rs:302).
-- Nav buttons: ids 103–106 + headset DEVICE; fill `SIDEBAR`; selected fill
+- Nav buttons: ids 103â€“106 + headset DEVICE; fill `SIDEBAR`; selected fill
   `NAV_SELECTED_FILL` + edge `NAV_SELECTED_EDGE` + `ACCENT` left bar `[0,12,3,17]`;
   ink `ACCENT` when selected else `MUTED`; label `section` font; glyph `fluent` font.
-- Subpage tabs (mouse 420–421, headset AUDIO/LIGHTING/EQ, lighting subtabs) share the
-  `draw_button` selected-tab logic (appearance.rs:381–389).
+- Subpage tabs (mouse 420â€“421, headset AUDIO/LIGHTING/EQ, lighting subtabs) share the
+  `draw_button` selected-tab logic (appearance.rs:381â€“389).
 
 ## 6. Page layout (DS-007)
 
 - Header: title at `x = sidebar + HEADER_X(30)`, `y = HEADER_Y(25)`, box `[_, 280, 48]`,
   `title` font; caption at `y = CAPTION_Y(76)`, height 21, `LABEL_MUTED`
-  (window.rs:921,931; panels.rs:297–299).
+  (window.rs:921,931; panels.rs:297â€“299).
 - Keyboard page exception (KB-001 gutter fix, re-based by UI-STD-004): the header
   stack sits 12px higher (`HEADER_Y` 13, `CAPTION_Y` 64, help y 83) and the action
   row uses the canonical tab-row y (`appearance::TAB_ROW_Y` = 117), so the 46px
@@ -135,23 +141,23 @@ Reference pattern: Macros "Save and apply" — `button(window, "Save and apply",
   `TAB_ROW_Y + 46 + TAB_CONTENT_GAP`). The resize tests derive grid height from
   `KEY_GRID.top`, so they follow the band automatically.
 - Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
-  (`small` font) — e.g. Macros (panels/macros.rs:800–834).
+  (`small` font) â€” e.g. Macros (panels/macros.rs:800â€“834).
 - Input fields: height 24 (Macros edits at y=158/224/452); Macros content left margin 28;
   section rhythm follows the 30px header offset.
 - Resize safety: `panels::resize_tests` (`every_page_fits_in_tall_wide_and_compact_windows`,
   `cooling_cards_fit_above_the_chart`, `lighting_widgets_fit_the_resized_dashboard`,
   `headset_controls_fit_at_the_minimum_window_size`) must stay green after every step.
 - Content width: the viewport content area is 710 px wide (`panels::CONTENT_WIDTHS`,
-  panels.rs:291); controls extending past x≈707 clip. This width — not the tab row — is
+  panels.rs:291); controls extending past xâ‰ˆ707 clip. This width â€” not the tab row â€” is
   what bounded the failed App profile combo placements (APP-001): right of the tab row
   there is no room for another 164px selector.
 
 ## 7. Choose Color buttons (DS-003 / KB-001)
 
 Single shared painter: `appearance::color_button`. **Every** "Choose color"
-button in the app — Mobo tiles and ARGB headers (`window.rs` `LightingTile`),
-Keyboard pick, RAM/Pump pick, startup/firmware pick — is owner-drawn by this
-one function at the canonical **140×46** size. Never add a page-local variant.
+button in the app â€” Mobo tiles and ARGB headers (`window.rs` `LightingTile`),
+Keyboard pick, RAM/Pump pick, startup/firmware pick â€” is owner-drawn by this
+one function at the canonical **140Ã—46** size. Never add a page-local variant.
 
 Layout contract (values shared by both states; geometry never differs between
 assigned and empty):
@@ -161,95 +167,95 @@ assigned and empty):
 - `margin = (height / 12).clamp(3, 8)`; `caption_y = height - line - margin`
   (`line` = measured caption line height for the button font).
 - Chip rect = `[margin, margin, width - 2*margin, caption_y - margin - 2]`,
-  corner radius 9, edge `CHIP_EDGE` — identical in both states.
+  corner radius 9, edge `CHIP_EDGE` â€” identical in both states.
 - **Assigned:** chip filled with the color, `CHIP_EDGE` outline.
 - **Empty:** chip filled `SWATCH_EMPTY` with the same `CHIP_EDGE` outline and
   the literal text "No color" centered in `MUTED` using the button font. The
   chip slot must always read as a chip (outline + fill present); the text is
   the empty marker. Bare swatches (`swatch()`, `color_preview()`) instead use
-  a diagonal `SWATCH_SLASH` line because they have no room for a caption —
+  a diagonal `SWATCH_SLASH` line because they have no room for a caption â€”
   do not copy the slash into `color_button`, and do not drop the empty chip's
   outline or fill.
 - Caption "Choose color" bottom-centered: button font, `TEXT` ink,
   `DT_CENTER | DT_VCENTER | DT_SINGLELINE`.
 
-Toolbar rows: the Choose color button is 140×46; sibling action buttons sit
+Toolbar rows: the Choose color button is 140Ã—46; sibling action buttons sit
 top-flush at the same y as the button and are sized to their label ("Save
-firmware color" is the documented exception: 159×46 — its 19-char label needs
+firmware color" is the documented exception: 159Ã—46 â€” its 19-char label needs
 the extra width at height 46). KB-001 (overlapping rects on the Keyboard page)
-was a layout defect fixed by shifting the header stack up — the painter was kept.
+was a layout defect fixed by shifting the header stack up â€” the painter was kept.
 
 Page-top tab/nav rows (UI-STD-003, commit `18e1aad`): the system row (Mobo
 Lighting, Pump lighting, RAM lighting, Cooling), the mouse tabs (DPI, Hot Keys,
 Lighting, Mousepad), and the headset tabs (Device, Audio, Lighting, EQ) all use
-the canonical 140×46 with 8px gaps. Single source of truth for the mouse row is
+the canonical 140Ã—46 with 8px gaps. Single source of truth for the mouse row is
 `panels::naga::MOUSE_TABS`; the system row and headset tabs inline the rect at
 their creation site. All three rows render through the generic tab painter in
-`appearance.rs`, so resizing the control rect is sufficient — no painter change.
+`appearance.rs`, so resizing the control rect is sufficient â€” no painter change.
 
 Page-top gutter (UI-STD-004, commit `1904a17`): every page's top button/tab row
 sits at `appearance::TAB_ROW_Y` (117) and the first content element starts at
-`TAB_ROW_Y + 46 + TAB_CONTENT_GAP` = 187 — a canonical 24px vertical gutter
+`TAB_ROW_Y + 46 + TAB_CONTENT_GAP` = 187 â€” a canonical 24px vertical gutter
 (`TAB_CONTENT_GAP` = 24, both tokens in `appearance.rs`). Applied by shifting page
 content only, never a painter: mouse +28 (`panels/naga.rs`), headset +21
 (`headset.rs`), system tiles/firmware card/divider +14 (`window.rs`), keyboard
-grid band 187..460 with design key rows `193 + 37·row` (`panels.rs`).
+grid band 187..460 with design key rows `193 + 37Â·row` (`panels.rs`).
 
 ## 8. Tooltips (HELP-002 baseline)
 
 Shared via `appearance::hover_tips` (appearance.rs:141): common-controls tooltip, delay
 550ms, max width 295, background `FIELD`, text `TEXT`, body font, theme stripped
 (`SetWindowTheme` empty). Test: `settings_help_uses_delayed_theme_colors`
-(appearance.rs:176). System-drawn; full custom styling would need an owner-drawn popup —
+(appearance.rs:176). System-drawn; full custom styling would need an owner-drawn popup â€”
 not justified unless the HELP-002 migration proves this insufficient.
 
 ## 9. Dialogs, status, toast
 
-- Status pill: `appearance::status` (appearance.rs:760) — connected = `STATUS_CONNECTED_*`,
+- Status pill: `appearance::status` (appearance.rs:760) â€” connected = `STATUS_CONNECTED_*`,
   else `STATUS_NEUTRAL_*`; dot + label, pill radius = height/2.
-- Toast: `dpi_toast.rs` popup, cut-cornered via `bevel_points` at 12·scale, `section` font.
+- Toast: `dpi_toast.rs` popup, cut-cornered via `bevel_points` at 12Â·scale, `section` font.
 - Standard dialogs: none custom yet; Win32 common dialogs are unstyled. A Redline-styled
   dialog is only needed if a defect requires one (e.g. the MAC-002 executable picker).
 
 ## 10. Migration rules (Phase D, not started)
 
-1. Tokens + helpers live in `appearance.rs` only — never duplicate a value in a page.
+1. Tokens + helpers live in `appearance.rs` only â€” never duplicate a value in a page.
 2. Migrate one page at a time; resize tests are the safety net; behavior (command ids,
    handlers, persistence) is frozen.
-3. Normalize observed one-off variants during migration (gear cut 8→10, pump panel 11→12)
+3. Normalize observed one-off variants during migration (gear cut 8â†’10, pump panel 11â†’12)
    and record each in 06_DECISIONS_AND_CHANGELOG.
 4. Do not promote page-local semantic colors (sensor warn/cool) to global tokens without review.
 
 ## 11. Consistency protocol (any agent editing UI)
 
 1. Read this file before touching UI. Every visual value comes from
-   `appearance.rs` tokens/helpers — never duplicate a color, size, font, or
+   `appearance.rs` tokens/helpers â€” never duplicate a color, size, font, or
    corner value as a literal in a page.
 2. Reuse the shared painters (`color_button`, `swatch`, `color_preview`,
    `status`, `draw_button`, `card`, `beveled`, `rounded`) instead of drawing
    page-local equivalents. If a component needs a new look, change the painter
    once and let every page inherit it.
-3. Canonical sizes: Choose color 140×46; page-top tab/nav rows 140×46 (8px
+3. Canonical sizes: Choose color 140Ã—46; page-top tab/nav rows 140Ã—46 (8px
    gaps) at y=117 (`TAB_ROW_Y`) with a 24px gutter (`TAB_CONTENT_GAP`) to the
-   first content element at y=187; standard buttons 34–35 high; primary
+   first content element at y=187; standard buttons 34â€“35 high; primary
    bottom actions 37; compact 30; toolbar siblings top-flush at the picker's y;
    input fields 24 high. Cut corners are the primary language for buttons/cards
-   (roles in §3); rounded corners only for chips/swatches/pills.
+   (roles in Â§3); rounded corners only for chips/swatches/pills.
 4. After any UI change run, in order: `.\build.cmd --windows-gnu`, then
    `cargo +stable-x86_64-pc-windows-gnu test -p redline --locked --target-dir
    target\build-cache` (expect 60 passed / 0 failed / 5 ignored), then capture
    with `scripts\capture_window.ps1 -NavId <id> -Out $env:TEMP\x.png`
-   (`-NavId 0` = current page; save to `$env:TEMP` — repo-relative paths fail
+   (`-NavId 0` = current page; save to `$env:TEMP` â€” repo-relative paths fail
    GDI+ Save; nav/tab controls live in a child container so `GetDlgItem`
-   returns null for tabs — walk `GW_CHILD`/`GW_HWNDNEXT` recursively) and
-   compare the result against §1–§10 visually before committing.
+   returns null for tabs â€” walk `GW_CHILD`/`GW_HWNDNEXT` recursively) and
+   compare the result against Â§1â€“Â§10 visually before committing.
 5. Record every UI decision in `06_DECISIONS_AND_CHANGELOG.md` and update this
    file in the same commit; `file:line` refs drift, symbol names are the
    source of truth.
 
 ## Component conventions to preserve
 
-- Page tabs: integer command IDs in `window.rs` (~lines 59–68). Tab highlight on entry
+- Page tabs: integer command IDs in `window.rs` (~lines 59â€“68). Tab highlight on entry
   is an existing accepted behavior (official checklist, Interface section).
 - Color selection: the shared color picker (`src/window/color_picker.rs`,
   `PICK_COLOR` tiles in `window.rs:1061`, "Choose color" buttons per page).
