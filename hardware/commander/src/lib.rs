@@ -1,12 +1,14 @@
-// RedlineCommander.dll — Pump + Cooling backend module (CONTRACT §3, §10).
+// RedlineCommander.dll — Pump + Cooling backend module (CONTRACT §3, §8, §10).
 // Wire frames are byte-identical to the pre-split host driver; the op table
-// below is documented in docs/modular/CONTRACT.md §10 and is additive (D2).
+// below (hardware ops 0-13, module UI lifecycle ops 14-20 per D10) is
+// documented in docs/modular/CONTRACT.md §8/§10 and is additive (D2).
 #![cfg(windows)]
 
 #[path = "../../backend.rs"]
 mod backend;
 mod plan;
 mod session;
+mod ui;
 mod wire;
 
 use hidapi::HidApi;
@@ -17,12 +19,45 @@ use wire::Controller;
 const INVALID: &str = "Invalid Commander module command.";
 const TRUNCATED: &str = "Invalid Commander module input.";
 const OVERFLOW: &str = "Invalid Commander module reply length.";
+const NO_PAGE: &str = "The module UI page was already closed.";
+const CREATE_FAILED: &str = "Could not create the module UI controls.";
 
 fn read_u32(bytes: &[u8]) -> Result<(u32, &[u8]), &'static str> {
     if bytes.len() < 4 {
         return Err(TRUNCATED);
     }
     Ok((u32::from_le_bytes(bytes[..4].try_into().unwrap()), &bytes[4..]))
+}
+
+fn read_u64(bytes: &[u8]) -> Result<(u64, &[u8]), &'static str> {
+    if bytes.len() < 8 {
+        return Err(TRUNCATED);
+    }
+    Ok((u64::from_le_bytes(bytes[..8].try_into().unwrap()), &bytes[8..]))
+}
+
+fn read_i32(bytes: &[u8]) -> Result<(i32, &[u8]), &'static str> {
+    let (value, rest) = read_u32(bytes)?;
+    Ok((value as i32, rest))
+}
+
+fn read_handle(bytes: &[u8]) -> Result<u64, &'static str> {
+    let (handle, rest) = read_u64(bytes)?;
+    if !rest.is_empty() {
+        return Err(INVALID);
+    }
+    Ok(handle)
+}
+
+fn ui_error(code: i32) -> &'static str {
+    match code {
+        1 => NO_PAGE,
+        2 => INVALID,
+        3 => TRUNCATED,
+        4 => OVERFLOW,
+        5 => CREATE_FAILED,
+        _ => INVALID,
+    }
 }
 
 fn take<'a>(bytes: &'a [u8], len: usize) -> Result<(&'a [u8], &'a [u8]), &'static str> {
@@ -101,6 +136,9 @@ impl<'a> Writer<'a> {
         self.bytes(&value.to_le_bytes())
     }
     fn u32(&mut self, value: u32) -> Result<(), &'static str> {
+        self.bytes(&value.to_le_bytes())
+    }
+    fn u64(&mut self, value: u64) -> Result<(), &'static str> {
         self.bytes(&value.to_le_bytes())
     }
     fn done(self) -> Result<usize, &'static str> {
@@ -273,6 +311,105 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
                 }
             }
             writer.done()
+        }
+        14 => {
+            // Contract §8: module metadata. Input is the caller struct_size;
+            // output is page id, device bit, WM_APP and timer ids.
+            let _ = read_u32(input)?;
+            let mut writer = Writer::new(output);
+            writer.u32(ui::PAGE_ID)?;
+            writer.u8(ui::DEVICE_BIT)?;
+            writer.u32(ui::BUTTON_ID)?;
+            writer.u32(ui::TIMER_ID)?;
+            writer.u32(1)?;
+            writer.done()
+        }
+        15 => {
+            // ui_create: parent HWND as u64, profile directory (NUL-terminated
+            // UTF-8), opaque page handle out.
+            let (hwnd, rest) = read_u64(input)?;
+            let (len, rest) = read_u32(rest)?;
+            if len > 512 {
+                return Err(INVALID);
+            }
+            let (dir, rest) = take(rest, len as usize)?;
+            if dir.last() != Some(&0) {
+                return Err(INVALID);
+            }
+            let dir = std::str::from_utf8(&dir[..dir.len() - 1]).map_err(|_| INVALID)?;
+            if !rest.is_empty() {
+                return Err(INVALID);
+            }
+            let mut handle = 0u64;
+            let code = unsafe { ui::create(hwnd, if dir.is_empty() { None } else { Some(dir) }, &mut handle) };
+            if code != 0 {
+                return Err(ui_error(code));
+            }
+            let mut writer = Writer::new(output);
+            writer.u64(handle)?;
+            writer.done()
+        }
+        16 => {
+            // ui_show: page handle, page id, visibility flag.
+            let (handle, rest) = read_u64(input)?;
+            let (page, rest) = read_u32(rest)?;
+            let (flag, rest) = match rest {
+                [flag, rest @ ..] => (*flag, rest),
+                _ => return Err(TRUNCATED),
+            };
+            if !rest.is_empty() {
+                return Err(INVALID);
+            }
+            let code = unsafe { ui::show(handle, page, flag != 0) };
+            if code != 0 {
+                return Err(ui_error(code));
+            }
+            Ok(0)
+        }
+        17 if input.is_empty() => {
+            // ui_timer: page handle only.
+            let handle = read_handle(input)?;
+            let code = unsafe { ui::timer(handle) };
+            if code != 0 {
+                return Err(ui_error(code));
+            }
+            Ok(0)
+        }
+        18 => {
+            // ui_command: page handle, WM_COMMAND id.
+            let (handle, rest) = read_u64(input)?;
+            let (command, rest) = read_u32(rest)?;
+            if !rest.is_empty() {
+                return Err(INVALID);
+            }
+            let code = unsafe { ui::command(handle, command) };
+            if code != 0 {
+                return Err(ui_error(code));
+            }
+            Ok(0)
+        }
+        19 => {
+            // ui_resize: page handle, client width, client height.
+            let (handle, rest) = read_u64(input)?;
+            let (width, rest) = read_i32(rest)?;
+            let (height, rest) = read_i32(rest)?;
+            if !rest.is_empty() {
+                return Err(INVALID);
+            }
+            let code = unsafe { ui::resize(handle, width, height) };
+            if code != 0 {
+                return Err(ui_error(code));
+            }
+            Ok(0)
+        }
+        20 => {
+            // ui_destroy: page handle; the module closes its controls.
+            let handle = read_handle(input)?;
+            let code = unsafe { ui::destroy(handle) };
+            if code != 0 {
+                return Err(ui_error(code));
+            }
+            Ok(0)
         }
         _ => Err(INVALID),
     }

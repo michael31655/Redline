@@ -84,6 +84,8 @@ fn run() -> Result<()> {
         Some("check-headset-audio") if args.len() == 1 => return window::check_headset_audio(),
         #[cfg(windows)]
         Some("check-ram-driver") if args.len() == 1 => return window::check_ram_driver(),
+        #[cfg(windows)]
+        Some("check-module-ui") if args.len() == 1 => return window::check_module_ui(),
         Some("list") if args.len() == 1 => {
             let api = HidApi::new()?;
             for info in api.device_list() {
@@ -174,6 +176,7 @@ fn print_help() {
         println!("redline check-receiver");
         println!("redline check-headset-audio");
         println!("redline check-ram-driver");
+        println!("redline check-module-ui");
     }
     println!("Each header takes its LED count (0 to skip, maximum 120).");
 }

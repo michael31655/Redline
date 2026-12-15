@@ -93,11 +93,19 @@ Reserved for modules (declared here before first use, decision D3):
 - **Timers `0x4900..=0x49FF`** — module-owned `SetTimer` ids, allocated per module
   in 16-id blocks (Commander gets `0x4900..=0x490F` when it lands).
 
-## 8. UI surface (planned; supersedes 07 §3 — decision D1)
+## 8. UI surface (implemented as PoC 2026-12-15; supersedes 07 §3 — decision D1)
 
-Modules own page code, not just backend ops. Planned ops (allocated in §7 ranges
-when implemented): page metadata (id, label, nav icon, gating), `ui_create`,
-`ui_show`, `ui_timer`, `ui_command`, `ui_resize`, `ui_destroy`.
+Modules own page code, not just backend ops. The `ui_*` lifecycle rides the
+**same v1 backend ABI and op table** as the hardware ops (decision D10): ops
+14–20 below (§10). Pages are addressed by an **opaque `u64` handle** returned
+by `ui_create` — never an HWND. The parent HWND crosses the boundary exactly
+once, as a `u64` in `ui_create`, so the module creates its child controls
+under the host window without the host ever handing over a pointer struct.
+Proof harness: `Redline.exe check-module-ui` (`window.rs::check_module_ui`)
+exercises the full lifecycle against the Commander PoC page (page 173,
+standard STATIC + BUTTON controls, marker-file write on command, tick
+counter on timer). The full Cooling page port stays incremental on top of
+this ABI.
 
 Current hardcoded facts the registry must mirror (dormant copy: `src/modules.rs`):
 
@@ -163,11 +171,19 @@ a decision-log entry (`appearance.rs:553-554`).
   | 11 | — | `u8 active`, `u8 finished` | session status |
   | 12 | path | `u8` | session owns this path |
   | 13 | — | `u8 ready` (+`u8 firmware[3]` +`u16×7`) | session-cached topology (op 2 is busy while a session holds ACCESS) |
+  | 14 | `u32 struct_size` | `u32 page_id`, `u8 device_bit`, `u32 button_id`, `u32 timer_id`, `u32 version` | module UI metadata (§8); PoC: 173 / 3 / `0x1000` / `0x4900` / 1 |
+  | 15 | `u64 parent_hwnd` + path (dir) | `u64 page_handle` | `ui_create`: module makes its child controls under the parent |
+  | 16 | `u64 page_handle` + `u32 page_id` + `u8 show` | — | `ui_show` |
+  | 17 | `u64 page_handle` | — | `ui_timer` tick |
+  | 18 | `u64 page_handle` + `u32 command_id` | — | `ui_command` (WM_COMMAND forwarded) |
+  | 19 | `u64 page_handle` + `i32 width` + `i32 height` | — | `ui_resize` (client size) |
+  | 20 | `u64 page_handle` | — | `ui_destroy`; later lifecycle ops on the handle fail |
 
   Plan = 12 or 14 LE `u16`s in `cooling-plans.txt` value order (6 presets,
   6 curve values, optional fixed_percent + fixed_rpm). `build.cmd` publishes
-  `RedlineCommander.dll` next to the exe; **no host code loads it yet**
-  (Phase 4 wiring). Unknown ops fail without opening a device (§4).
+  `RedlineCommander.dll` next to the exe; ops 0–13 are **not loaded by any
+  production host path yet** (Phase 4 wiring) — only the `check-module-ui`
+  harness loads the DLL. Unknown ops fail without opening a device (§4).
 
 ## 11. Versioning
 

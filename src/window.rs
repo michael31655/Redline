@@ -1667,3 +1667,92 @@ fn resize_paint_smoke() {
         appearance::release_editor_resources();
     }
 }
+
+/// End-to-end proof that a hardware page can live entirely inside a module
+/// DLL (CONTRACT ‧8, ops 14-20). Creates a throwaway window, loads
+/// RedlineCommander.dll through the normal module loader, and exercises the
+/// full ui lifecycle against the PoC page. Wired to `Redline.exe check-module-ui`.
+#[cfg(windows)]
+pub fn check_module_ui() -> Result<()> {
+    let module = hardware::Device::Cooling.module()?;
+    let mut meta = [0u8; 16];
+    module.call(14, &4u32.to_le_bytes(), &mut meta)?;
+    let page_id = u32::from_le_bytes(meta[0..4].try_into().unwrap());
+    let device_bit = meta[4];
+    let button_id = u32::from_le_bytes(meta[5..9].try_into().unwrap());
+    let timer_id = u32::from_le_bytes(meta[9..13].try_into().unwrap());
+    if page_id != COOLING as u32 || device_bit != 3 {
+        return Err("module UI metadata does not match the Cooling page".into());
+    }
+    if (timer_id as usize) < *super::modules::MODULE_TIMERS.start() || (timer_id as usize) > *super::modules::MODULE_TIMERS.end() {
+        return Err("module UI timer id is outside the reserved block".into());
+    }
+    let instance = unsafe { GetModuleHandleW(null()) };
+    let class = wide("RedlineUiCheck");
+    unsafe {
+        let registration = WNDCLASSW {
+            hInstance: instance,
+            lpszClassName: class.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&registration) == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let root = CreateWindowExW(
+            0, class.as_ptr(), null(), WS_POPUP, 0, 0, 400, 200,
+            null_mut(), null_mut(), instance, null(),
+        );
+        if root.is_null() {
+            return Err(io::Error::last_os_error().into());
+        }
+        let result = check_module_ui_lifecycle(&module, root as usize, button_id, page_id);
+        DestroyWindow(root);
+        result
+    }
+}
+
+#[cfg(windows)]
+fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: u32, page_id: u32) -> Result<()> {
+    let dir = std::env::temp_dir().join(format!("redline-ui-check-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let mut input = Vec::new();
+    input.extend_from_slice(&(hwnd as u64).to_le_bytes());
+    let dir_bytes: Vec<u8> = dir.as_os_str().to_str().ok_or("profile directory is not UTF-8")?
+        .as_bytes().iter().copied().chain([0]).collect();
+    input.extend_from_slice(&(dir_bytes.len() as u32).to_le_bytes());
+    input.extend_from_slice(&dir_bytes);
+    let mut output = [0u8; 8];
+    module.call(15, &input, &mut output)?;
+    let handle = u64::from_le_bytes(output);
+    if handle == 0 {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err("the module did not return a page handle".into());
+    }
+    let mut input = Vec::new();
+    input.extend_from_slice(&handle.to_le_bytes());
+    input.extend_from_slice(&page_id.to_le_bytes());
+    input.push(1);
+    module.call(16, &input, &mut [])?;
+    let mut input = Vec::new();
+    input.extend_from_slice(&handle.to_le_bytes());
+    input.extend_from_slice(&360i32.to_le_bytes());
+    input.extend_from_slice(&160i32.to_le_bytes());
+    module.call(19, &input, &mut [])?;
+    module.call(17, &input[..8], &mut [])?;
+    let mut input = Vec::new();
+    input.extend_from_slice(&handle.to_le_bytes());
+    input.extend_from_slice(&button_id.to_le_bytes());
+    module.call(18, &input, &mut [])?;
+    let marker = dir.join("commander-poc.txt");
+    let written = marker.is_file();
+    let input = handle.to_le_bytes().to_vec();
+    module.call(20, &input, &mut [])?;
+    let _ = std::fs::remove_dir_all(&dir);
+    if !written {
+        return Err("the module page did not write its marker file".into());
+    }
+    if module.call(17, &input, &mut []).is_ok() {
+        return Err("a destroyed page handle was still accepted".into());
+    }
+    Ok(())
+}

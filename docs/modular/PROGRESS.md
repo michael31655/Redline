@@ -19,7 +19,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 1a | `docs/modular/` CONTRACT + PROGRESS | **done** (this commit) |
 | 1b | Dormant host infra (`src/modules.rs`) + tests | **done** 2026-12-15 |
 | 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
-| 3 | Cooling UI page module (ui_* ops) | after 2 |
+| 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | after 3 |
 
 ## Decision log
@@ -46,6 +46,11 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   host keeps device-enable checks and user-facing logging, and passes the
   initial pump frame/color to op 4. Plan serialization reuses the plan-file
   value order (12/14 LE u16s) — no new semantics. Op table: CONTRACT §10.
+- **D10** — `ui_*` lifecycle rides the **existing v1 backend ABI** (ops
+  14–20 in `redline_backend_v1`), no second export table. Pages are opaque
+  `u64` handles; the parent HWND crosses the boundary once, as a `u64` in
+  op 15, and the module creates its own child controls. Standard controls
+  only in the PoC (no owner-draw/theme hooks until the full page ports).
 
 ## Open questions — all answered 2026-12-15
 
@@ -94,3 +99,17 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   (76 host unchanged + 11 new commander), `build.cmd --windows-gnu` OK.
   Nothing in the host loads the DLL yet — zero behavior change by
   construction (only Aura/Ram call `Device::module()` today).
+- **2026-12-15, task 3 Commander UI PoC** — `ui.rs` rewritten as a PoC page
+  (page 173, device bit 3, button `0x1000`, timer `0x4900`, marker file
+  `commander-poc.txt`) with an opaque-u64 page registry; `lib.rs` dispatch
+  gains ops 14–20 (`ui_meta`/`ui_create`/`ui_show`/`ui_timer`/`ui_command`/
+  `ui_resize`/`ui_destroy`, D10 — same `redline_backend_v1` table, parent
+  HWND as a `u64`, no pointers across the boundary). Host harness
+  `Redline.exe check-module-ui` (`window.rs::check_module_ui`) loads the DLL,
+  checks metadata against the registry, then runs create → show → resize →
+  timer → command (marker file asserted) → destroy → post-destroy rejection:
+  **passes on this machine**. Tests: **91 passed / 0 failed** workspace-wide
+  (72 host +5 ignored unchanged + 15 commander, +4 new ui tests);
+  `build.cmd --windows-gnu` OK, `RedlineCommander.dll` republished. Ops 0–13
+  still not on any production host path — zero behavior change by
+  construction.
