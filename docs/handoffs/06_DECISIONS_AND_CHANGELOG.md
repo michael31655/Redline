@@ -248,5 +248,17 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   top-flush rule, KB-001 marked fixed); §6 gained the keyboard header-stack
   exception; new §11 "Consistency protocol" so any future agent edits UI through
   tokens/painters and the documented verify loop.
+- **2026-12-14 — Headset > Device simplification (`qwen-test`):** removed the
+  minutes-of-inactivity EDIT + label, the `SLEEP_MINUTES` id, the `sleep_minutes` /
+  `sleep_unit` HWND fields, `update_sleep()`, and the `SLEEP` message arm from
+  `src/window/headset.rs`; `SAVE_DEVICE` now maps sleep to `(checked, current)` so
+  toggling the switch preserves the device's existing timeout. Sleep minutes were
+  never persisted (`validate` stores only the two booleans), so no saved-state
+  migration was needed. Sleep mode switch stays at `[640,318,176,27]`. Build
+  "Finished `release` profile"; workspace tests pass; capture-verified Device
+  page: field and label gone, switch intact, no layout regression. Capture note:
+  `BM_CLICK` on nav 107 from `capture_window.ps1` did not register (also on a
+  restored window); direct `SendMessage(WM_COMMAND, 107 | BN_CLICKED << 16)`
+  navigates reliably — use that fallback when a nav id refuses to click.
 - **Baseline:** commit `236204b` "Build a private Equalizer APO playback installer"
   (= `origin/main`, `main`), previous `8275ab7`.

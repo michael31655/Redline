@@ -48,7 +48,6 @@ pub const EQ_PREAMP: usize = 662;
 const EQ_RESPONSE: [i32; 4] = [269, 505, 666, 63];
 const BRIGHTNESS: usize = 582;
 const SLEEP: usize = 583;
-const SLEEP_MINUTES: usize = 584;
 const GAUGE: usize = 585;
 const SAVE_DEVICE: usize = 586;
 const SAVE_LIGHTING: usize = 587;
@@ -589,8 +588,6 @@ pub struct Controls {
     brightness: [HWND; 2],
     brightness_value: [HWND; 2],
     sleep: HWND,
-    sleep_minutes: HWND,
-    sleep_unit: HWND,
     gauge: HWND,
     prompts: HWND,
     sliders: [HWND; 2],
@@ -726,20 +723,6 @@ impl Controls {
             check,
             [640, 318, 176, 27],
             SLEEP,
-        );
-        let sleep_minutes = add(
-            DEVICE,
-            "EDIT",
-            "",
-            WS_TABSTOP | ES_NUMBER as u32 | ES_CENTER as u32,
-            [641, 358, 54, 26],
-            SLEEP_MINUTES,
-        );
-        let sleep_unit = label(
-            &mut add,
-            DEVICE,
-            "minutes of inactivity",
-            [709, 358, 222, 24],
         );
         let mut sliders = [null_mut(); 2];
         let mut volumes = [null_mut(); 2];
@@ -904,8 +887,6 @@ impl Controls {
             brightness,
             brightness_value: [primary_percent, secondary_percent],
             sleep,
-            sleep_minutes,
-            sleep_unit,
             gauge,
             prompts,
             sliders,
@@ -1016,14 +997,11 @@ impl Controls {
             );
         }
         enabled(self.sleep, state.device.sleep.is_some());
-        if let Some((on, minutes)) = state.device.sleep {
+        if let Some((on, _)) = state.device.sleep {
             set_checked(self.sleep, on);
-            set_text(self.sleep_minutes, &minutes.to_string());
         } else {
             set_checked(self.sleep, false);
-            set_text(self.sleep_minutes, "");
         }
-        self.update_sleep();
         for (index, level) in state.levels.iter().copied().enumerate() {
             self.level(index, level);
         }
@@ -1045,12 +1023,6 @@ impl Controls {
         enabled(self.spatial_action, state.is_some());
         set_text(self.spatial_action, action);
         set_text(self.spatial_status, status);
-    }
-
-    fn update_sleep(&self) {
-        let on = self.present.get().sleep.is_some() && checked(self.sleep);
-        enabled(self.sleep_minutes, on);
-        enabled(self.sleep_unit, on);
     }
 
     fn level(&self, index: usize, level: Option<audio::Level>) {
@@ -1228,10 +1200,6 @@ impl Controls {
                 });
                 return Ok(());
             }
-            SLEEP => {
-                self.update_sleep();
-                return Ok(());
-            }
             SAVE_DEVICE | SAVE_LIGHTING => {
                 let present = self.present.get();
                 let amount = slider_value(self.brightness[usize::from(id == SAVE_LIGHTING)]);
@@ -1240,23 +1208,7 @@ impl Controls {
                     .filter(|&value| value != amount)
                     .map(|_| amount);
                 let sleep = if id == SAVE_DEVICE {
-                    present
-                        .sleep
-                        .map(|(_, current)| {
-                            let on = checked(self.sleep);
-                            let minutes = if on {
-                                text(self.sleep_minutes)
-                                    .trim()
-                                    .parse::<u32>()
-                                    .ok()
-                                    .filter(|value| (1..=device::MAX_SLEEP_MINUTES).contains(value))
-                                    .ok_or("Enter a sleep time from 1 to 90 minutes.")?
-                            } else {
-                                current
-                            };
-                            Ok::<_, &str>((on, minutes))
-                        })
-                        .transpose()?
+                    present.sleep.map(|(_, current)| (checked(self.sleep), current))
                 } else {
                     None
                 };
