@@ -20,12 +20,12 @@ Work on `qwen-modular` in the active E: checkout. Start with the
 - **Commander attachments.** `RedlineCommander.dll` owns the PWM outputs, six fan RPM channels, pump RPM and coolant, and reported RGB port counts. Its RGB transport guard still allows confirmed pump-only frames. The live sample reported a dedicated 29-channel pump and no fan RGB LEDs, so per-fan RGB writes remain unimplemented.
 - **Cooling with iCUE closed.** Firmware ownership prevents background reads on this controller. The visible Cooling page automatically takes bounded sensor readings about every six seconds with iCUE closed. Each reading verifies firmware return and leaves fan settings alone. **Save and apply** can start a continuously monitored Redline fan session. **Use firmware** ends that session. The resize preview preserves the DLL's edit text.
 - **Latest Cooling milestone.** `0dc6803` removed the confirmation from **Save and apply**. The GNU portable build passed 111 enabled workspace tests and the module UI probe. Windows Restart passed on the existing startup build with the saved 35% plan and a Commander acknowledgement about three seconds after Redline launched.
-- **Motherboard.** The optional `RedlineAura.dll` implements USB topology, runtime logo and ARGB color, and a separate firmware-logo transaction. The host owns the editor and save routing. Header isolation and occupancy require physical verification. [Module guide](MODULE_GUIDE.md#motherboard-module)
+- **Motherboard.** The optional Aura DLL owns hardware operations. The host owns the editor and save routing. The corrected route passed live logo and header 3 isolation, including the normal static-logo packets before commit. Persistence and headers 1 and 2 remain open. [Module guide](MODULE_GUIDE.md#motherboard-module)
 - Simulated AIO/Commander feature selections and the embedded MSI component links passed. Physical installs remain open. [Validation log](PROGRESS.md#validation-log)
 
 ## Next steps
 
-1. Review the user's feedback on **System → Mobo Lighting**. Use the [module guide](MODULE_GUIDE.md#motherboard-module) to trace ownership and keep runtime logo and header operations independent of firmware-logo settings.
+1. Continue the **System → Mobo Lighting** review. The latest fix isolates the logo and header 3. Use the [module guide](MODULE_GUIDE.md#motherboard-module) for the pending physical header and firmware-retention checks.
 2. Retain the software Cooling plan at sign-in. A full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred. Use the [AIO replacement guide](MODULE_GUIDE.md#worked-example-replace-the-aio-rgb-module) when the new model is known.
 3. Keep the Naga and headset DLLs, physical installer selections, private audio, wireless EQ, Windows Sonic, and mic mute validation in the backlog.
 

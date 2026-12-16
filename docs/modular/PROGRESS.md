@@ -28,7 +28,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 8 | Independently replaceable AIO RGB and Commander attachments | **Implemented.** Separate AIO payload and model presets. Commander snapshot covers fan RPM, pump tach, coolant, and reported RGB ports. Physical pump LED mapping is deferred. |
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
-| 11 | Motherboard module | **Next.** Aura backend and packaging exist. Review the host page and module boundary after user feedback. |
+| 11 | Motherboard module | **Live logo and header 3 isolation passed.** The corrected static-logo reports work in the normal power state. Stored firmware behavior and headers 1 and 2 remain unverified. |
 
 ## Decision log
 
@@ -98,6 +98,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   nothing else is in scope for now.
 
 ## Validation log
+
+- **Aura logo and ARGB header 3 isolation.** The three-header, two-onboard-LED `AULA3-AR32-0309` variant needs logo effect channel 0 and direct channel 4. Header 3 uses effect channel 3 and direct channel 2. The user confirmed a blue logo with header 3 unchanged, then a teal header and green static logo independently. Each temporary color returned to the saved runtime setting. The test exercised the two normal-power static-logo packets without a firmware commit. The occupied header still reported **Unknown**. The portable release, 112 enabled workspace tests, and the module UI probe passed. The compatible Aura DLL was also published to the active release and verified by its read-only inventory command without restarting the running process. Verify persisted startup and shutdown colors separately and check headers 1 and 2 when available.
 
 - **Windows Restart verified at 35%.** Windows recorded a restart and a new boot. Redline started at sign-in and logged the Commander acknowledgement about three seconds after process start. The six-channel Fixed % plan matched the baseline and the user reported prompt application. This used the existing startup build. The distinct full-shutdown test is deferred.
 

@@ -65,7 +65,12 @@ before deciding whether any UI should move. Preserve existing profiles and keep
 effect-selection and direct-RGB IDs separate. Confirm the logo and each ARGB
 header can change independently. Use **Connected** only for a positive topology
 report. Verify live preview, save, sign-in replay, and the omitted-module path.
-Persistent firmware lighting through boot and shutdown stays queued.
+For firmware `AULA3-AR32-0309` with three headers and two onboard LEDs, the
+verified logo path uses effect channel 0 and direct channel 4. Header 3 uses
+effect channel 3 and direct channel 2. Keep this controller-specific mapping
+separate from the older AR32 order. The normal-power static effect was tested
+without committing it. Verify the stored effect through shutdown and startup
+before closing firmware persistence. [Validation log](PROGRESS.md#validation-log)
 
 ## Verification commands
 

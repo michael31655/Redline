@@ -109,6 +109,12 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-16 — Isolated Aura logo and ARGB header 3.** Fixed the effect-channel
+  selection for the observed firmware and topology. The user confirmed colors
+  changed independently. Firmware color selection shows that it needs a separate
+  save. The static logo was observed in the normal power state before commit.
+  Retention through shutdown and startup remains open.
+
 - **2026-12-16 — Cooling restart confirmed and handoff refreshed.** Windows recorded
   a restart and Redline logged the first Commander acknowledgement about three seconds
   after launch. The saved plan matched the baseline. The preceding one-click save

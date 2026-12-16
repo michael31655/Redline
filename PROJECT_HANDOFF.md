@@ -17,7 +17,7 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 ## Current focus
 
-**Motherboard.** Start with the user's upcoming **System → Mobo Lighting** feedback. The optional Aura DLL already owns USB operations. The editor, save routing, and probe scheduling stay in the host today. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
+**Motherboard.** The current Aura fix passed a live logo-versus-header-3 check in both directions. The normal static-logo packets also changed the logo independently without saving to controller memory. **Save firmware color** is the separate persistence action. A full shutdown and pre-sign-in check for the stored logo color remains open. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
 
 **Cooling.** Windows Restart passed with the saved six-fan **35%** plan. Redline logged the first Commander acknowledgement about three seconds after launch, the saved plan matched the baseline, and the user confirmed prompt application. A separate full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred.
 
@@ -66,7 +66,7 @@ ABI and package checks, and prompts for local Qwen.
 
 The Commander DLL owns the current controller session. The AIO RGB editor is independently replaceable through its own module. Commander owns attached-fan control and telemetry and reports attachment RGB counts. Cooling refreshes sensors automatically while its page is visible, including with iCUE closed. Each temporary firmware-mode read verifies the return to firmware, and its live history continues as new samples arrive. See [modular START](docs/modular/START.md).
 
-- [ ] Review Mobo Lighting with the user. Validate the Aura hardware boundary, runtime logo and physical ARGB headers, and behavior with Aura omitted. Naga and Virtuoso SE DLL work remains queued.
+- [ ] Finish Mobo Lighting verification on physical headers 1 and 2 and with Aura omitted. Header 3 and logo isolation passed. Confirm the stored firmware-logo color at power-off and before Windows sign-in.
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
 
 ### Queued headset UI and hardware work
@@ -147,7 +147,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 - [x] **Together.** With iCUE closed, verify automatic Cooling telemetry, a live Fixed % change from **Save and apply**, controller acknowledgement of the pump frame while fans run, and the **Use firmware** button.
 - [ ] **Together.** Verify tray exit and installer module-selection combinations. Review live resize across display scaling settings. Individual pump LED mapping is deferred.
 
-- [ ] **Together.** Test the motherboard logo and each RGB header separately using distinct, easy-to-identify colors. Changing a header should leave the logo and other headers alone. Confirm supported occupancy shows **Connected** and unavailable occupancy shows **Unknown**.
+- [ ] **Together.** Test physical ARGB headers 1 and 2 using distinct colors. Header 3 and the motherboard logo already passed a two-way live isolation check. Verify **Connected** only when Aura positively reports occupancy. The active header 3 reported **Unknown**.
 - [ ] **Together.** Confirm RAM lists four editable slots and shows physical occupancy correctly. With competing RGB writers paused for this check, apply one LED at a time to each occupied slot. Verify slot and LED order, no changes on other sticks, and that a preset for an empty slot is saved locally. Repeat detection and application if a fourth module is added.
 - [ ] **Together.** Verify the 21 visible pump control points match the physical shape and LED positions. Check the extra-address toggle separately. Verify changing pump lighting leaves pump speed alone. On a shared RGB stream, check that Redline preserves fan lighting and reports when it cannot safely apply the pump preset.
 - [ ] **Deferred.** Verify Fixed RPM and custom curve behavior with a conservative plan. Live fan channels, pump RPM, coolant, and the Fixed % response already passed. Confirm the intended fan responds and pump output remains stable.

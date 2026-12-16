@@ -647,6 +647,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         WM_COMMAND if active_page() == LIGHTING && w >> 16 == BN_CLICKED as usize
             && w & 0xffff == SAVE_LOGO_EFFECT => {
+            color_picker::settle();
             let field = unsafe { GetDlgItem(GetParent(l as HWND), LOGO_EFFECT_COLOR as i32) };
             let result = parse_color(&text(field))
                 .map_err(|_| "Choose a startup and shutdown color first.".into())
@@ -658,7 +659,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                             if let Ok(color) = parse_color(&text(controls.colors[0])) {
                                 preview_tile(0, color, controls.counts);
                             }
-                            set_text(controls.feedback, "Firmware color sent. Check the logo after a full shutdown.");
+                            set_text(controls.feedback, "Firmware color sent. Check the logo at power-off and before sign-in.");
                         }
                         Ok(false) => (),
                         Err(error) => {
@@ -676,7 +677,16 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             let field = unsafe { GetDlgItem(GetParent(swatch), LOGO_EFFECT_COLOR as i32) };
             color_picker::open(window, field, "Startup & shutdown color", color_picker::Callbacks {
                 preview: Box::new(|_| {}),
-                finish: Box::new(move |_| unsafe { InvalidateRect(swatch, null(), 0); }),
+                finish: Box::new(move |choice| {
+                    unsafe { InvalidateRect(swatch, null(), 0); }
+                    if choice.is_some() {
+                        CONTROLS.with_borrow(|stored| {
+                            if let Some(controls) = stored.as_ref() {
+                                set_text(controls.feedback, "Color selected. Use Save firmware color to store it.");
+                            }
+                        });
+                    }
+                }),
             });
             0
         }
