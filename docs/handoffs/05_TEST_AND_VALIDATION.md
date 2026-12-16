@@ -15,6 +15,10 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 - Tests named `read_connected_*` are opt-in read-only hardware probes; ignored by default.
   Never run them as part of automated validation without user consent.
 
+## Modular Cooling gates
+
+Run the isolated DLL probe and a dashboard navigation/paint check separately. The isolated probe passed at `6472016` along with a release build and 107 workspace tests (6 ignored), but it does not exercise dashboard message reentry. Verify both release packages contain the selected Commander payload. Check with/without the DLL and then verify telemetry and control on the connected controller. Build success requires a zero exit code and a fresh published payload.
+
 ## Visual verification (UI changes)
 
 `scripts\capture_window.ps1 -NavId <page-id> -Out <png>` clicks a nav button

@@ -5,54 +5,21 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 (the ABI contract — it wins on conflicts). `qwen-test` context lives in
 `docs/handoffs/00_MASTER_HANDOFF.md`.
 
-## STATE AS OF 2026-12-15  ← overwrite this block every session
+## Current state
 
-- Branch `qwen-modular`, worktree `E:\Local AI Projects\RGB Tool - qwen modular`,
-  based on frozen `qwen-test` @ `8c20ec2`. **Tasks 0–6 committed and pushed**;
-  plus a hub-presence fix (`099658f`), workspace-ownership docs (`be4b89a`) and the WIP checkpoint (`7af4668`). The open item is the **first-paint freeze on the DLL-rendered Cooling page** (diagnosis plan: PROGRESS.md validation log).
-- Done (code): tasks 0–6 per PROGRESS task board. The Cooling page is ported into
-  `hardware/commander` (backend ops 0–13, UI ops 14–25) and the host bridge
-  `src/window/commander_bridge.rs` renders it (module bit 3, nav 173, one 250 ms
-  timer armed by the host with the op-14 id). The native cooling page is the
-  fallback while the bridge is disarmed.
-- **WIP checkpoint (`7af4668`, pushed):** two defects fixed since `099658f` — (1) `WS_CHILD` added at all six module control-creation sites in `hardware/commander/src/ui.rs` (the 30 controls were top-level popups, so the page body was empty); (2) the host-injected `page_id` removed from the op 21/22 framing in `src/window/commander_bridge.rs` (it misaligned every later field; the module bailed INVALID before `ui::paint`). Remaining defect: the app **freezes on the first Cooling paint** (module logs `paint:` entry then silence; no panic, empty stderr, no WER record). Temporary dbg probes (`ui.rs`, `commander_bridge.rs`, `window.rs`) are committed scaffolding — **remove before the final commit**; gates intentionally not re-run for this checkpoint per user instruction. Diagnosis plan + decision table: PROGRESS.md validation log.
-- **Hotfix (`099658f`):** with the bridge armed the module page showed
-  "No supported USB fan controller detected." forever — the hidden native page
-  never ran detection, so `hub_present()` stayed false and op 16 always got
-  flag 1. Fixed host-side: `set_page` kicks `cooling.detect_async()` when
-  entering Cooling via the bridge; `cooling::SCAN_DONE` re-hides any leaked
-  native widgets, re-shows the module with the fresh hub flag, and re-arms the
-  native timer (2 s detection retry / 400 ms chart drain). `detect_async` is
-  now `pub`. Op-17 sample forwarding is still not wired (step 1 below).
-- Code in the commit: `src/window.rs`, `src/window/commander_bridge.rs` (new),
-  `src/window/cooling.rs`, `src/window/panels/scale.rs`,
-  `hardware/commander/src/{lib,plan,ui}.rs`. Docs updated across `docs/` +
-  `PROJECT_HANDOFF.md`.
-- Gates green at commit (2026-12-15): workspace tests
-  107 passed / 0 failed / 6 ignored; `build.cmd --windows-gnu` OK (release
-  finished + publish). Earlier in-session: `cargo check --workspace` clean,
-  commander 31/31, `check-module-ui` exit 0 (`CARGO_TARGET_DIR=target\build-cache`).
-- Stray build cache `hardware/commander/target/` from local test runs
-  (ignored via `.gitignore` since 2026-12-15); never commit it.
+The active worktree is `E:\Local AI Projects\RGB Tool - qwen modular` on `qwen-modular`. Audit baseline `6472016` built in release mode and passed 107 workspace tests (6 ignored) plus the isolated `check-module-ui` probe. The probe uses a test window and synthetic messages, so it does not validate dashboard callbacks or hardware control.
 
-## Next steps (in order; each has its own done-criteria)
+- The Commander DLL and Cooling host bridge exist. The first dashboard paint froze in the previous live run. The audit found a possible reentrant lock of module page state through synchronous Win32 owner-draw callbacks. The live cause is unconfirmed.
+- The bridge sends the wrong owner-draw control identifier and a controller path without its required NUL terminator. The Run button hides while control is inactive. Save writes the profile without applying it to a running session.
+- `build.cmd` publishes the DLL locally. Setup and the portable ZIP omit it. A missing DLL uses native Cooling. A loaded bridge has no tested runtime fallback.
+- The bridge opens the module and starts its timer during dashboard construction. Native idle samples do not reach the module. Pump Lighting still writes through the native controller path. Mouse and headset still compile into the executable.
+- Private audio Setup exists. Its clean install and repair, wireless EQ, Windows Sonic, and physical mute remain to be verified on the real headset.
 
-0. **Classify + fix the first-paint freeze** — done = one instrumented build (stage markers in `ui::paint`/`paint_item`/`paint_page`; counting probes at host `paint_dashboard` and the WM_DRAWITEM→22 call) + one repro cycle pin the cause via the PROGRESS.md decision table; the pinpointed fix lands and the Cooling page paints without freezing. Strip every temporary dbg probe before the final commit.
+## Next steps
 
-1. **Wire op-7/op-17 sensor samples into the bridge** — done = host tick forwards
-   real sensor samples to the module (op 17) so the chart/detail lines go live;
-   `hub_present` already flows from native detection (hotfix above). Unit test
-   covering the sample framing.
-2. **Decide op-25 `ui_set_text` wiring for the status text** — done = decision
-   recorded in the PROGRESS decision log; if wired, the status text updates on screen.
-3. **Apply `panels::scale::percent` at module child creation/relayout** — done =
-   module children lay out correctly at the host's DPI/scale, verified on screen.
-4. **On-screen verification pass with the bridge armed** — done = paint / clicks /
-   250 ms ticks all confirmed on the DLL-rendered page (capture or recording kept
-   per `scripts/capture_window.ps1` conventions).
-5. **Finish: re-run gates + push** (after steps 1–4) — done = workspace tests and
-   `build.cmd --windows-gnu` green from the worktree (MSYS2 `C:\msys64\mingw64\bin`
-   on PATH), follow-up commit on `qwen-modular` pushed, tree clean.
+1. Make the Commander dashboard path usable. Exercise real dashboard drawing and navigation, fix UI reentry and the Run/Save contract, and remove temporary diagnostics. Validate the no-DLL fallback separately.
+2. Add the Commander DLL to Setup and the portable ZIP. Verify payload and ownership, then test with a connected device before certifying control.
+3. Move detection, idle telemetry, and Pump Lighting onto a single Commander session. Keep Pump and Cooling operations serialized. Finish the layout and status integration and check open/tray memory before splitting the mouse or headset.
 
 ## Do NOT
 

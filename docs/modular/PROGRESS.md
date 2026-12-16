@@ -23,7 +23,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
 | 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done incl. 5d plan editor + ops 23–25** 2026-12-15 — 5a paint ABI + 5b full page render + 5c live sensor feed + 5d drivable interaction (owner-draw cards/options + planner EDITs/RUN/labels, plan import/export ops 23–25); host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
-| 6 | Host bridge: Cooling page rendered by the DLL (`src/window/commander_bridge.rs`) | **code done; on-screen verification in progress — 2 defects fixed (WS_CHILD, op 21/22 framing), first-paint freeze under diagnosis; WIP checkpoint committed** 2026-12-15 — WM_TIMER (250 ms, id from op 14), WM_PAINT→21, WM_DRAWITEM→22, WM_COMMAND→18, WM_SIZE→19 forwarding; nav + `owns_command` + `show_source` + tick + session start/stop through ops 0–17; ABI reconciled against the module op table (op 4 path+pump bytes, op 5 empty in/out, op 11 empty in, op 15 dir always NUL-terminated, op 18 `u32` cmd id, op 22 raw `item_state`); native cooling page kept as fallback while the bridge is disarmed |
+| 6 | Commander host integration and packaging | **In progress**. See [START](START.md) for the audit findings and acceptance checks. |
 
 ## Decision log
 
@@ -78,6 +78,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   nothing else is in scope for now.
 
 ## Validation log
+
+- **Audit at `6472016`.** Fresh GNU release build and workspace tests passed (107/0/6). The isolated UI lifecycle probe passed. Dashboard callback reentry, Run/Save routing, installer contents, and live device behavior require separate checks.
 
 - **2026-12-15, baseline @ `8c20ec2`** — worktree created from `qwen-test`;
   `cargo test --workspace --locked`: 70 passed / 0 failed (66 host + 2 aura +

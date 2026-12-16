@@ -6,11 +6,7 @@ any optimization work begins.
 
 ## Lifecycle policy
 
-- **Startup:** `src/main.rs` creates the main `HWND` (`src/window.rs`) and registers page
-  command IDs. Hardware DLL backends (`hardware/{aura,firefly,keyboard,ram}`; + `commander` on `qwen-modular`) are **not**
-  loaded at startup; they load on demand by absolute path when the user touches the
-  corresponding device page. Startup cost must stay allocation-light: no device enumeration,
-  no DLL loads before first use.
+- **Startup:** Load hardware DLLs on first use by absolute path. At the audit baseline, Commander is an exception: dashboard construction opens the DLL and arms its timer. Measure the active bridge separately after fixing its lifecycle. The historical Cooling timings below use the native path.
 - **Runtime:** message loop via `WM_COMMAND` dispatch; GDI painting is immediate-mode (every
   `WM_PAINT` redraws from state). No caching layer exists — repaint cost scales with control
   count, which is why the design system (01) introduces shared drawing helpers rather than

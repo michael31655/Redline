@@ -35,28 +35,16 @@ Reading order after this file:
   (05; 03 table — tray WS 1.9 MB flat over 5 cycles, no leak).
 - Capture harness rewritten: use `%TEMP%\cap.ps1` (EnumWindows + CopyFromScreen), NOT the
   old `FindWindowW("R","R")` recipe (see 05).
-- Build green (`build.cmd --windows-gnu`, signal = "Finished `release` profile"); workspace
+- Build green (`build.cmd --windows-gnu`, zero exit code and release publish); workspace
   tests re-run post-fix: redline 60/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0 (host is 66/0/5 at `8c20ec2` — PROGRESS.md baseline).
 - Display scaling is **125%**. The app is per-monitor DPI-unaware: `GetCursorPos` /
   `SetWindowPos` work in virtualized logical pixels and DWM scales the finished window
-  (tray menu 184×76 logical → 230×95 physical). Never "fix" geometry by scaling constants;
+  (tray menu 129×52 logical). Never "fix" geometry by scaling constants;
   verify with the capture harness (05).
 - Pending user review: tray menu on the real desktop at 125% DPI (capture-verified only);
   COOL-001/COOL-002 manual hardware tests; UI-001/UI-002 visual review.
 - Pending user input: MAC-001 feature list; DEC-002 question restatement (06 register).
-- Modular workstream (since 2026-12-15): branch `qwen-modular`, worktree
-  `E:\Local AI Projects\RGB Tool - qwen modular`; start from `docs/modular/CONTRACT.md` +
-  `docs/modular/PROGRESS.md`, not from this snapshot (this snapshot tracks `qwen-test`).
-  Latest (2026-12-15): task 5 module port complete incl. the Cooling plan editor
-  and draft ops 23–25 (CONTRACT §7/§10); task 6 host bridge landed in the worktree
-  (`src/window/commander_bridge.rs` — WM_TIMER/PAINT/DRAWITEM/COMMAND/SIZE forwarding
-  through ops 0–19, ABI reconciled, native page kept as fallback) — on-screen
-  verification in progress; bridge committed (`1370297`) + hub-presence hotfix (`099658f`); final gates + commit pending (PROGRESS.md task 6).
-  2026-12-15 late: task 6 on-screen verification in progress — stale-DLL publish
-  rule found; two defects fixed (missing `WS_CHILD` on the module's 30 controls;
-  op 21/22 framing had a host-injected page_id). First-paint freeze under
-  diagnosis; WIP checkpoint (incl. temporary dbg probes to remove before the
-  final commit) recorded in `docs/modular/PROGRESS.md` validation log.
+- The active modular branch uses [modular START](../modular/START.md) for current status, [PROGRESS](../modular/PROGRESS.md) for evidence, and [CONTRACT](../modular/CONTRACT.md) for the DLL ABI. The entries above describe the frozen qwen-test baseline.
 
 ## Application summary
 
@@ -77,7 +65,7 @@ Reading order after this file:
   `Presets`; storage logic in `src/settings.rs`. Keep profiles and machine details out of Git.
 - Tray: `src/window/background.rs` — `Shell_NotifyIconW` icon (left/double-click shows the
   window). Right-click opens a **custom owner-drawn popup menu window** (class `RedlineTrayMenu`,
-  `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`), NOT the system context menu: 184×76 logical
+  `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`), NOT the system context menu: 129×52 logical
   px (pad 6, two 32px items `OPEN "Open Redline"` / `QUIT "Exit Redline"` — exactly two,
   TRAY-001/002), embedded Space Grotesk font, hover band, ESC/kill-focus dismiss, work-area
   edge flipping. Geometry contract: 04; capture recipe: 05.

@@ -6,8 +6,7 @@ breaking other systems. Written as an executable brief: exact paths, line refere
 ambiguity. Related: `PROJECT_HANDOFF.md` §Hardware modules and installer; `hardware/backend.rs`.
 > **Status 2026-12-15:** superseded in part by `docs/modular/CONTRACT.md` (that file wins on
 > conflicts) and the modular workstream runs on branch `qwen-modular` in the worktree
-> `RGB Tool - qwen modular` — not `origin/qwen-test`. Split plan 1 (Commander) is done:
-> `hardware/commander` ships backend ops 0–13 + UI ops 14–25; see `docs/modular/PROGRESS.md`.
+> `RGB Tool - qwen modular`. See [modular START](../modular/START.md) for current verification and open issues. The Commander split is in progress.
 
 ## Goal
 
@@ -29,8 +28,8 @@ modules, profiles, and installer features must need no changes. Concretely:
 | ram | Corsair Vengeance DDR5 | `hardware/ram` crate; wrapper `src/window/led_pages/ram_hardware.rs` | `redline_backend_v1` | `RedlineRam.dll` (built) | Reference split. |
 | keyboard | K70 RGB MK.2 | `hardware/keyboard` crate; dispatch `src/hardware.rs:203–223` | `redline_keyboard_v1` (legacy) | `RedlineKeyboard.dll` (built) | Bypasses `Device::module`; host holds the `REPORTS` mutex. |
 | firefly | Razer Firefly V2 | `hardware/firefly` crate; dispatch `src/hardware.rs:184–200` | `redline_firefly_v1` (legacy) | `RedlineFirefly.dll` (built) | Vendors `razer.rs` via `#[path]` (`firefly/src/lib.rs:3`); legacy fallback for pre-catalog portable layouts. |
-| pump | Capellix XT pump | In exe: `src/window/cooling/sensors.rs` + `sensors/drive.rs` | none | `RedlineCommander.dll` (reserved) | Shares transport with cooling. |
-| cooling | Commander ST | Same as pump | none | `RedlineCommander.dll` (reserved) | Gated inline at `drive.rs:74,111,129,241`. |
+| pump | Capellix XT pump | Native Pump Lighting still calls `cooling::set_pump_frame` | Commander v1 also exposes pump operations | DLL built, migration pending | Must share the same serialized controller session as Cooling. |
+| cooling | Commander ST | DLL Cooling UI bridge and native detection/monitoring | `redline_backend_v1` | DLL built, packaging omitted at audit baseline | Dashboard paint and control are under validation. |
 | mouse | Razer Naga Trinity | `hardware/naga.rs` `#[path]`-included into the exe (`src/devices.rs:7–9`) | none | `RedlineNaga.dll` (reserved) | Depends on host `crate::razer`, `crate::razer_exchange` (`src/main.rs:285`), `crate::lock_razer_reports` (`src/main.rs:296`). |
 | headset | Virtuoso SE | In exe: `src/window/headset/*` (audio, spatial, device, eq) | none | `RedlineHeadset.dll` (reserved) | Gated inline at `device.rs:146`, `eq.rs:494`; APO/private-audio engine config is host-side. |
 
@@ -94,7 +93,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 
 ## Per-device split plans
 
-1. **Commander (pump + cooling)** — **done 2026-12-15** (crate + ops 0–25 + host bridge; see `docs/modular/`). Highest risk, do first. New `hardware/commander` cdylib
+1. **Commander (pump + cooling)** — **In progress** (crate and bridge landed; see [modular START](../modular/START.md) for release gates). Highest risk, do first. New `hardware/commander` cdylib
    crate. Move `sensors.rs` query/endpoint logic and `drive.rs` fan/color/pump logic into the
    crate; `HANDLE`/`ACCESS` mutex/session state lives inside the DLL (shared across Pump+Cooling
    loads via Windows ref-counting). Host: `src/hardware/commander.rs` wrapper; replace the inline
