@@ -91,6 +91,12 @@ modules, profiles, and installer features must need no changes. Concretely:
 5. One `Device` maps to exactly one DLL file name; two `Device`s may share one DLL (Pump/Cooling)
    only when they are one physical controller and the DLL owns the serialization.
 
+## First two replacement examples
+
+- **AIO module.** Owns the cooler model and its device-specific capabilities, pump and coolant telemetry, LED layout, and profile compatibility. The current cooler obtains device access through the shared Commander session. A replacement can use a different transport without a Commander rewrite. Keep the AIO's install choice independent.
+- **Commander module.** Owns the attached fan ports, supported sensors and RGB channels, serialized controller access, and firmware takeover and return. The controller must still receive the pump and coolant safety data it requires even with the optional AIO editor absent.
+- Verify omission and replacement in both directions, preserve saved settings, and use these examples for future devices. Follow with the Cooling UI pass. Full live measurements and boundaries are in [modular PROGRESS](../modular/PROGRESS.md#validation-log).
+
 ## Per-device split plans
 
 1. **Commander (pump + cooling)** — **In progress** (crate and bridge landed; see [modular START](../modular/START.md) for release gates). Highest risk, do first. New `hardware/commander` cdylib

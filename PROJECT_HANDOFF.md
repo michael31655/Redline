@@ -49,9 +49,12 @@ Build locally with `build.cmd` and `package-installer.ps1 -PrivateAudio` plus th
 
 ### Hardware modules second
 
-The Commander DLL now owns discovery, reads, fan control, and pump lighting. The host still owns UI, profiles, and the lifetime of the DLL reference. See [modular START](docs/modular/START.md) for live verification and installer selection checks.
+Use the [hardware module guide](docs/modular/MODULE_GUIDE.md) for model replacement,
+ABI and package checks, and prompts for local Qwen.
 
-- [ ] Finish the Naga mouse and Virtuoso SE headset DLLs. Commander, K70, Firefly, motherboard (Aura), and RAM now have hardware DLLs. Commander uses one serialized session shared by Cooling and Pump Lighting. Verify that omitting a device prevents its hardware operations and does not interrupt another module.
+The Commander DLL owns the current controller session. First, make the AIO independently replaceable, even when the current model shares the Commander USB transport. Complete the Commander-attached fan, sensor, and RGB module example alongside it. Then fix the reported Cooling UI problems before splitting other hardware. See [modular START](docs/modular/START.md).
+
+- [ ] After the AIO and Commander examples and the Cooling UI pass, finish the Naga mouse and Virtuoso SE headset DLLs. Commander, K70, Firefly, motherboard (Aura), and RAM now have hardware DLLs. Commander uses one serialized session shared by Cooling and Pump Lighting. Verify that omitting a device prevents its hardware operations and does not interrupt another module.
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
 
 ### Queued headset UI and hardware work
@@ -121,6 +124,9 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 
 ### System lighting and cooling
 
+- [x] **Together.** On portable build `9785ae3`, verify reversible live fan duty, acknowledge a pump RGB frame while fan control remains active, and verify that the **Use firmware** backend returns the controller to firmware mode.
+- [ ] **Together.** Visually verify the pump RGB and LED map, test the actual **Use firmware** button and Cooling page layout, and check tray, suspend, exit, and module selection combinations. This controller rejects passive fan RPM access in firmware mode.
+
 - [ ] **Together.** Test the motherboard logo and each RGB header separately using distinct, easy-to-identify colors. Changing a header should leave the logo and other headers alone. Confirm supported occupancy shows **Connected** and unavailable occupancy shows **Unknown**.
 - [ ] **Together.** Confirm RAM lists four editable slots and shows physical occupancy correctly. With competing RGB writers paused for this check, apply one LED at a time to each occupied slot. Verify slot and LED order, no changes on other sticks, and that a preset for an empty slot is saved locally. Repeat detection and application if a fourth module is added.
 - [ ] **Together.** Verify the 21 visible pump control points match the physical shape and LED positions. Check the extra-address toggle separately. Verify changing pump lighting leaves pump speed alone. On a shared RGB stream, check that Redline preserves fan lighting and reports when it cannot safely apply the pump preset.
@@ -160,6 +166,10 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 - [ ] **Together. EQ with Sonic.** Save the current preset first. With the headset in wireless mode, use a temporary preset with a clearly audible cut such as a −12 dB preamp. Check the change separately with stereo audio and a game that actively renders spatial audio. Repeat with Sonic off and on, then restore the preset. Record which paths retain the EQ. An open upstream report describes spatial content bypassing Equalizer APO while stereo EQ continued to work. [Equalizer APO issue #323](https://sourceforge.net/p/equalizerapo/tickets/323/)
 
 ## Session log
+
+### Live Commander validation
+
+- The six fans responded to 55% → 80% → 55% duty, the 29-channel pump RGB frame was acknowledged during active fan control, and firmware mode was confirmed after both runs. No saved profiles or firmware presets were changed. The open UI issue and confirmed firmware-mode telemetry limitation are queued behind the separate AIO and Commander-attached-device examples. [Validation log](docs/modular/PROGRESS.md#validation-log)
 
 ### Shared Commander hardware transport
 

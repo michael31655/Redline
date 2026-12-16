@@ -1,5 +1,5 @@
 aura|ASUS Aura motherboard
-pump|Corsair Elite Capellix XT pump lighting
+pump|Corsair Elite Capellix XT AIO
 ram|Corsair Vengeance DDR5 RGB
 cooling|Corsair Commander ST cooling
 keyboard|Corsair K70 RGB MK.2

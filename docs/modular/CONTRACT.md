@@ -243,6 +243,27 @@ a decision-log entry (`appearance.rs:553-554`).
   status text into the detail/message labels. Standard control paints and
   `WM_CTLCOLOR*` stay host-side (the contract rule above, unchanged).
 
+## AIO RGB descriptor (v1)
+
+`RedlineAio.dll` is selectable through the existing `pump` marker and shares the
+current `RedlineCommander.dll` controller dependency. Commander-only installs omit
+the AIO DLL. The descriptor never opens a physical controller.
+
+| Op | Input | Output |
+|---|---|---|
+| 0 | Empty | Empty handshake |
+| 1 | Empty | `u8 version, binding, default_count, layouts, legacy, id_len`, model ID, and layouts |
+| 2 | `u8 firmware[3]`, `u16 ports[7]`, `u16 frame_count` | Empty on accepted model and RGB topology |
+
+Binding `1` is the existing shared Commander transport. Each layout contains
+`u8 count` followed by `count` records of `u16 x, u16 y, u8 zone`. Coordinates
+are in the host map's logical rectangle. Zones are general, center, perimeter,
+and extra, with values 0–3. The host bounds layout count, total points, ID and
+coordinates. Commander's transport independently validates the physically
+verified topology and keeps the active firmware ownership checks in force.
+Tagged pump presets use an `aio-model <model-id>` header above the original
+count and colors. Untagged presets require the module's explicit legacy flag.
+
 ## 11. Versioning
 
 - Additive ops within `redline_backend_v1` are fine; document them here.

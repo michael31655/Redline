@@ -1,0 +1,94 @@
+# Redline hardware module guide
+
+Start with [current status](START.md), the [ABI contract](CONTRACT.md), and the
+[official test checklist](../../PROJECT_HANDOFF.md). Work in the active
+`qwen-modular` checkout. Read `git status --short --branch` before editing.
+Preserve user changes and keep generated packages, profiles, and device captures out of Git.
+
+## Worked example: replace the AIO RGB module
+
+The current Capellix XT AIO is a separate optional `RedlineAio.dll`. The AIO
+supplies LED coordinates, zones, and validation. The shared Pump Lighting page
+renders those values and keeps the color picker, marquee selection, and saves
+consistent across models. Commander still owns the only hardware session for
+this physical cooler. Its pump tach and coolant inputs protect fan control and
+remain available when the AIO editor is omitted.
+
+| File | What to change |
+|---|---|
+| `hardware/aio/src/lib.rs` | Model ID, transport binding, LED address order, zones, and verified RGB rules |
+| `src/hardware/aio.rs` | Generic descriptor and frame validation. Change only when the module contract needs a new capability |
+| `src/window/led_pages.rs` | Shared layout, selection and presets. Add a generic UI capability only if the existing editor cannot express it |
+| `src/hardware.rs` | Select the DLL and allow access to the required transport. Keep feature gates on every hardware path |
+| `hardware/catalog.txt`, `package-installer.ps1`, `installer/redline.wxs` | Give the user a matching installer choice. Include a shared dependency once |
+| `Cargo.toml`, `Cargo.lock`, `build.cmd`, `package-portable-test.ps1` | Wire up a new crate or DLL name and publish a matching executable and DLL |
+
+1. Identify the exact model, transport/interface, real channel order, and
+   supported settings from device evidence. Ask for the new model when it is
+   unknown. Use a fixture for undecided topology. Keep runtime writes disabled
+   until there is evidence for identity, layout, coexistence and recovery.
+2. Choose a new stable ID for incompatible profiles. Two models with the same
+   LED count can have different address order. Keep `accepts_legacy` exclusive
+   to the model that produced the legacy settings. Always retain the old files.
+3. For a compatible Commander-connected AIO, reuse the Commander binding.
+   Its shared lock and all firmware transitions stay with Commander. For a
+   standalone USB AIO, add a new versioned transport capability and route it
+   to that module. The current host recognizes binding 1 only and rejects
+   unknown bindings. Verify independent omission before moving the host path.
+4. Change the generic host only for capability gaps. Preserve IDs, saved
+   formats and error feedback. Use bounded ABI fields and reject malformed
+   input before opening hardware.
+5. Test an old untagged file, a new tagged file, a same-count wrong-model file,
+   each layout and its hit targets, missing DLL, and all four installer
+   combinations. Check the exported payload as well as the feature XML.
+6. Update START, PROGRESS, and the ABI contract. Put measured results and
+   untested cases in different sentences. Push the verified commit to the
+   agreed branch using a normal push and compare the remote SHA.
+
+## Verification commands
+
+```powershell
+git diff --check
+cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline
+.\build.cmd --windows-gnu
+.\target\release\Redline.exe check-module-ui
+.\package-portable-test.ps1
+```
+
+Put MSYS2 MinGW on PATH for the GNU toolchain. If a running Redline copy locks
+the canonical executable, build from a temporary source snapshot. Keep the
+running copy available until the user is ready to switch. Package with
+`package-installer.ps1` and local WiX tooling. Inspect the finished Setup via
+`wix burn extract` and query the embedded MSI without running it. Confirm a
+single Commander component shared by Pump and Cooling, and an AIO component
+referenced by Pump only. Use the same release DLLs in the portable package.
+
+## Handoff prompts for Qwen or another local model
+
+**Replace an AIO**
+
+> Replace the existing AIO RGB module with [exact model]. Use this guide and
+> the active handoff. Identify which protocol and layout facts are verified.
+> Preserve Commander fan behavior and older presets. Implement only the verified
+> capabilities, run the workspace and package checks, and record live tests still pending.
+
+**Extend Commander attachments**
+
+> Add [fan, sensor or RGB attachment] behind the existing Commander transport.
+> Locate the actual channel identity and current ownership checks. Keep one
+> hardware session. Preserve pump and coolant safety data, and refuse a frame
+> if it would overwrite unverified ports. Add fixture tests for absent, unknown
+> and connected channels before proposing live writes.
+
+**Review before a milestone**
+
+> Review this compact diff and test output. Trace module omissions, start and
+> stop, profile readback and cleanup. Report claims with file and symbol
+> evidence. Separate verified behavior from questions and do not mark live
+> hardware checks complete based on mocks.
+
+Use local Qwen for a focused plan or review. Give it the goal, evidence,
+constraints, and a few relevant excerpts. Verify its findings against the
+code and tests. Keep credentials, serials, raw device paths and profiles out
+of prompts and Git. Keep vendor apps installed and their startup settings
+alone. Use explicitly authorized live tests for firmware takeover or RGB writes.

@@ -86,6 +86,11 @@ fn run() -> Result<()> {
         Some("check-ram-driver") if args.len() == 1 => return window::check_ram_driver(),
         #[cfg(windows)]
         Some("check-module-ui") if args.len() == 1 => return window::check_module_ui(),
+        #[cfg(windows)]
+        Some("check-aio-module") if args.len() == 1 => {
+            let manifest = hardware::aio::manifest()?;
+            println!("AIO module {} has {} layouts.", manifest.model.id, manifest.layouts.len());
+        }
         Some("list") if args.len() == 1 => {
             let api = HidApi::new()?;
             for info in api.device_list() {
@@ -177,6 +182,7 @@ fn print_help() {
         println!("redline check-headset-audio");
         println!("redline check-ram-driver");
         println!("redline check-module-ui");
+        println!("redline check-aio-module");
     }
     println!("Each header takes its LED count (0 to skip, maximum 120).");
 }

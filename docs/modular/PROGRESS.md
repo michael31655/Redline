@@ -24,7 +24,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
 | 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done incl. 5d plan editor + ops 23–25** 2026-12-15 — 5a paint ABI + 5b full page render + 5c live sensor feed + 5d drivable interaction (owner-draw cards/options + planner EDITs/RUN/labels, plan import/export ops 23–25); host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
 | 6 | Commander host UI integration and packaging | **Build and hardware-free validation complete.** Native Cooling and Pump Lighting still share the host transport. The live and installed-selection checks are pending. |
-| 7 | Commander production transport | **Implemented.** One DLL owns discovery, passive reads, fan control, and pump frames. Live device and installed-feature checks remain open. |
+| 7 | Commander production transport | **Backend live checks passed** for fan duty, pump frame acknowledgement, and firmware return. Installed-feature combinations and the real UI button remain open. |
+| 8 | Independently replaceable AIO and Commander-attached hardware examples | **Next.** Keep the shared transport for the current device. Complete these before the Cooling UI pass and other device splits. |
 
 ## Decision log
 
@@ -91,6 +92,11 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   nothing else is in scope for now.
 
 ## Validation log
+
+- **Live Commander validation on portable build `9785ae3`.** iCUE was closed for the test. With firmware owning the cooler, the fan endpoint rejected passive access with status `0x03`. A bounded telemetry-only session confirmed that software mode exposed six fan readings, pump RPM, coolant temperature, and a 29-channel pump-only RGB topology. It returned to firmware mode before the live test.
+- **Fan control passed.** A longer 55% → 80% → 55% cycle measured `1131–1169 → 1597–1669 → 1281–1329 RPM` across six connected fans. All six accelerated, then slowed. Pump RPM was `2371–2373` and coolant `27.2–27.3 °C` in that cycle.
+- **Pump RGB while controlling fans passed at the controller.** The Commander acknowledged a temporary `#0037A0` frame for all 29 pump addresses. Fan RPM remained available and control stayed active. Visible color and individual LED mapping were not independently observed.
+- **Firmware return passed at the backend.** The same stop operation used by **Use firmware** joined the worker, read back firmware mode, and cleared the active session on both live runs. The UI button was not clicked during this check. No test profiles, firmware presets, vendor apps, or startup settings were changed.
 
 - **Shared Commander transport.** Removed the duplicated HID driver and switched the host to the module operations. Added coverage for reply framing, retained plan keys, and rejection of a start request for an unsupported controller without opening hardware. The duplicate native protocol tests were removed after confirming their equivalents in the module. Passed the GNU release build, 104 enabled tests (6 ignored), and the hardware-free Cooling dashboard check. The DLL's read-only inventory found one Commander with no session started. The live control, firmware return, and installation gates remain open.
 

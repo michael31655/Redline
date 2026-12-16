@@ -87,7 +87,13 @@ pub fn saved_color() -> Option<crate::Color> {
 }
 
 pub fn refresh_color(game_color: Option<crate::Color>) {
-    let color = saved_color().map(|base| crate::dim_color(game_color.unwrap_or(base), crate::lighting_brightness()));
+    if !sensors::active() {
+        return;
+    }
+    let color = crate::hardware::aio::manifest().ok()
+        .filter(|manifest| manifest.model.accepts_legacy)
+        .and_then(|_| saved_color())
+        .map(|base| crate::dim_color(game_color.unwrap_or(base), crate::lighting_brightness()));
     sensors::set_color(color);
 }
 
@@ -231,7 +237,8 @@ static DETECT_BUSY: AtomicBool = AtomicBool::new(false);
 static DETECT_RESULT: Mutex<Option<std::result::Result<Vec<Source>, String>>> = Mutex::new(None);
 
 pub fn detect_pump_lighting() -> std::result::Result<PumpLighting, String> {
-    use crate::hardware::Device;
+    use crate::hardware::{aio, Device};
+    aio::manifest().map_err(|error| error.to_string())?;
     let mut controllers = sensors::detect(Device::Pump)
         .map_err(|error| error.to_string())?
         .into_iter()
@@ -666,13 +673,14 @@ impl Controls {
             {
                 return Ok(());
             }
-            let pump_enabled = crate::hardware::Device::Pump.enabled();
-            let frame = if pump_enabled {
-                super::led_pages::load_pump().unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            let color = saved_color().map(|color| crate::dim_color(color, crate::lighting_brightness()));
+            let aio = crate::hardware::aio::manifest().ok();
+            let pump_enabled = aio.is_some();
+            let frame = aio.as_ref()
+                .and_then(|manifest| super::led_pages::load_pump(&manifest.model).ok())
+                .unwrap_or_default();
+            let color = aio.filter(|manifest| manifest.model.accepts_legacy)
+                .and_then(|_| saved_color())
+                .map(|color| crate::dim_color(color, crate::lighting_brightness()));
             sensors::start(&controller, plan_values(plan), pump_enabled, &frame, color)?;
             unsafe { SetTimer(GetAncestor(self.window, GA_ROOT), SESSION_TIMER, 1000, None) };
             self.start_monitor();

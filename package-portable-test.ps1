@@ -5,7 +5,7 @@ $release = Join-Path $PSScriptRoot 'target/release/Redline.exe'
 if (-not (Test-Path -LiteralPath $release -PathType Leaf)) {
     throw 'Build Redline with build.cmd before packaging.'
 }
-$backends = foreach ($backend in @('Aura', 'Commander', 'Firefly', 'Keyboard', 'Ram')) {
+$backends = foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Ram')) {
     $library = Join-Path $PSScriptRoot "target/release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."

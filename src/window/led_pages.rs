@@ -1,7 +1,7 @@
 use super::{appearance, color_picker, control, cooling, profile_backup, set_text, HWND};
-use crate::{Color, Result};
+use crate::{hardware::aio::{self, Manifest, Model, Point, Zone}, Color, Result};
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     ptr::{null, null_mut},
     rc::Rc,
     sync::mpsc,
@@ -29,8 +29,7 @@ const ALL: usize = 1303;
 const GROUP: usize = 1304;
 const SHOW_EXTRA: usize = 1308;
 const RAM_LED: usize = 1320;
-const PUMP_LED29: usize = 1360;
-const PUMP_LED24: usize = 1400;
+const PUMP_LED: usize = 0x2400;
 pub const TIMER: usize = 950;
 pub const POINTER_DOWN: u32 = WM_APP + 46;
 const RAM_FILE: &str = "ram-leds.txt";
@@ -56,15 +55,20 @@ pub fn draws(id: usize) -> bool {
 }
 
 fn led_index(id: usize) -> Option<usize> {
-    [(RAM_LED, RAM_LEDS), (PUMP_LED29, 29), (PUMP_LED24, 24)]
-        .into_iter()
-        .find_map(|(start, count)| (start..start + count).contains(&id).then(|| id - start))
+    if (RAM_LED..RAM_LED + RAM_LEDS).contains(&id) {
+        Some(id - RAM_LED)
+    } else if (PUMP_LED..PUMP_LED + aio::MAX_LAYOUTS * aio::MAX_LEDS).contains(&id) {
+        Some((id - PUMP_LED) % aio::MAX_LEDS)
+    } else {
+        None
+    }
 }
 
 pub fn parse_colors(input: &str, ram: bool) -> Result<Vec<Color>> {
-    let mut entries = input.split_whitespace();
+    let body = if ram { input } else { pump_body(input)?.1 };
+    let mut entries = body.split_whitespace();
     let count: usize = entries.next().ok_or("Missing LED count.")?.parse()?;
-    if (ram && count != RAM_LEDS) || (!ram && !matches!(count, 24 | 29)) {
+    if (ram && count != RAM_LEDS) || (!ram && !(1..=aio::MAX_LEDS).contains(&count)) {
         return Err("This preset does not match the supported LED layout.".into());
     }
     let colors = (0..count)
@@ -94,8 +98,33 @@ fn load(file: &str, ram: bool) -> Result<Vec<Color>> {
     }
 }
 
-pub fn load_pump() -> Result<Vec<Color>> {
-    load(PUMP_FILE, false)
+fn pump_body(input: &str) -> Result<(Option<&str>, &str)> {
+    let Some(header) = input.strip_prefix("aio-model ") else {
+        return Ok((None, input));
+    };
+    let (model, colors) = header.lines().next().zip(header.split_once(char::from(10)).map(|(_, colors)| colors))
+        .ok_or("Missing AIO model header.")?;
+    if !aio::valid_model_id(model) {
+        return Err("Invalid AIO model ID in preset.".into());
+    }
+    Ok((Some(model), colors))
+}
+
+fn colors_for_model(input: &str, model: &Model) -> Result<Vec<Color>> {
+    let (owner, _) = pump_body(input)?;
+    if !owner.map_or(model.accepts_legacy, |owner| owner == model.id) {
+        return Err("This pump preset belongs to a different AIO model.".into());
+    }
+    parse_colors(input, false)
+}
+
+pub fn load_pump(model: &Model) -> Result<Vec<Color>> {
+    let path = crate::profile_path()?.with_file_name(PUMP_FILE);
+    match std::fs::read_to_string(path) {
+        Ok(value) => colors_for_model(&value, model),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 struct Editor {
@@ -179,27 +208,39 @@ impl Editor {
             .collect()
     }
 
-    fn select(&mut self, id: usize, ram: bool, extra: bool) {
+    fn select(&mut self, id: usize, points: Option<&[Point]>, extra: bool) {
         if let Some(index) = led_index(id) {
             if let Some(value) = self.selected.get_mut(index) {
                 *value = !*value;
             }
             return;
         }
-        let total = self.selected.len();
-        let range = match (id, ram, total) {
-            (ALL, _, _) => 0..total,
-            (GROUP..=1307, true, _) => (id - GROUP) * 6..(id - GROUP + 1) * 6,
-            (GROUP, false, 29) => 0..9,
-            (1305, false, 29) => 17..29,
-            _ => return,
-        };
-        self.selected.fill(false);
-        self.selected[range].fill(true);
-        if !ram && total == 29 && id == ALL && !extra {
-            self.selected[9..17].fill(false);
+        if let Some(points) = points {
+            for (selected, point) in self.selected.iter_mut().zip(points) {
+                *selected = match id {
+                    ALL => extra || point.zone != Zone::Extra,
+                    GROUP => point.zone == Zone::Center,
+                    id if id == GROUP + 1 => point.zone == Zone::Perimeter,
+                    _ => false,
+                };
+            }
+        } else if id == ALL {
+            self.selected.fill(true);
+        } else if (GROUP..GROUP + 4).contains(&id) {
+            self.selected.fill(false);
+            self.selected[(id - GROUP) * 6..(id - GROUP + 1) * 6].fill(true);
         }
     }
+}
+
+struct PumpMap {
+    points: Vec<Point>,
+    widgets: Vec<HWND>,
+}
+
+struct PumpMaps {
+    model: Model,
+    layouts: Vec<PumpMap>,
 }
 
 pub struct Controls {
@@ -207,8 +248,7 @@ pub struct Controls {
     common: Vec<HWND>,
     groups: [HWND; 4],
     ram_leds: Vec<HWND>,
-    pump29: Vec<HWND>,
-    pump24: Vec<HWND>,
+    pump_maps: OnceCell<std::result::Result<PumpMaps, String>>,
     hardware: HWND,
     status: HWND,
     selection: HWND,
@@ -299,27 +339,13 @@ impl Controls {
                 )
             })
             .collect();
-        let pump_leds = |count, start| {
-            (0..count)
-                .map(|index| {
-                    let (x, y) = pump_position(count, index);
-                    led_button(
-                        &format!("Pump LED {}", index + 1),
-                        [x - 14, y - 14, 28, 28],
-                        start + index,
-                    )
-                })
-                .collect()
-        };
-        let saved = load_pump().unwrap_or_default();
-        let pump_count = if saved.len() == 24 { 24 } else { 29 };
+
         let controls = Self {
             dashboard,
             common,
             groups,
             ram_leds,
-            pump29: pump_leds(29, PUMP_LED29),
-            pump24: pump_leds(24, PUMP_LED24),
+            pump_maps: OnceCell::new(),
             hardware,
             status,
             selection,
@@ -329,8 +355,8 @@ impl Controls {
                 load(RAM_FILE, true).unwrap_or_default(),
                 RAM_LEDS,
             ))),
-            pump: Rc::new(RefCell::new(Editor::new(saved, pump_count))),
-            pump_count: Cell::new(pump_count),
+            pump: Rc::new(RefCell::new(Editor::new(Vec::new(), 0))),
+            pump_count: Cell::new(0),
             probe: RefCell::new(None),
             pending: Cell::new(None),
             dimms,
@@ -345,6 +371,41 @@ impl Controls {
         controls
     }
 
+    fn install_pump_maps(&self, manifest: Manifest) -> PumpMaps {
+        let saved = load_pump(&manifest.model).unwrap_or_default();
+        let count = if manifest.layouts.iter().any(|map| map.len() == saved.len()) {
+            saved.len()
+        } else {
+            manifest.default_count
+        };
+        self.pump_count.set(count);
+        self.pump.replace(Editor::new(if saved.len() == count { saved } else { Vec::new() }, count));
+        let maps = manifest.layouts.into_iter().enumerate().map(|(layout, points)| {
+            let widgets = points.iter().enumerate().map(|(address, point)| {
+                let widget = control(
+                    self.dashboard,
+                    "BUTTON",
+                    &format!("Pump LED {}", address + 1),
+                    WS_TABSTOP,
+                    [MAP[0] + point.x - 14, MAP[1] + point.y - 14, 28, 28],
+                    PUMP_LED + layout * aio::MAX_LEDS + address,
+                );
+                unsafe {
+                    SetWindowSubclass(widget, Some(led_pointer), 1, self.dashboard as usize);
+                    ShowWindow(widget, SW_HIDE);
+                }
+                widget
+            }).collect();
+            PumpMap { points, widgets }
+        }).collect();
+        super::panels::scale::capture_new_children(self.dashboard);
+        PumpMaps { model: manifest.model, layouts: maps }
+    }
+
+    fn pump_map(&self) -> Option<&PumpMap> {
+        self.pump_maps.get()?.as_ref().ok()?.layouts.iter().find(|layout| layout.points.len() == self.pump_count.get())
+    }
+
     fn visible(&self, page: usize) {
         let show = |widget, visible| unsafe {
             ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE })
@@ -355,7 +416,9 @@ impl Controls {
         for (index, &widget) in self.groups.iter().enumerate() {
             show(
                 widget,
-                page == RAM || (page == PUMP && self.pump_count.get() == 29 && index < 2),
+                page == RAM || (page == PUMP && [Zone::Center, Zone::Perimeter].get(index).is_some_and(|zone| {
+                    self.pump_map().is_some_and(|layout| layout.points.iter().any(|point| point.zone == *zone))
+                })),
             );
         }
         for &widget in self
@@ -366,21 +429,26 @@ impl Controls {
         {
             show(widget, page == RAM);
         }
-        let show_pump29 = page == PUMP && self.pump_count.get() == 29;
-        for (index, &widget) in self.pump29.iter().enumerate() {
-            show(
-                widget,
-                show_pump29 && (self.extra_open.get() || !(9..17).contains(&index)),
-            );
+        if let Some(Ok(maps)) = self.pump_maps.get() {
+            for layout in &maps.layouts {
+                let visible = page == PUMP && layout.points.len() == self.pump_count.get();
+                for (point, &widget) in layout.points.iter().zip(&layout.widgets) {
+                    show(widget, visible && (self.extra_open.get() || point.zone != Zone::Extra));
+                }
+            }
         }
-        show(self.extra, show_pump29);
-        for &widget in &self.pump24 {
-            show(widget, page == PUMP && self.pump_count.get() == 24);
-        }
+        show(self.extra, page == PUMP && self.pump_map().is_some_and(|layout| {
+            layout.points.iter().any(|point| point.zone == Zone::Extra)
+        }));
     }
 
     pub fn show(&self, page: usize) {
         self.cancel_drag();
+        if page == PUMP {
+            self.pump_maps.get_or_init(|| aio::manifest()
+                .map(|manifest| self.install_pump_maps(manifest))
+                .map_err(|error| error.to_string()));
+        }
         self.visible(page);
         unsafe { KillTimer(self.dashboard, TIMER) };
         if !is_page(page) {
@@ -401,6 +469,10 @@ impl Controls {
                 unsafe { SetTimer(self.dashboard, TIMER, 180, None) };
             }
         } else {
+            if let Some(Err(error)) = self.pump_maps.get() {
+                set_text(self.hardware, error);
+                return;
+            }
             set_text(self.groups[0], "Center");
             set_text(self.groups[1], "Perimeter");
             if let Some(layout) = cooling::pump_hardware() {
@@ -429,11 +501,13 @@ impl Controls {
 
     fn detected(&self, result: std::result::Result<cooling::PumpLighting, String>) {
         match result {
-            Ok(layout) if matches!(layout.ports[0], 24 | 29) => {
+            Ok(layout) if self.pump_maps.get().and_then(|maps| maps.as_ref().ok())
+                .is_some_and(|maps| maps.layouts.iter().any(|map| map.points.len() == layout.ports[0])) => {
                 let count = layout.ports[0];
                 if self.pump_count.replace(count) != count {
                     self.cancel_drag();
-                    let saved = load_pump().unwrap_or_default();
+                    let saved = self.pump_maps.get().and_then(|maps| maps.as_ref().ok())
+                        .and_then(|maps| load_pump(&maps.model).ok()).unwrap_or_default();
                     self.pump.replace(Editor::new(
                         if saved.len() == count {
                             saved
@@ -452,12 +526,15 @@ impl Controls {
                 } else {
                     "Start Redline cooling control to output pump colors."
                 };
-                let layout = if count == 29 {
-                    "21 map points plus 8 extra controller channels."
+                let extra = self.pump_map().map_or(0, |map| {
+                    map.points.iter().filter(|point| point.zone == Zone::Extra).count()
+                });
+                let detail = if extra > 0 {
+                    format!("{} visible LEDs and {extra} extra channels. {note}", count - extra)
                 } else {
-                    "24 pump channels reported."
+                    format!("{count} LEDs. {note}")
                 };
-                set_text(self.hardware, &format!("{layout} {note}"));
+                set_text(self.hardware, &detail);
             }
             Ok(_) => set_text(
                 self.hardware,
@@ -554,10 +631,12 @@ impl Controls {
         if !inside(self.map_bounds(), origin) {
             return false;
         }
-        let leds = match (page, self.pump_count.get()) {
-            (RAM, _) => &self.ram_leds,
-            (_, 24) => &self.pump24,
-            _ => &self.pump29,
+        let leds = if page == RAM {
+            &self.ram_leds
+        } else if let Some(layout) = self.pump_map() {
+            &layout.widgets
+        } else {
+            return false;
         };
         let widgets = leds.iter().enumerate().filter_map(|(index, &widget)| unsafe {
             if GetWindowLongW(widget, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
@@ -653,13 +732,28 @@ impl Controls {
     }
 
     pub fn command(&self, root: HWND, page: usize, id: usize) {
+        let points = if page == PUMP {
+            let Some(layout) = self.pump_map() else {
+                set_text(self.status, "No compatible AIO module is available.");
+                return;
+            };
+            Some(layout.points.as_slice())
+        } else {
+            None
+        };
         let editor = self.editor(page);
         match id {
             SHOW_EXTRA => {
                 let expanded = !self.extra_open.get();
                 self.extra_open.set(expanded);
                 if !expanded {
-                    editor.borrow_mut().selected[9..17].fill(false);
+                    if let Some(points) = points {
+                        for (point, selected) in points.iter().zip(&mut editor.borrow_mut().selected) {
+                            if point.zone == Zone::Extra {
+                                *selected = false;
+                            }
+                        }
+                    }
                 }
                 set_text(
                     self.extra,
@@ -744,7 +838,13 @@ impl Controls {
                 let frame = editor.borrow().colors.clone();
                 let saved = crate::devices::put_file(
                     if ram { RAM_FILE } else { PUMP_FILE },
-                    &encode(&frame),
+                    &if ram {
+                        encode(&frame)
+                    } else {
+                        let Some(Ok(maps)) = self.pump_maps.get() else { return };
+                        format!("aio-model {}
+{}", maps.model.id, encode(&frame))
+                    },
                 )
                 .and_then(|()| {
                     profile_backup::save_section(if ram {
@@ -789,7 +889,7 @@ impl Controls {
             _ => {
                 editor
                     .borrow_mut()
-                    .select(id, page == RAM, self.extra_open.get());
+                    .select(id, points, self.extra_open.get());
                 self.repaint(page);
             }
         }
@@ -886,23 +986,6 @@ pub fn paint(dc: HDC, page: usize) {
     }
 }
 
-fn pump_position(count: usize, index: usize) -> (i32, i32) {
-    let (x, y) = (474, 358);
-    let (radius, degrees) = if count == 29 {
-        // Keep controller LED addresses stable while following the pump face.
-        const INNER_ANGLES: [f64; 8] = [-135., 135., 45., -45., 180., -90., 0., 90.];
-        match index {
-            0..=7 => (48., INNER_ANGLES[index]),
-            8 => return (x, y),
-            9..=16 => (86., 180. - (index - 9) as f64 * 45.),
-            _ => (132., 195. - (index - 17) as f64 * 30.),
-        }
-    } else {
-        (128., 180. + index as f64 * 15.)
-    };
-    let angle = degrees.to_radians();
-    (x + (radius * angle.cos()).round() as i32, y + (radius * angle.sin()).round() as i32)
-}
 
 fn installed_dimms() -> Option<[Dimm; 4]> {
     #[link(name = "kernel32")]
@@ -979,7 +1062,7 @@ fn parse_dimms(mut table: &[u8]) -> Option<[Dimm; 4]> {
 #[test]
 fn ram_preset_keeps_the_fourth_slot_editable_without_hardware() {
     let mut editor = Editor::new(Vec::new(), RAM_LEDS);
-    editor.select(GROUP + 3, true, false);
+    editor.select(GROUP + 3, None, false);
     let frame = editor.overlay([225, 36, 49]);
     assert_eq!(frame[..18], [[0; 3]; 18]);
     assert_eq!(frame[18..], [[225, 36, 49]; 6]);
@@ -988,33 +1071,37 @@ fn ram_preset_keeps_the_fourth_slot_editable_without_hardware() {
 
 #[cfg(test)]
 #[test]
-fn pump_default_selection_matches_the_twenty_one_visible_points() {
-    let mut editor = Editor::new(Vec::new(), 29);
-    editor.select(ALL, false, false);
-    assert_eq!(
-        editor.selected.iter().filter(|&&selected| selected).count(),
-        21
-    );
-    assert!(!editor.selected[9..17].contains(&true));
-    editor.select(ALL, false, true);
-    assert!(editor.selected.iter().all(|&selected| selected));
+fn tagged_presets_cannot_apply_to_a_different_aio_with_the_same_count() {
+    let legacy = Model { id: "capellix-xt".into(), accepts_legacy: true };
+    let replacement = Model { id: "replacement".into(), accepts_legacy: false };
+    assert!(colors_for_model("1
+FF0000
+", &legacy).is_ok());
+    assert!(colors_for_model("1
+FF0000
+", &replacement).is_err());
+    assert!(colors_for_model("aio-model capellix-xt
+1
+FF0000
+", &replacement).is_err());
+    assert!(parse_colors("aio-model replacement
+1
+FF0000
+", false).is_ok());
 }
 
 #[cfg(test)]
 #[test]
-fn capellix_visible_points_have_the_offset_outer_ring_and_center_cluster() {
-    let center = pump_position(29, 8);
-    let radius = |index| {
-        let (x, y) = pump_position(29, index);
-        f64::from(x - center.0).hypot(f64::from(y - center.1))
-    };
-    assert!((0..8).all(|index| (radius(index) - 48.).abs() < 0.8));
-    assert!((17..29).all(|index| (radius(index) - 132.).abs() < 0.8));
-    let mut outer: Vec<_> = (17..29).map(|index| pump_position(29, index)).collect();
-    outer.sort_by_key(|&(_, y)| y);
-    assert_eq!(outer[0].1, outer[1].1);
-    assert_eq!(outer[0].0 + outer[1].0, center.0 * 2);
-    assert!(outer[1].1 < outer[2].1);
+fn pump_selection_respects_the_module_zones() {
+    let points = [
+        Point { x: 80, y: 80, zone: Zone::Center },
+        Point { x: 100, y: 100, zone: Zone::Extra },
+    ];
+    let mut editor = Editor::new(Vec::new(), points.len());
+    editor.select(ALL, Some(&points), false);
+    assert_eq!(editor.selected, [true, false]);
+    editor.select(ALL, Some(&points), true);
+    assert_eq!(editor.selected, [true, true]);
 }
 
 #[cfg(test)]
@@ -1039,6 +1126,14 @@ fn lighting_widgets_fit_the_resized_dashboard() {
         assert!(!root.is_null());
         let dashboard = super::panels::create_dashboard(root).unwrap();
         let controls = Controls::new(dashboard);
+        controls.pump_maps.get_or_init(|| Ok(controls.install_pump_maps(Manifest {
+            model: Model { id: "test-aio".into(), accepts_legacy: false },
+            default_count: 2,
+            layouts: vec![vec![
+                Point { x: 80, y: 80, zone: Zone::Center },
+                Point { x: 110, y: 110, zone: Zone::Extra },
+            ]],
+        })));
         super::panels::scale::capture_children(dashboard);
         for page in [RAM, PUMP] {
             super::panels::show(root, page, OFF).unwrap();
@@ -1063,14 +1158,7 @@ fn lighting_widgets_fit_the_resized_dashboard() {
                 }
                 child = GetWindow(child, GW_HWNDNEXT);
             }
-            assert_eq!(
-                leds,
-                if page == RAM || controls.pump_count.get() == 24 {
-                    24
-                } else {
-                    21
-                }
-            );
+            assert_eq!(leds, if page == RAM { 24 } else { 1 });
             let bounds = controls.map_bounds();
             let position = |x: i32, y: i32| ((y << 16) | (x & 0xffff)) as LPARAM;
             assert!(controls.begin_drag(page, 0, position(bounds.left + 2, bounds.top + 2)));

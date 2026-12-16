@@ -2,6 +2,8 @@ use std::{path::PathBuf, sync::OnceLock};
 
 #[cfg(windows)]
 pub(crate) mod aura;
+#[cfg(windows)]
+pub(crate) mod aio;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Device {
@@ -51,12 +53,26 @@ impl Device {
             Self::Ram => "RedlineRam.dll",
             Self::Headset => "RedlineHeadset.dll",
             Self::Mouse => "RedlineNaga.dll",
-            Self::Pump | Self::Cooling => "RedlineCommander.dll",
+            Self::Pump => "RedlineAio.dll",
+            Self::Cooling => "RedlineCommander.dll",
             _ => return Err("This device uses an earlier module interface.".into()),
         };
-        let library = loader::Library::load(file, false)?.ok_or("Device module is missing.")?;
-        Ok(Module(library))
+        open_module(file)
     }
+
+    #[cfg(windows)]
+    pub(crate) fn commander_transport(self) -> crate::Result<Module> {
+        if !matches!(self, Self::Pump | Self::Cooling) || !self.enabled() {
+            return Err("The corresponding Commander feature was omitted during setup.".into());
+        }
+        open_module("RedlineCommander.dll")
+    }
+}
+
+#[cfg(windows)]
+fn open_module(file: &str) -> crate::Result<Module> {
+    let library = loader::Library::load(file, false)?.ok_or("Device module is missing.")?;
+    Ok(Module(library))
 }
 
 #[cfg(windows)]

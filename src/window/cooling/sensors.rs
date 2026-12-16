@@ -66,7 +66,7 @@ fn read_sources(input: &[u8]) -> Result<Vec<Source>> {
 }
 
 pub fn detect(device: Device) -> Result<Vec<Source>> {
-    let module = device.module()?;
+    let module = device.commander_transport()?;
     let mut reply = [0; 16_384];
     let count = module.call(26, &[], &mut reply)?;
     read_sources(&reply[..count])
@@ -119,7 +119,7 @@ impl Controller {
     }
 
     pub fn pump_lighting(&self) -> Result<PumpLighting> {
-        let module = Device::Pump.module()?;
+        let module = Device::Pump.commander_transport()?;
         let mut output = [0; 17];
         let len = module.call(2, &self.input(), &mut output)?;
         read_lighting(&output[..len])
@@ -247,6 +247,8 @@ pub fn set_pump_frame(frame: Vec<Color>) -> Result<u32> {
     if !Device::Pump.enabled() {
         return Err("The pump lighting module was omitted during setup.".into());
     }
+    let topology = pump_hardware().ok_or("Start Redline cooling control and wait for the pump LED topology.")?;
+    crate::hardware::aio::verify_frame(topology.firmware, topology.ports, frame.len())?;
     ACTIVE.with_borrow(|active| {
         let module = active.as_ref().ok_or("Start Redline cooling control to send pump lighting.")?;
         let input: Vec<u8> = frame.into_iter().flatten().collect();

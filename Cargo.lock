@@ -90,6 +90,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "redline-aio"
+version = "0.1.0"
+
+[[package]]
 name = "redline-aura"
 version = "0.1.0"
 dependencies = [

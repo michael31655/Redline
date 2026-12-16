@@ -5,20 +5,28 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 (the ABI contract — it wins on conflicts). `qwen-test` context lives in
 `docs/handoffs/00_MASTER_HANDOFF.md`.
 
+For step-by-step replacement instructions and Qwen prompts, see [the hardware module guide](MODULE_GUIDE.md).
+
 ## Current state
+
+The AIO RGB module and its lazy editor layout are implemented as an independent
+`RedlineAio.dll` sharing the current Commander's physical transport. Replacements
+can define new geometry and preset IDs. The Commander continues to own fan control
+and read-only pump RPM and coolant used by its safety checks.
 
 Active worktree: `E:\Local AI Projects\RGB Tool - qwen modular` on `qwen-modular`. The previous packaging checkpoint is `cba1ade`.
 
 - `RedlineCommander.dll` now owns production controller discovery, passive sensor reads, fan control, and pump RGB. The host keeps the UI and profiles and passes existing plan keys and saved lighting over the module ABI. There is one device access lock and one active session for fan and pump writes. There is no second native hardware driver.
 - The host retains the DLL while the session is active, including in the tray. Use firmware, suspend, and exit stop and join the worker. A hidden-window timer collects an ended session. An omitted or unavailable DLL leaves hardware untouched. Installing Pump without Cooling allows topology detection and editing saved colors. Sending pump colors still requires an active Cooling session and a supported pump-only RGB layout.
 - Standard and private Setup and the portable ZIP were verified at the packaging checkpoint. The optional Pump and Cooling choices share a single installed DLL. The portable ZIP was rebuilt and verified with a matching EXE and Commander DLL for this milestone. Update both together because the host now uses the additive enumeration op 26.
-- This migration retains cooler identity checks, ownership checks against iCUE, sensor and fan health guards, and firmware recovery. Hardware-free tests do not confirm behavior on the connected controller.
+- The live test of portable build `9785ae3` verified reversible fan duty, pump RGB acknowledgement during fan control, and firmware return. See [PROGRESS](PROGRESS.md#validation-log) for measurements and the extent of verification. The controller rejects passive fan telemetry in firmware mode.
 
 ## Next steps
 
-1. Run the live Commander checklist with the user. Check RPM and coolant against the known baseline, save a plan, change active fan targets, send a pump frame during that same session, and exercise Use firmware, tray, suspend, and exit. Confirm no command is issued to the pump speed channel. Keep vendor apps installed and their startup settings unchanged.
-2. Verify installs with Pump only, Cooling only, both, and neither. Check the native UI fallback when the module can open hardware but its UI cannot initialize. Check missing-DLL messaging and measure the new passive polling cost and tray memory.
-3. Split the mouse and headset after live Commander verification. The separate private audio checklist remains open for installation, repair, uninstall, wireless EQ, Windows Sonic, and physical mic mute.
+1. Give the AIO its own selectable, replaceable module. Move its model-specific capabilities, pump and coolant telemetry, LED layout, and preset adaptation to that module. The current AIO uses the shared Commander transport for hardware access. A future AIO may have its own transport. Keep the pump and temperature telemetry required for safe fan control even if the optional AIO editor is omitted.
+2. Finish the Commander-attached-device example alongside the AIO example. Keep attached PWM fans, available sensor inputs, and connected RGB channels behind the Commander module and retain a single firmware ownership session. Define how supported attachments are detected and addressed. The current verified pump-only stream guard must stay in place until attached fan RGB can be preserved safely. Test AIO-only, Commander-only, both, and neither with their installer selections. Add a replacement example for each module.
+3. After those two examples, fix the reported Cooling page problems. Reproduce the visual problems in the current build, including resizing and page transitions. Show firmware ownership explicitly when this controller cannot supply passive RPM, and verify the live dashboard and the actual Use firmware button.
+4. Then split the Naga and headset. The private audio install, repair, uninstall, wireless EQ, Windows Sonic, and physical mute checks remain open.
 
 ## Do NOT
 
