@@ -11,7 +11,6 @@ mod session;
 mod ui;
 mod wire;
 
-use hidapi::HidApi;
 use plan::Plan;
 use std::ffi::CString;
 use wire::Controller;
@@ -156,15 +155,16 @@ impl<'a> Writer<'a> {
 fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'static str> {
     match operation {
         0 if input.is_empty() && output.is_empty() => Ok(0),
-        1 if input.is_empty() => {
+        1 | 26 if input.is_empty() => {
             let mut writer = Writer::new(output);
             let entries = wire::enumerate()?;
             writer.u32(entries.len() as u32)?;
             for entry in &entries {
                 writer.u32(entry.path.as_bytes().len() as u32)?;
                 writer.bytes(entry.path.as_bytes())?;
-                writer.u32(entry.name.len() as u32)?;
-                writer.bytes(entry.name.as_bytes())?;
+                let label = if operation == 26 { &entry.key } else { &entry.name };
+                writer.u32(label.len() as u32)?;
+                writer.bytes(label.as_bytes())?;
                 writer.u8(u8::from(entry.controller))?;
                 writer.u8(u8::from(entry.pump))?;
             }
@@ -175,9 +175,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             if !rest.is_empty() {
                 return Err(INVALID);
             }
-            let api = HidApi::new().map_err(|_| wire::BUSY)?;
-            let device = api.open_path(&controller.path).map_err(|_| wire::BUSY)?;
-            let lighting = wire::PumpLighting::read(&device)?;
+            let lighting = controller.pump_lighting()?;
             let mut writer = Writer::new(output);
             writer.bytes(&lighting.firmware)?;
             for port in lighting.ports {
@@ -190,9 +188,8 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             if !rest.is_empty() {
                 return Err(INVALID);
             }
-            let api = HidApi::new().map_err(|_| wire::BUSY)?;
             let mut writer = Writer::new(output);
-            writer.bytes(&sample_bytes(controller.sample(&api)?))?;
+            writer.bytes(&sample_bytes(controller.sample()?))?;
             writer.done()
         }
         4 => {
@@ -249,7 +246,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             }
             writer.done()
         }
-        8 => {
+        8 if output.len() >= 4 => {
             let frame = rgb(input)?;
             let mut writer = Writer::new(output);
             writer.u32(session::set_pump_frame(frame)?)?;
@@ -548,6 +545,18 @@ mod tests {
         assert!(dispatch(8, &[1, 2], &mut []).is_err());
         assert!(dispatch(9, &[0], &mut []).is_err());
         assert!(dispatch(12, &[1, 0, 0, 0, b'a'], &mut []).is_err());
+    }
+
+    #[test]
+    fn valid_start_frame_for_non_pump_controller_stops_before_device_access() {
+        let plan = Plan::default().to_bytes();
+        let mut input = vec![2, 0, 0, 0, b'a', 0, 0, 1];
+        input.extend_from_slice(&(plan.len() as u32).to_le_bytes());
+        input.extend(plan);
+        input.extend_from_slice(&3u32.to_le_bytes());
+        input.extend_from_slice(&[4, 5, 6, 1, 7, 8, 9]);
+        assert_eq!(dispatch(4, &input, &mut []), Err("Select one supported liquid cooler."));
+        assert!(dispatch(4, &input[..input.len() - 1], &mut []).is_err());
     }
 
     #[test]

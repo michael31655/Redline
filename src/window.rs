@@ -923,6 +923,17 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
+        WM_TIMER if w == cooling::SESSION_TIMER => {
+            // Reap an ended worker while Cooling is hidden. An active
+            // controller session keeps running when Redline is in the tray.
+            if active_page() != COOLING {
+                let _ = cooling::reap_control();
+            }
+            if !cooling::controls_fans() {
+                unsafe { KillTimer(window, cooling::SESSION_TIMER) };
+            }
+            0
+        }
         WM_TIMER if w == RESIZE_TIMER => {
             unsafe { KillTimer(window, RESIZE_TIMER) };
             if RESIZE_PENDING.replace(false) { relayout(window); }

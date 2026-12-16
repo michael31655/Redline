@@ -8,7 +8,7 @@ use crate::wire::{self, Controller, PumpLighting, Reading, ACCESS, BUSY};
 use hidapi::HidApi;
 use std::{
     ffi::CString,
-    sync::{mpsc, Arc, Mutex},
+    sync::{atomic::{AtomicBool, AtomicU32, Ordering}, mpsc, Arc, Mutex},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -18,7 +18,8 @@ const STOP_FAILED: &str = "Could not confirm firmware control. Check the control
 
 struct Session {
     controller: Controller,
-    notify: mpsc::Sender<Command>,
+    notify: mpsc::SyncSender<()>,
+    stop: Arc<AtomicBool>,
     task: JoinHandle<Result<(), &'static str>>,
     latest: Arc<Mutex<Option<Reading>>>,
     color: Arc<Mutex<Option<[u8; 3]>>>,
@@ -26,20 +27,17 @@ struct Session {
     pump: Arc<Mutex<PumpOutput>>,
 }
 
-enum Command {
-    Stop,
-    PumpFrame,
-}
 
 #[derive(Default)]
 struct PumpOutput {
     hardware: Option<PumpLighting>,
     frame: Vec<[u8; 3]>,
     revision: u32,
-    result: Option<(u32, Result<(), &'static str>)>,
+    result: Option<Result<(), &'static str>>,
 }
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+static NEXT_FRAME: AtomicU32 = AtomicU32::new(1);
 
 fn slot() -> Result<std::sync::MutexGuard<'static, Option<Session>>, &'static str> {
     SESSION.lock().map_err(|_| BUSY)
@@ -81,13 +79,11 @@ pub fn pump_hardware() -> Option<PumpLighting> {
 pub fn pump_result(revision: u32) -> Option<Result<(), &'static str>> {
     let sessions = slot().ok()?;
     let session = sessions.as_ref()?;
-    let result = session
-        .pump
-        .lock()
-        .ok()?
-        .result
-        .filter(|(applied, _)| *applied == revision)
-        .map(|(_, result)| result);
+    let pump = session.pump.lock().ok()?;
+    if pump.revision != revision {
+        return Some(Err("A newer pump lighting frame replaced this request."));
+    }
+    let result = pump.result;
     result.or_else(|| {
         session
             .task
@@ -106,9 +102,11 @@ pub fn set_pump_frame(frame: Vec<[u8; 3]>) -> Result<u32, &'static str> {
         .ok_or("The pump LED count is not ready.")?
         .check_frame(&frame)?;
     pump.frame = frame;
-    pump.revision = pump.revision.wrapping_add(1);
+    pump.revision = NEXT_FRAME.fetch_add(1, Ordering::Relaxed);
     pump.result = None;
-    session.notify.send(Command::PumpFrame).map_err(|_| BUSY)?;
+    if matches!(session.notify.try_send(()), Err(mpsc::TrySendError::Disconnected(()))) {
+        return Err(BUSY);
+    }
     Ok(pump.revision)
 }
 
@@ -127,11 +125,14 @@ pub fn finished() -> bool {
 }
 
 pub fn stop() -> Result<(), &'static str> {
-    let session = slot()?.take();
-    let Some(session) = session else {
+    // Keep the slot locked through the join so another caller cannot start
+    // a new session before this worker has released the device.
+    let mut sessions = SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(session) = sessions.take() else {
         return Ok(());
     };
-    let _ = session.notify.send(Command::Stop);
+    session.stop.store(true, Ordering::Release);
+    let _ = session.notify.try_send(());
     session.task.join().unwrap_or(Err(STOP_FAILED))
 }
 
@@ -142,32 +143,37 @@ pub fn start(
     initial_frame: Vec<[u8; 3]>,
     initial_color: Option<[u8; 3]>,
 ) -> Result<(), &'static str> {
-    if active() || !controller.pump {
+    let mut sessions = slot()?;
+    if sessions.is_some() || !controller.pump {
         return Err("Select one supported liquid cooler.");
     }
     validate_plan(plan)?;
     if wire::icue_running() {
         return Err(OCCUPIED);
     }
-    let (notify, commands) = mpsc::channel();
+    let (notify, commands) = mpsc::sync_channel(1);
+    let stop = Arc::new(AtomicBool::new(false));
+    let cancellation = stop.clone();
     let latest = Arc::new(Mutex::new(None));
     let sink = latest.clone();
-    let color = Arc::new(Mutex::new(initial_color));
+    let color = Arc::new(Mutex::new(initial_color.filter(|_| pump_enabled)));
     let desired_color = color.clone();
     let plan = Arc::new(Mutex::new(plan));
     let desired_plan = plan.clone();
     let pump = Arc::new(Mutex::new(PumpOutput {
-        frame: initial_frame,
+        frame: if pump_enabled { initial_frame } else { Vec::new() },
         ..Default::default()
     }));
     let desired_pump = pump.clone();
     let target = controller.clone();
-    let task = std::thread::spawn(move || {
-        run(target, desired_plan, commands, sink, desired_color, desired_pump, pump_enabled)
-    });
-    *slot()? = Some(Session {
+    let task = std::thread::Builder::new().name("redline-commander".into())
+        .spawn(move || {
+            run(target, desired_plan, commands, &cancellation, sink, desired_color, desired_pump, pump_enabled)
+        }).map_err(|_| "Could not start the Commander worker.")?;
+    *sessions = Some(Session {
         controller,
         notify,
+        stop,
         task,
         latest,
         color,
@@ -192,7 +198,8 @@ pub fn update_plan(path: &CString, plan: Plan) -> Result<(), &'static str> {
 fn run(
     controller: Controller,
     plan: Arc<Mutex<Plan>>,
-    commands: mpsc::Receiver<Command>,
+    commands: mpsc::Receiver<()>,
+    stop: &AtomicBool,
     sink: Arc<Mutex<Option<Reading>>>,
     color: Arc<Mutex<Option<[u8; 3]>>>,
     pump: Arc<Mutex<PumpOutput>>,
@@ -200,24 +207,20 @@ fn run(
 ) -> Result<(), &'static str> {
     let api = HidApi::new().map_err(|_| BUSY)?;
     let _guard = ACCESS.lock().map_err(|_| BUSY)?;
-    let device = api.open_path(&controller.path).map_err(|_| BUSY)?;
-    let info = device.get_device_info().map_err(|_| BUSY)?;
-    if info.vendor_id() != 0x1b1c
-        || !matches!(info.product_id(), 0x0c32 | 0x0c1c)
-        || info.interface_number() != 0
-        || wire::mode(&device)? != 1
-        || wire::icue_running()
-    {
+    let device = controller.open(&api)?;
+    if wire::icue_running() || wire::mode(&device)? != 1 {
+
         return Err(OCCUPIED);
     }
-    if matches!(commands.try_recv(), Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected)) {
+    if stop.load(Ordering::Acquire) {
         return Ok(());
     }
     let mut duty = [60; 6];
     let mut stalled = [0; 6];
     let mut connected = [false; 6];
     let mut last_color = None;
-    let result = (|| {
+    // Run cleanup even if the worker unwinds after requesting software control.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         wire::query(&device, &[1, 3, 0, 2], None)?;
         let pump_hardware = pump_enabled
             .then(|| PumpLighting::read(&device).ok())
@@ -246,7 +249,7 @@ fn run(
                 }
                 duty[index] = next[index].unwrap_or(60);
             }
-            if matches!(commands.try_recv(), Ok(Command::Stop) | Err(mpsc::TryRecvError::Disconnected)) {
+            if stop.load(Ordering::Acquire) {
                 return Ok(());
             }
             if wire::icue_running() {
@@ -258,7 +261,7 @@ fn run(
                 pump.lock().is_ok_and(|state| !state.frame.is_empty()));
             if wanted != last_color && !has_pump_frame {
                 last_color = wanted;
-                if let Some(color) = wanted {
+                if let Some(color) = wanted.filter(|_| pump_enabled && !stop.load(Ordering::Acquire)) {
                     // The host owns user-facing logging; a failed ambient
                     // write must not end the fan session.
                     let _ = wire::set_lighting(&device, color);
@@ -266,6 +269,9 @@ fn run(
             }
             let next_sample = Instant::now() + Duration::from_secs(2);
             loop {
+                if stop.load(Ordering::Acquire) {
+                    return Ok(());
+                }
                 let (revision, frame) = {
                     let desired = pump.lock().map_err(|_| BUSY)?;
                     (desired.revision, (sent_revision != Some(desired.revision)).then(|| desired.frame.clone()))
@@ -278,7 +284,10 @@ fn run(
                         }
                         wire::send_lighting(&device, &wire::rgb_payload(frame.into_iter()))
                     });
-                    pump.lock().map_err(|_| BUSY)?.result = Some((revision, outcome));
+                    let mut state = pump.lock().map_err(|_| BUSY)?;
+                    if state.revision == revision {
+                        state.result = Some(outcome);
+                    }
                     sent_revision = Some(revision);
                 }
                 let remaining = next_sample.saturating_duration_since(Instant::now());
@@ -286,13 +295,13 @@ fn run(
                     break;
                 }
                 match commands.recv_timeout(remaining) {
-                    Ok(Command::PumpFrame) => {},
+                    Ok(()) => {},
                     Err(mpsc::RecvTimeoutError::Timeout) => break,
                     _ => return Ok(()),
                 }
             }
         }
-    })();
+    }));
     // Never change the operating mode after another owner has taken over.
     if !wire::icue_running() {
         wire::query(&device, &[1, 3, 0, 1], None).map_err(|_| STOP_FAILED)?;
@@ -300,5 +309,5 @@ fn run(
             return Err(STOP_FAILED);
         }
     }
-    result
+    result.unwrap_or(Err("Commander control ended unexpectedly."))
 }

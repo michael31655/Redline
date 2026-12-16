@@ -24,6 +24,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
 | 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done incl. 5d plan editor + ops 23–25** 2026-12-15 — 5a paint ABI + 5b full page render + 5c live sensor feed + 5d drivable interaction (owner-draw cards/options + planner EDITs/RUN/labels, plan import/export ops 23–25); host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
 | 6 | Commander host UI integration and packaging | **Build and hardware-free validation complete.** Native Cooling and Pump Lighting still share the host transport. The live and installed-selection checks are pending. |
+| 7 | Commander production transport | **Implemented.** One DLL owns discovery, passive reads, fan control, and pump frames. Live device and installed-feature checks remain open. |
 
 ## Decision log
 
@@ -69,6 +70,12 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   later coordinated migration. One MSI component is shared by the Pump and
   Cooling features.
 
+- **D13** — Migrate the transport together. Host polling calls the DLL and
+  active Cooling and Pump Lighting share its worker. Op 26 extends enumeration
+  with the existing cooling-plan key. Stop joins the worker before releasing
+  the host's session library reference. The native UI can fall back, but a
+  missing DLL disables hardware access.
+
 ## Open questions — all answered 2026-12-15
 
 - **Q1** — **Answered: yes.** A physical Commander ST (`1b1c:0c32`) is
@@ -84,6 +91,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   nothing else is in scope for now.
 
 ## Validation log
+
+- **Shared Commander transport.** Removed the duplicated HID driver and switched the host to the module operations. Added coverage for reply framing, retained plan keys, and rejection of a start request for an unsupported controller without opening hardware. The duplicate native protocol tests were removed after confirming their equivalents in the module. Passed the GNU release build, 104 enabled tests (6 ignored), and the hardware-free Cooling dashboard check. The DLL's read-only inventory found one Commander with no session started. The live control, firmware return, and installation gates remain open.
 
 - **Commander packaging milestone.** The GNU release build, 108 automated tests (6 ignored), and the extended `check-module-ui` passed. Standard and private audio Setup builds succeeded after switching the exporter to a waited GUI process with a quoted output path. Extracted the standard Setup and verified the Commander feature links and opt-out conditions inside its MSI. The extracted Commander DLL and the portable variant match the release DLL by SHA-256. No installer or live controller tests ran.
 

@@ -28,8 +28,8 @@ modules, profiles, and installer features must need no changes. Concretely:
 | ram | Corsair Vengeance DDR5 | `hardware/ram` crate; wrapper `src/window/led_pages/ram_hardware.rs` | `redline_backend_v1` | `RedlineRam.dll` (built) | Reference split. |
 | keyboard | K70 RGB MK.2 | `hardware/keyboard` crate; dispatch `src/hardware.rs:203–223` | `redline_keyboard_v1` (legacy) | `RedlineKeyboard.dll` (built) | Bypasses `Device::module`; host holds the `REPORTS` mutex. |
 | firefly | Razer Firefly V2 | `hardware/firefly` crate; dispatch `src/hardware.rs:184–200` | `redline_firefly_v1` (legacy) | `RedlineFirefly.dll` (built) | Vendors `razer.rs` via `#[path]` (`firefly/src/lib.rs:3`); legacy fallback for pre-catalog portable layouts. |
-| pump | Capellix XT pump | Native Pump Lighting calls `cooling::set_pump_frame` | Commander v1 also exposes pump operations | One DLL packaged with Cooling | Move both features to the same serialized module transport. |
-| cooling | Commander ST | DLL UI, native host control and telemetry | `redline_backend_v1` | One DLL packaged with Pump | Dashboard smoke passed. Live hardware validation is pending. |
+| pump | Capellix XT pump | Commander DLL topology and frame ops | `redline_backend_v1` | One DLL packaged with Cooling | Shares one verified controller session. Live RGB verification is pending. |
+| cooling | Commander ST | Commander DLL discovery, sensors, and fan writes | `redline_backend_v1` | One DLL packaged with Pump | The host keeps saved plans. Connected control validation is pending. |
 | mouse | Razer Naga Trinity | `hardware/naga.rs` `#[path]`-included into the exe (`src/devices.rs:7–9`) | none | `RedlineNaga.dll` (reserved) | Depends on host `crate::razer`, `crate::razer_exchange` (`src/main.rs:285`), `crate::lock_razer_reports` (`src/main.rs:296`). |
 | headset | Virtuoso SE | In exe: `src/window/headset/*` (audio, spatial, device, eq) | none | `RedlineHeadset.dll` (reserved) | Gated inline at `device.rs:146`, `eq.rs:494`; APO/private-audio engine config is host-side. |
 

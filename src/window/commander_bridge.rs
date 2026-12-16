@@ -144,6 +144,10 @@ impl Bridge {
         let _ = self.show_with_flag(flag);
         if visible && controls.hub_present() {
             self.timer(controls);
+        } else if visible {
+            if let Some(error) = controls.scan_error() {
+                self.set_text(0, &error);
+            }
         }
         // Seed the module's draft from the host's saved plan once.
         if visible && !self.imported.get() {
@@ -265,7 +269,7 @@ impl Bridge {
         let applied = controls.apply_module_plan(values);
         self.timer(controls);
         match applied {
-            Ok(true) => self.set_status("Cooling plan saved and applied."),
+            Ok(true) => self.set_status("Cooling plan saved. Fan control requested."),
             Ok(false) => self.set_status("Cooling plan saved. Firmware is controlling the fans."),
             Err(error) => self.set_status(&format!("Plan saved. Apply failed: {error}")),
         }
@@ -273,8 +277,12 @@ impl Bridge {
     }
 
     pub fn set_status(&self, text: &str) {
+        self.set_text(1, text);
+    }
+
+    fn set_text(&self, slot: u8, text: &str) {
         let mut input = self.base();
-        input.push(1);
+        input.push(slot);
         input.extend_from_slice(&((text.len() + 1) as u32).to_le_bytes());
         input.extend_from_slice(text.as_bytes());
         input.push(0);

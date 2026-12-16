@@ -4,7 +4,7 @@
 use hidapi::{HidApi, HidDevice};
 use std::{
     ffi::CString,
-    sync::{mpsc, Mutex},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -134,11 +134,10 @@ impl PumpLighting {
     }
 }
 
-// Enumeration mirrors the host scan (`src/window/cooling.rs` detect()):
-// vid 0x1b1c on interface 0; Commander Pro (0x0c10) is a fan-only hub.
 pub struct Entry {
     pub path: CString,
     pub name: String,
+    pub key: String,
     pub controller: bool,
     pub pump: bool,
 }
@@ -146,50 +145,59 @@ pub struct Entry {
 pub fn enumerate() -> Result<Vec<Entry>, &'static str> {
     let api = HidApi::new().map_err(|_| BUSY)?;
     let mut sources: Vec<Entry> = Vec::new();
-    for device in api
-        .device_list()
-        .filter(|device| device.vendor_id() == 0x1b1c && device.interface_number() == 0)
-    {
-        let name = match device.product_id() {
+    for device in api.device_list().filter(|device| {
+        device.vendor_id() == 0x1b1c && device.interface_number() == 0
+    }) {
+        let pid = device.product_id();
+        let name = match pid {
             0x0c32 => "Corsair Commander ST",
             0x0c1c => "Corsair Commander Core",
             0x0c2a => "Corsair Commander Core XT",
             0x0c10 => "Corsair Commander Pro",
             _ => continue,
         };
-        let suffix = sources
-            .iter()
-            .filter(|entry| entry.name.starts_with(name))
-            .count()
-            + 1;
+        let suffix = sources.iter().filter(|entry| entry.name.starts_with(name)).count() + 1;
         sources.push(Entry {
             path: device.path().to_owned(),
-            name: if suffix == 1 {
-                name.into()
-            } else {
-                format!("{name} ({suffix})")
-            },
-            controller: device.product_id() != 0x0c10,
-            pump: matches!(device.product_id(), 0x0c32 | 0x0c1c),
+            name: if suffix == 1 { name.into() } else { format!("{name} ({suffix})") },
+            // Preserve existing cooling-plans.txt keys.
+            key: format!("{pid:04X}-{suffix}"),
+            controller: pid != 0x0c10,
+            pump: matches!(pid, 0x0c32 | 0x0c1c),
         });
     }
     Ok(sources)
 }
 
 impl Controller {
-    // Wired into the op table in Phase 3/4 (UI sampling path); kept complete
-    // now so the module is self-contained when the host stops owning pages.
-    #[allow(dead_code)]
+    pub fn open(&self, api: &HidApi) -> Result<HidDevice, &'static str> {
+        let device = api.open_path(&self.path).map_err(|_| BUSY)?;
+        let info = device.get_device_info().map_err(|_| BUSY)?;
+        let correct_model = if self.pump {
+            matches!(info.product_id(), 0x0c32 | 0x0c1c)
+        } else {
+            info.product_id() == 0x0c2a
+        };
+        if info.vendor_id() != 0x1b1c || info.interface_number() != 0 || !correct_model {
+            return Err("Commander identity did not match the selected controller.");
+        }
+        Ok(device)
+    }
+
     pub fn pump_lighting(&self) -> Result<PumpLighting, &'static str> {
+        if !self.pump {
+            return Err("The selected controller has no pump.");
+        }
         let _connection = ACCESS.try_lock().map_err(|_| BUSY)?;
         let api = HidApi::new().map_err(|_| BUSY)?;
-        let device = api.open_path(&self.path).map_err(|_| BUSY)?;
+        let device = self.open(&api)?;
         PumpLighting::read(&device)
     }
-    pub fn sample(&self, api: &HidApi) -> Reading {
-        let _lock = ACCESS.try_lock().map_err(|_| BUSY)?;
-        let device = api.open_path(&self.path).map_err(|_| BUSY)?;
-        self.sensors(&device)
+
+    pub fn sample(&self) -> Reading {
+        let _connection = ACCESS.try_lock().map_err(|_| BUSY)?;
+        let api = HidApi::new().map_err(|_| BUSY)?;
+        self.sensors(&self.open(&api)?)
     }
 
     pub fn sensors(&self, device: &HidDevice) -> Reading {
@@ -202,43 +210,6 @@ impl Controller {
         };
         decode(self.pump, &speeds, &ports, &temps)
     }
-
-    #[allow(dead_code)]
-    pub fn monitor(self) -> Monitor {
-        let (sender, readings) = mpsc::sync_channel(1);
-        let (stop, shutdown) = mpsc::channel();
-        std::thread::spawn(move || {
-            let Ok(api) = HidApi::new() else {
-                let _ = sender.send(Err(BUSY));
-                return;
-            };
-            loop {
-                let start = Instant::now();
-                let sample = self.sample(&api);
-                let interval = Duration::from_secs(if sample.is_ok() { 2 } else { 6 });
-                if sender.send(sample).is_err() {
-                    return;
-                }
-                if !matches!(
-                    shutdown.recv_timeout(interval.saturating_sub(start.elapsed())),
-                    Err(mpsc::RecvTimeoutError::Timeout)
-                ) {
-                    return;
-                }
-            }
-        });
-        Monitor {
-            readings,
-            _stop: stop,
-        }
-    }
-}
-
-#[allow(dead_code)]
-pub struct Monitor {
-    pub readings: mpsc::Receiver<Reading>,
-    // Dropping the view disconnects the channel and wakes the worker immediately.
-    _stop: mpsc::Sender<()>,
 }
 
 // Lighting and fan write path, ported from `sensors/drive.rs`.

@@ -7,19 +7,18 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 
 ## Current state
 
-Active worktree: `E:\Local AI Projects\RGB Tool - qwen modular` on `qwen-modular`. Audit baseline: `f767487`.
+Active worktree: `E:\Local AI Projects\RGB Tool - qwen modular` on `qwen-modular`. The previous packaging checkpoint is `cba1ade`.
 
-- The Cooling editor loads from `RedlineCommander.dll` on first entry. It uses the real control ID and action for owner drawing and yields if Win32 asks for paint while the module is changing its child controls. The legacy Cooling page remains the fallback when the DLL cannot load or initialize.
-- The host still owns the single physical controller session used by Cooling and Pump Lighting. It passes cached readings into the DLL and handles Save and apply, the live-plan update, and Use firmware through the existing native backend. The DLL's backend operations exist. Moving production transport ownership into that DLL is the next migration.
-- Both Setup variants build. The packaging script waits for the audio export process and verifies that its DLL exists. In the finished standard Setup, the embedded MSI contains one Commander DLL linked only to Pump and Cooling. Both feature opt-out conditions are present. The Commander DLL extracted from both Setup variants and the portable ZIP matches the release DLL by SHA-256.
-- The GNU release build, 108 automated tests (6 ignored), and the extended `Redline.exe check-module-ui` check passed. The check covers the isolated ABI and a hardware-free dashboard with real Win32 command, paint, and resize routing. No installer was run and no live controller write was performed.
+- `RedlineCommander.dll` now owns production controller discovery, passive sensor reads, fan control, and pump RGB. The host keeps the UI and profiles and passes existing plan keys and saved lighting over the module ABI. There is one device access lock and one active session for fan and pump writes. There is no second native hardware driver.
+- The host retains the DLL while the session is active, including in the tray. Use firmware, suspend, and exit stop and join the worker. A hidden-window timer collects an ended session. An omitted or unavailable DLL leaves hardware untouched. Installing Pump without Cooling allows topology detection and editing saved colors. Sending pump colors still requires an active Cooling session and a supported pump-only RGB layout.
+- Standard and private Setup and the portable ZIP were verified at the packaging checkpoint. The optional Pump and Cooling choices share a single installed DLL. The portable ZIP was rebuilt and verified with a matching EXE and Commander DLL for this milestone. Update both together because the host now uses the additive enumeration op 26.
+- This migration retains cooler identity checks, ownership checks against iCUE, sensor and fan health guards, and firmware recovery. Hardware-free tests do not confirm behavior on the connected controller.
 
 ## Next steps
 
-1. Verify the Cooling dashboard visually with a connected controller. Check live RPM and coolant readings, saved-plan reload, fan control, firmware recovery, and Pump Lighting while the same session is active. Verify the fallback without the DLL and measure tray and open-window use.
-2. Move production detection, polling, fan control, and Pump Lighting onto the one serialized Commander module session. Keep firmware safety and lifecycle cleanup intact, then verify installed selection with Pump only, Cooling only, both, and neither.
-3. Split the mouse and headset only after that transport is stable. Finish the private Setup clean install, repair, uninstall, wireless EQ, Windows Sonic, and physical mute checklist independently.
-
+1. Run the live Commander checklist with the user. Check RPM and coolant against the known baseline, save a plan, change active fan targets, send a pump frame during that same session, and exercise Use firmware, tray, suspend, and exit. Confirm no command is issued to the pump speed channel. Keep vendor apps installed and their startup settings unchanged.
+2. Verify installs with Pump only, Cooling only, both, and neither. Check the native UI fallback when the module can open hardware but its UI cannot initialize. Check missing-DLL messaging and measure the new passive polling cost and tray memory.
+3. Split the mouse and headset after live Commander verification. The separate private audio checklist remains open for installation, repair, uninstall, wireless EQ, Windows Sonic, and physical mic mute.
 
 ## Do NOT
 

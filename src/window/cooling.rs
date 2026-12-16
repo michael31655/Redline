@@ -4,11 +4,10 @@ use super::{
     panels::{scale, SIDEBAR_WIDTH},
     set_text, text, wide, HWND,
 };
-use hidapi::HidApi;
-use sensors::drive;
+use sensors::Source;
 pub use sensors::Controller;
 pub use sensors::PumpLighting;
-pub use sensors::drive::{pump_hardware, pump_result, set_pump_frame};
+pub use sensors::{pump_hardware, pump_result, set_pump_frame};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
@@ -21,6 +20,7 @@ use std::{
 use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
 pub const TIMER: usize = 944;
+pub const SESSION_TIMER: usize = 949;
 pub const SCAN_DONE: u32 = WM_APP + 11;
 pub const DESIGN_WIDTH: i32 = 800;
 pub const DESIGN_HEIGHT: i32 = CHART_TOP + 316;
@@ -55,13 +55,24 @@ const FIXED_RPM: u8 = 5;
 type Curve = [(u8, u8); 3];
 
 pub fn stop_control() {
-    if let Err(error) = drive::stop() {
-        crate::settings::log("cooling-stop", error);
+    if let Err(error) = sensors::stop() {
+        crate::settings::log("cooling-stop", &error.to_string());
     }
 }
 
+pub fn reap_control() -> Option<String> {
+    if !sensors::finished() {
+        return None;
+    }
+    let message = sensors::stop()
+        .err()
+        .map_or_else(|| "Fan control stopped.".into(), |error| error.to_string());
+    crate::settings::log("cooling-stop", &message);
+    Some(message)
+}
+
 pub fn controls_fans() -> bool {
-    drive::active()
+    sensors::active()
 }
 
 pub const LIGHTING_FILE: &str = "cooler-lighting.txt";
@@ -77,7 +88,7 @@ pub fn saved_color() -> Option<crate::Color> {
 
 pub fn refresh_color(game_color: Option<crate::Color>) {
     let color = saved_color().map(|base| crate::dim_color(game_color.unwrap_or(base), crate::lighting_brightness()));
-    drive::set_color(color);
+    sensors::set_color(color);
 }
 
 #[derive(Clone, Copy)]
@@ -216,58 +227,21 @@ fn parse_plans(file: &str) -> BTreeMap<String, Plan> {
         })
         .collect()
 }
-struct Source {
-    controller: Option<sensors::Controller>,
-    name: String,
-    key: String,
-}
-
 static DETECT_BUSY: AtomicBool = AtomicBool::new(false);
-static DETECT_RESULT: Mutex<Option<Vec<Source>>> = Mutex::new(None);
+static DETECT_RESULT: Mutex<Option<std::result::Result<Vec<Source>, String>>> = Mutex::new(None);
 
-fn detect() -> Vec<Source> {
-    let mut sources: Vec<Source> = Vec::new();
-    if let Ok(api) = HidApi::new() {
-        for device in api
-            .device_list()
-            .filter(|device| device.vendor_id() == 0x1b1c && device.interface_number() == 0)
-        {
-            let name = match device.product_id() {
-                0x0c32 => "Corsair Commander ST",
-                0x0c1c => "Corsair Commander Core",
-                0x0c2a => "Corsair Commander Core XT",
-                0x0c10 => "Corsair Commander Pro",
-                _ => continue,
-            };
-            let suffix = sources
-                .iter()
-                .filter(|entry| entry.name.starts_with(name))
-                .count()
-                + 1;
-            sources.push(Source {
-                name: if suffix == 1 {
-                    name.into()
-                } else {
-                    format!("{name} ({suffix})")
-                },
-                controller: (device.product_id() != 0x0c10).then(|| sensors::Controller {
-                    path: device.path().to_owned(),
-                    pump: matches!(device.product_id(), 0x0c32 | 0x0c1c),
-                }),
-                key: format!("{:04X}-{suffix}", device.product_id()),
-            });
-        }
-    }
-    sources
-}
-
-pub fn detect_pump_lighting() -> std::result::Result<PumpLighting, &'static str> {
-    let mut controllers = detect().into_iter().filter_map(|source| source.controller).filter(|controller| controller.pump);
+pub fn detect_pump_lighting() -> std::result::Result<PumpLighting, String> {
+    use crate::hardware::Device;
+    let mut controllers = sensors::detect(Device::Pump)
+        .map_err(|error| error.to_string())?
+        .into_iter()
+        .filter_map(|source| source.controller)
+        .filter(|controller| controller.pump);
     let controller = controllers.next().ok_or("No supported cooler detected.")?;
     if controllers.next().is_some() {
-        return Err("Multiple coolers are connected. Pump lighting needs a controller selection.");
+        return Err("Multiple coolers are connected. Pump lighting needs a controller selection.".into());
     }
-    controller.pump_lighting()
+    controller.pump_lighting().map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -304,6 +278,7 @@ pub struct Controls {
     plans: RefCell<BTreeMap<String, Plan>>,
     key: RefCell<Option<String>>,
     has_hub: Cell<bool>,
+    scan_error: RefCell<Option<String>>,
     visible: Cell<bool>,
     present: Cell<u8>,
 }
@@ -471,6 +446,7 @@ impl Controls {
             plans: RefCell::new(BTreeMap::new()),
             key: RefCell::new(None),
             has_hub: Cell::new(false),
+            scan_error: RefCell::new(None),
             visible: Cell::new(false),
             present: Cell::new(0xFF),
         };
@@ -532,7 +508,7 @@ impl Controls {
         self.pump
             .set(source.controller.as_ref().is_some_and(|device| device.pump));
         if let Some(controller) = &source.controller {
-            let active = drive::matches(controller);
+            let active = sensors::matches(controller);
             unsafe { ShowWindow(self.run, if active && self.visible.get() { SW_SHOWNA } else { SW_HIDE }) };
             set_text(
                 self.detail,
@@ -543,7 +519,7 @@ impl Controls {
                 },
             );
             if !active {
-                self.monitor.replace(Some(controller.clone().monitor()));
+                self.monitor.replace(Some(controller.monitor()));
             }
             unsafe { SetTimer(self.window, TIMER, 400, None) };
         } else {
@@ -556,11 +532,13 @@ impl Controls {
             self.detect_async();
             return;
         }
-        if drive::finished() {
-            let error = drive::stop().err().unwrap_or("Fan control stopped.");
+        if let Some(error) = reap_control() {
             self.start_monitor();
-            self.notice(error);
+            self.notice(&error);
             return;
+        }
+        if self.monitor.borrow().is_none() && !sensors::active() && self.controller().is_some() {
+            self.start_monitor();
         }
         let monitor = self.monitor.borrow();
         let reading = if let Some(source) = monitor.as_ref() {
@@ -574,13 +552,13 @@ impl Controls {
                 }
             }
         } else {
-            let Some(reading) = drive::latest() else {
+            let Some(reading) = sensors::latest() else {
                 return;
             };
             reading
         };
-        if let Ok(sample) = reading {
-            self.present.set(presence(&sample));
+        if let Ok(sample) = &reading {
+            self.present.set(presence(sample));
             if self.visible.get() {
                 self.apply_presence();
             }
@@ -588,11 +566,11 @@ impl Controls {
         let mut history = self.history.borrow_mut();
         let now = Instant::now();
         history.retain(|(time, _)| now.duration_since(*time).as_secs() < 60);
-        history.push_back((now, reading.unwrap_or([None; 8])));
+        history.push_back((now, reading.as_ref().copied().unwrap_or([None; 8])));
         drop(history);
         set_text(
             self.detail,
-            reading.err().unwrap_or(if monitor.is_none() {
+            reading.as_ref().err().map(String::as_str).unwrap_or(if monitor.is_none() {
                 "Redline is controlling the fans"
             } else {
                 "Live readings every 2 s  ·  Preview"
@@ -666,8 +644,8 @@ impl Controls {
             .get(self.source_index())
             .and_then(|source| source.controller.clone())
             .ok_or("No supported controller detected.")?;
-        if drive::matches(&controller) {
-            let result = drive::stop();
+        if sensors::matches(&controller) {
+            let result = sensors::stop();
             self.start_monitor();
             result?;
             set_text(self.message, "Firmware control restored.");
@@ -688,7 +666,15 @@ impl Controls {
             {
                 return Ok(());
             }
-            drive::start(controller, plan)?;
+            let pump_enabled = crate::hardware::Device::Pump.enabled();
+            let frame = if pump_enabled {
+                super::led_pages::load_pump().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let color = saved_color().map(|color| crate::dim_color(color, crate::lighting_brightness()));
+            sensors::start(&controller, plan_values(plan), pump_enabled, &frame, color)?;
+            unsafe { SetTimer(GetAncestor(self.window, GA_ROOT), SESSION_TIMER, 1000, None) };
             self.start_monitor();
             set_text(self.message, "Running the applied plan.");
         }
@@ -713,8 +699,8 @@ impl Controls {
                 set_text(self.message, "Cooling plan saved.");
                 let controller = self.sources.borrow().get(self.source_index()).and_then(|source| source.controller.clone());
                 if let Some(controller) = controller.filter(|device| device.pump) {
-                    let result = if drive::matches(&controller) {
-                        self.current_plan().and_then(|plan| Ok(drive::update_plan(&controller, plan)?)).map(|()| {
+                    let result = if sensors::matches(&controller) {
+                        self.current_plan().and_then(|plan| sensors::update_plan(&controller, plan_values(plan))).map(|()| {
                             set_text(self.message, "Cooling plan saved and applied.");
                         })
                     } else {
@@ -761,7 +747,7 @@ impl Controls {
         }
         let window = unsafe { GetAncestor(self.window, GA_ROOT) } as isize;
         std::thread::spawn(move || {
-            let sources = detect();
+            let sources = sensors::detect(crate::hardware::Device::Cooling).map_err(|error| error.to_string());
             if let Ok(mut slot) = DETECT_RESULT.lock() {
                 *slot = Some(sources);
             }
@@ -776,7 +762,16 @@ impl Controls {
         let sources = DETECT_RESULT.lock().ok().and_then(|mut slot| slot.take());
         if let Some(sources) = sources {
             if super::active_page() == super::COOLING {
-                self.sources.replace(sources);
+                match sources {
+                    Ok(sources) => {
+                        self.scan_error.replace(None);
+                        self.sources.replace(sources);
+                    }
+                    Err(error) => {
+                        self.scan_error.replace(Some(error));
+                        self.sources.borrow_mut().clear();
+                    }
+                }
                 self.show_source();
             }
         }
@@ -815,7 +810,7 @@ impl Controls {
             self.show_planner(true);
             set_text(
                 self.detail,
-                "No supported USB fan controller detected.",
+                self.scan_error.borrow().as_deref().unwrap_or("No supported USB fan controller detected."),
             );
             unsafe { SetTimer(self.window, TIMER, 2_000, None) };
             unsafe { InvalidateRect(self.window, std::ptr::null(), 1) };
@@ -833,7 +828,7 @@ impl Controls {
         if visible && hub {
             let active = self.sources.borrow().iter().any(|source| {
                 self.key.borrow().as_ref() == Some(&source.key)
-                    && source.controller.as_ref().is_some_and(drive::matches)
+                    && source.controller.as_ref().is_some_and(sensors::matches)
             });
             unsafe { ShowWindow(self.run, if active && self.visible.get() { SW_SHOWNA } else { SW_HIDE }) };
             self.apply_presence();
@@ -996,6 +991,10 @@ impl Controls {
     }
 
     /// The currently selected unit's controller, for the module `RUN` op 4.
+    pub fn scan_error(&self) -> Option<String> {
+        self.scan_error.borrow().clone()
+    }
+
     pub fn controller(&self) -> Option<Controller> {
         self.sources
             .borrow()
@@ -1015,13 +1014,13 @@ impl Controls {
     /// plan file under the selected unit's key, mirroring `save_plan`.
     pub fn module_reading(&self) -> (bool, bool, Option<(Instant, sensors::Sample)>) {
         let controller = self.controller();
-        let active = controller.as_ref().is_some_and(drive::matches);
+        let active = controller.as_ref().is_some_and(sensors::matches);
         let pump = controller.is_some_and(|controller| controller.pump);
         (pump, active, self.history.borrow().back().copied())
     }
 
     pub fn stop_module_plan(&self) -> crate::Result<()> {
-        if self.controller().as_ref().is_some_and(drive::matches) {
+        if self.controller().as_ref().is_some_and(sensors::matches) {
             self.toggle_control(None)?;
         }
         Ok(())
@@ -1032,12 +1031,12 @@ impl Controls {
             return Ok(false);
         };
         let plan = plan_from_values(values);
-        if drive::matches(&controller) {
-            drive::update_plan(&controller, plan)?;
+        if sensors::matches(&controller) {
+            sensors::update_plan(&controller, plan_values(plan))?;
         } else {
             self.toggle_control(Some(plan))?;
         }
-        Ok(drive::matches(&controller))
+        Ok(sensors::matches(&controller))
     }
 
     pub fn save_module_plan(&self, values: [u16; 14]) -> crate::Result<()> {

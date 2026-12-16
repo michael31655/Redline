@@ -218,7 +218,7 @@ pub struct Controls {
     pump: Rc<RefCell<Editor>>,
     pump_count: Cell<usize>,
     probe:
-        RefCell<Option<mpsc::Receiver<std::result::Result<cooling::PumpLighting, &'static str>>>>,
+        RefCell<Option<mpsc::Receiver<std::result::Result<cooling::PumpLighting, String>>>>,
     pending: Cell<Option<u32>>,
     dimms: [HWND; 4],
     dimm_state: [HWND; 4],
@@ -427,7 +427,7 @@ impl Controls {
         self.repaint(page);
     }
 
-    fn detected(&self, result: std::result::Result<cooling::PumpLighting, &'static str>) {
+    fn detected(&self, result: std::result::Result<cooling::PumpLighting, String>) {
         match result {
             Ok(layout) if matches!(layout.ports[0], 24 | 29) => {
                 let count = layout.ports[0];
@@ -463,7 +463,7 @@ impl Controls {
                 self.hardware,
                 "This pump LED layout is unavailable. The saved layout can still be edited.",
             ),
-            Err(error) => set_text(self.hardware, error),
+            Err(error) => set_text(self.hardware, &error),
         }
     }
 
@@ -524,7 +524,7 @@ impl Controls {
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.probe.replace(None);
-                self.detected(Err("Pump detection stopped. Reopen this page to retry."));
+                self.detected(Err("Pump detection stopped. Reopen this page to retry.".into()));
             }
             _ => {}
         }

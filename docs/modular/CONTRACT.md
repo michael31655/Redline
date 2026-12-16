@@ -190,15 +190,16 @@ a decision-log entry (`appearance.rs:553-554`).
   | 23 | `u64 page_handle` | `u32 len` + `len` bytes | `ui_export_plan`: reads the page's draft plan from the EDIT controls; validation errors use the common error buffer from §4 |
   | 24 | `u64 page_handle` + `u32 len` + `len` plan bytes | — | `ui_import_plan`: seeds the draft (host source switch / saved-plan load) |
   | 25 | `u64 page_handle` + `u8 slot` + `u32 len` + NUL-terminated UTF-8 | — | `ui_set_text`: pushes host status text into a planner label (slot 0 detail line, slot 1 message line) |
+  | 26 | — | `u32 count` + entries | Like op 1, with the legacy plan key in place of the display name. Key format is uppercase four-digit USB product ID plus enumeration suffix, e.g. `0C32-1`. |
 
   Plan = 12 or 14 LE `u16`s in `cooling-plans.txt` value order (6 presets,
   6 curve values, optional fixed_percent + fixed_rpm). `build.cmd` publishes
   `Hardware/RedlineCommander.dll` next to the exe. The host bridge in
   `src/window/commander_bridge.rs` uses the UI ops and loads the DLL when Cooling
-  first opens. Production device operations stay in the host's shared Cooling
-  and Pump Lighting session during the transition (D12). `check-module-ui`
-  exercises the UI ABI and dashboard without hardware. Unknown ops fail
-  without opening a device (§4).
+  first opens. The host now delegates detection, telemetry, fan control, and
+  Pump Lighting to the same DLL (D13). A separate loader reference remains
+  alive while the controller worker runs. `check-module-ui` exercises the UI
+  and dashboard without hardware. Unknown ops fail without opening a device (§4).
 
   **Paint addendum (ops 21–22, decision D11, 2026-12-15).** Ops 14–20 cover
   lifecycle + `WM_COMMAND` only; the full Cooling page port additionally needs
@@ -235,10 +236,9 @@ a decision-log entry (`appearance.rs:553-554`).
   ships the host planner's standard EDIT controls (point/fixed fields), the RUN
   button and the planner labels (ids §7), all created in op 15. Their values
   never cross the ABI as strings: op 23 `ui_export_plan` reads the eight EDITs,
-  validates the draft and returns plan bytes. The host uses them to save
-  settings and start or update its native session. Use firmware stops that
-  same session. Backend ops 4–6 remain available for the eventual transport
-  migration. Op 24 `ui_import_plan` seeds the draft from
+  validates the draft and returns plan bytes. The host saves those values and
+  uses ops 4/6 for starting or updating the DLL session. Use firmware uses op 5
+  and waits for the worker. Op 24 `ui_import_plan` seeds the draft from
   bytes (source switch / saved-plan load). Op 25 `ui_set_text` pushes host
   status text into the detail/message labels. Standard control paints and
   `WM_CTLCOLOR*` stay host-side (the contract rule above, unchanged).

@@ -6,7 +6,7 @@ any optimization work begins.
 
 ## Lifecycle policy
 
-- **Startup:** Commander loads when Cooling first opens. The dashboard owns its timer while that page is visible. The history below measures native Cooling. Profile the new DLL editor separately before drawing conclusions about tray memory or first entry.
+- **Startup:** Commander loads for Cooling or pump topology when needed. Passive workers hold their loader reference while active. The host pins the DLL through an active fan session in the tray and releases that reference after stop joins. Re-measure open and tray memory and passive sample cost. The history below measures the older path.
 - **Runtime:** message loop via `WM_COMMAND` dispatch; GDI painting is immediate-mode (every
   `WM_PAINT` redraws from state). No caching layer exists — repaint cost scales with control
   count, which is why the design system (01) introduces shared drawing helpers rather than

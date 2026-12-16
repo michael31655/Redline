@@ -19,7 +19,7 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 
 `target/release/Redline.exe check-module-ui` now runs both the isolated DLL ABI probe and a hardware-free dashboard command, resize, and paint check. These passed alongside 108 workspace tests (6 ignored). Standard and private Setup builds passed. The standard Setup's embedded MSI and portable archive both contain the matching Commander DLL. MSI feature rows link it only to Pump and Cooling and include both opt-out conditions.
 
-For release testing, still verify the fallback without the DLL, actual installation with each feature combination, and telemetry, fan control, and firmware recovery on a connected controller.
+For release testing, check the matching EXE and DLL, missing-DLL behavior, installation with each feature combination, and live telemetry and firmware recovery. Test one Cooling session with pump frames and fan-plan changes together. Include Close to Tray, Use firmware, and suspend or exit. Verify that a lighting-only installation never takes over fan control.
 
 ## Visual verification (UI changes)
 
