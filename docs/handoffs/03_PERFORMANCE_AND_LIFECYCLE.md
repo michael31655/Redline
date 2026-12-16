@@ -6,7 +6,7 @@ any optimization work begins.
 
 ## Lifecycle policy
 
-- **Startup:** Commander loads for Cooling or pump topology when needed. Passive workers hold their loader reference while active. The host pins the DLL through an active fan session in the tray and releases that reference after stop joins. Re-measure open and tray memory and passive sample cost. The history below measures the older path.
+- **Startup:** Load Commander only for a matching saved plan, Cooling, or pump topology. Sign-in discovery runs off the UI thread. The host pins the DLL for a running fan session, including in the tray, and releases it after the worker stops. Restart verification recorded the first fan acknowledgement about three seconds after Redline launched. See [current evidence](../modular/PROGRESS.md#validation-log).
 - **Runtime:** message loop via `WM_COMMAND` dispatch; GDI painting is immediate-mode (every
   `WM_PAINT` redraws from state). No caching layer exists — repaint cost scales with control
   count, which is why the design system (01) introduces shared drawing helpers rather than
@@ -49,14 +49,16 @@ any optimization work begins.
 | COLD start → HWND / REOPEN | ~350 ms / ~340 ms | ~293 ms / ~253 ms | PERF-002 (2026-12-15): async device scan (scan thread + `WM_APP+10` result post; HWND untouched off-thread) and windows-subsystem exe (console-alloc tax removed). 64 tests green; page captures match baseline (≤2 edge px). |
 | Cooling page (173) open / re-open | open froze ~481–486 ms (`HidApi::new()` on the UI thread, 101 HID devices); first sample ~800 ms after open (worker torn down on hide → restart + HID round-trips); no-hub pages re-enumerated every 2 s | open 99–156 ms, re-open 150–178 ms (3 cycles, 2026-12-15); first paint immediate from cached history; detect off-thread via `WM_APP+11`; worker + history survive page switches; background poll while hidden +0.015–0.03 s CPU / 12 s idle (noise-level) | PERF-003 (2026-12-15), harness `cooling_perf.ps1` (open/re-open cycles + CPU before/after). Baseline detect cost measured with temporary `settings::log` timing, removed before commit. |
 
-Poll intervals (measured, do not change without CPU before/after per Rules): cooling monitor
+Historical poll intervals from the pre-module baseline are listed here for comparison:
 `SetTimer 400 ms` (`cooling.rs:515`; re-open timer `:464`) and 2 000 ms (`:780`); LED dashboard `180 ms`
 (`led_pages.rs:401`); resize debounce `16 ms` (`window.rs:832`). Since PERF-003 the cooling sensor
-worker keeps polling while the page is hidden (hide = `KillTimer` only) — measured cost +0.015–0.03 s
-CPU per 12 s idle, noise-level.
+worker kept polling while the page was hidden in that baseline, at +0.015–0.03 s CPU
+per 12 s idle. On the current modular branch, the passive Cooling monitor pauses
+when the page is hidden. Active fan control stays in the module independently.
+Older GUI and tray figures should be remeasured before comparing the current build.
 
 ## Rules
 
 - Do not introduce background threads that touch `HWND` outside the UI thread.
-- Device enumeration must remain lazy; do not "warm up" DLLs at startup.
+- Keep enumeration on demand or on the saved-profile startup path. Keep editor initialization out of sign-in and tray work.
 - Any polling-interval change must be recorded here with before/after CPU usage.

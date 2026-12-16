@@ -6,7 +6,7 @@ breaking other systems. Written as an executable brief: exact paths, line refere
 ambiguity. Related: `PROJECT_HANDOFF.md` §Hardware modules and installer; `hardware/backend.rs`.
 > **Status 2026-12-15:** superseded in part by `docs/modular/CONTRACT.md` (that file wins on
 > conflicts) and the modular workstream runs on branch `qwen-modular` in the worktree
-> `RGB Tool - qwen modular`. See [modular START](../modular/START.md) for current verification and open issues. The Commander split is in progress.
+> `RGB Tool - qwen modular`. See [modular START](../modular/START.md) for current verification and open issues. Mobo Lighting is the active module review. Cooling and AIO follow-ups are deferred.
 
 ## Goal
 
@@ -24,12 +24,12 @@ modules, profiles, and installer features must need no changes. Concretely:
 
 | Catalog key | Device | Implementation today | ABI | DLL | Notes |
 |---|---|---|---|---|---|
-| aura | ASUS Aura motherboard | `hardware/aura` crate; wrapper `src/hardware/aura.rs` | `redline_backend_v1` | `RedlineAura.dll` (built) | Reference split. |
+| aura | ASUS Aura motherboard | `hardware/aura` crate and `src/hardware/aura.rs` wrapper | `redline_backend_v1` | `RedlineAura.dll` | Backend shipped. Host owns the page. Next for review. |
 | ram | Corsair Vengeance DDR5 | `hardware/ram` crate; wrapper `src/window/led_pages/ram_hardware.rs` | `redline_backend_v1` | `RedlineRam.dll` (built) | Reference split. |
 | keyboard | K70 RGB MK.2 | `hardware/keyboard` crate; dispatch `src/hardware.rs:203–223` | `redline_keyboard_v1` (legacy) | `RedlineKeyboard.dll` (built) | Bypasses `Device::module`; host holds the `REPORTS` mutex. |
 | firefly | Razer Firefly V2 | `hardware/firefly` crate; dispatch `src/hardware.rs:184–200` | `redline_firefly_v1` (legacy) | `RedlineFirefly.dll` (built) | Vendors `razer.rs` via `#[path]` (`firefly/src/lib.rs:3`); legacy fallback for pre-catalog portable layouts. |
-| pump | Capellix XT pump | Commander DLL topology and frame ops | `redline_backend_v1` | One DLL packaged with Cooling | Shares one verified controller session. Live RGB verification is pending. |
-| cooling | Commander ST | Commander DLL discovery, sensors, and fan writes | `redline_backend_v1` | One DLL packaged with Pump | The host keeps saved plans. Connected control validation is pending. |
+| pump | Capellix XT pump | AIO model module and shared Commander transport | `redline_backend_v1` | `RedlineAio.dll` and `RedlineCommander.dll` | Frame acknowledged live. Individual LED mapping deferred. |
+| cooling | Commander ST | Commander DLL discovery, sensors, fan writes and page | `redline_backend_v1` | `RedlineCommander.dll` | Fixed % and firmware return passed live. The saved 35% plan applied after Restart. |
 | mouse | Razer Naga Trinity | `hardware/naga.rs` `#[path]`-included into the exe (`src/devices.rs:7–9`) | none | `RedlineNaga.dll` (reserved) | Depends on host `crate::razer`, `crate::razer_exchange` (`src/main.rs:285`), `crate::lock_razer_reports` (`src/main.rs:296`). |
 | headset | Virtuoso SE | In exe: `src/window/headset/*` (audio, spatial, device, eq) | none | `RedlineHeadset.dll` (reserved) | Gated inline at `device.rs:146`, `eq.rs:494`; APO/private-audio engine config is host-side. |
 
@@ -61,8 +61,9 @@ modules, profiles, and installer features must need no changes. Concretely:
    `devices::device` gating (`src/devices.rs:11–25`) are shared across modules; modules should
    own their identity matching.
 
-## Target module contract
+## Original target module contract
 
+- This historical proposal is superseded by the active [ABI contract](../modular/CONTRACT.md) for UI and legacy exports.
 - **One ABI.** Every module exports exactly `redline_backend_v1` via `export_backend!`. Retire
   both legacy entry points (keyboard/firefly migrate; keep legacy entries only during migration,
   remove when done).
@@ -95,16 +96,14 @@ modules, profiles, and installer features must need no changes. Concretely:
 
 - **AIO module.** Owns the cooler model and its device-specific capabilities, pump and coolant telemetry, LED layout, and profile compatibility. The current cooler obtains device access through the shared Commander session. A replacement can use a different transport without a Commander rewrite. Keep the AIO's install choice independent.
 - **Commander module.** Owns the attached fan ports, supported sensors and RGB channels, serialized controller access, and firmware takeover and return. The controller must still receive the pump and coolant safety data it requires even with the optional AIO editor absent.
-- Verify omission and replacement in both directions, preserve saved settings, and use these examples for future devices. Follow with the Cooling UI pass. Full live measurements and boundaries are in [modular PROGRESS](../modular/PROGRESS.md#validation-log).
+- Keep omission and replacement checks in the release checklist. Use these examples to preserve saved settings and isolate other hardware. Full live measurements and boundaries are in [modular PROGRESS](../modular/PROGRESS.md#validation-log).
 
 ## Per-device split plans
 
-1. **Commander (pump + cooling)** — **In progress** (crate and bridge landed; see [modular START](../modular/START.md) for release gates). Highest risk, do first. New `hardware/commander` cdylib
-   crate. Move `sensors.rs` query/endpoint logic and `drive.rs` fan/color/pump logic into the
-   crate; `HANDLE`/`ACCESS` mutex/session state lives inside the DLL (shared across Pump+Cooling
-   loads via Windows ref-counting). Host: `src/hardware/commander.rs` wrapper; replace the inline
-   `Device::Pump/Cooling.enabled()` checks in `drive.rs` with wrapper gating. Pump RGB requires
-   the verified Commander software session — preserve that precondition inside the crate.
+1. **Motherboard (Aura)** — **Next.** Address the user's Mobo Lighting feedback.
+   The backend and selectable payload exist. The host still owns the page. Use the
+   [motherboard module guide](../modular/MODULE_GUIDE.md#motherboard-module) and
+   verify logo and header independence before claiming full coverage.
 2. **Naga (mouse)** — new `hardware/naga` crate; vendor `razer.rs` via `#[path]`; move
    `razer_exchange`/`lock_razer_reports` (`src/main.rs:285–296`) into the crate; remove the
    `hardware/naga.rs` inclusion from `src/devices.rs`. Preserve DPI navigation and software
@@ -146,9 +145,9 @@ modules, profiles, and installer features must need no changes. Concretely:
 Each task = crate + host wrapper + `build.cmd`/installer/packaging wiring + tests + changelog
 entry; commit on branch `qwen-modular` (worktree) per `docs/modular/CONTRACT.md` §1; `main` untouched.
 
-1. Commander crate (shared-transport singleton design first).
+1. Review the Aura module boundary and Mobo Lighting behavior. Commander and AIO are the existing replacement examples.
 2. Naga crate + razer vendoring + `#[path]` removal from `src/devices.rs`.
-3. Keyboard/Firefly ABI unification; retire the legacy dispatch.
+3. Keyboard/Firefly ABI work when explicitly scheduled. The current legacy exports remain supported.
 4. Headset crate (after the pattern is proven twice).
 5. Final pass: remove the `razer.rs` `#[path]` from `src/main.rs`; update the
    `00_MASTER_HANDOFF.md` workspace-layout line; full test suite.

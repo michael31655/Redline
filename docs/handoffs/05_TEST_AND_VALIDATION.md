@@ -15,18 +15,27 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 - Tests named `read_connected_*` are opt-in read-only hardware probes; ignored by default.
   Never run them as part of automated validation without user consent.
 
-## Modular Cooling gates
+## Modular hardware validation
 
-`target/release/Redline.exe check-module-ui` now runs both the isolated DLL ABI probe and a hardware-free dashboard command, resize, and paint check. These passed alongside 108 workspace tests (6 ignored). Standard and private Setup builds passed. The standard Setup's embedded MSI and portable archive both contain the matching Commander DLL. MSI feature rows link it only to Pump and Cooling and include both opt-out conditions.
-
-For release testing, check the matching EXE and DLL, missing-DLL behavior, installation with each feature combination, and live telemetry and firmware recovery. Test one Cooling session with pump frames and fan-plan changes together. Include Close to Tray, Use firmware, and suspend or exit. Verify that a lighting-only installation never takes over fan control. The live 55%–80%–55% test, RGB acknowledgement, and firmware-mode readback passed at the backend. The visual LED and UI button checks are still open. See [modular PROGRESS](../modular/PROGRESS.md#validation-log).
+- **Cooling:** `0dc6803` passed 111 enabled workspace tests (6 ignored) and
+  `Redline.exe check-module-ui`. Live history, Fixed % response, the shared pump
+  transport acknowledgment, and **Use firmware** passed in earlier desktop checks.
+  The existing 35% plan applied after Windows Restart. Full shutdown and power-on
+  and individual pump LED mapping are deferred. [Evidence](../modular/PROGRESS.md#validation-log)
+- **Motherboard:** after the user's UI feedback, check live preview and saved
+  runtime colors against the logo and each physical ARGB header. Verify the
+  topology labels and clean behavior with Aura omitted or its DLL absent.
+  Keep the firmware-logo action separate. [Checklist](../../PROJECT_HANDOFF.md#official-test-checklist)
+- **Packaging:** Setup and portable payloads were inspected in earlier milestones.
+  Physically install with each relevant feature selection and check the DLLs against
+  the catalog before marking installation behavior verified.
 
 ## Shared Save and apply and Cooling focus
 
 - On each page that uses **Save and apply**, confirm there is one red footer button.
   A valid save shows **Saved!** for two seconds. A validation or storage error
   leaves the default caption visible and puts the error in the page status.
-- Switch tabs while the confirmation is visible and while a headset save is pending.
+- Switch tabs during the two-second **Saved!** caption and while a headset save is pending.
   The new page or subpage starts with **Save and apply**. A successful local preset
   save can show **Saved!** while the existing status reports the hardware result.
 - On Cooling, mouse-click and keyboard-tab into **Fixed %**. The native caret and

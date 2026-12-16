@@ -12,8 +12,14 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 - Check the current branch, commit, and working tree. A local build may include work that has yet to reach GitHub. Update this file when a milestone ships or a hardware test changes what we know.
 - Agent working state lives in `docs/handoffs/` — start with `00_MASTER_HANDOFF.md` (reading order, build recipe, git state, do-not-change list). This file tracks product milestones and the official hardware checklist; the agent session log is at the bottom.
-- Build with `build.cmd`, or `build.cmd --windows-gnu` on a configured GNU toolchain. The canonical executable is `target/release/Redline.exe`. `build.cmd` also builds every hardware DLL crate and copies `RedlineFirefly.dll`, `RedlineKeyboard.dll`, `RedlineAura.dll`, `RedlineRam.dll`, and `RedlineCommander.dll` into `target/release/Hardware` next to the executable. Build the installed version with `package-installer.ps1` for `target/setup/Redline-Setup.exe`. Run `cargo test --workspace --locked` with the matching Windows toolchain. Tests named `read_connected_*` are opt-in read-only hardware probes.
+- Build with `build.cmd`, or `build.cmd --windows-gnu` on a configured GNU toolchain. The canonical executable is `target/release/Redline.exe`. `build.cmd` also builds every hardware DLL crate and copies `RedlineAio.dll`, `RedlineFirefly.dll`, `RedlineKeyboard.dll`, `RedlineAura.dll`, `RedlineRam.dll`, and `RedlineCommander.dll` into `target/release/Hardware` next to the executable. Build the installed version with `package-installer.ps1` for `target/setup/Redline-Setup.exe`. Run `cargo test --workspace --locked` with the matching Windows toolchain. Tests named `read_connected_*` are opt-in read-only hardware probes.
 - Keep profiles and user machine details out of Git. Normal profiles live under Windows Documents in `Redline`, with separate shareable files under `Presets`. Read `README.md` and `src/settings.rs` for storage and fallback behavior.
+
+## Current focus
+
+**Motherboard.** Start with the user's upcoming **System → Mobo Lighting** feedback. The optional Aura DLL already owns USB operations. The editor, save routing, and probe scheduling stay in the host today. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
+
+**Cooling.** Windows Restart passed with the saved six-fan **35%** plan. Redline logged the first Commander acknowledgement about three seconds after launch, the saved plan matched the baseline, and the user confirmed prompt application. A separate full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred.
 
 ## Current milestones
 
@@ -28,7 +34,7 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 - Mobo Lighting has separate runtime and startup and shutdown logo controls. System presets retain both colors. Import populates the firmware swatch without writing device memory. Confirm the actual off-state logo color on compatible hardware with standby power available.
 - Game Profiles discovers executables in the active Windows session only when the picker opens. Existing saved programs can be edited while closed. The System tabs run Mobo Lighting, Pump lighting, RAM lighting, then Cooling. Both LED maps support drag selection with Ctrl to add to the current selection.
 - The headset EQ imports Equalizer APO peaking and center-frequency shelf presets with Q values. It includes RTINGS parametric and fixed-band AutoEq options and a gentler variation for the Virtuoso SE. Measure real playback after installing the selected audio engine.
-- Cooling requires physical validation. Preserve the coolant, RPM, and firmware-recovery safeguards. Test fixed duty, fixed RPM, custom curves, and the transition back to firmware with a real controller. Motherboard fan-header control is out of scope.
+- Cooling passed live Fixed % changes and firmware return. Preserve the coolant, RPM, and recovery safeguards when testing Fixed RPM and custom curves later. Motherboard fan-header control is out of scope.
 - Validate onboard mouse changes with identity, backups, readback, and recovery. Keyboard onboard writes and other firmware-level persistence need separate verification. Finish by checking resize behavior, tray icon rendering, and idle memory in a release build.
 
 ## Module completion requirement
@@ -60,7 +66,7 @@ ABI and package checks, and prompts for local Qwen.
 
 The Commander DLL owns the current controller session. The AIO RGB editor is independently replaceable through its own module. Commander owns attached-fan control and telemetry and reports attachment RGB counts. Cooling refreshes sensors automatically while its page is visible, including with iCUE closed. Each temporary firmware-mode read verifies the return to firmware, and its live history continues as new samples arrive. See [modular START](docs/modular/START.md).
 
-- [ ] After visual review of the current Cooling and Pump Lighting pages, finish the Naga mouse and Virtuoso SE headset DLLs. Commander, K70, Firefly, motherboard (Aura), and RAM now have hardware DLLs. Commander uses one serialized session shared by Cooling and Pump Lighting. Verify that omitting a device prevents its hardware operations and does not interrupt another module.
+- [ ] Review Mobo Lighting with the user. Validate the Aura hardware boundary, runtime logo and physical ARGB headers, and behavior with Aura omitted. Naga and Virtuoso SE DLL work remains queued.
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
 
 ### Queued headset UI and hardware work
@@ -73,10 +79,12 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 
 - [ ] Complete the official interface and profile checks below, including page alignment, responsive resizing, icon rendering, Close to Tray, sign-in, and shareable presets. Review the UI with the user before starting live tests.
 - [ ] Test native mouse and mousepad lighting ownership, mouse DPI and remap recovery, and game-scoped macros. Finish any new keyboard onboard-memory writes only after a known-device backup, readback, and recovery path exists.
-- [ ] Finish live RAM slot mapping and LED tests, pump LED address validation and shared-stream behavior, and the controller’s fixed percent, fixed RPM, curve, and firmware recovery tests. Motherboard fan-header control is out of scope.
+- [ ] Finish live RAM slot mapping and LED tests. Deferred Cooling work includes Fixed RPM, custom curves, additional recovery scenarios, and detailed pump LED mapping and shared-stream behavior.
 - [ ] Leave boot and shutdown lighting until last. Verify the BIOS or device firmware retains independent logo and header colors where supported, including startup before Windows loads and shutdown with standby power.
 
 ## Latest portable validation
+
+- **One-click Cooling in `0dc6803`.** Save and apply saves and starts or updates fan control directly. The GNU portable build, 111 enabled workspace tests, and the module UI probe passed. The later Windows Restart check used the existing startup executable with Cooling profile replay.
 
 - The Commander now starts a saved Cooling plan at Redline launch or Windows sign-in, without opening the editor. The real hidden sign-in command tested with vendor software absent applied the saved Fixed % plan and the controller acknowledged its first fan write. The saved plan file stayed byte-for-byte unchanged. Automatic startup is scoped to one compatible controller with a matching saved entry. Use firmware pauses automatic control for the current run.
 - **Cooling firmware decision.** Keep the saved plan under Redline control at launch. The user deferred Commander firmware writes. In the last read-only check, Commander ST 2.0.19 was in fixed-duty mode with 70% stored for the fans. The read-only probe restored firmware ownership. It found the expected curve response type at selector 0x62, with zeros in the returned curve data, and a different response type at 0x64. These reads establish what the controller reports. Firmware curve execution, recovery, and cold-power retention remain unverified. [Commander protocol](https://github.com/liquidctl/liquidctl/blob/main/docs/developer/protocol/commander_core.md) · [Commander ST firmware research](https://github.com/liquidctl/liquidctl/pull/886)
@@ -142,8 +150,9 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 - [ ] **Together.** Test the motherboard logo and each RGB header separately using distinct, easy-to-identify colors. Changing a header should leave the logo and other headers alone. Confirm supported occupancy shows **Connected** and unavailable occupancy shows **Unknown**.
 - [ ] **Together.** Confirm RAM lists four editable slots and shows physical occupancy correctly. With competing RGB writers paused for this check, apply one LED at a time to each occupied slot. Verify slot and LED order, no changes on other sticks, and that a preset for an empty slot is saved locally. Repeat detection and application if a fourth module is added.
 - [ ] **Together.** Verify the 21 visible pump control points match the physical shape and LED positions. Check the extra-address toggle separately. Verify changing pump lighting leaves pump speed alone. On a shared RGB stream, check that Redline preserves fan lighting and reports when it cannot safely apply the pump preset.
-- [ ] **Together.** Verify detected cooling controller, fan channels, pump RPM, coolant temperature, and live graph labels. Compare idle readings with a known baseline. Test fixed percent, fixed RPM, presets, and a custom curve using a conservative plan. Confirm RPM responds on the intended fan and pump output remains stable.
-- [ ] **Together.** Verify the existing 35% plan applies automatically after Windows Restart and after a full shutdown followed by power-on. Before manually opening Redline, check a fresh sign-in log for the Commander’s first acknowledged fan update, then check RPM. **Use firmware** already passed in the live test. Onboard writes and sleep and wake checks are deferred.
+- [ ] **Deferred.** Verify Fixed RPM and custom curve behavior with a conservative plan. Live fan channels, pump RPM, coolant, and the Fixed % response already passed. Confirm the intended fan responds and pump output remains stable.
+- [x] **Together.** Verify the saved 35% plan after Windows Restart. Confirmed a new boot, the sign-in Redline process, the first acknowledged Commander write, and the unchanged plan. The user confirmed prompt application.
+- [ ] **Deferred.** Verify the same startup behavior after a separate full shutdown and power-on. **Use firmware** previously passed live. Onboard writes and sleep and wake checks are deferred.
 
 ### Boot and shutdown lighting, last
 
@@ -163,9 +172,9 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 ### Replacement prompts
 
 - **Motherboard.** “Add a backend for my new motherboard using its exact controller identity and documented zone map. Start in the `hardware/aura` DLL crate and its host wrapper `src/hardware/aura.rs`. Keep board-logo, addressable-header, and firmware writes independent. Report only verified header occupancy. Prove the new board and external LED headers are independently addressable.”
-- **Pump lighting.** “Replace the pump RGB backend in `src/window/cooling/sensors.rs` and `src/window/led_pages.rs` for this exact cooler model. Verify the visible LED map and device report ordering. Preserve Commander session locking if the same controller handles cooling. Validate a single-LED write before enabling larger frames.”
+- **Pump lighting.** “Start in `hardware/aio/src/lib.rs` and the worked AIO example in the module guide. Verify the physical LED order, use a distinct model ID for incompatible presets, and preserve the shared Commander session for compatible devices.”
 - **RAM.** “Add a backend for this exact DIMM kit. Start in the `hardware/ram` DLL crate; its host wrapper stays in `src/window/led_pages/ram_hardware.rs`. Verify vendor, address, slot, LED identity, and the signed-driver requirements. Keep missing slots editable offline. Verify a single LED on each occupied slot and preserve read-only access for unsupported combinations.”
-- **Cooling.** “Add a controller implementation under `src/window/cooling/sensors` for this model. Verify RPM, coolant, and pump channel mappings, then test that the controller resumes firmware control on exit or communication failure. Keep the pump RGB backend independent of curve selection.”
+- **Cooling.** “Start in `hardware/commander` for Commander hardware and use the module ABI for host calls. Verify RPM, coolant, and pump channels, startup replay, and safe firmware return. Keep the AIO RGB model separate.”
 - **Keyboard.** “Use `hardware/keyboard` as the backend DLL template and add the physical layout in `src/window/panels.rs`. Keep RGB IDs distinct from key order. Preserve marquee selection and local presets. Leave onboard-memory writes disabled until a device-specific backup, readback, and rollback path has been demonstrated.”
 - **Mouse.** “Add the new mouse next to `hardware/naga.rs`. Use its VID/PID, interface and serial checks. Preserve DPI navigation and software bindings. Treat onboard replacements as separate operations with readback and serial-specific recovery. Check that DPI-only buttons emit only the intended DPI event.”
 - **Mousepad.** “Use `hardware/firefly` as the template for the new mousepad DLL. Add an installer catalog choice for its feature and a versioned entry point if operations differ. Verify that probing opens only the lighting interface, that omitting the DLL leaves other devices functional, and that an older portable build remains usable.”
@@ -185,7 +194,7 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 
 ### Live Commander validation
 
-- The six fans responded to 55% → 80% → 55% duty, the 29-channel pump RGB frame was acknowledged during active fan control, and firmware mode was confirmed after both runs. No saved profiles or firmware presets were changed. The open UI issue and confirmed firmware-mode telemetry limitation are queued behind the separate AIO and Commander-attached-device examples. [Validation log](docs/modular/PROGRESS.md#validation-log)
+- The six fans responded to 55% → 80% → 55% duty, the 29-channel pump RGB frame was acknowledged during active fan control, and firmware mode was confirmed after both runs. No saved profiles or firmware presets were changed. See the current validation above for the later desktop UI and bounded firmware-mode telemetry checks. [Validation log](docs/modular/PROGRESS.md#validation-log)
 
 ### Shared Commander hardware transport
 

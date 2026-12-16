@@ -1,19 +1,26 @@
 # 04_FEATURE_BEHAVIOR.md
 
-Feature-by-feature behavior reference for the spec areas. File:line evidence as of the
-current HEAD of branch `qwen-test` (docs sweep). Behavior descriptions are the contract: a
-change that alters any listed behavior without a recorded decision (06) is a regression.
+Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen-modular`. The remaining file and line references come from the earlier `qwen-test` design sweep.
 
-## Cooling (`src/window/cooling.rs`, `cooling/sensors`, `sensors/drive`)
+## Cooling
 
-- Device selector: REMOVED per DEC-001 (COOL-001, 2026-12-14). The cooling source is
-  auto-selected by `source_index()` (`cooling.rs:466`: remembered key, else first detected
-  cooler) used by `start_monitor()`, `toggle_control()`, the SAVE apply path, and
-  `show_source()`. Do not re-add the combobox without a new user decision.
-- Multi-cooler rule: `detect_pump_lighting()` (`cooling.rs:234`) still raises an error when
-  more than one cooler is connected — safety guard only; never triggers on this machine.
-- Sensors are polled (see 03); drive controls write through the selected cooler's backend.
-- Branch `qwen-modular`: Commander owns all device reads and writes through one DLL. The host shows the editor and saves plans. Start or update fan control through the shared session, and stop it from Use firmware. Missing DLL means no hardware access. The Pump page can detect topology independently when Cooling is omitted, but live frames still require the active shared session. See [modular START](../modular/START.md).
+- The page selects the detected controller without a device dropdown.
+- Commander owns the hardware session in `hardware/commander`. The host stores
+  plans and can fall back to native controls. **Save and apply** starts or updates
+  control in one click. **Use firmware** cancels automatic takeover for the current run.
+- The saved, matching plan applies on launch without opening the editor. The 35%
+  plan passed Windows Restart. The page refreshes telemetry while visible.
+- The AIO DLL supplies model and LED layout. The shared Commander session sends
+  pump frames for the current cooler. A missing module must keep its hardware path
+  inactive. [Current evidence](../modular/PROGRESS.md#validation-log)
+
+## Mobo Lighting
+
+- The Aura DLL owns hardware operations. The host owns the editor and its normal
+  profile lifecycle. Logo and ARGB runtime colors are separate from the guarded
+  firmware-logo save action.
+- Use **Connected** only when topology reports an attached device. Ambiguous
+  occupancy shows **Unknown**. Physical header isolation remains a live test.
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 

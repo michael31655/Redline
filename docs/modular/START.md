@@ -19,13 +19,15 @@ Work on `qwen-modular` in the active E: checkout. Start with the
 - **AIO RGB.** `RedlineAio.dll` is independently selectable. It supplies model ID, LED addresses and zones, legacy preset eligibility, and RGB topology validation. The shared editor renders those shapes. Commander-only installs retain pump and coolant safety inputs. The current AIO uses the shared Commander transport. A future direct USB AIO needs a new binding.
 - **Commander attachments.** `RedlineCommander.dll` owns the PWM outputs, six fan RPM channels, pump RPM and coolant, and reported RGB port counts. Its RGB transport guard still allows confirmed pump-only frames. The live sample reported a dedicated 29-channel pump and no fan RGB LEDs, so per-fan RGB writes remain unimplemented.
 - **Cooling with iCUE closed.** Firmware ownership prevents background reads on this controller. The visible Cooling page automatically takes bounded sensor readings about every six seconds with iCUE closed. Each reading verifies firmware return and leaves fan settings alone. **Save and apply** can start a continuously monitored Redline fan session. **Use firmware** ends that session. The resize preview preserves the DLL's edit text.
-- Verified the AIO release build, all four simulated feature selections, and the standard installer's embedded MSI component links. The final build passed 109 enabled workspace tests (6 ignored), both software diagnostics, and a live iCUE-off sensor snapshot. See [PROGRESS](PROGRESS.md#validation-log).
+- **Latest Cooling milestone.** `0dc6803` removed the confirmation from **Save and apply**. The GNU portable build passed 111 enabled workspace tests and the module UI probe. Windows Restart passed on the existing startup build with the saved 35% plan and a Commander acknowledgement about three seconds after Redline launched.
+- **Motherboard.** The optional `RedlineAura.dll` implements USB topology, runtime logo and ARGB color, and a separate firmware-logo transaction. The host owns the editor and save routing. Header isolation and occupancy require physical verification. [Module guide](MODULE_GUIDE.md#motherboard-module)
+- Simulated AIO/Commander feature selections and the embedded MSI component links passed. Physical installs remain open. [Validation log](PROGRESS.md#validation-log)
 
 ## Next steps
 
-1. Finish the Commander and AIO validation before starting the next module. The hidden sign-in test applied the saved Cooling plan and the Commander acknowledged the first fan write. Confirm the saved 35% plan applies automatically after both Windows Restart and a full shutdown followed by power-on. Individual pump LED mapping is deferred. The user deferred firmware writes. Retain Redline’s software Cooling plan at launch. Revisit onboard curve execution, recovery, and cold-power retention only when firmware work resumes.
-2. Verify installed-feature choices in a controlled install. When the new AIO model is known, follow [the replacement guide](MODULE_GUIDE.md#worked-example-replace-the-aio-rgb-module).
-3. Keep the mouse and headset splits queued until the current module passes its checks. The private audio installation, repair, uninstall, wireless EQ, Windows Sonic, and physical mic mute checks remain open.
+1. Review the user's feedback on **System → Mobo Lighting**. Use the [module guide](MODULE_GUIDE.md#motherboard-module) to trace ownership and keep runtime logo and header operations independent of firmware-logo settings.
+2. Retain the software Cooling plan at sign-in. A full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred. Use the [AIO replacement guide](MODULE_GUIDE.md#worked-example-replace-the-aio-rgb-module) when the new model is known.
+3. Keep the Naga and headset DLLs, physical installer selections, private audio, wireless EQ, Windows Sonic, and mic mute validation in the backlog.
 
 ## Do NOT
 

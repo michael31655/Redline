@@ -22,7 +22,15 @@ Reading order after this file:
    `docs/modular/CONTRACT.md` (modular workstream, branch `qwen-modular`).
    For modular (`qwen-modular`) work, start at `docs/modular/START.md` instead.
 
-## Where we are (snapshot 2026-12-14; git state refreshed 2026-12-15)
+## Active workstream (2026-12-16)
+
+Use [modular START](../modular/START.md) as the current entry point on `qwen-modular`.
+The 35% Cooling plan passed Windows Restart. Cooling and AIO follow-ups are
+deferred. The user will give feedback on **Mobo Lighting** next. Start at the
+[existing Aura module boundary](../modular/MODULE_GUIDE.md#motherboard-module).
+The complete test checklist stays in [PROJECT_HANDOFF](../../PROJECT_HANDOFF.md).
+
+## Historical qwen-test baseline (2026-12-14 to 2026-12-15)
 
 - On `qwen-test`: last code commit `91da7be` (custom tray menu window + geometry fix), then
   qwen-test has since moved on: HEAD `8c20ec2`, in sync with `origin/qwen-test`, tree clean.
@@ -56,10 +64,10 @@ Reading order after this file:
   No stylesheets/templates exist; every visual is drawn in code, so the design system must
   be introduced as tokens + shared GDI drawing helpers, not a component library.
 - Workspace layout: root crate (`src/`, UI in `src/window.rs` ~62 KB plus `src/window/*`
-  modules: `panels`, `led_pages`, `cooling` (+`cooling/sensors` +`sensors/drive`),
+  modules: `panels`, `led_pages`, `cooling` (and `cooling/sensors` and `cooling/startup`),
   `headset` (+`audio`, `spatial`, `eq`), `color_picker`, `appearance`, `background`
   (tray via `Shell_NotifyIconW`), `game_profiles`, `profile_backup`, `dpi_toast`,
-  `fields`) and hardware DLL backends in `hardware/{aura,firefly,keyboard,ram}` loaded
+  `fields`) and hardware DLLs in `hardware/{aio,aura,commander,firefly,keyboard,ram}` loaded
   on demand by absolute path.
 - Persistence: profiles under `%USERPROFILE%\Documents\Redline`, shareable presets under
   `Presets`; storage logic in `src/settings.rs`. Keep profiles and machine details out of Git.
@@ -80,10 +88,10 @@ Reading order after this file:
     `target\build-cache`, publishes `target\release\Redline.exe` + `target\release\Hardware\*.dll`.
   - Tests / `cargo check` (build scripts also link!): set the same two env vars, then
     `cargo +stable-x86_64-pc-windows-gnu test -p redline --locked --target-dir target\build-cache`.
-  - `build.cmd --windows-gnu` can exit 1 on stderr noise even when the build succeeded —
-    the pass signal is "Finished `release` profile" in the output, never the exit code.
-  - Kill the running `Redline` process before rebuilding (the release exe is locked);
-    relaunch `target\release\Redline.exe` for captures.
+  - Check the build exit code and the published EXE and DLLs. A successful compilation can still be followed by a failed publish.
+  - If the startup executable is running, stage the new EXE and matching DLLs
+    under `target/`. Use the normal tray exit when it is time to replace the running
+    build so control can return to firmware.
   - `git` is NOT on PATH in agent shells here — invoke `C:\Program Files\Git\cmd\git.exe`
     by full path (and pass `--no-pager`/`| Out-String` so the log pager cannot hang).
   - Visual UI review without asking the user for screenshots:

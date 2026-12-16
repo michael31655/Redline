@@ -4,6 +4,11 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Decisions
 
+- **2026-12-16 — Move from Cooling to the motherboard module.** The user confirmed
+  the saved 35% plan applied promptly after Windows Restart. Detailed pump mapping,
+  full shutdown, and Commander firmware writes are deferred. The user will provide
+  Mobo Lighting feedback before implementation.
+
 - **2026-12-15 — Modular workstream decisions live in `docs/modular/PROGRESS.md`** (D1–D11:
   module UI scope, host-prep-first, WM_APP/timer reservations, separate release folder,
   pump→Commander, frozen legacy ABIs, worktree separation, Cooling scope, session
@@ -103,6 +108,11 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   fields, swatches, chips keep 1px. Spec: 01 Â§3/Â§4.
 
 ## Changelog
+
+- **2026-12-16 — Cooling restart confirmed and handoff refreshed.** Windows recorded
+  a restart and Redline logged the first Commander acknowledgement about three seconds
+  after launch. The saved plan matched the baseline. The preceding one-click save
+  change (`0dc6803`) passed 111 workspace tests and the module UI probe.
 - **Replaceable AIO RGB and iCUE-off Cooling.** Verified separate AIO packaging and model-tagged presets. One Commander transport owns six PWM fan channels and the attachment reports. Explicit sensor snapshots returned to firmware with iCUE closed, and the resize preview now preserves module field text.
 - **Shared Commander transport.** Moved the production fan and pump paths behind the same DLL, removed the native HID copy, and preserved the legacy plan keys. The tray retains the active module until a stop and worker join. Live controller and installer selection checks are still open.
 - **Commander dashboard and Setup milestone.** The DLL is loaded on Cooling entry, receives native readings, and uses the host controller session for fan changes while Pump Lighting remains native. Passed the extended dashboard diagnostic and 108 tests (6 ignored). Fixed the synchronous audio export in Setup and verified both build variants. The standard embedded MSI and portable ZIP contain the matching Commander DLL. Live device and install checks remain open.

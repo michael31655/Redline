@@ -45,6 +45,28 @@ remain available when the AIO editor is omitted.
    untested cases in different sentences. Push the verified commit to the
    agreed branch using a normal push and compare the remote SHA.
 
+## Motherboard module
+
+The existing `aura` installer choice includes `RedlineAura.dll`. The DLL owns
+USB identity, topology, runtime RGB packets, and the firmware-logo transaction.
+The host wrapper serializes requests. Mobo Lighting uses the host's controls,
+shared picker, and profile storage.
+
+| File | What it owns |
+|---|---|
+| `hardware/aura/src/lib.rs`, `hardware/aura/src/protocol.rs` | ABI dispatch, supported identities, logo and header addressing, firmware transaction |
+| `src/hardware/aura.rs` | Typed host calls and report serialization |
+| `src/window.rs`, `src/window/aura_firmware.rs` | Mobo Lighting controls, detection display, separate firmware save |
+| `src/modules.rs`, `src/hardware.rs`, `hardware/catalog.txt` | Tab routing, module gating, installer entry |
+| `package-installer.ps1`, `installer/redline.wxs`, `package-portable-test.ps1` | Setup feature and portable payload |
+
+Start with the user's feedback. Trace the affected control across the boundary
+before deciding whether any UI should move. Preserve existing profiles and keep
+effect-selection and direct-RGB IDs separate. Confirm the logo and each ARGB
+header can change independently. Use **Connected** only for a positive topology
+report. Verify live preview, save, sign-in replay, and the omitted-module path.
+Persistent firmware lighting through boot and shutdown stays queued.
+
 ## Verification commands
 
 ```powershell
@@ -80,6 +102,13 @@ referenced by Pump only. Use the same release DLLs in the portable package.
 > hardware session. Preserve pump and coolant safety data, and refuse a frame
 > if it would overwrite unverified ports. Add fixture tests for absent, unknown
 > and connected channels before proposing live writes.
+
+**Review or replace the motherboard module**
+
+> Use the latest Mobo Lighting feedback and this guide. Trace host and DLL
+> ownership. Verify runtime logo and ARGB identity, keep firmware settings
+> separate, and check isolation with the Aura feature omitted. Record the
+> remaining physical tests explicitly.
 
 **Review before a milestone**
 

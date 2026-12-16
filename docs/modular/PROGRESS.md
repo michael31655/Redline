@@ -7,8 +7,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 - Branch `qwen-modular` only, in worktree `E:\Local AI Projects\RGB Tool - qwen modular`.
 - `main` (project folder) and `qwen-test` (`8c20ec2`) are untouched.
-- Modular release artifacts: `<project folder>\releases\modular\` + `BUILD-INFO.txt`.
-- Gate before every push: `build.cmd --windows-gnu` **and**
+- The active checkout publishes to `target/release`. Stage a matching EXE and modules separately under `target/` when the running binary is locked.
+- Build and test gate for code or packaging changes: `build.cmd --windows-gnu` **and**
   `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` (MSYS2
   `C:\msys64\mingw64\bin` on PATH) — both green, from the worktree.
 
@@ -21,12 +21,14 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 1b | Dormant host infra (`src/modules.rs`) + tests | **done** 2026-12-15 |
 | 2 | Commander backend module (probe → ops → DLL) | **done** 2026-12-15 (host wiring stays in task 4) |
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
-| 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
-| 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done incl. 5d plan editor + ops 23–25** 2026-12-15 — 5a paint ABI + 5b full page render + 5c live sensor feed + 5d drivable interaction (owner-draw cards/options + planner EDITs/RUN/labels, plan import/export ops 23–25); host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
-| 6 | Commander host UI integration and packaging | **Build and hardware-free validation complete.** Native Cooling and Pump Lighting still share the host transport. The live and installed-selection checks are pending. |
-| 7 | Commander production transport | **Backend live checks passed** for fan duty, pump frame acknowledgement, and firmware return. Installed-feature combinations and the real UI button remain open. |
-| 8 | Independently replaceable AIO RGB and Commander attachments | **Implemented and verified.** Separate AIO payload and model presets. Commander snapshot covers PWM RPM, coolant, and reported RGB ports. |
-| 9 | Cooling operation with iCUE closed | **Snapshot verified live.** Firmware idle and Redline active controls pass the UI diagnostic. Visual desktop and UI end-to-end checks remain open. |
+| 4 | Host wiring and registry | **Done.** Navigation and tab routing use `src/modules.rs`. Commander production transport landed in task 7. |
+| 5 | Full Cooling page port | **Done.** The Commander DLL owns page render, planner fields, draft operations, and resize paint. The host bridge forwards lifecycle, paint, and command messages. |
+| 6 | Commander host UI integration and packaging | **Portable UI verified.** Module renders Cooling with a native fallback. Setup and portable bundles were inspected. Physical feature selections are open. |
+| 7 | Commander production transport | **Live fan duty, pump frame acknowledgement, and firmware return passed**, including the desktop **Use firmware** button. |
+| 8 | Independently replaceable AIO RGB and Commander attachments | **Implemented.** Separate AIO payload and model presets. Commander snapshot covers fan RPM, pump tach, coolant, and reported RGB ports. Physical pump LED mapping is deferred. |
+| 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
+| 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
+| 11 | Motherboard module | **Next.** Aura backend and packaging exist. Review the host page and module boundary after user feedback. |
 
 ## Decision log
 
@@ -78,7 +80,10 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   the host's session library reference. The native UI can fall back, but a
   missing DLL disables hardware access.
 
-## Open questions — all answered 2026-12-15
+- **D14** — AIO model and layout now live in the optional AIO DLL. Commander owns transport, attached ports, and fan control. This supersedes the AIO ownership part of D5. The generic Pump Lighting editor stays with the host.
+- **D15** — Move to the motherboard after the successful 35% restart. Defer a separate full shutdown, individual pump LED mapping, and Commander firmware writes.
+
+## 2026-12-15 design questions (historical)
 
 - **Q1** — **Answered: yes.** A physical Commander ST (`1b1c:0c32`) is
   installed in this system, so Phase 2 may run read-only probes on real
@@ -94,7 +99,9 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 ## Validation log
 
-- **Cooling saves in one click.** The Commander page and native fallback now save the draft and start or update the guarded fan session directly. **Use firmware** still cancels automatic takeover for the current run. The portable GNU release, 111 enabled Rust tests, and the module UI probe passed. The existing 35% plan was reapplied in the running build and the saved file matched the baseline. Verify automatic application after a Windows restart and separately after a full shutdown. Individual pump LED mapping is deferred.
+- **Windows Restart verified at 35%.** Windows recorded a restart and a new boot. Redline started at sign-in and logged the Commander acknowledgement about three seconds after process start. The six-channel Fixed % plan matched the baseline and the user reported prompt application. This used the existing startup build. The distinct full-shutdown test is deferred.
+
+- **Cooling saves in one click.** The Commander page and native fallback now save the draft and start or update the guarded fan session directly. **Use firmware** still cancels automatic takeover for the current run. The portable GNU release, 111 enabled Rust tests, and the module UI probe passed. The existing 35% plan was reapplied in the running build and the saved file matched the baseline. See the subsequent restart and deferred full shutdown above. Individual pump LED mapping is deferred.
 
 - **Cooling startup and firmware discovery.** With vendor apps absent, the normal hidden sign-in command loaded the existing Fixed % plan before any Cooling page was opened. The Commander acknowledged a fan write and the plan file hash matched the pre-test copy. The read-only Commander ST 2.0.19 firmware probe identified the pump and six fan mode and fixed duty entries, including 70% for the fans. It found the expected curve response type at selector 0x62 with zeroed curve data in the returned bytes. Selector 0x64 returned a different type. The read-only checks verified firmware return. The user chose to defer onboard writes and keep Redline’s saved startup plan. Readback alone cannot verify firmware curve execution or cold-power retention.
 

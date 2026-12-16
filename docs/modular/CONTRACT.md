@@ -3,8 +3,7 @@
 
 Status: **draft, governing**. Written 2026-12-15 against `qwen-modular` @ `8c20ec2`.
 Where this differs from `docs/handoffs/07_MODULE_SPLIT_STRATEGY.md`, this file wins
-(decision log: `docs/modular/PROGRESS.md` D1/D2). Every value below was verified in
-code on that commit; line references are to the files as they stood then. §7/§8/§10 were
+(decision log: `docs/modular/PROGRESS.md` D1/D2). Original line references are from that baseline. The module inventory includes later additions. §7/§8/§10 were
 re-verified against the module implementation during the task 6 host-bridge reconciliation (2026-12-15).
 
 ## 1. Branch and repo rules
@@ -13,10 +12,8 @@ re-verified against the module implementation during the task 6 host-bridge reco
 - `qwen-test` is frozen at `8c20ec2`; no new commits.
 - All modular work happens on `qwen-modular`, in the worktree
   `E:\Local AI Projects\RGB Tool - qwen modular`, pushed to `origin/qwen-modular`.
-- Modular release artifacts are copied to
-  `<project folder>\releases\modular\` (portable layout + `BUILD-INFO.txt`). The
-  project folder's current working release (`target\release\`, `target\setup\`,
-  `target\portable-test\`) is never modified.
+- Build and stage artifacts in the active modular checkout. Keep the original
+  checkout's release artifacts separate.
 
 ## 2. Physical layout and loading (verified: `src/hardware.rs`)
 
@@ -37,14 +34,14 @@ re-verified against the module implementation during the task 6 host-bridge reco
 |----------------|-------------------------|-------------------------|--------|
 | Aura           | `RedlineAura.dll`       | `redline_backend_v1`    | v1     |
 | Ram            | `RedlineRam.dll`        | `redline_backend_v1`    | v1     |
-| Headset        | `RedlineHeadset.dll`    | `redline_backend_v1`    | v1     |
-| Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1     |
+| Headset        | `RedlineHeadset.dll`    | planned                 | reserved name, still host-side |
+| Mouse (Naga)   | `RedlineNaga.dll`       | planned                 | reserved name, still host-side |
+| AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
 | Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (exists since 2026-12-15 — ops in §10) |
 | Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1`   | legacy |
 | Firefly        | `RedlineFirefly.dll`    | `redline_firefly_v1`    | legacy |
 
-Note: `docs/handoffs/07` names the hardware list "Aura/Keyboard/RAM/USB"; the
-catalog above is the source of truth.
+The Pump choice includes the optional AIO model DLL and the shared Commander transport. Cooling alone needs the Commander transport. Aura operations are topology (0), runtime RGB (1), firmware snapshot (2), and guarded firmware save (3). Aura UI stays host-side. [Module guide](MODULE_GUIDE.md#motherboard-module)
 
 ## 4. v1 backend ABI (`hardware/backend.rs`, `export_backend!`)
 
