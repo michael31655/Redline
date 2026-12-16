@@ -23,7 +23,7 @@ Work on `qwen-modular` in the active E: checkout. Start with the
 
 ## Next steps
 
-1. Finish the Commander and AIO validation before starting the next module. The hidden sign-in test applied the saved Cooling plan and the Commander acknowledged the first fan write. Test sleep and wake, and inspect the physical pump color and individual LED mapping. The user deferred firmware writes. Retain Redline’s software Cooling plan at launch. Revisit onboard curve execution, recovery, and cold-power retention only when firmware work resumes.
+1. Finish the Commander and AIO validation before starting the next module. The hidden sign-in test applied the saved Cooling plan and the Commander acknowledged the first fan write. Confirm the saved 35% plan applies automatically after both Windows Restart and a full shutdown followed by power-on. Individual pump LED mapping is deferred. The user deferred firmware writes. Retain Redline’s software Cooling plan at launch. Revisit onboard curve execution, recovery, and cold-power retention only when firmware work resumes.
 2. Verify installed-feature choices in a controlled install. When the new AIO model is known, follow [the replacement guide](MODULE_GUIDE.md#worked-example-replace-the-aio-rgb-module).
 3. Keep the mouse and headset splits queued until the current module passes its checks. The private audio installation, repair, uninstall, wireless EQ, Windows Sonic, and physical mic mute checks remain open.
 

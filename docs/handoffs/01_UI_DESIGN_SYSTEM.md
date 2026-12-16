@@ -98,7 +98,8 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
 - **Save and apply:** one shell button for every editor that uses this action, including
   Mouse Lighting and Mousepad. The button is 151 × 37 logical pixels with a 24-pixel
   inset from the bottom and right. Keep its position, width, fill, and text alignment
-  stable when the caption changes.
+  stable when the caption changes. Cooling saves and starts or updates Redline fan
+  control directly. Report controller problems in the page status.
 - **Save feedback:** change the caption to **Saved!** for two seconds after the page
   successfully saves. Restore **Save and apply** when the timer expires, a new save is
   attempted, or navigation changes the page or subpage. A validation or save error uses

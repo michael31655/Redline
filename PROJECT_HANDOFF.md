@@ -137,13 +137,13 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 
 - [x] **Together.** On portable build `9785ae3`, verify reversible live fan duty, acknowledge a pump RGB frame while fan control remains active, and verify that the **Use firmware** backend returns the controller to firmware mode.
 - [x] **Together.** With iCUE closed, verify automatic Cooling telemetry, a live Fixed % change from **Save and apply**, controller acknowledgement of the pump frame while fans run, and the **Use firmware** button.
-- [ ] **Together.** Verify the physical pump color and individual LED mapping, then exercise tray, suspend, exit, and installer module-selection combinations. Review live resize across display scaling settings.
+- [ ] **Together.** Verify tray exit and installer module-selection combinations. Review live resize across display scaling settings. Individual pump LED mapping is deferred.
 
 - [ ] **Together.** Test the motherboard logo and each RGB header separately using distinct, easy-to-identify colors. Changing a header should leave the logo and other headers alone. Confirm supported occupancy shows **Connected** and unavailable occupancy shows **Unknown**.
 - [ ] **Together.** Confirm RAM lists four editable slots and shows physical occupancy correctly. With competing RGB writers paused for this check, apply one LED at a time to each occupied slot. Verify slot and LED order, no changes on other sticks, and that a preset for an empty slot is saved locally. Repeat detection and application if a fourth module is added.
 - [ ] **Together.** Verify the 21 visible pump control points match the physical shape and LED positions. Check the extra-address toggle separately. Verify changing pump lighting leaves pump speed alone. On a shared RGB stream, check that Redline preserves fan lighting and reports when it cannot safely apply the pump preset.
 - [ ] **Together.** Verify detected cooling controller, fan channels, pump RPM, coolant temperature, and live graph labels. Compare idle readings with a known baseline. Test fixed percent, fixed RPM, presets, and a custom curve using a conservative plan. Confirm RPM responds on the intended fan and pump output remains stable.
-- [ ] **Together.** Verify tray exit and suspend return cooling to firmware as intended. **Use firmware** already passed in the live test. Firmware writes and onboard cold-power persistence are deferred at the user’s request. Repeat reconnect and restart checks from a safe baseline. Use automated or simulated failure paths for sensor errors and stalls. Leave the controller on a known-good plan after the session.
+- [ ] **Together.** Verify the existing 35% plan applies automatically after Windows Restart and after a full shutdown followed by power-on. Before manually opening Redline, check a fresh sign-in log for the Commander’s first acknowledged fan update, then check RPM. **Use firmware** already passed in the live test. Onboard writes and sleep and wake checks are deferred.
 
 ### Boot and shutdown lighting, last
 

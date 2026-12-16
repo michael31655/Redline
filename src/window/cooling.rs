@@ -782,49 +782,38 @@ impl Controls {
         };
     }
 
-    fn toggle_control(&self, draft: Option<Plan>) -> crate::Result<()> {
+    fn use_firmware(&self) -> crate::Result<()> {
         startup::prefer_firmware();
-        let controller = self
-            .sources
-            .borrow()
-            .get(self.source_index())
-            .and_then(|source| source.controller.clone())
-            .ok_or("No supported controller detected.")?;
-        if sensors::matches(&controller) {
+        if self.controller().as_ref().is_some_and(sensors::matches) {
             let result = sensors::stop();
             self.start_monitor();
             result?;
             set_text(self.message, "Firmware control restored.");
-        } else {
-            let plan = match draft {
-                Some(plan) => plan,
-                None => self.current_plan()?,
-            };
-            let message = wide("Use this plan for all connected fans while Redline runs, including in the tray?\n\nThis switches the cooler to software mode and may affect lighting. Exit iCUE first. Firmware resumes on exit.\n\nFixed RPM uses feedback. Minimum duty is 30% except Zero RPM. Full speed overrides all presets at 45 °C coolant.");
-            if unsafe {
-                MessageBoxW(
-                    self.window,
-                    message.as_ptr(),
-                    wide("Run fan control").as_ptr(),
-                    MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
-                )
-            } != IDYES
-            {
-                return Ok(());
-            }
-            begin_session(unsafe { GetAncestor(self.window, GA_ROOT) }, &controller, plan)?;
-            startup::prefer_redline();
-            self.start_monitor();
-            set_text(self.message, "Running the applied plan.");
         }
         Ok(())
+    }
+
+    fn apply_plan(&self, plan: Plan) -> crate::Result<bool> {
+        let Some(controller) = self.controller().filter(|controller| controller.pump) else {
+            return Ok(false);
+        };
+        if sensors::matches(&controller) {
+            sensors::update_plan(&controller, plan_values(plan))?;
+        } else {
+            startup::prefer_firmware();
+            let root = unsafe { GetAncestor(self.window, GA_ROOT) };
+            begin_session(root, &controller, plan)?;
+            startup::prefer_redline();
+            self.start_monitor();
+        }
+        Ok(true)
     }
 
     pub fn handle(&self, command: usize) {
         let id = command & 0xffff;
         match id {
             RUN => {
-                if let Err(error) = self.toggle_control(None) {
+                if let Err(error) = self.use_firmware() {
                     self.notice(&error.to_string());
                 }
             }
@@ -833,24 +822,21 @@ impl Controls {
                     return;
                 }
                 use super::profile_backup::{save_section, Section};
-                let result = self.save_plan().and_then(|()| save_section(Section::Cooling));
-                if let Err(error) = result {
-                    set_text(self.message, &error.to_string());
-                    return;
-                }
-                set_text(self.message, "Cooling plan saved.");
-                let controller = self.sources.borrow().get(self.source_index()).and_then(|source| source.controller.clone());
-                if let Some(controller) = controller.filter(|device| device.pump) {
-                    let result = if sensors::matches(&controller) {
-                        self.current_plan().and_then(|plan| sensors::update_plan(&controller, plan_values(plan))).map(|()| {
-                            set_text(self.message, "Cooling plan saved and applied.");
-                        })
-                    } else {
-                        self.toggle_control(None)
-                    };
-                    if let Err(error) = result {
-                        set_text(self.message, &format!("Plan saved. Apply failed: {error}"));
+                let plan = match self.current_plan().and_then(|plan| {
+                    self.persist_plan(plan)?;
+                    save_section(Section::Cooling)?;
+                    Ok(plan)
+                }) {
+                    Ok(plan) => plan,
+                    Err(error) => {
+                        set_text(self.message, &error.to_string());
+                        return;
                     }
+                };
+                match self.apply_plan(plan) {
+                    Ok(true) => set_text(self.message, "Cooling plan saved and applied."),
+                    Ok(false) => set_text(self.message, "Cooling plan saved. Firmware is controlling the fans."),
+                    Err(error) => set_text(self.message, &format!("Plan saved. Apply failed: {error}")),
                 }
                 super::confirm_saved(unsafe { GetAncestor(self.window, GA_ROOT) }, super::COOLING);
             }
@@ -1134,23 +1120,11 @@ impl Controls {
     }
 
     pub fn stop_module_plan(&self) -> crate::Result<()> {
-        if self.controller().as_ref().is_some_and(sensors::matches) {
-            self.toggle_control(None)?;
-        }
-        Ok(())
+        self.use_firmware()
     }
 
     pub fn apply_module_plan(&self, values: [u16; 14]) -> crate::Result<bool> {
-        let Some(controller) = self.controller().filter(|controller| controller.pump) else {
-            return Ok(false);
-        };
-        let plan = plan_from_values(values);
-        if sensors::matches(&controller) {
-            sensors::update_plan(&controller, plan_values(plan))?;
-        } else {
-            self.toggle_control(Some(plan))?;
-        }
-        Ok(sensors::matches(&controller))
+        self.apply_plan(plan_from_values(values))
     }
 
     pub fn save_module_plan(&self, values: [u16; 14]) -> crate::Result<()> {
