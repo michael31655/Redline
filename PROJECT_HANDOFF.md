@@ -52,9 +52,9 @@ Build locally with `build.cmd` and `package-installer.ps1 -PrivateAudio` plus th
 Use the [hardware module guide](docs/modular/MODULE_GUIDE.md) for model replacement,
 ABI and package checks, and prompts for local Qwen.
 
-The Commander DLL owns the current controller session. First, make the AIO independently replaceable, even when the current model shares the Commander USB transport. Complete the Commander-attached fan, sensor, and RGB module example alongside it. Then fix the reported Cooling UI problems before splitting other hardware. See [modular START](docs/modular/START.md).
+The Commander DLL owns the current controller session. The AIO RGB editor is independently replaceable through its own module. Commander owns attached-fan control and telemetry and reports attachment RGB counts. Cooling now distinguishes firmware ownership from missing hardware and offers a verified iCUE-off sensor snapshot. See [modular START](docs/modular/START.md).
 
-- [ ] After the AIO and Commander examples and the Cooling UI pass, finish the Naga mouse and Virtuoso SE headset DLLs. Commander, K70, Firefly, motherboard (Aura), and RAM now have hardware DLLs. Commander uses one serialized session shared by Cooling and Pump Lighting. Verify that omitting a device prevents its hardware operations and does not interrupt another module.
+- [ ] After visual review of the current Cooling and Pump Lighting pages, finish the Naga mouse and Virtuoso SE headset DLLs. Commander, K70, Firefly, motherboard (Aura), and RAM now have hardware DLLs. Commander uses one serialized session shared by Cooling and Pump Lighting. Verify that omitting a device prevents its hardware operations and does not interrupt another module.
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
 
 ### Queued headset UI and hardware work
@@ -166,6 +166,10 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 - [ ] **Together. EQ with Sonic.** Save the current preset first. With the headset in wireless mode, use a temporary preset with a clearly audible cut such as a −12 dB preamp. Check the change separately with stereo audio and a game that actively renders spatial audio. Repeat with Sonic off and on, then restore the preset. Record which paths retain the EQ. An open upstream report describes spatial content bypassing Equalizer APO while stereo EQ continued to work. [Equalizer APO issue #323](https://sourceforge.net/p/equalizerapo/tickets/323/)
 
 ## Session log
+
+### AIO RGB and firmware-owned Cooling
+
+- Added independent AIO packaging, model-aware presets, and a replacement guide. Added Commander attachment snapshots and a firmware-aware Cooling view. The live iCUE-off snapshot returned firmware ownership without changing fan duty or LEDs. The Commander-only selection keeps read-only pump and coolant inputs for safety. Fan RGB writes remain gated because the connected unit reported only a dedicated pump RGB stream.
 
 ### Live Commander validation
 

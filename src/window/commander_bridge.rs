@@ -14,12 +14,13 @@
 use super::cooling;
 use crate::hardware::Module;
 use crate::Result;
-use std::{cell::Cell, time::Instant};
+use std::{cell::{Cell, RefCell}, time::Instant};
 use windows_sys::Win32::{
     Foundation::HWND,
+    Graphics::Gdi::HDC,
     UI::{
         Controls::{DRAWITEMSTRUCT, ODT_BUTTON},
-        WindowsAndMessaging::{GetParent, KillTimer, SetTimer},
+        WindowsAndMessaging::{GetDlgItem, GetParent, KillTimer, SetTimer},
     },
 };
 
@@ -31,6 +32,7 @@ pub struct Bridge {
     dashboard: HWND,
     imported: Cell<bool>,
     last_sample: Cell<Option<Instant>>,
+    last_detail: RefCell<String>,
 }
 
 impl Bridge {
@@ -78,6 +80,7 @@ impl Bridge {
             dashboard,
             imported: Cell::new(false),
             last_sample: Cell::new(None),
+            last_detail: RefCell::new(String::new()),
         })
     }
 
@@ -99,9 +102,13 @@ impl Bridge {
         0x1031
     }
 
+    pub fn snapshot_control_id(&self) -> u16 {
+        0x1037
+    }
+
     pub fn owns_command(&self, id: u16) -> bool {
         // CONTRACT §7 module command block.
-        (0x1010..=0x1028).contains(&id) || id == self.run_control_id()
+        (0x1010..=0x1028).contains(&id) || [self.run_control_id(), self.snapshot_control_id()].contains(&id)
     }
 
     /// Forward each cached reading once. The host still owns the shared
@@ -110,7 +117,11 @@ impl Bridge {
         let (pump, active, reading) = controls.module_reading();
         let reading = reading.filter(|(time, _)| Some(*time) != self.last_sample.get());
         let mut input = self.base();
-        input.push(u8::from(pump) | (u8::from(active) << 1) | (u8::from(reading.is_some()) << 2));
+        let flags = u8::from(pump)
+            | (u8::from(active) << 1)
+            | (u8::from(reading.is_some()) << 2)
+            | (u8::from(controls.can_snapshot()) << 3);
+        input.push(flags);
         if let Some((_, sample)) = reading {
             for value in sample {
                 input.extend_from_slice(&value.unwrap_or(u16::MAX).to_le_bytes());
@@ -120,6 +131,17 @@ impl Bridge {
             if let Some((time, _)) = reading {
                 self.last_sample.set(Some(time));
             }
+            let detail = controls.sensor_status();
+            if !detail.is_empty() && (reading.is_some() || *self.last_detail.borrow() != detail) {
+                self.set_text(0, &detail);
+                self.last_detail.replace(detail);
+            }
+        }
+    }
+
+    pub fn paint_resize_inputs(&self, dc: HDC) {
+        for id in 0x1029..=0x1030 {
+            cooling::paint_resize_field(self.dashboard, dc, unsafe { GetDlgItem(self.dashboard, id) });
         }
     }
 
@@ -142,6 +164,7 @@ impl Bridge {
             1
         };
         let _ = self.show_with_flag(flag);
+        self.last_detail.borrow_mut().clear();
         if visible && controls.hub_present() {
             self.timer(controls);
         } else if visible {
@@ -196,7 +219,7 @@ impl Bridge {
     /// op 22 — owner-draw one module control. Returns `handled`.
     pub fn paint_item(&self, item: &DRAWITEMSTRUCT) -> bool {
         if item.CtlType != ODT_BUTTON
-            || !(item.CtlID == 0x1031 || (0x1010..=0x1028).contains(&item.CtlID))
+            || !(matches!(item.CtlID, 0x1031 | 0x1037) || (0x1010..=0x1028).contains(&item.CtlID))
             || unsafe { GetParent(item.hwndItem) } != self.dashboard
         {
             return false;

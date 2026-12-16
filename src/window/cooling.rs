@@ -17,7 +17,7 @@ use std::{
     },
     time::Instant,
 };
-use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
+use windows_sys::Win32::{Foundation::{POINT, RECT}, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
 pub const TIMER: usize = 944;
 pub const SESSION_TIMER: usize = 949;
@@ -33,6 +33,7 @@ const FIELD_X: i32 = 425;
 const RIGHT: i32 = SIDEBAR_WIDTH + DESIGN_WIDTH - 25;
 const VIEW: usize = 513;
 const RUN: usize = 514;
+const READ_SENSORS: usize = 515;
 const OPTIONS: usize = 550;
 pub(crate) const SAVE: usize = 512;
 const PRESETS: usize = 520;
@@ -54,7 +55,18 @@ const FIXED_PERCENT: u8 = 4;
 const FIXED_RPM: u8 = 5;
 type Curve = [(u8, u8); 3];
 
+pub fn snapshot_pending() -> bool {
+    sensors::snapshot_pending()
+}
+
+pub fn reap_snapshot(wait: bool) {
+    if let Some(Err(error)) = sensors::collect_snapshot(wait) {
+        crate::settings::log("cooling-snapshot", &error);
+    }
+}
+
 pub fn stop_control() {
+    reap_snapshot(true);
     if let Err(error) = sensors::stop() {
         crate::settings::log("cooling-stop", &error.to_string());
     }
@@ -263,6 +275,7 @@ pub struct Controls {
     window: HWND,
     widgets: Vec<HWND>,
     monitor: RefCell<Option<sensors::Monitor>>,
+    sensor_status: RefCell<String>,
     history: RefCell<VecDeque<(Instant, sensors::Sample)>>,
     pump: Cell<bool>,
     preview: Cell<bool>,
@@ -279,6 +292,7 @@ pub struct Controls {
     edit_title: HWND,
     units: HWND,
     run: HWND,
+    read_sensors: HWND,
     chart_title: HWND,
     message: HWND,
     selected: Cell<usize>,
@@ -412,6 +426,7 @@ impl Controls {
             )
         });
         let run = control(window, "BUTTON", "Use firmware", WS_TABSTOP, [0; 4], RUN);
+        let read_sensors = control(window, "BUTTON", "Read sensors", WS_TABSTOP, [0; 4], READ_SENSORS);
         let message = control(
             window,
             "STATIC",
@@ -420,7 +435,7 @@ impl Controls {
             [267, 668, 474, 38],
             appearance::LABEL_MUTED,
         );
-        let mut planner = vec![chart_title, edit_title, units, run, message];
+        let mut planner = vec![chart_title, edit_title, units, run, read_sensors, message];
         planner.push(view);
         planner.extend(options);
         planner.extend(channels);
@@ -431,6 +446,7 @@ impl Controls {
             window,
             widgets: vec![detail],
             monitor: RefCell::new(None),
+            sensor_status: RefCell::new(String::new()),
             history: RefCell::new(VecDeque::new()),
             pump: Cell::new(false),
             preview: Cell::new(false),
@@ -447,6 +463,7 @@ impl Controls {
             edit_title,
             units,
             run,
+            read_sensors,
             chart_title,
             message,
             selected: Cell::new(0),
@@ -534,7 +551,57 @@ impl Controls {
         }
     }
 
+    fn set_sensor_status(&self, message: &str) {
+        self.sensor_status.replace(message.to_owned());
+        set_text(self.detail, message);
+        self.update_snapshot_button();
+    }
+
+    fn update_snapshot_button(&self) {
+        unsafe { ShowWindow(self.read_sensors, if self.visible.get() && self.can_snapshot() { SW_SHOWNA } else { SW_HIDE }) };
+    }
+
+    pub fn sensor_status(&self) -> String {
+        self.sensor_status.borrow().clone()
+    }
+
+    pub fn can_snapshot(&self) -> bool {
+        self.controller().is_some_and(|controller| controller.pump)
+            && !sensors::active() && !snapshot_pending()
+    }
+
+    pub fn request_snapshot(&self) -> crate::Result<()> {
+        if !self.can_snapshot() {
+            return Err("Read sensors is available while the cooler is in firmware or vendor control.".into());
+        }
+        let controller = self.controller().ok_or("No supported controller detected.")?;
+        sensors::start_snapshot(controller)?;
+        unsafe { SetTimer(GetAncestor(self.window, GA_ROOT), SESSION_TIMER, 1000, None) };
+        self.set_sensor_status("Reading a sensor snapshot…");
+        Ok(())
+    }
+
+    fn record_sample(&self, sample: sensors::Sample) {
+        self.present.set(presence(&sample));
+        if self.visible.get() {
+            self.apply_presence();
+        }
+        let mut history = self.history.borrow_mut();
+        let now = Instant::now();
+        history.retain(|(time, _)| now.duration_since(*time).as_secs() < 60);
+        history.push_back((now, sample));
+        drop(history);
+        for &card in &self.channels {
+            unsafe { InvalidateRect(card, std::ptr::null(), 0) };
+        }
+        if !self.preview.get() {
+            let area = scale::rect(self.window, SIDEBAR_WIDTH, appearance::rect(self.graph_bounds()));
+            unsafe { InvalidateRect(self.window, &area, 1) };
+        }
+    }
+
     pub fn tick(&self) {
+        use std::sync::mpsc::TryRecvError;
         if !self.has_hub.get() {
             self.detect_async();
             return;
@@ -544,61 +611,68 @@ impl Controls {
             self.notice(&error);
             return;
         }
+        if let Some(snapshot) = sensors::collect_snapshot(false) {
+            match snapshot {
+                Err(error) => self.set_sensor_status(&error),
+                Ok(snapshot) => {
+                    if let Some(sample) = snapshot.sample {
+                        self.record_sample(sample);
+                    }
+                    let attached_rgb = snapshot.rgb[1..].iter().flatten().filter(|&&leds| leds > 0).count();
+                    let status = if snapshot.owner == sensors::Owner::Restored {
+                        "Firmware control · snapshot shown"
+                    } else {
+                        "Software control · snapshot shown"
+                    };
+                    if attached_rgb == 0 {
+                        self.set_sensor_status(status);
+                    } else {
+                        self.set_sensor_status(&format!("{status} · {attached_rgb} fan RGB ports"));
+                    }
+                }
+            }
+            self.update_snapshot_button();
+            return;
+        }
+        if snapshot_pending() {
+            return;
+        }
         if self.monitor.borrow().is_none() && !sensors::active() && self.controller().is_some() {
             self.start_monitor();
         }
         let monitor = self.monitor.borrow();
-        let reading = if let Some(source) = monitor.as_ref() {
+        if let Some(source) = monitor.as_ref() {
             match source.readings.try_recv() {
-                Ok(reading) => reading,
-                Err(std::sync::mpsc::TryRecvError::Empty) => return,
-                Err(_) => {
+                Ok(Ok(snapshot)) => {
+                    if let Some(sample) = snapshot.sample {
+                        self.record_sample(sample);
+                        self.set_sensor_status("Software control · live readings");
+                    } else if !self.sensor_status.borrow().starts_with("Firmware control · snapshot shown") {
+                        self.set_sensor_status("Firmware control · select Read sensors for a snapshot");
+                    }
+                }
+                Ok(Err(error)) => self.set_sensor_status(&error),
+                Err(TryRecvError::Disconnected) => {
                     drop(monitor);
                     self.detect_async();
-                    return;
                 }
+                Err(TryRecvError::Empty) => {}
             }
-        } else {
-            let Some(reading) = sensors::latest() else {
-                return;
-            };
-            reading
-        };
-        if let Ok(sample) = &reading {
-            self.present.set(presence(sample));
-            if self.visible.get() {
-                self.apply_presence();
+        } else if let Some(reading) = sensors::latest() {
+            match reading {
+                Ok(sample) => {
+                    self.record_sample(sample);
+                    self.set_sensor_status("Redline fan control · live readings");
+                }
+                Err(error) => self.set_sensor_status(&error),
             }
-        }
-        let mut history = self.history.borrow_mut();
-        let now = Instant::now();
-        history.retain(|(time, _)| now.duration_since(*time).as_secs() < 60);
-        history.push_back((now, reading.as_ref().copied().unwrap_or([None; 8])));
-        drop(history);
-        set_text(
-            self.detail,
-            reading.as_ref().err().map(String::as_str).unwrap_or(if monitor.is_none() {
-                "Redline is controlling the fans"
-            } else {
-                "Live readings every 2 s  ·  Preview"
-            }),
-        );
-        for &card in &self.channels {
-            unsafe { InvalidateRect(card, std::ptr::null(), 0) };
-        }
-        if !self.preview.get() {
-            let area = scale::rect(
-                self.window,
-                SIDEBAR_WIDTH,
-                appearance::rect(self.graph_bounds()),
-            );
-            unsafe { InvalidateRect(self.window, &area, 1) };
         }
     }
 
     fn layout(&self) {
         for (item, bounds) in [
-            (self.detail, [247, 205, RIGHT - 247, 26]),
+            (self.detail, [247, 201, RIGHT - 425, 30]),
+            (self.read_sensors, [RIGHT - 158, 194, 144, 34]),
             (self.chart_title, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
             (self.view, [RIGHT - 139, CHART_TOP + 7, 125, 32]),
             (self.run, [RIGHT - 298, CHART_TOP + 266, 136, 36]),
@@ -645,6 +719,9 @@ impl Controls {
     }
 
     fn toggle_control(&self, draft: Option<Plan>) -> crate::Result<()> {
+        if snapshot_pending() {
+            return Err("Wait for the sensor snapshot to return control first.".into());
+        }
         let controller = self
             .sources
             .borrow()
@@ -692,6 +769,11 @@ impl Controls {
     pub fn handle(&self, command: usize) {
         let id = command & 0xffff;
         match id {
+            READ_SENSORS => {
+                if let Err(error) = self.request_snapshot() {
+                    self.set_sensor_status(&error.to_string());
+                }
+            }
             RUN => {
                 if let Err(error) = self.toggle_control(None) {
                     self.notice(&error.to_string());
@@ -839,6 +921,7 @@ impl Controls {
                     && source.controller.as_ref().is_some_and(sensors::matches)
             });
             unsafe { ShowWindow(self.run, if active && self.visible.get() { SW_SHOWNA } else { SW_HIDE }) };
+            self.update_snapshot_button();
             self.apply_presence();
             self.show_editor();
         }
@@ -1090,18 +1173,8 @@ impl Controls {
     }
 
     pub(super) fn paint_resize_inputs(&self, dc: HDC) {
-        // The native edit controls do not include their text in WM_PRINT.
-        for (index, &field) in self.points.iter().chain(&self.fixed).enumerate() {
-            if unsafe { GetWindowLongW(field, GWL_STYLE) as u32 & WS_VISIBLE } == 0 {
-                continue;
-            }
-            let area = scale::rect(self.window, SIDEBAR_WIDTH, appearance::rect(input_bounds(index)));
-            let width = area.right - area.left;
-            let height = area.bottom - area.top;
-            let font = unsafe { SendMessageW(field, WM_GETFONT, 0, 0) } as usize;
-            appearance::block(dc, [area.left, area.top, width, height], appearance::FIELD);
-            appearance::draw_text(dc, [area.left + 3, area.top, width - 6, height],
-                &text(field), appearance::TEXT, font, DT_SINGLELINE | DT_VCENTER);
+        for &field in self.points.iter().chain(&self.fixed) {
+            paint_resize_field(self.window, dc, field);
         }
     }
 
@@ -1512,6 +1585,27 @@ fn input_bounds(index: usize) -> [i32; 4] {
     }
 }
 
+pub(super) fn paint_resize_field(dashboard: HWND, dc: HDC, field: HWND) {
+    unsafe {
+        if field.is_null() || GetWindowLongW(field, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
+            return;
+        }
+        let mut area = RECT::default();
+        if GetWindowRect(field, &mut area) == 0 {
+            return;
+        }
+        MapWindowPoints(std::ptr::null_mut(), dashboard, (&mut area as *mut RECT).cast(), 2);
+        let width = area.right - area.left;
+        let height = area.bottom - area.top;
+        let font = SendMessageW(field, WM_GETFONT, 0, 0) as usize;
+        appearance::block(dc, [area.left, area.top, width, height], appearance::FIELD);
+        appearance::draw_text(
+            dc, [area.left + 3, area.top, width - 6, height],
+            &text(field), appearance::TEXT, font, DT_SINGLELINE | DT_VCENTER,
+        );
+    }
+}
+
 pub fn owns_button(id: usize) -> bool {
     (FAN_CARDS..FAN_CARDS + 8).contains(&id) || (OPTIONS..OPTIONS + 8).contains(&id)
 }
@@ -1533,7 +1627,7 @@ fn position(item: HWND, [x, y, width, height]: [i32; 4]) {
 pub fn handles(command: usize) -> bool {
     let id = command & 0xffff;
     let event = command >> 16;
-    matches!(id, SAVE | VIEW | RUN)
+    matches!(id, SAVE | VIEW | RUN | READ_SENSORS)
         || owns_button(id)
         || ((PRESETS..PRESETS + 6).contains(&id) && event == CBN_SELCHANGE as usize)
         || ((POINT_FIELD..POINT_FIELD + 8).contains(&id) && event == EN_CHANGE as usize)

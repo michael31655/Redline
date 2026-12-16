@@ -9,24 +9,19 @@ For step-by-step replacement instructions and Qwen prompts, see [the hardware mo
 
 ## Current state
 
-The AIO RGB module and its lazy editor layout are implemented as an independent
-`RedlineAio.dll` sharing the current Commander's physical transport. Replacements
-can define new geometry and preset IDs. The Commander continues to own fan control
-and read-only pump RPM and coolant used by its safety checks.
+Work on `qwen-modular` in the active E: checkout. Start with the
+[hardware module guide](MODULE_GUIDE.md) for replacement instructions and local Qwen prompts.
 
-Active worktree: `E:\Local AI Projects\RGB Tool - qwen modular` on `qwen-modular`. The previous packaging checkpoint is `cba1ade`.
-
-- `RedlineCommander.dll` now owns production controller discovery, passive sensor reads, fan control, and pump RGB. The host keeps the UI and profiles and passes existing plan keys and saved lighting over the module ABI. There is one device access lock and one active session for fan and pump writes. There is no second native hardware driver.
-- The host retains the DLL while the session is active, including in the tray. Use firmware, suspend, and exit stop and join the worker. A hidden-window timer collects an ended session. An omitted or unavailable DLL leaves hardware untouched. Installing Pump without Cooling allows topology detection and editing saved colors. Sending pump colors still requires an active Cooling session and a supported pump-only RGB layout.
-- Standard and private Setup and the portable ZIP were verified at the packaging checkpoint. The optional Pump and Cooling choices share a single installed DLL. The portable ZIP was rebuilt and verified with a matching EXE and Commander DLL for this milestone. Update both together because the host now uses the additive enumeration op 26.
-- The live test of portable build `9785ae3` verified reversible fan duty, pump RGB acknowledgement during fan control, and firmware return. See [PROGRESS](PROGRESS.md#validation-log) for measurements and the extent of verification. The controller rejects passive fan telemetry in firmware mode.
+- **AIO RGB.** `RedlineAio.dll` is independently selectable. It supplies model ID, LED addresses and zones, legacy preset eligibility, and RGB topology validation. The shared editor renders those shapes. Commander-only installs retain pump and coolant safety inputs. The current AIO uses the shared Commander transport. A future direct USB AIO needs a new binding.
+- **Commander attachments.** `RedlineCommander.dll` owns the PWM outputs, six fan RPM channels, pump RPM and coolant, and reported RGB port counts. Its RGB transport guard still allows confirmed pump-only frames. The live sample reported a dedicated 29-channel pump and no fan RGB LEDs, so per-fan RGB writes remain unimplemented.
+- **Cooling with iCUE closed.** Firmware ownership prevents background reads on this controller. **Read sensors** takes an explicit temporary sensor snapshot, verifies firmware return, and leaves fan settings alone. **Save and apply** can start a continuously monitored Redline fan session. **Use firmware** ends that session. The resize preview preserves the DLL's edit text.
+- Verified the AIO release build, all four simulated feature selections, and the standard installer's embedded MSI component links. The final build passed 109 enabled workspace tests (6 ignored), both software diagnostics, and a live iCUE-off sensor snapshot. See [PROGRESS](PROGRESS.md#validation-log).
 
 ## Next steps
 
-1. Give the AIO its own selectable, replaceable module. Move its model-specific capabilities, pump and coolant telemetry, LED layout, and preset adaptation to that module. The current AIO uses the shared Commander transport for hardware access. A future AIO may have its own transport. Keep the pump and temperature telemetry required for safe fan control even if the optional AIO editor is omitted.
-2. Finish the Commander-attached-device example alongside the AIO example. Keep attached PWM fans, available sensor inputs, and connected RGB channels behind the Commander module and retain a single firmware ownership session. Define how supported attachments are detected and addressed. The current verified pump-only stream guard must stay in place until attached fan RGB can be preserved safely. Test AIO-only, Commander-only, both, and neither with their installer selections. Add a replacement example for each module.
-3. After those two examples, fix the reported Cooling page problems. Reproduce the visual problems in the current build, including resizing and page transitions. Show firmware ownership explicitly when this controller cannot supply passive RPM, and verify the live dashboard and the actual Use firmware button.
-4. Then split the Naga and headset. The private audio install, repair, uninstall, wireless EQ, Windows Sonic, and physical mute checks remain open.
+1. Inspect the new Cooling and Pump Lighting pages on the user's desktop at normal and smaller sizes. Confirm visible RGB and exercise the actual UI buttons, active tray behavior, and suspend or exit.
+2. Verify installed-feature choices in a controlled install. When the new AIO model is known, follow [the replacement guide](MODULE_GUIDE.md#worked-example-replace-the-aio-rgb-module). Model and layout evidence is needed before enabling writes. Keep vendor installations and startup settings alone.
+3. Continue the mouse and headset splits. The separate private audio installation, repair, uninstall, wireless EQ, Windows Sonic, and physical mic mute checks remain open.
 
 ## Do NOT
 

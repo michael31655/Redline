@@ -20,6 +20,7 @@ struct Session {
     controller: Controller,
     notify: mpsc::SyncSender<()>,
     stop: Arc<AtomicBool>,
+    pump_rgb_enabled: bool,
     task: JoinHandle<Result<(), &'static str>>,
     latest: Arc<Mutex<Option<Reading>>>,
     color: Arc<Mutex<Option<[u8; 3]>>>,
@@ -97,6 +98,9 @@ pub fn set_pump_frame(frame: Vec<[u8; 3]>) -> Result<u32, &'static str> {
     let session = sessions
         .as_ref()
         .ok_or("Start Redline cooling control to send pump lighting.")?;
+    if !session.pump_rgb_enabled {
+        return Err("AIO RGB was unavailable when this cooling session started.");
+    }
     let mut pump = session.pump.lock().map_err(|_| BUSY)?;
     pump.hardware
         .ok_or("The pump LED count is not ready.")?
@@ -174,6 +178,7 @@ pub fn start(
         controller,
         notify,
         stop,
+        pump_rgb_enabled: pump_enabled,
         task,
         latest,
         color,
@@ -222,9 +227,8 @@ fn run(
     // Run cleanup even if the worker unwinds after requesting software control.
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         wire::query(&device, &[1, 3, 0, 2], None)?;
-        let pump_hardware = pump_enabled
-            .then(|| PumpLighting::read(&device).ok())
-            .flatten();
+        let pump_hardware = PumpLighting::read(&device).ok();
+
         pump.lock().map_err(|_| BUSY)?.hardware = pump_hardware;
         let mut sent_revision = None;
         loop {

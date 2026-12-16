@@ -6,6 +6,7 @@
 
 #[path = "../../backend.rs"]
 mod backend;
+mod attachments;
 mod plan;
 mod session;
 mod ui;
@@ -374,7 +375,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             let (handle, state) = read_u64(input)?;
             let code = match state {
                 [] => unsafe { ui::timer(handle) },
-                [flags, sample @ ..] if flags & !7 == 0 => {
+                [flags, sample @ ..] if flags & !15 == 0 => {
                     let reading = match (flags & 4 != 0, sample.len()) {
                         (false, 0) => None,
                         (true, 16) => Some(std::array::from_fn(|channel| {
@@ -384,7 +385,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
                         })),
                         _ => return Err(INVALID),
                     };
-                    unsafe { ui::host_tick(handle, flags & 1 != 0, flags & 2 != 0, reading) }
+                    unsafe { ui::host_tick(handle, flags & 1 != 0, flags & 2 != 0, flags & 8 != 0, reading) }
                 }
                 _ => return Err(INVALID),
             };
@@ -496,6 +497,17 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             unsafe { ui::import_plan(handle, bytes) }?;
             Ok(0)
         }
+        27 if output.len() >= attachments::REPLY_LEN => {
+            let (controller, rest) = controller_input(input)?;
+            let capture = match rest {
+                [0] => false,
+                [1] => true,
+                _ => return Err(INVALID),
+            };
+            let mut reply = Writer::new(output);
+            reply.bytes(&attachments::read(&controller, capture)?)?;
+            reply.done()
+        }
         25 => {
             // ui_set_text: page handle, slot (0 detail, 1 message), u32 len +
             // NUL-terminated UTF-8; pushes host status text into the labels.
@@ -541,6 +553,7 @@ mod tests {
         // Truncated and non-NUL-terminated paths are rejected up front.
         assert!(dispatch(2, &[5, 0, 0, 0, b'a'], &mut []).is_err());
         assert!(dispatch(3, &[], &mut []).is_err());
+        assert!(dispatch(27, &[1, 0, 0, 0, 0, 1, 2], &mut [0; 31]).is_err());
         assert!(dispatch(6, &[1, 0, 0, 0, b'a', 0, 1], &mut []).is_err());
         assert!(dispatch(8, &[1, 2], &mut []).is_err());
         assert!(dispatch(9, &[0], &mut []).is_err());

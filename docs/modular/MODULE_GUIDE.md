@@ -51,6 +51,7 @@ remain available when the AIO editor is omitted.
 git diff --check
 cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline
 .\build.cmd --windows-gnu
+.\target\release\Redline.exe check-aio-module
 .\target\release\Redline.exe check-module-ui
 .\package-portable-test.ps1
 ```

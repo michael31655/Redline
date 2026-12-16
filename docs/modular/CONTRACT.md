@@ -181,7 +181,7 @@ a decision-log entry (`appearance.rs:553-554`).
   | 14 | `u32 struct_size` | `u32 page_id`, `u8 device_bit`, `u32 button_id`, `u32 timer_id`, `u32 version` | module UI metadata (§8); PoC: 173 / 3 / `0x1000` / `0x4900` / 1 |
   | 15 | `u64 parent_hwnd` + path (dir) | `u64 page_handle` | `ui_create`: module makes its child controls under the parent |
   | 16 | `u64 page_handle` + `u32 page_id` + `u8 flag` | — | `ui_show`: `flag` 0=hide, 1=show, 2=show + force `has_hub` (host hub hint before any module session samples) |
-  | 17 | `u64 page_handle` optionally followed by `u8 flags` and `u16×8` if bit 2 is set | — | Tick. No flags reads the module session. With flags: bit 0 = pump channels, bit 1 = host session active, bit 2 = one new host sample. Sample order and missing-value sentinel match op 3. |
+  | 17 | `u64 page_handle` optionally followed by `u8 flags` and `u16×8` if bit 2 is set | — | Tick. No flags reads the module session. With flags: bit 0 = pump channels, bit 1 = host session active, bit 2 = one new host sample, bit 3 = enable Read sensors. Sample order and missing-value sentinel match op 3. |
   | 18 | `u64 page_handle` + `u32 command_id` | — | `ui_command` (WM_COMMAND forwarded) |
   | 19 | `u64 page_handle` + `i32 width` + `i32 height` | — | `ui_resize` (client size) |
   | 20 | `u64 page_handle` | — | `ui_destroy`; later lifecycle ops on the handle fail |
@@ -191,6 +191,7 @@ a decision-log entry (`appearance.rs:553-554`).
   | 24 | `u64 page_handle` + `u32 len` + `len` plan bytes | — | `ui_import_plan`: seeds the draft (host source switch / saved-plan load) |
   | 25 | `u64 page_handle` + `u8 slot` + `u32 len` + NUL-terminated UTF-8 | — | `ui_set_text`: pushes host status text into a planner label (slot 0 detail line, slot 1 message line) |
   | 26 | — | `u32 count` + entries | Like op 1, with the legacy plan key in place of the display name. Key format is uppercase four-digit USB product ID plus enumeration suffix, e.g. `0C32-1`. |
+  | 27 | Controller path plus pump flag, then `u8 capture` | `u8 state`, `u16×8` sensor values, `u16×7` RGB port counts | State 0 = firmware and no sample; 1 = readable software mode; 2 = snapshot taken and firmware return verified. Unknown values use `0xFFFF`. Capture 0 never wakes the device. Capture 1 is explicit, uses the same lock, makes no duty or light changes, and restores firmware when it temporarily took ownership. |
 
   Plan = 12 or 14 LE `u16`s in `cooling-plans.txt` value order (6 presets,
   6 curve values, optional fixed_percent + fixed_rpm). `build.cmd` publishes

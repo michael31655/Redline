@@ -3,11 +3,26 @@ use std::{
     cell::RefCell,
     ffi::CString,
     sync::mpsc,
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
 pub type Sample = [Option<u16>; 8];
 pub type Reading = std::result::Result<Sample, String>;
+pub(super) type AttachmentReading = std::result::Result<AttachmentSnapshot, String>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Owner {
+    Firmware,
+    Software,
+    Restored,
+}
+
+pub(super) struct AttachmentSnapshot {
+    pub owner: Owner,
+    pub sample: Option<Sample>,
+    pub rgb: [Option<u16>; 7],
+}
 
 #[derive(Clone)]
 pub struct Controller {
@@ -30,6 +45,9 @@ pub struct PumpLighting {
 // host message thread and outlives the Cooling UI when it closes to the tray.
 thread_local! {
     static ACTIVE: RefCell<Option<Module>> = const { RefCell::new(None) };
+    // The owner window joins this worker on suspend and exit, even if the
+    // Cooling page has been destroyed on close to tray.
+    static SNAPSHOT: RefCell<Option<JoinHandle<AttachmentReading>>> = const { RefCell::new(None) };
 }
 
 const INVALID: &str = "Commander returned an invalid reply.";
@@ -83,6 +101,37 @@ fn read_sample(bytes: &[u8]) -> Result<Sample> {
     }))
 }
 
+fn decode_attachments(bytes: &[u8]) -> Result<AttachmentSnapshot> {
+    if bytes.len() != 31 {
+        return Err(INVALID.into());
+    }
+    let owner = match bytes[0] {
+        0 => Owner::Firmware,
+        1 => Owner::Software,
+        2 => Owner::Restored,
+        _ => return Err(INVALID.into()),
+    };
+    let rgb = std::array::from_fn(|port| {
+        let byte = 17 + 2 * port;
+        let count = u16::from_le_bytes([bytes[byte], bytes[byte + 1]]);
+        (count != u16::MAX).then_some(count)
+    });
+    if rgb.iter().flatten().any(|&count| count > 128)
+        || owner == Owner::Firmware && bytes[1..].iter().any(|&byte| byte != u8::MAX)
+    {
+        return Err(INVALID.into());
+    }
+    let sample = (owner != Owner::Firmware).then(|| read_sample(&bytes[1..17])).transpose()?;
+    Ok(AttachmentSnapshot { owner, sample, rgb })
+}
+
+fn attachment_read(module: &Module, input: &[u8]) -> AttachmentReading {
+    let mut reply = [0; 31];
+    module.call(27, input, &mut reply)
+        .and_then(|count| decode_attachments(&reply[..count]))
+        .map_err(|error| error.to_string())
+}
+
 fn read_lighting(bytes: &[u8]) -> Result<PumpLighting> {
     let (firmware, ports) = bytes.split_first_chunk::<3>().ok_or(INVALID)?;
     if ports.len() != 14 {
@@ -125,8 +174,16 @@ impl Controller {
         read_lighting(&output[..len])
     }
 
+    fn snapshot(&self) -> AttachmentReading {
+        let module = Device::Cooling.module().map_err(|error| error.to_string())?;
+        let mut input = self.input();
+        input.push(1);
+        attachment_read(&module, &input)
+    }
+
     pub fn monitor(&self) -> Monitor {
-        let input = self.input();
+        let mut input = self.input();
+        input.push(0);
         let (sender, readings) = mpsc::sync_channel(1);
         let (stop, shutdown) = mpsc::channel();
         std::thread::spawn(move || {
@@ -137,13 +194,10 @@ impl Controller {
                     return;
                 }
             };
-            let mut reply = [0; 16];
             while matches!(shutdown.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                 let start = Instant::now();
-                let sample = module.call(3, &input, &mut reply)
-                    .and_then(|count| read_sample(&reply[..count]))
-                    .map_err(|error| error.to_string());
-                let interval = Duration::from_secs(if sample.is_ok() { 2 } else { 6 });
+                let sample = attachment_read(&module, &input);
+                let interval = Duration::from_secs(if sample.as_ref().is_ok_and(|snapshot| snapshot.sample.is_some()) { 2 } else { 6 });
                 if sender.send(sample).is_err() {
                     break;
                 }
@@ -157,8 +211,33 @@ impl Controller {
 }
 
 pub struct Monitor {
-    pub readings: mpsc::Receiver<Reading>,
+    pub(super) readings: mpsc::Receiver<AttachmentReading>,
     _stop: mpsc::Sender<()>,
+}
+
+pub(super) fn snapshot_pending() -> bool {
+    SNAPSHOT.with_borrow(Option::is_some)
+}
+
+pub(super) fn start_snapshot(controller: Controller) -> Result<()> {
+    if snapshot_pending() || active() {
+        return Err("The controller already has a live session or a snapshot in progress.".into());
+    }
+    let worker = std::thread::Builder::new().name("redline-commander-snapshot".into())
+        .spawn(move || controller.snapshot())?;
+    SNAPSHOT.with(|slot| slot.replace(Some(worker)));
+    Ok(())
+}
+
+pub(super) fn collect_snapshot(wait: bool) -> Option<AttachmentReading> {
+    let worker = SNAPSHOT.with_borrow_mut(|slot| {
+        if wait || slot.as_ref().is_some_and(JoinHandle::is_finished) {
+            slot.take()
+        } else {
+            None
+        }
+    })?;
+    Some(worker.join().unwrap_or_else(|_| Err("The Commander snapshot ended unexpectedly.".into())))
 }
 
 pub fn active() -> bool {

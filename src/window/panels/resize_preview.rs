@@ -72,7 +72,11 @@ impl Frame {
             );
             super::super::CONTROLS.with(|controls| {
                 if let Some(controls) = controls.borrow().as_ref() {
-                    controls.cooling.paint_resize_inputs(dc);
+                    if let Some(bridge) = controls.commander() {
+                        bridge.paint_resize_inputs(dc);
+                    } else {
+                        controls.cooling.paint_resize_inputs(dc);
+                    }
                 }
             });
             SetViewportOrgEx(dc, 0, 0, null_mut());

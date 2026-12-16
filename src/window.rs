@@ -548,9 +548,15 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                             if let Err(error) = bridge.save_and_apply(&controls.cooling) {
                                 bridge.set_status(&error.to_string());
                             }
-                        } else if id == bridge.run_control_id() {
-                            if let Err(error) = controls.cooling.stop_module_plan() {
+                        } else if id == bridge.snapshot_control_id() {
+                            if let Err(error) = controls.cooling.request_snapshot() {
                                 bridge.set_status(&error.to_string());
+                            }
+                            bridge.timer(&controls.cooling);
+                        } else if id == bridge.run_control_id() {
+                            match controls.cooling.stop_module_plan() {
+                                Ok(()) => bridge.set_status("Firmware control restored."),
+                                Err(error) => bridge.set_status(&error.to_string()),
                             }
                             bridge.timer(&controls.cooling);
                         } else if let Err(error) = bridge.command(id) {
@@ -928,8 +934,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             // controller session keeps running when Redline is in the tray.
             if active_page() != COOLING {
                 let _ = cooling::reap_control();
+                cooling::reap_snapshot(false);
             }
-            if !cooling::controls_fans() {
+            if !cooling::controls_fans() && !cooling::snapshot_pending() {
                 unsafe { KillTimer(window, cooling::SESSION_TIMER) };
             }
             0
@@ -1327,7 +1334,7 @@ impl Controls {
         let (title, detail) = match page {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
             game_profiles::PAGE => ("GAME PROFILES", "Open a game or app, then select it from the list."),
-            COOLING => ("COOLING", "Preview a fan plan or watch live sensor history."),
+            COOLING => ("COOLING", "Read a sensor snapshot or apply a fan plan."),
             led_pages::RAM => ("RAM LIGHTING", "Select LEDs on any of the four DIMM slots."),
             led_pages::PUMP => ("PUMP LIGHTING", "Set a color for individual LEDs or select a group."),
             MOUSE_LIGHTING => ("MOUSE", "Set the mouse lighting color."),
@@ -1914,6 +1921,24 @@ fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: 
     input.extend_from_slice(&160i32.to_le_bytes());
     module.call(19, &input, &mut [])?;
     module.call(17, &input[..8], &mut [])?;
+    module.call(16, &[&handle.to_le_bytes()[..], &page_id.to_le_bytes(), &[2]].concat(), &mut [])?;
+    let read = unsafe { GetDlgItem(hwnd as HWND, 0x1037) };
+    let firmware = unsafe { GetDlgItem(hwnd as HWND, 0x1031) };
+    let visible = |control| unsafe { GetWindowLongW(control, GWL_STYLE) as u32 & WS_VISIBLE != 0 };
+    if read.is_null() || firmware.is_null() {
+        return Err("Missing Cooling ownership controls".into());
+    }
+    let mut state = handle.to_le_bytes().to_vec();
+    state.push(0b1001);
+    module.call(17, &state, &mut [])?;
+    if !visible(read) || visible(firmware) {
+        return Err("Firmware idle state did not expose Read sensors".into());
+    }
+    state[8] = 0b0011;
+    module.call(17, &state, &mut [])?;
+    if visible(read) || !visible(firmware) {
+        return Err("Running cooling state did not expose Use firmware".into());
+    }
     let mut input = Vec::new();
     input.extend_from_slice(&handle.to_le_bytes());
     input.extend_from_slice(&button_id.to_le_bytes());
@@ -1986,6 +2011,10 @@ fn check_commander_dashboard() -> Result<()> {
                     .as_ref().ok_or("No Commander DLL or compatible UI")?;
                 panels::scale::capture_new_children(dashboard);
                 bridge.show_with_flag(2)?;
+                let read = GetDlgItem(dashboard, 0x1037);
+                if read.is_null() || GetWindowLongW(read, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+                    return Err("Read sensors must be hidden until a compatible controller is found".into());
+                }
                 let card = GetDlgItem(dashboard, 0x1010);
                 if card.is_null() {
                     return Err("No Commander fan card".into());

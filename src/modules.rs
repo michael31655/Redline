@@ -78,7 +78,7 @@ pub(crate) const NAV_GLYPHS: [(usize, &str); 3] = [
 pub(crate) const MODULE_WM_APP: RangeInclusive<u32> = 0x0100..=0x07FF;
 pub(crate) const MODULE_TIMERS: RangeInclusive<usize> = 0x4900..=0x49FF;
 pub(crate) const HOST_WM_APP_USED: [u32; 9] = [1, 8, 9, 10, 11, 18, 19, 20, 46];
-pub(crate) const HOST_TIMERS_USED: [usize; 7] = [1, 944, 945, 950, 0x4741, 0x4853, 0x5247];
+pub(crate) const HOST_TIMERS_USED: [usize; 8] = [1, 944, 945, 949, 950, 0x4741, 0x4853, 0x5247];
 
 /// Theme tokens re-exported for module UI work (CONTRACT §9). Values live in
 /// `src/window/appearance.rs`; the tests below pin them against this export.

@@ -70,6 +70,9 @@ pub const EDIT_TITLE: u32 = 0x1033;
 pub const UNITS: u32 = 0x1034;
 pub const DETAIL: u32 = 0x1035;
 pub const MESSAGE: u32 = 0x1036;
+const READ_SENSORS: u32 = 0x1037;
+const VIEW_INDEX: usize = 30;
+const READ_INDEX: usize = 31;
 const RUN_TEXT: &str = "Use firmware";
 const NO_PAGE: &str = "The module UI page was already closed.";
 const BUSY: &str = "The module UI registry is busy.";
@@ -138,6 +141,7 @@ struct PageState {
     /// seeding); set on the first hub show and by the op-24 draft import.
     seeded: bool,
     active: bool,
+    can_snapshot: bool,
 }
 
 impl Default for PageState {
@@ -152,6 +156,7 @@ impl Default for PageState {
             plan: Plan::default(),
             seeded: false,
             active: false,
+            can_snapshot: false,
         }
     }
 }
@@ -291,7 +296,7 @@ pub unsafe fn create(
         )
     };
     let created: Vec<Hwnd> = {
-        let mut created = Vec::with_capacity(31);
+        let mut created = Vec::with_capacity(32);
         for index in 0..8 {
             let [x, y, width, height] = fan_bounds(index);
             created.push(Hwnd(create_control(
@@ -329,7 +334,7 @@ pub unsafe fn create(
             (CHART_TITLE, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
             (EDIT_TITLE, [FIELD_X, CHART_TOP + 55, 166, 22]),
             (UNITS, [FIELD_X, CHART_TOP + 78, 176, 22]),
-            (DETAIL, [247, 205, RIGHT - 247, 26]),
+            (DETAIL, [247, 201, RIGHT - 425, 30]),
             (MESSAGE, [247, CHART_TOP + 264, RIGHT - 558, 42]),
         ] {
             created.push(Hwnd(create_control(
@@ -340,7 +345,12 @@ pub unsafe fn create(
             hwnd, wide("BUTTON").as_ptr(), VIEW_COMMAND, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW,
             RIGHT - 139, CHART_TOP + 7, 125, 32, 0,
         )));
-        set_control_text(created[30], "Preview");
+        set_control_text(created[VIEW_INDEX], "Preview");
+        created.push(Hwnd(create_control(
+            hwnd, wide("BUTTON").as_ptr(), READ_SENSORS, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW,
+            RIGHT - 158, 194, 144, 34, 0,
+        )));
+        set_control_text(created[READ_INDEX], "Read sensors");
         created
     };
     // The RUN button carries the host's label; EDITs and STATIC labels take
@@ -485,6 +495,8 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
                 let active = page_ref.state.active || crate::session::active();
                 unsafe {
                     ShowWindow(page_ref.run.0, if active { SW_SHOWNA } else { SW_HIDE });
+                    ShowWindow(page_ref.controls[READ_INDEX].0,
+                        if page_ref.state.can_snapshot && !active { SW_SHOWNA } else { SW_HIDE });
                     set_control_text(
                         page_ref.detail,
                         if active { "Redline fan control" } else { "Reading sensors…" },
@@ -503,7 +515,8 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
                         &page_ref.units,
                         &page_ref.run,
                         &page_ref.message,
-                        &page_ref.controls[30],
+                        &page_ref.controls[VIEW_INDEX],
+                        &page_ref.controls[READ_INDEX],
                     ] {
                         ShowWindow(control.0, SW_HIDE);
                     }
@@ -540,14 +553,16 @@ pub unsafe extern "system" fn timer(handle: u64) -> i32 {
 
 /// # Safety
 /// `handle` must have been returned by `create` and not yet destroyed.
-pub unsafe fn host_tick(handle: u64, pump: bool, active: bool, sample: Option<Sample>) -> i32 {
+pub unsafe fn host_tick(handle: u64, pump: bool, active: bool, can_snapshot: bool, sample: Option<Sample>) -> i32 {
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.iter_mut().find(|page| page.handle == handle) else { return 1 };
     if !page.state.has_hub {
         return 0;
     }
     let activity_changed = page.state.active != active;
-    let changed = activity_changed || page.state.pump != pump || sample.is_some();
+    let snapshot_changed = page.state.can_snapshot != can_snapshot || activity_changed;
+    let changed = snapshot_changed || page.state.pump != pump || sample.is_some();
+    page.state.can_snapshot = can_snapshot;
     page.state.active = active;
     page.state.pump = pump;
     if let Some(sample) = sample {
@@ -563,6 +578,9 @@ pub unsafe fn host_tick(handle: u64, pump: bool, active: bool, sample: Option<Sa
     }
     if activity_changed {
         unsafe { ShowWindow(page.run.0, if active { SW_SHOWNA } else { SW_HIDE }) };
+    }
+    if snapshot_changed {
+        unsafe { ShowWindow(page.controls[READ_INDEX].0, if can_snapshot && !active { SW_SHOWNA } else { SW_HIDE }) };
     }
     if changed {
         unsafe {
@@ -599,7 +617,7 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     {
         set_control_text(page.chart_title, &channel_name(page.state.selected));
         show_editor(page);
-        set_control_text(page.controls[30], if page.state.preview { "Live history" } else { "Preview" });
+        set_control_text(page.controls[VIEW_INDEX], if page.state.preview { "Live history" } else { "Preview" });
         unsafe { InvalidateRect(GetParent(page.run.0), std::ptr::null(), 0) };
     }
     // PoC marker: the check-module-ui harness asserts this on the button id.
@@ -1317,6 +1335,7 @@ fn paint_item_page(
     let owned = ctl_id == BUTTON_ID
         || ctl_id == RUN_BUTTON
         || ctl_id == VIEW_COMMAND
+        || ctl_id == READ_SENSORS
         || (FAN_CARDS..FAN_CARDS + 8).contains(&ctl_id)
         || (OPTIONS..OPTIONS + 8).contains(&ctl_id);
     if !owned {
@@ -1341,7 +1360,7 @@ fn paint_item_page(
     let bounds = [0, 0, design(right - left), design(bottom - top)];
     let (width, height) = (bounds[2], bounds[3]);
     match ctl_id {
-        BUTTON_ID | RUN_BUTTON | VIEW_COMMAND => {
+        BUTTON_ID | RUN_BUTTON | VIEW_COMMAND | READ_SENSORS => {
             let mut title = [0u16; 64];
             let length = unsafe {
                 GetWindowTextW(hwnd_item as HWND, title.as_mut_ptr(), title.len() as i32)
@@ -1350,6 +1369,7 @@ fn paint_item_page(
             let fallback = match ctl_id {
                 BUTTON_ID => BUTTON_TEXT,
                 RUN_BUTTON => RUN_TEXT,
+                READ_SENSORS => "Read sensors",
                 _ => "Preview",
             };
             let title = if title.is_empty() { fallback.to_string() } else { title };
@@ -1664,6 +1684,7 @@ mod tests {
                 plan: Plan::default(),
                 seeded: false,
             active: false,
+            can_snapshot: false,
             },
             ticks: 0,
             width: 0,
