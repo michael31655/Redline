@@ -439,6 +439,12 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             });
             0
         }
+        WM_COMMAND if active_page() == COOLING
+            && (0x1029..=0x1030).contains(&(w & 0xffff)) && w >> 16 == EN_CHANGE as usize =>
+        {
+            unsafe { InvalidateRect(window, null(), 0) };
+            0
+        }
         WM_COMMAND | WM_HSCROLL | WM_VSCROLL | WM_DRAWITEM | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
             unsafe { SendMessageW(GetAncestor(window, GA_ROOT), message, w, l) }
         }
@@ -548,11 +554,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                             if let Err(error) = bridge.save_and_apply(&controls.cooling) {
                                 bridge.set_status(&error.to_string());
                             }
-                        } else if id == bridge.snapshot_control_id() {
-                            if let Err(error) = controls.cooling.request_snapshot() {
-                                bridge.set_status(&error.to_string());
-                            }
-                            bridge.timer(&controls.cooling);
                         } else if id == bridge.run_control_id() {
                             match controls.cooling.stop_module_plan() {
                                 Ok(()) => bridge.set_status("Firmware control restored."),
@@ -1334,7 +1335,7 @@ impl Controls {
         let (title, detail) = match page {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
             game_profiles::PAGE => ("GAME PROFILES", "Open a game or app, then select it from the list."),
-            COOLING => ("COOLING", "Read a sensor snapshot or apply a fan plan."),
+            COOLING => ("COOLING", "Monitor live sensors and apply fan presets."),
             led_pages::RAM => ("RAM LIGHTING", "Select LEDs on any of the four DIMM slots."),
             led_pages::PUMP => ("PUMP LIGHTING", "Set a color for individual LEDs or select a group."),
             MOUSE_LIGHTING => ("MOUSE", "Set the mouse lighting color."),
@@ -1360,6 +1361,9 @@ impl Controls {
                 panels::scale::capture_new_children(self.dashboard);
                 Some(bridge)
             });
+        }
+        if page != COOLING {
+            self.cooling.pause_monitor();
         }
         match self.commander() {
             Some(bridge) => {
@@ -1969,7 +1973,8 @@ fn check_commander_dashboard() -> Result<()> {
 
     unsafe extern "system" fn check_shell(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         if matches!(message, WM_DRAWITEM | WM_CTLCOLORBTN | WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC)
-            || (message == WM_COMMAND && (0x1010..=0x1028).contains(&(w & 0xffff)))
+            || (message == WM_COMMAND && ((0x1010..=0x1028).contains(&(w & 0xffff))
+                || w & 0xffff == SAVE_APPLY))
         {
             window_proc(window, message, w, l)
         } else {
@@ -2020,6 +2025,24 @@ fn check_commander_dashboard() -> Result<()> {
                     return Err("No Commander fan card".into());
                 }
 
+                SendMessageW(dashboard, WM_COMMAND, 0x1024, 0); // Fan 1, Fixed %
+                let input = GetDlgItem(dashboard, 0x102f);
+                if input.is_null() || GetWindowLongW(input, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
+                    return Err("Fixed % did not show its numeric input".into());
+                }
+                SendMessageW(input, WM_CHAR, 1, 0); // Ctrl+A
+                SendMessageW(input, WM_CHAR, b'6' as usize, 0);
+                SendMessageW(input, WM_CHAR, b'0' as usize, 0);
+                let plan = bridge.plan()?;
+                if plan[0] != 4 || plan[12] != 60 {
+                    return Err("Editing Fixed % did not update the exported plan".into());
+                }
+                bridge.import_plan(plan)?;
+                let view = GetDlgItem(dashboard, 0x1028);
+                if GetWindowLongW(input, GWL_STYLE) as u32 & WS_VISIBLE != 0 || text(view) != "Preview" {
+                    return Err("Import left the Fixed % editor on top of the live graph".into());
+                }
+
                 let screen = GetDC(root);
                 let dc = CreateCompatibleDC(screen);
                 let bitmap = CreateCompatibleBitmap(screen, 1044, 718);
@@ -2041,6 +2064,16 @@ fn check_commander_dashboard() -> Result<()> {
                     for (width, height) in [(1044, 718), (780, 540), (1044, 718)] {
                         SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
                         relayout(root);
+                        let footer = GetDlgItem(root, SAVE_APPLY as i32);
+                        if footer.is_null() || GetWindow(root, GW_CHILD) != footer
+                            || GetWindowLongW(footer, GWL_STYLE) as u32 & WS_VISIBLE == 0
+                        {
+                            return Err("Cooling Save and apply is missing from the top of the shell".into());
+                        }
+                        SendMessageW(root, WM_COMMAND, SAVE_APPLY, footer as isize);
+                        if text(GetDlgItem(dashboard, 0x1036)) != "No supported controller detected." {
+                            return Err("Cooling Save and apply did not dispatch to the Commander".into());
+                        }
                         SendMessageW(dashboard, WM_COMMAND, 0x1010, card as isize);
                         SendMessageW(dashboard, WM_TIMER, bridge.timer_id(), 0);
                         SendMessageW(dashboard, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);

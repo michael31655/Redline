@@ -306,7 +306,13 @@ pub fn release_view() {
     naga::clear_view();
     let viewport = VIEWPORT.replace(null_mut());
     if !viewport.is_null() {
-        unsafe { DestroyWindow(viewport) };
+        unsafe {
+            let footer = GetDlgItem(GetParent(viewport), super::SAVE_APPLY as i32);
+            if !footer.is_null() {
+                DestroyWindow(footer);
+            }
+            DestroyWindow(viewport);
+        }
     }
     PANELS.with(|panels| panels.borrow_mut().shrink_to_fit());
 }
@@ -409,7 +415,7 @@ fn child(parent: HWND, class: &str, title: &str, id: i32, style: u32, procedure:
             WS_EX_CONTROLPARENT,
             class.as_ptr(),
             wide(title).as_ptr(),
-            WS_CHILD | style,
+            WS_CHILD | WS_CLIPSIBLINGS | style,
             0,
             0,
             0,
@@ -457,7 +463,7 @@ pub fn layout(owner: HWND, kind: usize) {
         if active.is_null() {
             return;
         }
-        save_apply(viewport);
+        save_apply(owner, kind);
         let gutter = if editor { 0 } else { SIDEBAR_WIDTH };
         let (page_x, width, height, percent) = page_extent(kind, available);
         let cooling = kind == super::COOLING;
@@ -507,11 +513,11 @@ pub fn showing_resize_preview() -> bool {
     resize_preview::active()
 }
 
-/// One shared "Save and apply" button on the viewport, bottom-right of the
-/// window, so it never moves when switching pages (UI spec 2026-12-14).
-fn save_apply(viewport: HWND) {
-    let button = unsafe { GetDlgItem(viewport, super::SAVE_APPLY as i32) };
-    let has_save = match super::active_page() {
+/// Anchor the action to the shell so its paint and click messages reach the
+/// same window procedure regardless of which editor is in the viewport.
+fn save_apply(owner: HWND, page: usize) {
+    let button = unsafe { GetDlgItem(owner, super::SAVE_APPLY as i32) };
+    let has_save = match page {
         super::COOLING | super::led_pages::RAM | super::led_pages::PUMP => true,
         super::LIGHTING => true,
         page if super::headset::is_page(page) => true,
@@ -520,37 +526,17 @@ fn save_apply(viewport: HWND) {
     };
     if has_save {
         let mut bounds = RECT::default();
-        if unsafe { GetClientRect(viewport, &mut bounds) == 0 || bounds.right <= 0 } {
+        if unsafe { GetClientRect(owner, &mut bounds) == 0 || bounds.right <= 0 } {
             return;
         }
-        if button.is_null() {
-            let created = control(
-                viewport,
-                "BUTTON",
-                "Save and apply",
-                WS_TABSTOP,
-                appearance::save_apply_rect([bounds.right, bounds.bottom]),
-                super::SAVE_APPLY,
-            );
-            if created.is_null() {
-                return;
-            }
+        let rect = appearance::save_apply_rect([bounds.right, bounds.bottom]);
+        let button = if button.is_null() {
+            control(owner, "BUTTON", "Save and apply", WS_TABSTOP, rect, super::SAVE_APPLY)
         } else {
-            let [x, y, width, height] =
-                appearance::save_apply_rect([bounds.right, bounds.bottom]);
-            unsafe {
-                SetWindowPos(
-                    button,
-                    null_mut(),
-                    x,
-                    y,
-                    width,
-                    height,
-                    SWP_NOACTIVATE | SWP_NOZORDER,
-                )
-            };
-        }
-        unsafe { ShowWindow(button, SW_SHOWNOACTIVATE) };
+            button
+        };
+        let [x, y, width, height] = rect;
+        unsafe { SetWindowPos(button, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW) };
     } else if !button.is_null() {
         unsafe { ShowWindow(button, SW_HIDE) };
     }
@@ -749,16 +735,6 @@ mod resize_tests {
 }
 
 unsafe extern "system" fn viewport_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    // The shared "Save and apply" button is a direct child of the viewport, so
-    // its owner-draw WM_DRAWITEM lands here. Without this arm the button is
-    // never painted (a blank white rectangle).
-    if message == WM_DRAWITEM && l != 0 {
-        let item = unsafe { &*(l as *const DRAWITEMSTRUCT) };
-        if !super::fields::draw_combo_item(item) {
-            appearance::draw_button(item);
-        }
-        return 1;
-    }
     if message == WM_NCDESTROY {
         VIEWPORT.set(null_mut());
     }

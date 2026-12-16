@@ -5,7 +5,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{
         Controls::{
-            BST_CHECKED, DRAWITEMSTRUCT, ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_SELECTED,
+            BST_CHECKED, DRAWITEMSTRUCT, EM_SETSEL, ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_SELECTED,
             ODT_COMBOBOX, TBM_GETCHANNELRECT, TBM_GETTHUMBRECT, TBM_SETPOS, TBS_VERT,
         },
         Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled},
@@ -87,6 +87,10 @@ unsafe fn center_edit(control: HWND, font: HFONT) {
 // selection, clipboard and IME behavior.
 unsafe extern "system" fn edit_proc(control: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, line: usize) -> LRESULT {
     unsafe {
+        if message == WM_CHAR && w == 1 {
+            SendMessageW(control, EM_SETSEL, 0, -1);
+            return 0;
+        }
         if message == WM_SETFONT {
             let result = DefSubclassProc(control, message, w, l);
             center_edit(control, w as HFONT);

@@ -32,10 +32,10 @@ impl Reading {
     }
 }
 
-pub fn read(controller: &Controller, capture: bool) -> Result<[u8; REPLY_LEN], &'static str> {
+pub fn read(controller: &Controller, capture: u8) -> Result<[u8; REPLY_LEN], &'static str> {
     let mut access = ACCESS.try_lock();
-    if capture {
-        // A passive read may be finishing when the user clicks. Wait briefly
+    if capture != 0 {
+        // A passive read may still be finishing. Wait briefly
         // for that read, with a deadline even if another session holds the lock.
         for _ in 0..8 {
             if !matches!(&access, Err(std::sync::TryLockError::WouldBlock)) {
@@ -49,11 +49,11 @@ pub fn read(controller: &Controller, capture: bool) -> Result<[u8; REPLY_LEN], &
     let api = HidApi::new().map_err(|_| BUSY)?;
     let device = controller.open(&api)?;
     let reading = match wire::mode(&device)? {
-        1 if !capture => Reading::Firmware,
-        1 if controller.pump => read_with_firmware_return(controller, &device)?,
+        1 if capture == 0 => Reading::Firmware,
+        1 if controller.pump => read_with_firmware_return(controller, &device, capture == 1)?,
         2 => {
             let sample = controller.sensors(&device)?;
-            let rgb = if capture && controller.pump { PumpLighting::read(&device).ok() } else { None };
+            let rgb = if capture == 1 && controller.pump { PumpLighting::read(&device).ok() } else { None };
             Reading::Live(sample, rgb)
         }
         _ => return Err("The Commander cannot safely provide telemetry in this mode."),
@@ -61,7 +61,7 @@ pub fn read(controller: &Controller, capture: bool) -> Result<[u8; REPLY_LEN], &
     Ok(reading.bytes())
 }
 
-fn read_with_firmware_return(controller: &Controller, device: &HidDevice) -> Result<Reading, &'static str> {
+fn read_with_firmware_return(controller: &Controller, device: &HidDevice, include_topology: bool) -> Result<Reading, &'static str> {
     if wire::icue_running() {
         return Err("iCUE is running. Redline left the controller in firmware mode.");
     }
@@ -71,7 +71,7 @@ fn read_with_firmware_return(controller: &Controller, device: &HidDevice) -> Res
             return Err("The Commander did not enter software mode for the snapshot.");
         }
         let sample = controller.sensors(device)?;
-        let rgb = PumpLighting::read(device).ok();
+        let rgb = if include_topology { PumpLighting::read(device).ok() } else { None };
         Ok(Reading::Snapshot(sample, rgb))
     }));
     // If the application owning the device changed during the read, leave it

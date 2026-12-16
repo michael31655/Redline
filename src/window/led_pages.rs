@@ -585,6 +585,7 @@ impl Controls {
                         set_text(self.status, &format!("Preset saved. Apply failed: {error}"))
                     }
                 }
+                unsafe { InvalidateRect(self.status, null(), 1) };
             } else if !cooling::controls_fans() {
                 self.pending.set(None);
                 set_text(

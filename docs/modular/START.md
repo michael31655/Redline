@@ -14,12 +14,12 @@ Work on `qwen-modular` in the active E: checkout. Start with the
 
 - **AIO RGB.** `RedlineAio.dll` is independently selectable. It supplies model ID, LED addresses and zones, legacy preset eligibility, and RGB topology validation. The shared editor renders those shapes. Commander-only installs retain pump and coolant safety inputs. The current AIO uses the shared Commander transport. A future direct USB AIO needs a new binding.
 - **Commander attachments.** `RedlineCommander.dll` owns the PWM outputs, six fan RPM channels, pump RPM and coolant, and reported RGB port counts. Its RGB transport guard still allows confirmed pump-only frames. The live sample reported a dedicated 29-channel pump and no fan RGB LEDs, so per-fan RGB writes remain unimplemented.
-- **Cooling with iCUE closed.** Firmware ownership prevents background reads on this controller. **Read sensors** takes an explicit temporary sensor snapshot, verifies firmware return, and leaves fan settings alone. **Save and apply** can start a continuously monitored Redline fan session. **Use firmware** ends that session. The resize preview preserves the DLL's edit text.
+- **Cooling with iCUE closed.** Firmware ownership prevents background reads on this controller. The visible Cooling page automatically takes bounded sensor readings about every six seconds with iCUE closed. Each reading verifies firmware return and leaves fan settings alone. **Save and apply** can start a continuously monitored Redline fan session. **Use firmware** ends that session. The resize preview preserves the DLL's edit text.
 - Verified the AIO release build, all four simulated feature selections, and the standard installer's embedded MSI component links. The final build passed 109 enabled workspace tests (6 ignored), both software diagnostics, and a live iCUE-off sensor snapshot. See [PROGRESS](PROGRESS.md#validation-log).
 
 ## Next steps
 
-1. Inspect the new Cooling and Pump Lighting pages on the user's desktop at normal and smaller sizes. Confirm visible RGB and exercise the actual UI buttons, active tray behavior, and suspend or exit.
+1. Inspect the physical pump colors and per-LED mapping. The desktop test confirmed Fixed % RPM changes, controller acknowledgement of pump RGB, and the **Use firmware** button with iCUE closed. Verify active tray behavior and suspend or exit separately.
 2. Verify installed-feature choices in a controlled install. When the new AIO model is known, follow [the replacement guide](MODULE_GUIDE.md#worked-example-replace-the-aio-rgb-module). Model and layout evidence is needed before enabling writes. Keep vendor installations and startup settings alone.
 3. Continue the mouse and headset splits. The separate private audio installation, repair, uninstall, wireless EQ, Windows Sonic, and physical mic mute checks remain open.
 

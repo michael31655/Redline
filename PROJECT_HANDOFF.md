@@ -52,7 +52,7 @@ Build locally with `build.cmd` and `package-installer.ps1 -PrivateAudio` plus th
 Use the [hardware module guide](docs/modular/MODULE_GUIDE.md) for model replacement,
 ABI and package checks, and prompts for local Qwen.
 
-The Commander DLL owns the current controller session. The AIO RGB editor is independently replaceable through its own module. Commander owns attached-fan control and telemetry and reports attachment RGB counts. Cooling now distinguishes firmware ownership from missing hardware and offers a verified iCUE-off sensor snapshot. See [modular START](docs/modular/START.md).
+The Commander DLL owns the current controller session. The AIO RGB editor is independently replaceable through its own module. Commander owns attached-fan control and telemetry and reports attachment RGB counts. Cooling refreshes sensors automatically while its page is visible, including with iCUE closed. Each temporary firmware-mode read verifies the return to firmware, and its live history continues as new samples arrive. See [modular START](docs/modular/START.md).
 
 - [ ] After visual review of the current Cooling and Pump Lighting pages, finish the Naga mouse and Virtuoso SE headset DLLs. Commander, K70, Firefly, motherboard (Aura), and RAM now have hardware DLLs. Commander uses one serialized session shared by Cooling and Pump Lighting. Verify that omitting a device prevents its hardware operations and does not interrupt another module.
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
@@ -72,6 +72,8 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 
 ## Latest portable validation
 
+- With iCUE closed, Redline showed six fan RPMs, pump RPM, and coolant temperature automatically. Using **Save and apply**, Fan 1 rose from about 850 RPM at 40% to 1,631–1,638 RPM at 80%, then fell after restoring 40%. The Commander acknowledged a temporary blue pump frame while the other fans and pump continued reporting. **Use firmware** verified the handoff, ended Redline fan control, and resumed automatic readings. Physical pump color and LED positions still need an in-person check.
+- Cooling was exercised on the desktop at 1,507 × 1,004 and maximized at 2,560 × 1,380. Returning from Pump Lighting exposed an editor overlay caused by saved-plan seeding running after the editor became visible. The fix restores consistent graph and editor states and removes the elapsed-time label. The final GNU release, 109 enabled tests, and the AIO and Cooling UI probes passed. The Cooling probe includes a compact 780 × 540 window, plan import, Fixed % editing and export, and Save and apply dispatch. The refreshed release is in `target/release`. The standard and private installers were not rebuilt in this pass.
 - The GNU release build and 108 automated tests passed (6 ignored). The hardware-free Commander dashboard check passed. Extracted standard Setup and the portable archive and confirmed each Commander payload matched the release DLL by SHA-256. Both Setup variants built after fixing synchronous audio export. The installers were not run.
 
 - The receiver check verified an existing wireless link without a wired audio session. A controlled Virtuoso SE pairing trace and a recovery test are still needed. Keep pairing data out of the repository.
@@ -125,7 +127,8 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 ### System lighting and cooling
 
 - [x] **Together.** On portable build `9785ae3`, verify reversible live fan duty, acknowledge a pump RGB frame while fan control remains active, and verify that the **Use firmware** backend returns the controller to firmware mode.
-- [ ] **Together.** Visually verify the pump RGB and LED map, test the actual **Use firmware** button and Cooling page layout, and check tray, suspend, exit, and module selection combinations. This controller rejects passive fan RPM access in firmware mode.
+- [x] **Together.** With iCUE closed, verify automatic Cooling telemetry, a live Fixed % change from **Save and apply**, controller acknowledgement of the pump frame while fans run, and the **Use firmware** button.
+- [ ] **Together.** Verify the physical pump color and individual LED mapping, then exercise tray, suspend, exit, and installer module-selection combinations. Review live resize across display scaling settings.
 
 - [ ] **Together.** Test the motherboard logo and each RGB header separately using distinct, easy-to-identify colors. Changing a header should leave the logo and other headers alone. Confirm supported occupancy shows **Connected** and unavailable occupancy shows **Unknown**.
 - [ ] **Together.** Confirm RAM lists four editable slots and shows physical occupancy correctly. With competing RGB writers paused for this check, apply one LED at a time to each occupied slot. Verify slot and LED order, no changes on other sticks, and that a preset for an empty slot is saved locally. Repeat detection and application if a fourth module is added.

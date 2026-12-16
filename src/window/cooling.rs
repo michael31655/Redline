@@ -33,7 +33,6 @@ const FIELD_X: i32 = 425;
 const RIGHT: i32 = SIDEBAR_WIDTH + DESIGN_WIDTH - 25;
 const VIEW: usize = 513;
 const RUN: usize = 514;
-const READ_SENSORS: usize = 515;
 const OPTIONS: usize = 550;
 pub(crate) const SAVE: usize = 512;
 const PRESETS: usize = 520;
@@ -292,7 +291,6 @@ pub struct Controls {
     edit_title: HWND,
     units: HWND,
     run: HWND,
-    read_sensors: HWND,
     chart_title: HWND,
     message: HWND,
     selected: Cell<usize>,
@@ -426,7 +424,6 @@ impl Controls {
             )
         });
         let run = control(window, "BUTTON", "Use firmware", WS_TABSTOP, [0; 4], RUN);
-        let read_sensors = control(window, "BUTTON", "Read sensors", WS_TABSTOP, [0; 4], READ_SENSORS);
         let message = control(
             window,
             "STATIC",
@@ -435,7 +432,7 @@ impl Controls {
             [267, 668, 474, 38],
             appearance::LABEL_MUTED,
         );
-        let mut planner = vec![chart_title, edit_title, units, run, read_sensors, message];
+        let mut planner = vec![chart_title, edit_title, units, run, message];
         planner.push(view);
         planner.extend(options);
         planner.extend(channels);
@@ -463,7 +460,6 @@ impl Controls {
             edit_title,
             units,
             run,
-            read_sensors,
             chart_title,
             message,
             selected: Cell::new(0),
@@ -554,31 +550,14 @@ impl Controls {
     fn set_sensor_status(&self, message: &str) {
         self.sensor_status.replace(message.to_owned());
         set_text(self.detail, message);
-        self.update_snapshot_button();
     }
 
-    fn update_snapshot_button(&self) {
-        unsafe { ShowWindow(self.read_sensors, if self.visible.get() && self.can_snapshot() { SW_SHOWNA } else { SW_HIDE }) };
+    pub fn pause_monitor(&self) {
+        self.monitor.replace(None);
     }
 
     pub fn sensor_status(&self) -> String {
         self.sensor_status.borrow().clone()
-    }
-
-    pub fn can_snapshot(&self) -> bool {
-        self.controller().is_some_and(|controller| controller.pump)
-            && !sensors::active() && !snapshot_pending()
-    }
-
-    pub fn request_snapshot(&self) -> crate::Result<()> {
-        if !self.can_snapshot() {
-            return Err("Read sensors is available while the cooler is in firmware or vendor control.".into());
-        }
-        let controller = self.controller().ok_or("No supported controller detected.")?;
-        sensors::start_snapshot(controller)?;
-        unsafe { SetTimer(GetAncestor(self.window, GA_ROOT), SESSION_TIMER, 1000, None) };
-        self.set_sensor_status("Reading a sensor snapshot…");
-        Ok(())
     }
 
     fn record_sample(&self, sample: sensors::Sample) {
@@ -602,6 +581,12 @@ impl Controls {
 
     pub fn tick(&self) {
         use std::sync::mpsc::TryRecvError;
+        let root = unsafe { GetAncestor(self.window, GA_ROOT) };
+        if super::active_page() != super::COOLING || unsafe { IsIconic(root) != 0 || IsWindowVisible(root) == 0 } {
+            self.pause_monitor();
+            reap_snapshot(false);
+            return;
+        }
         if !self.has_hub.get() {
             self.detect_async();
             return;
@@ -618,20 +603,13 @@ impl Controls {
                     if let Some(sample) = snapshot.sample {
                         self.record_sample(sample);
                     }
-                    let attached_rgb = snapshot.rgb[1..].iter().flatten().filter(|&&leds| leds > 0).count();
-                    let status = if snapshot.owner == sensors::Owner::Restored {
-                        "Firmware control · snapshot shown"
+                    self.set_sensor_status(if snapshot.owner == sensors::Owner::Restored {
+                        "Firmware control · automatic readings"
                     } else {
-                        "Software control · snapshot shown"
-                    };
-                    if attached_rgb == 0 {
-                        self.set_sensor_status(status);
-                    } else {
-                        self.set_sensor_status(&format!("{status} · {attached_rgb} fan RGB ports"));
-                    }
+                        "Software control · live readings"
+                    });
                 }
             }
-            self.update_snapshot_button();
             return;
         }
         if snapshot_pending() {
@@ -647,8 +625,18 @@ impl Controls {
                     if let Some(sample) = snapshot.sample {
                         self.record_sample(sample);
                         self.set_sensor_status("Software control · live readings");
-                    } else if !self.sensor_status.borrow().starts_with("Firmware control · snapshot shown") {
-                        self.set_sensor_status("Firmware control · select Read sensors for a snapshot");
+                    } else if let Some(controller) = self.controller().filter(|device| device.pump) {
+                        match sensors::start_snapshot(controller) {
+                            Ok(()) => {
+                                unsafe { SetTimer(root, SESSION_TIMER, 1000, None) };
+                                if self.history.borrow().is_empty() {
+                                    self.set_sensor_status("Reading sensors…");
+                                }
+                            }
+                            Err(error) => self.set_sensor_status(&error.to_string()),
+                        }
+                    } else {
+                        self.set_sensor_status("Live readings are unavailable in firmware mode on this controller.");
                     }
                 }
                 Ok(Err(error)) => self.set_sensor_status(&error),
@@ -672,7 +660,6 @@ impl Controls {
     fn layout(&self) {
         for (item, bounds) in [
             (self.detail, [247, 201, RIGHT - 425, 30]),
-            (self.read_sensors, [RIGHT - 158, 194, 144, 34]),
             (self.chart_title, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
             (self.view, [RIGHT - 139, CHART_TOP + 7, 125, 32]),
             (self.run, [RIGHT - 298, CHART_TOP + 266, 136, 36]),
@@ -719,9 +706,6 @@ impl Controls {
     }
 
     fn toggle_control(&self, draft: Option<Plan>) -> crate::Result<()> {
-        if snapshot_pending() {
-            return Err("Wait for the sensor snapshot to return control first.".into());
-        }
         let controller = self
             .sources
             .borrow()
@@ -750,6 +734,11 @@ impl Controls {
             {
                 return Ok(());
             }
+            // The confirmation dialog pumps messages. Join any automatic read
+            // after it closes so the snapshot restores firmware before takeover.
+            if let Some(Err(error)) = sensors::collect_snapshot(true) {
+                return Err(error.into());
+            }
             let aio = crate::hardware::aio::manifest().ok();
             let pump_enabled = aio.is_some();
             let frame = aio.as_ref()
@@ -769,11 +758,6 @@ impl Controls {
     pub fn handle(&self, command: usize) {
         let id = command & 0xffff;
         match id {
-            READ_SENSORS => {
-                if let Err(error) = self.request_snapshot() {
-                    self.set_sensor_status(&error.to_string());
-                }
-            }
             RUN => {
                 if let Err(error) = self.toggle_control(None) {
                     self.notice(&error.to_string());
@@ -921,7 +905,6 @@ impl Controls {
                     && source.controller.as_ref().is_some_and(sensors::matches)
             });
             unsafe { ShowWindow(self.run, if active && self.visible.get() { SW_SHOWNA } else { SW_HIDE }) };
-            self.update_snapshot_button();
             self.apply_presence();
             self.show_editor();
         }
@@ -963,7 +946,7 @@ impl Controls {
         };
         let shows = matches!(kind, CUSTOM | FIXED_PERCENT | FIXED_RPM);
         let (heading, label) = match kind {
-            FIXED_PERCENT => ("Fixed %", "Fan duty (0–100%)"),
+            FIXED_PERCENT => ("Fixed %", "Fan duty (30–100%)"),
             FIXED_RPM => ("Fixed RPM", "Target RPM (1–6,000)"),
             _ => ("Custom Curve", "Coolant °C / fan %"),
         };
@@ -1026,11 +1009,12 @@ impl Controls {
         if !valid_curve(plan.custom) {
             return Err("Use temperatures from 15 to 65 °C, increasing from top to bottom, and fan speeds from 30 to 100% that do not decrease.".into());
         }
+        let minimum = if plan.presets.contains(&FIXED_PERCENT) { 30 } else { 0 };
         plan.fixed_percent = text(self.fixed[0])
             .parse::<u8>()
             .ok()
-            .filter(|value| *value <= 100)
-            .ok_or("Fixed percent must be a whole number from 0 to 100.")?;
+            .filter(|value| (minimum..=100).contains(value))
+            .ok_or_else(|| format!("Fixed percent must be a whole number from {minimum} to 100."))?;
         plan.fixed_rpm = text(self.fixed[1])
             .parse::<u16>()
             .ok()
@@ -1337,13 +1321,6 @@ impl Controls {
             draw_history(dc, bounds, &history, channel, true);
             label(
                 dc,
-                [x, y + h - 21, w - 60, 21],
-                &format!("{} seconds ago", history_seconds(&history)),
-                appearance::MUTED,
-                false,
-            );
-            label(
-                dc,
                 [x + w - 38, y + h - 21, 38, 21],
                 "Now",
                 appearance::MUTED,
@@ -1627,7 +1604,7 @@ fn position(item: HWND, [x, y, width, height]: [i32; 4]) {
 pub fn handles(command: usize) -> bool {
     let id = command & 0xffff;
     let event = command >> 16;
-    matches!(id, SAVE | VIEW | RUN | READ_SENSORS)
+    matches!(id, SAVE | VIEW | RUN)
         || owns_button(id)
         || ((PRESETS..PRESETS + 6).contains(&id) && event == CBN_SELCHANGE as usize)
         || ((POINT_FIELD..POINT_FIELD + 8).contains(&id) && event == EN_CHANGE as usize)

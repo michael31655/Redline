@@ -20,10 +20,10 @@ use windows_sys::Win32::{
         PS_SOLID, TRANSPARENT, WINDING, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
     },
     UI::WindowsAndMessaging::{
-        GetParent, GetWindowTextW,
+        GetParent, GetWindowLongW, GetWindowTextW,
         CreateWindowExW, DestroyWindow, SendMessageW, SetWindowLongW, SetWindowPos,
         SetWindowTextW, ShowWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
-        SW_SHOWNA, WS_CHILD, WS_EX_RIGHT, GWL_ID, ES_NUMBER, WM_SETFONT, WS_TABSTOP,
+        SW_SHOWNA, WS_CHILD, WS_EX_RIGHT, GWL_ID, GWL_STYLE, ES_NUMBER, WM_SETFONT, WS_TABSTOP, WS_VISIBLE,
     },
 };
 
@@ -603,7 +603,7 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     // VIEW button toggle preview. Mirrors the host cooling `handle`.
     if (FAN_CARDS..FAN_CARDS + 8).contains(&command_id) {
         page.state.selected = (command_id - FAN_CARDS) as usize;
-        page.state.preview = false;
+        page.state.preview = matches!(selected_preset(page), CUSTOM | FIXED_PERCENT | FIXED_RPM);
     } else if (OPTIONS..OPTIONS + 8).contains(&command_id) {
         select_preset(page, (command_id - OPTIONS) as usize);
     } else if command_id == VIEW_COMMAND {
@@ -617,7 +617,6 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     {
         set_control_text(page.chart_title, &channel_name(page.state.selected));
         show_editor(page);
-        set_control_text(page.controls[VIEW_INDEX], if page.state.preview { "Live history" } else { "Preview" });
         unsafe { InvalidateRect(GetParent(page.run.0), std::ptr::null(), 0) };
     }
     // PoC marker: the check-module-ui harness asserts this on the button id.
@@ -1004,6 +1003,7 @@ fn apply_presence(page: &Page) {
 /// six point EDITs for Custom Curve, the matching fixed EDIT for Fixed % /
 /// Fixed RPM, and the two editor headings for all three editable kinds.
 fn show_editor(page: &Page) {
+    set_control_text(page.controls[VIEW_INDEX], if page.state.preview { "Live history" } else { "Preview" });
     let kind = if page.state.preview && page.state.selected < 6 {
         selected_preset(page)
     } else {
@@ -1011,7 +1011,7 @@ fn show_editor(page: &Page) {
     };
     let shows = matches!(kind, CUSTOM | FIXED_PERCENT | FIXED_RPM);
     let (heading, label) = match kind {
-        FIXED_PERCENT => ("Fixed %", "Fan duty (0–100%)"),
+        FIXED_PERCENT => ("Fixed %", "Fan duty (30–100%)"),
         FIXED_RPM => ("Fixed RPM", "Target RPM (1–6,000)"),
         _ => ("Custom Curve", "Coolant °C / fan %"),
     };
@@ -1069,11 +1069,16 @@ fn read_plan(page: &Page, fields: [&str; 8]) -> Result<Plan, &'static str> {
     if !valid_curve(plan.custom) {
         return Err("Use temperatures from 15 to 65 °C, increasing from top to bottom, and fan speeds from 30 to 100% that do not decrease.");
     }
+    let fixed_selected = plan.presets.contains(&FIXED_PERCENT);
     plan.fixed_percent = fields[6]
         .parse::<u8>()
         .ok()
-        .filter(|&value| value <= 100)
-        .ok_or("Fixed percent must be a whole number from 0 to 100.")?;
+        .filter(|&value| value <= 100 && (!fixed_selected || value >= 30))
+        .ok_or(if fixed_selected {
+            "Fixed percent must be a whole number from 30 to 100."
+        } else {
+            "Fixed percent must be a whole number from 0 to 100."
+        })?;
     plan.fixed_rpm = fields[7]
         .parse::<u16>()
         .ok()
@@ -1089,7 +1094,18 @@ fn graph_bounds(page: &Page) -> [i32; 4] {
     [x, CHART_TOP + 48, RIGHT - x - 17, 186]
 }
 
+fn draft_plan(page: &Page) -> Result<Plan, &'static str> {
+    let fields: [String; 8] = std::array::from_fn(|index| {
+        control_text(if index < 6 { page.points[index] } else { page.fixed[index - 6] })
+    });
+    read_plan(page, fields.each_ref().map(String::as_str))
+}
+
 fn preview_plan(page: &Page) -> Result<Plan, ()> {
+    if !page.fixed[0].0.is_null() {
+        return draft_plan(page).map_err(|_| ());
+    }
+    // Renderer fixtures do not create Win32 controls.
     let plan = page.state.plan;
     if !plan.presets.iter().all(|&preset| u8::from(preset) < PRESET_NAMES.len() as u8)
         || plan.fixed_percent > 100
@@ -1261,14 +1277,6 @@ fn paint_page(page: &Page, dc: HDC) {
         };
         label(page, dc, [x, y, w, 21], &summary, sensor_color(channel), false);
         draw_history(dc, bounds, &state.history, channel, true);
-        label(
-            page,
-            dc,
-            [x, y + h - 21, w - 60, 21],
-            &format!("{} seconds ago", history_seconds(&state.history)),
-            MUTED,
-            false,
-        );
         label(page, dc, [x + w - 38, y + h - 21, 38, 21], "Now", MUTED, false);
         return;
     }
@@ -1482,12 +1490,7 @@ pub unsafe fn export_plan(handle: u64) -> Result<Vec<u8>, &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
     let Ok(pages) = PAGES.try_lock() else { return Err(BUSY) };
     let Some(page) = pages.get(index) else { return Err(NO_PAGE) };
-    let mut owned: [String; 8] = Default::default();
-    for (slot, control) in owned.iter_mut().enumerate() {
-        *control = control_text(if slot < 6 { page.points[slot] } else { page.fixed[slot - 6] });
-    }
-    let fields: [&str; 8] = std::array::from_fn(|index| owned[index].as_str());
-    Ok(read_plan(page, fields)?.to_bytes())
+    Ok(draft_plan(page)?.to_bytes())
 }
 
 /// Seeds the draft from exported bytes (op 24): the host's source switch and
@@ -1507,6 +1510,12 @@ pub unsafe fn import_plan(handle: u64, bytes: &[u8]) -> Result<(), &'static str>
     set_control_text(page.chart_title, &channel_name(0));
     set_control_text(page.message, "");
     page.state.seeded = true;
+    unsafe {
+        if GetWindowLongW(page.chart_title.0, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+            show_editor(page);
+            InvalidateRect(GetParent(page.run.0), std::ptr::null(), 0);
+        }
+    }
     Ok(())
 }
 
@@ -1830,7 +1839,8 @@ mod tests {
         };
         assert_eq!(bad(0, "x"), "Enter a whole-number temperature");
         assert_eq!(bad(1, "x"), "Enter a whole-number fan percentage");
-        assert_eq!(bad(6, "101"), "Fixed percent must be a whole number from 0 to 100.");
+        assert_eq!(bad(6, "101"), "Fixed percent must be a whole number from 30 to 100.");
+        assert_eq!(bad(6, "29"), "Fixed percent must be a whole number from 30 to 100.");
         assert_eq!(bad(7, "0"), "Fixed RPM must be a whole number from 1 to 6,000.");
         // A decreasing curve fails the host's range check.
         fields = ["45", "100", "35", "65", "25", "40", "40", "1000"];

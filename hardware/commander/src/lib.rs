@@ -500,8 +500,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
         27 if output.len() >= attachments::REPLY_LEN => {
             let (controller, rest) = controller_input(input)?;
             let capture = match rest {
-                [0] => false,
-                [1] => true,
+                [mode @ 0..=2] => *mode,
                 _ => return Err(INVALID),
             };
             let mut reply = Writer::new(output);

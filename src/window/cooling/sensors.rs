@@ -21,7 +21,6 @@ pub(super) enum Owner {
 pub(super) struct AttachmentSnapshot {
     pub owner: Owner,
     pub sample: Option<Sample>,
-    pub rgb: [Option<u16>; 7],
 }
 
 #[derive(Clone)]
@@ -111,7 +110,7 @@ fn decode_attachments(bytes: &[u8]) -> Result<AttachmentSnapshot> {
         2 => Owner::Restored,
         _ => return Err(INVALID.into()),
     };
-    let rgb = std::array::from_fn(|port| {
+    let rgb: [Option<u16>; 7] = std::array::from_fn(|port| {
         let byte = 17 + 2 * port;
         let count = u16::from_le_bytes([bytes[byte], bytes[byte + 1]]);
         (count != u16::MAX).then_some(count)
@@ -122,7 +121,7 @@ fn decode_attachments(bytes: &[u8]) -> Result<AttachmentSnapshot> {
         return Err(INVALID.into());
     }
     let sample = (owner != Owner::Firmware).then(|| read_sample(&bytes[1..17])).transpose()?;
-    Ok(AttachmentSnapshot { owner, sample, rgb })
+    Ok(AttachmentSnapshot { owner, sample })
 }
 
 fn attachment_read(module: &Module, input: &[u8]) -> AttachmentReading {
@@ -177,7 +176,7 @@ impl Controller {
     fn snapshot(&self) -> AttachmentReading {
         let module = Device::Cooling.module().map_err(|error| error.to_string())?;
         let mut input = self.input();
-        input.push(1);
+        input.push(2);
         attachment_read(&module, &input)
     }
 

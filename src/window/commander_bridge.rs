@@ -72,6 +72,12 @@ impl Bridge {
         if handle == 0 {
             return None;
         }
+        for id in 0x1029..=0x1030 {
+            let field = unsafe { GetDlgItem(dashboard, id) };
+            if !field.is_null() {
+                super::fields::install(field, "EDIT", 0);
+            }
+        }
         Some(Self {
             module,
             handle,
@@ -102,13 +108,9 @@ impl Bridge {
         0x1031
     }
 
-    pub fn snapshot_control_id(&self) -> u16 {
-        0x1037
-    }
-
     pub fn owns_command(&self, id: u16) -> bool {
         // CONTRACT §7 module command block.
-        (0x1010..=0x1028).contains(&id) || [self.run_control_id(), self.snapshot_control_id()].contains(&id)
+        (0x1010..=0x1028).contains(&id) || id == self.run_control_id()
     }
 
     /// Forward each cached reading once. The host still owns the shared
@@ -119,8 +121,7 @@ impl Bridge {
         let mut input = self.base();
         let flags = u8::from(pump)
             | (u8::from(active) << 1)
-            | (u8::from(reading.is_some()) << 2)
-            | (u8::from(controls.can_snapshot()) << 3);
+            | (u8::from(reading.is_some()) << 2);
         input.push(flags);
         if let Some((_, sample)) = reading {
             for value in sample {
@@ -163,6 +164,9 @@ impl Bridge {
         } else {
             1
         };
+        if flag == 2 && !self.imported.get() {
+            self.imported.set(controls.saved_plan_values().is_none_or(|values| self.import_plan(values).is_ok()));
+        }
         let _ = self.show_with_flag(flag);
         self.last_detail.borrow_mut().clear();
         if visible && controls.hub_present() {
@@ -172,19 +176,15 @@ impl Bridge {
                 self.set_text(0, &error);
             }
         }
-        // Seed the module's draft from the host's saved plan once.
-        if visible && !self.imported.get() {
-            if let Some(values) = controls.saved_plan_values() {
-                let mut bytes = self.base();
-                bytes.extend_from_slice(&(values.len() as u32 * 2).to_le_bytes());
-                for value in values {
-                    bytes.extend_from_slice(&value.to_le_bytes());
-                }
-                if self.call(24, &bytes, &mut []).is_ok() {
-                    self.imported.set(true);
-                }
-            }
+    }
+
+    pub(super) fn import_plan(&self, values: [u16; 14]) -> Result<()> {
+        let mut bytes = self.base();
+        bytes.extend_from_slice(&(values.len() as u32 * 2).to_le_bytes());
+        for value in values {
+            bytes.extend_from_slice(&value.to_le_bytes());
         }
+        self.call(24, &bytes, &mut []).map(|_| ())
     }
 
     pub(super) fn show_with_flag(&self, flag: u8) -> Result<()> {
@@ -265,7 +265,7 @@ impl Bridge {
             .collect::<Vec<u16>>())
     }
 
-    fn plan(&self) -> Result<[u16; 14]> {
+    pub(super) fn plan(&self) -> Result<[u16; 14]> {
         let values = self.export()?;
         let mut plan = [0u16; 14];
         plan[12] = 40;
@@ -283,7 +283,7 @@ impl Bridge {
 
     pub fn save_and_apply(&self, controls: &cooling::Controls) -> Result<()> {
         if !controls.hub_present() {
-            return Ok(());
+            return Err("No supported controller detected.".into());
         }
         let values = self.plan()?;
         controls.save_module_plan(values)?;
@@ -292,7 +292,7 @@ impl Bridge {
         let applied = controls.apply_module_plan(values);
         self.timer(controls);
         match applied {
-            Ok(true) => self.set_status("Cooling plan saved. Fan control requested."),
+            Ok(true) => self.set_status("Cooling plan saved and applied."),
             Ok(false) => self.set_status("Cooling plan saved. Firmware is controlling the fans."),
             Err(error) => self.set_status(&format!("Plan saved. Apply failed: {error}")),
         }
