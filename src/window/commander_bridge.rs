@@ -14,12 +14,12 @@
 use super::cooling;
 use crate::hardware::Module;
 use crate::Result;
-use std::cell::Cell;
+use std::{cell::Cell, time::Instant};
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::{
-        Controls::DRAWITEMSTRUCT,
-        WindowsAndMessaging::{MessageBoxW, SetTimer, MB_ICONQUESTION, MB_OKCANCEL},
+        Controls::{DRAWITEMSTRUCT, ODT_BUTTON},
+        WindowsAndMessaging::{GetParent, KillTimer, SetTimer},
     },
 };
 
@@ -28,33 +28,33 @@ pub struct Bridge {
     handle: u64,
     page_id: u32,
     timer_id: usize,
+    dashboard: HWND,
     imported: Cell<bool>,
+    last_sample: Cell<Option<Instant>>,
 }
 
 impl Bridge {
     /// Creates the module page under `dashboard`; `None` when the DLL is
     /// missing, in which case the caller falls back to the native page.
     pub fn new(dashboard: HWND) -> Option<Self> {
-        let dbg = |msg: &str| {
-            use std::io::Write;
-            let _ = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(std::env::temp_dir().join("hostbridge_dbg.log"))
-                .and_then(|mut file| writeln!(file, "{msg}"));
-        };
-        dbg("bridge.new: start");
         let module = crate::hardware::Device::Cooling.module().ok()?;
-        dbg("bridge.new: module loaded");
         // op 14 — module metadata: page id, device bit, button/timer ids.
         let mut meta = vec![0u8; 24];
-        module.call(14, &4u32.to_le_bytes(), &mut meta).ok()?;
+        if module.call(14, &4u32.to_le_bytes(), &mut meta).ok()? != 17 {
+            return None;
+        }
         let page_id = u32::from_le_bytes(meta[..4].try_into().ok()?);
-        let timer_id = u32::from_le_bytes(meta[9..13].try_into().ok()?);
+        let timer_id = u32::from_le_bytes(meta[9..13].try_into().ok()?) as usize;
+        let version = u32::from_le_bytes(meta[13..17].try_into().ok()?);
+        if page_id as usize != super::COOLING || version != 1
+            || !(0x4900..=0x490f).contains(&timer_id)
+        {
+            return None;
+        }
         // op 15 — create: parent HWND + NUL-terminated UTF-8 profile dir.
         let dir = crate::profile_path()
             .ok()
-            .and_then(|path| path.to_str().map(str::to_owned));
+            .and_then(|path| path.parent()?.to_str().map(str::to_owned));
         let mut input = (dashboard as u64).to_le_bytes().to_vec();
         let dir_bytes = dir.map(|dir| dir.as_bytes().to_vec()).unwrap_or_default();
         // The module requires a NUL-terminated string even when empty.
@@ -63,19 +63,21 @@ impl Bridge {
         input.extend_from_slice(&dir_bytes);
         input.push(0);
         let mut output = vec![0u8; 8];
-        module.call(15, &input, &mut output).ok()?;
+        if module.call(15, &input, &mut output).ok()? != 8 {
+            return None;
+        }
         let handle = u64::from_le_bytes(output.try_into().ok()?);
-        // The module owns its tick id (CONTRACT §8 module timer block); the
-        // host arms it so op 17 fires like the native cooling timer.
-        if unsafe { SetTimer(dashboard, timer_id as usize, 250, None) } == 0 {
+        if handle == 0 {
             return None;
         }
         Some(Self {
             module,
             handle,
             page_id,
-            timer_id: timer_id as usize,
+            timer_id,
+            dashboard,
             imported: Cell::new(false),
+            last_sample: Cell::new(None),
         })
     }
 
@@ -91,22 +93,34 @@ impl Bridge {
         self.timer_id
     }
 
-    /// The module's RUN control id (`ui::RUN_BUTTON`), intercepted for
-    /// start/stop (op 4 / op 5) instead of forwarding through op 18.
+    /// The module's Use firmware button returns control through the host's
+    /// shared Pump Lighting / Cooling session until the transport migrates.
     pub fn run_control_id(&self) -> u16 {
         0x1031
     }
 
     pub fn owns_command(&self, id: u16) -> bool {
-        // CONTRACT §7 module command block; RUN (0x1031) is intercepted by
-        // the host for ops 23/4/5, everything else forwards through op 18.
-        (0x1000..=0x103F).contains(&(id as u32))
+        // CONTRACT §7 module command block.
+        (0x1010..=0x1028).contains(&id) || id == self.run_control_id()
     }
 
-    /// op 17 — host tick: forward sensor samples and refresh the page.
-    pub fn timer(&self) {
-        let input = self.base();
-        let _ = self.call(17, &input, &mut []);
+    /// Forward each cached reading once. The host still owns the shared
+    /// controller while Pump Lighting depends on the same session.
+    pub fn timer(&self, controls: &cooling::Controls) {
+        let (pump, active, reading) = controls.module_reading();
+        let reading = reading.filter(|(time, _)| Some(*time) != self.last_sample.get());
+        let mut input = self.base();
+        input.push(u8::from(pump) | (u8::from(active) << 1) | (u8::from(reading.is_some()) << 2));
+        if let Some((_, sample)) = reading {
+            for value in sample {
+                input.extend_from_slice(&value.unwrap_or(u16::MAX).to_le_bytes());
+            }
+        }
+        if self.call(17, &input, &mut []).is_ok() {
+            if let Some((time, _)) = reading {
+                self.last_sample.set(Some(time));
+            }
+        }
     }
 
     /// op 19 — dashboard client size changed; the module relayouts its labels.
@@ -127,15 +141,14 @@ impl Bridge {
         } else {
             1
         };
-        let mut input = self.base();
-        input.extend_from_slice(&self.page_id.to_le_bytes());
-        input.push(flag);
-        let _ = self.call(16, &input, &mut []);
+        let _ = self.show_with_flag(flag);
+        if visible && controls.hub_present() {
+            self.timer(controls);
+        }
         // Seed the module's draft from the host's saved plan once.
         if visible && !self.imported.get() {
             if let Some(values) = controls.saved_plan_values() {
                 let mut bytes = self.base();
-                bytes.extend_from_slice(&self.page_id.to_le_bytes());
                 bytes.extend_from_slice(&(values.len() as u32 * 2).to_le_bytes());
                 for value in values {
                     bytes.extend_from_slice(&value.to_le_bytes());
@@ -145,6 +158,21 @@ impl Bridge {
                 }
             }
         }
+    }
+
+    pub(super) fn show_with_flag(&self, flag: u8) -> Result<()> {
+        let mut input = self.base();
+        input.extend_from_slice(&self.page_id.to_le_bytes());
+        input.push(flag);
+        self.call(16, &input, &mut [])?;
+        unsafe {
+            if flag == 0 {
+                KillTimer(self.dashboard, self.timer_id);
+            } else {
+                SetTimer(self.dashboard, self.timer_id, 250, None);
+            }
+        }
+        Ok(())
     }
 
     /// op 21 — paint the page body. The host transform is already active, so
@@ -163,13 +191,15 @@ impl Bridge {
 
     /// op 22 — owner-draw one module control. Returns `handled`.
     pub fn paint_item(&self, item: &DRAWITEMSTRUCT) -> bool {
+        if item.CtlType != ODT_BUTTON
+            || !(item.CtlID == 0x1031 || (0x1010..=0x1028).contains(&item.CtlID))
+            || unsafe { GetParent(item.hwndItem) } != self.dashboard
+        {
+            return false;
+        }
         let mut input = self.base();
-        input.extend_from_slice(&(item.itemID as u32).to_le_bytes());
-        let action: u32 = match item.CtlType {
-            0 => 0,
-            _ => 1,
-        };
-        input.extend_from_slice(&action.to_le_bytes());
+        input.extend_from_slice(&item.CtlID.to_le_bytes());
+        input.extend_from_slice(&item.itemAction.to_le_bytes());
         let state: u32 = item.itemState;
         input.extend_from_slice(&state.to_le_bytes());
         let rect = [
@@ -197,9 +227,9 @@ impl Bridge {
     /// op 23 — export the module's draft plan (12 or 14 LE u16s).
     fn export(&self) -> Result<Vec<u16>> {
         let mut output = vec![0u8; 64];
-        self.call(23, &self.base(), &mut output)?;
+        let count = self.call(23, &self.base(), &mut output)?;
         let len = u32::from_le_bytes(output[..4].try_into()?) as usize;
-        if len % 2 != 0 || len > 56 {
+        if !matches!(len, 24 | 28) || count != len + 4 {
             return Err("Module plan export has an unexpected length".into());
         }
         Ok(output[4..4 + len]
@@ -208,78 +238,53 @@ impl Bridge {
             .collect::<Vec<u16>>())
     }
 
-    /// Saves the module's draft into the host plan file (op 23 → plan file).
-    pub fn save(&self, controls: &cooling::Controls) -> Result<()> {
+    fn plan(&self) -> Result<[u16; 14]> {
         let values = self.export()?;
         let mut plan = [0u16; 14];
-        for (index, value) in values.iter().take(14).enumerate() {
-            plan[index] = *value;
-        }
-        if values.len() < 14 {
-            // Short export: keep the plan's fixed defaults.
-            plan[12] = 40;
-            plan[13] = 1000;
-        }
-        controls.save_module_plan(plan)
+        plan[12] = 40;
+        plan[13] = 1000;
+        plan[..values.len()].copy_from_slice(&values);
+        Ok(plan)
     }
 
-    /// op 11 — module session status: `u8 active`, `u8 finished`.
-    fn session_active(&self) -> Result<bool> {
-        let mut output = [0u8; 2];
-        self.call(11, &[], &mut output)?;
-        Ok(output[0] != 0)
-    }
-
-    /// RUN button: confirms and starts (op 4), or stops (op 5) an active
-    /// module session. Mirrors the native `toggle_control` flow.
-    pub fn toggle_run(&self, controls: &cooling::Controls) -> Result<()> {
-        if self.session_active()? {
-            self.stop_session();
-            return Ok(());
+    pub fn save(&self, controls: &cooling::Controls) -> Result<()> {
+        if controls.hub_present() {
+            controls.save_module_plan(self.plan()?)?;
         }
-        let controller = controls.controller().ok_or("No supported controller detected.")?;
-        let plan = self.export()?;
-        let message = "Start fan control? The module takes over this controller until it is stopped here, the host closes, or Windows suspends.";
-        let answer = unsafe {
-            MessageBoxW(
-                std::ptr::null_mut(),
-                super::wide(message).as_ptr() as *mut _,
-                super::wide("Fan Control").as_ptr() as *mut _,
-                MB_OKCANCEL | MB_ICONQUESTION,
-            )
-        };
-        if answer != 1 {
-            return Ok(());
-        }
-        let pump_module = crate::hardware::Device::Pump.enabled();
-        // op 4 takes no page handle: NUL path + pump flag + pump-module flag
-        // + plan + frame (empty) + optional color (absent).
-        let mut input = Vec::new();
-        let path_bytes = controller.path.as_bytes();
-        input.extend_from_slice(&u32::try_from(path_bytes.len())?.to_le_bytes());
-        input.extend_from_slice(path_bytes);
-        input.push(u8::from(controller.pump));
-        input.push(u8::from(pump_module));
-        input.extend_from_slice(&u32::try_from(plan.len() * 2)?.to_le_bytes());
-        for value in &plan {
-            input.extend_from_slice(&value.to_le_bytes());
-        }
-        input.extend_from_slice(&0u32.to_le_bytes());
-        input.push(0);
-        self.call(4, &input, &mut [])?;
         Ok(())
     }
 
-    /// Stops a running module session (sleep / end-session cleanup). op 5
-    /// requires empty input and output.
-    pub fn stop_session(&self) {
-        let _ = self.call(5, &[], &mut []);
+    pub fn save_and_apply(&self, controls: &cooling::Controls) -> Result<()> {
+        if !controls.hub_present() {
+            return Ok(());
+        }
+        let values = self.plan()?;
+        controls.save_module_plan(values)?;
+        use super::profile_backup::{save_section, Section};
+        save_section(Section::Cooling)?;
+        let applied = controls.apply_module_plan(values);
+        self.timer(controls);
+        match applied {
+            Ok(true) => self.set_status("Cooling plan saved and applied."),
+            Ok(false) => self.set_status("Cooling plan saved. Firmware is controlling the fans."),
+            Err(error) => self.set_status(&format!("Plan saved. Apply failed: {error}")),
+        }
+        Ok(())
+    }
+
+    pub fn set_status(&self, text: &str) {
+        let mut input = self.base();
+        input.push(1);
+        input.extend_from_slice(&((text.len() + 1) as u32).to_le_bytes());
+        input.extend_from_slice(text.as_bytes());
+        input.push(0);
+        let _ = self.call(25, &input, &mut []);
     }
 }
 
 impl Drop for Bridge {
     fn drop(&mut self) {
-        self.stop_session();
+        unsafe { KillTimer(self.dashboard, self.timer_id) };
         let _ = self.call(20, &self.base(), &mut []);
     }
 }

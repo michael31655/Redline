@@ -374,9 +374,23 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             Ok(0)
         }
         17 => {
-            // ui_timer: page handle only.
-            let handle = read_handle(input)?;
-            let code = unsafe { ui::timer(handle) };
+            let (handle, state) = read_u64(input)?;
+            let code = match state {
+                [] => unsafe { ui::timer(handle) },
+                [flags, sample @ ..] if flags & !7 == 0 => {
+                    let reading = match (flags & 4 != 0, sample.len()) {
+                        (false, 0) => None,
+                        (true, 16) => Some(std::array::from_fn(|channel| {
+                            let start = channel * 2;
+                            let value = u16::from_le_bytes([sample[start], sample[start + 1]]);
+                            (value != u16::MAX).then_some(value)
+                        })),
+                        _ => return Err(INVALID),
+                    };
+                    unsafe { ui::host_tick(handle, flags & 1 != 0, flags & 2 != 0, reading) }
+                }
+                _ => return Err(INVALID),
+            };
             if code != 0 {
                 return Err(ui_error(code));
             }

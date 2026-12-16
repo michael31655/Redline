@@ -321,7 +321,7 @@ fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
                 title: null_mut(),
                 caption: null_mut(),
                 cooling,
-                commander: None,
+                commander: Default::default(),
                 headset: app::headset::Controls::new(dashboard),
                 leds: app::led_pages::Controls::new(dashboard),
                 dashboard,

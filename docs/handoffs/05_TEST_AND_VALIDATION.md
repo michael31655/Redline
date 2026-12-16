@@ -17,7 +17,9 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 
 ## Modular Cooling gates
 
-Run the isolated DLL probe and a dashboard navigation/paint check separately. The isolated probe passed at `6472016` along with a release build and 107 workspace tests (6 ignored), but it does not exercise dashboard message reentry. Verify both release packages contain the selected Commander payload. Check with/without the DLL and then verify telemetry and control on the connected controller. Build success requires a zero exit code and a fresh published payload.
+`target/release/Redline.exe check-module-ui` now runs both the isolated DLL ABI probe and a hardware-free dashboard command, resize, and paint check. These passed alongside 108 workspace tests (6 ignored). Standard and private Setup builds passed. The standard Setup's embedded MSI and portable archive both contain the matching Commander DLL. MSI feature rows link it only to Pump and Cooling and include both opt-out conditions.
+
+For release testing, still verify the fallback without the DLL, actual installation with each feature combination, and telemetry, fan control, and firmware recovery on a connected controller.
 
 ## Visual verification (UI changes)
 

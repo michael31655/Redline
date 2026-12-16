@@ -150,6 +150,17 @@ fn plan_values(plan: Plan) -> [u16; 14] {
     values
 }
 
+fn plan_from_values(values: [u16; 14]) -> Plan {
+    Plan {
+        presets: std::array::from_fn(|index| values[index] as u8),
+        custom: std::array::from_fn(|index| {
+            (values[6 + 2 * index] as u8, values[7 + 2 * index] as u8)
+        }),
+        fixed_percent: values[12] as u8,
+        fixed_rpm: values[13],
+    }
+}
+
 fn load_plans() -> BTreeMap<String, Plan> {
     let Ok(path) = crate::profile_path() else {
         return BTreeMap::new();
@@ -293,6 +304,7 @@ pub struct Controls {
     plans: RefCell<BTreeMap<String, Plan>>,
     key: RefCell<Option<String>>,
     has_hub: Cell<bool>,
+    visible: Cell<bool>,
     present: Cell<u8>,
 }
 
@@ -459,20 +471,26 @@ impl Controls {
             plans: RefCell::new(BTreeMap::new()),
             key: RefCell::new(None),
             has_hub: Cell::new(false),
+            visible: Cell::new(false),
             present: Cell::new(0xFF),
         };
         controls.layout();
         controls
     }
 
+    pub fn load_saved_plans(&self) {
+        if !self.loaded.replace(true) {
+            self.plans.replace(load_plans());
+        }
+    }
+
     pub fn show(&self, visible: bool) {
+        self.visible.set(visible);
         for &widget in &self.widgets {
             unsafe { ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE }) };
         }
         if visible {
-            if !self.loaded.replace(true) {
-                self.plans.replace(load_plans());
-            }
+            self.load_saved_plans();
             if self.monitor.borrow().is_some() {
                 // Re-opened: the sensor worker and history stayed alive, so only
                 // the chart timer needs restarting.
@@ -515,7 +533,7 @@ impl Controls {
             .set(source.controller.as_ref().is_some_and(|device| device.pump));
         if let Some(controller) = &source.controller {
             let active = drive::matches(controller);
-            unsafe { ShowWindow(self.run, if active { SW_SHOWNA } else { SW_HIDE }) };
+            unsafe { ShowWindow(self.run, if active && self.visible.get() { SW_SHOWNA } else { SW_HIDE }) };
             set_text(
                 self.detail,
                 if active {
@@ -563,7 +581,9 @@ impl Controls {
         };
         if let Ok(sample) = reading {
             self.present.set(presence(&sample));
-            self.apply_presence();
+            if self.visible.get() {
+                self.apply_presence();
+            }
         }
         let mut history = self.history.borrow_mut();
         let now = Instant::now();
@@ -639,7 +659,7 @@ impl Controls {
         };
     }
 
-    fn toggle_control(&self) -> crate::Result<()> {
+    fn toggle_control(&self, draft: Option<Plan>) -> crate::Result<()> {
         let controller = self
             .sources
             .borrow()
@@ -652,7 +672,10 @@ impl Controls {
             result?;
             set_text(self.message, "Firmware control restored.");
         } else {
-            let plan = self.current_plan()?;
+            let plan = match draft {
+                Some(plan) => plan,
+                None => self.current_plan()?,
+            };
             let message = wide("Use this plan for all connected fans while Redline runs, including in the tray?\n\nThis switches the cooler to software mode and may affect lighting. Exit iCUE first. Firmware resumes on exit.\n\nFixed RPM uses feedback. Minimum duty is 30% except Zero RPM. Full speed overrides all presets at 45 °C coolant.");
             if unsafe {
                 MessageBoxW(
@@ -676,7 +699,7 @@ impl Controls {
         let id = command & 0xffff;
         match id {
             RUN => {
-                if let Err(error) = self.toggle_control() {
+                if let Err(error) = self.toggle_control(None) {
                     self.notice(&error.to_string());
                 }
             }
@@ -695,7 +718,7 @@ impl Controls {
                             set_text(self.message, "Cooling plan saved and applied.");
                         })
                     } else {
-                        self.toggle_control()
+                        self.toggle_control(None)
                     };
                     if let Err(error) = result {
                         set_text(self.message, &format!("Plan saved. Apply failed: {error}"));
@@ -800,6 +823,7 @@ impl Controls {
     }
 
     fn show_planner(&self, visible: bool) {
+        let visible = visible && self.visible.get();
         let hub = self.has_hub.get();
         for &item in &self.planner {
             unsafe {
@@ -811,7 +835,7 @@ impl Controls {
                 self.key.borrow().as_ref() == Some(&source.key)
                     && source.controller.as_ref().is_some_and(drive::matches)
             });
-            unsafe { ShowWindow(self.run, if active { SW_SHOWNA } else { SW_HIDE }) };
+            unsafe { ShowWindow(self.run, if active && self.visible.get() { SW_SHOWNA } else { SW_HIDE }) };
             self.apply_presence();
             self.show_editor();
         }
@@ -989,6 +1013,33 @@ impl Controls {
 
     /// Saves a plan exported by the module page (op 23): merges it into the
     /// plan file under the selected unit's key, mirroring `save_plan`.
+    pub fn module_reading(&self) -> (bool, bool, Option<(Instant, sensors::Sample)>) {
+        let controller = self.controller();
+        let active = controller.as_ref().is_some_and(drive::matches);
+        let pump = controller.is_some_and(|controller| controller.pump);
+        (pump, active, self.history.borrow().back().copied())
+    }
+
+    pub fn stop_module_plan(&self) -> crate::Result<()> {
+        if self.controller().as_ref().is_some_and(drive::matches) {
+            self.toggle_control(None)?;
+        }
+        Ok(())
+    }
+
+    pub fn apply_module_plan(&self, values: [u16; 14]) -> crate::Result<bool> {
+        let Some(controller) = self.controller().filter(|controller| controller.pump) else {
+            return Ok(false);
+        };
+        let plan = plan_from_values(values);
+        if drive::matches(&controller) {
+            drive::update_plan(&controller, plan)?;
+        } else {
+            self.toggle_control(Some(plan))?;
+        }
+        Ok(drive::matches(&controller))
+    }
+
     pub fn save_module_plan(&self, values: [u16; 14]) -> crate::Result<()> {
         if !self.has_hub.get() {
             return Ok(());
@@ -998,14 +1049,7 @@ impl Controls {
             .borrow()
             .clone()
             .ok_or("Select a Corsair cooling unit")?;
-        let plan = Plan {
-            presets: std::array::from_fn(|index| values[index] as u8),
-            custom: std::array::from_fn(|index| {
-                (values[6 + 2 * index] as u8, values[7 + 2 * index] as u8)
-            }),
-            fixed_percent: values[12] as u8,
-            fixed_rpm: values[13],
-        };
+        let plan = plan_from_values(values);
         let mut plans = self.plans.borrow().clone();
         plans.insert(key, plan);
         let lines = plans

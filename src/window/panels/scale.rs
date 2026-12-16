@@ -25,6 +25,10 @@ thread_local! {
 }
 
 pub fn capture(window: HWND, children: impl IntoIterator<Item = HWND>) {
+    capture_controls(window, children, false);
+}
+
+fn capture_controls(window: HWND, children: impl IntoIterator<Item = HWND>, append: bool) {
     let controls = children
         .into_iter()
         .map(|child| unsafe {
@@ -55,29 +59,47 @@ pub fn capture(window: HWND, children: impl IntoIterator<Item = HWND>) {
         })
         .collect();
     PAGES.with(|pages| {
-        pages.borrow_mut().insert(
-            window,
-            Page {
-                controls,
-                percent: 100,
-            },
-        )
+        let mut pages = pages.borrow_mut();
+        if append {
+            if let Some(page) = pages.get_mut(&window) {
+                page.controls.extend(controls);
+                page.percent = 0;
+                return;
+            }
+        }
+        pages.insert(window, Page { controls, percent: 100 });
     });
 }
 
-pub fn capture_children(window: HWND) {
+fn children(window: HWND) -> impl Iterator<Item = HWND> {
     let mut child = unsafe { GetWindow(window, GW_CHILD) };
-    capture(
-        window,
-        std::iter::from_fn(|| {
-            if child.is_null() {
-                return None;
-            }
-            let current = child;
-            child = unsafe { GetWindow(child, GW_HWNDNEXT) };
-            Some(current)
-        }),
-    );
+    std::iter::from_fn(move || {
+        if child.is_null() {
+            return None;
+        }
+        let current = child;
+        child = unsafe { GetWindow(child, GW_HWNDNEXT) };
+        Some(current)
+    })
+}
+
+pub fn capture_children(window: HWND) {
+    capture(window, children(window));
+}
+
+pub fn capture_new_children(window: HWND) {
+    let new_controls: Vec<_> = PAGES.with_borrow(|pages| {
+        children(window)
+            .filter(|child| {
+                pages.get(&window).is_none_or(|page| {
+                    !page.controls.iter().any(|entry| entry.window == *child)
+                })
+            })
+            .collect()
+    });
+    if !new_controls.is_empty() {
+        capture_controls(window, new_controls, true);
+    }
 }
 
 pub fn forget(window: HWND) {

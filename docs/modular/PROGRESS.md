@@ -23,7 +23,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring: nav/dispatch from registry, delete hardcoded paths | **done** 2026-12-15 — nav/system pages/tab row/glyphs read `src/modules.rs`; production DLL call-wiring for ops 0–13 stays a follow-up |
 | 5 | Full Cooling page port into `hardware/commander` (ops 21–22, D11) | **module port done incl. 5d plan editor + ops 23–25** 2026-12-15 — 5a paint ABI + 5b full page render + 5c live sensor feed + 5d drivable interaction (owner-draw cards/options + planner EDITs/RUN/labels, plan import/export ops 23–25); host `WM_PAINT`/`WM_DRAWITEM`/`WM_TIMER` forwarding of ops 16–22 stays a follow-up |
-| 6 | Commander host integration and packaging | **In progress**. See [START](START.md) for the audit findings and acceptance checks. |
+| 6 | Commander host UI integration and packaging | **Build and hardware-free validation complete.** Native Cooling and Pump Lighting still share the host transport. The live and installed-selection checks are pending. |
 
 ## Decision log
 
@@ -63,6 +63,12 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   the theme TTFs (`FR_PRIVATE`) and builds its own `HFONT`s. Amends D10's
   "no owner-draw/theme hooks until the full page ports".
 
+- **D12** — Keep production fan control and Pump Lighting in the same native
+  controller session while the Cooling UI moves to the DLL. Op 17 accepts an
+  optional host-reading trailer. The DLL transport remains available for the
+  later coordinated migration. One MSI component is shared by the Pump and
+  Cooling features.
+
 ## Open questions — all answered 2026-12-15
 
 - **Q1** — **Answered: yes.** A physical Commander ST (`1b1c:0c32`) is
@@ -78,6 +84,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   nothing else is in scope for now.
 
 ## Validation log
+
+- **Commander packaging milestone.** The GNU release build, 108 automated tests (6 ignored), and the extended `check-module-ui` passed. Standard and private audio Setup builds succeeded after switching the exporter to a waited GUI process with a quoted output path. Extracted the standard Setup and verified the Commander feature links and opt-out conditions inside its MSI. The extracted Commander DLL and the portable variant match the release DLL by SHA-256. No installer or live controller tests ran.
 
 - **Audit at `6472016`.** Fresh GNU release build and workspace tests passed (107/0/6). The isolated UI lifecycle probe passed. Dashboard callback reentry, Run/Save routing, installer contents, and live device behavior require separate checks.
 

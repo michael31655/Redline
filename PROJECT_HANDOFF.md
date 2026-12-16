@@ -49,7 +49,7 @@ Build locally with `build.cmd` and `package-installer.ps1 -PrivateAudio` plus th
 
 ### Hardware modules second
 
-The Commander integration audit at `6472016` is recorded in [modular START](docs/modular/START.md). Fix the dashboard freeze and host contract, then verify package contents and the shared controller path before treating the split as complete.
+The Commander dashboard and packaging milestone passed hardware-free validation. See [modular START](docs/modular/START.md) for the remaining live checks and shared transport migration.
 
 - [ ] Finish the separate DLLs for the pump lighting, cooling controller, Naga mouse, and Virtuoso SE headset. The K70, Firefly, motherboard (Aura), and RAM lighting backends now have independent DLLs; the Aura and RAM split merged into qwen-test as `59f43d8`, and the Commander split (pump + cooling) has its DLL plus a Cooling-page host bridge on `qwen-modular` (session log 2026-12-15). Keep one shared transport and serialized connection for the Commander pump and cooling modules. Verify that a missing module or a missing device cannot activate stale settings, register unwanted hotkeys, or interrupt another module.
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
@@ -68,6 +68,8 @@ The Commander integration audit at `6472016` is recorded in [modular START](docs
 - [ ] Leave boot and shutdown lighting until last. Verify the BIOS or device firmware retains independent logo and header colors where supported, including startup before Windows loads and shutdown with standby power.
 
 ## Latest portable validation
+
+- The GNU release build and 108 automated tests passed (6 ignored). The hardware-free Commander dashboard check passed. Extracted standard Setup and the portable archive and confirmed each Commander payload matched the release DLL by SHA-256. Both Setup variants built after fixing synchronous audio export. The installers were not run.
 
 - The receiver check verified an existing wireless link without a wired audio session. A controlled Virtuoso SE pairing trace and a recovery test are still needed. Keep pairing data out of the repository.
 - The portable ZIP verified the bundled module and rejected a modified copy. The existing PawnIO driver denied access from a standard Windows session. Check it from an administrator session before deciding whether the bundled setup is needed. Live DIMM RGB writes have yet to be verified.
@@ -137,7 +139,7 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 - `hardware/catalog.txt` is the list of supported installer choices. Each key matches `Device::id` in `src/hardware.rs`. Keep an existing key stable while supporting compatible replacements in the same module. Add a new key when two hardware models need to coexist as independent choices.
 - `package-installer.ps1` generates the WiX checkboxes, MSI feature entries, and marker files from the catalog. The choices default to selected so a disconnected device can still be included. Setup writes `Hardware/catalog-v1` and a `Hardware/<id>.module` marker for each selected feature. An installed app uses those markers to gate hardware pages and access. Earlier portable builds with no catalog file use the all-enabled convention. Keep PawnIO restricted to compatible AMD systems and selected RAM lighting. Redline's headset payload is selected separately.
 - Firefly V2 and K70 each have a Rust DLL built by `build.cmd`. `src/hardware.rs` loads them by absolute path and unloads them after probing or writing. The installed package includes each DLL only when selected. Portable builds need the adjacent `Hardware` folder. The Firefly C ABI, `redline_firefly_v1`, takes a 32-bit operation, RGB in the three low little-endian bytes, and a caller-owned bounded UTF-8 error buffer. Operation 0 opens the matching interface and operation 1 sends a solid color. The K70 C ABI, `redline_keyboard_v1`, uses an input pointer and byte length. Operation 0 opens its lighting interface, operation 1 sends a 432-byte RGB frame, and operation 2 gives the existing firmware lighting control. Zero signals success. Change the exported version if the binary contract changes. The Firefly has a legacy RGB fallback for earlier single-file portable layouts.
-- K70, Firefly, Aura, and RAM ship as independent DLL backends. Commander builds a separate DLL with a Cooling UI bridge. Pump Lighting and native Cooling monitoring are still in the EXE, and neither release packaging script includes the Commander DLL at the audit baseline. The Naga and headset splits have not started. Preserve the [module ABI](docs/modular/CONTRACT.md) and one serialized transport for the shared Commander controller. Pump RGB writes still require a verified software session.
+- K70, Firefly, Aura, and RAM ship as independent DLL backends. Commander now ships one DLL shared by the Pump and Cooling installer choices. It owns the Cooling UI. Native Cooling control, monitoring, and Pump Lighting still share one serialized host session. The Naga and headset splits remain pending. Preserve the [module ABI](docs/modular/CONTRACT.md) and verify both controller features before moving the shared transport.
 - Backend tests should start with identity matching and fixture-based protocol validation. Use read-only hardware probes before approving active writes. Compare the new build against `list-modules` and verify that every omitted module stays inactive with existing presets and with Redline in the tray. A future loader should retain the Firefly approach of loading only on demand.
 
 ### Replacement prompts
@@ -158,6 +160,11 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 - [ ] **Together. EQ with Sonic.** Save the current preset first. With the headset in wireless mode, use a temporary preset with a clearly audible cut such as a −12 dB preamp. Check the change separately with stereo audio and a game that actively renders spatial audio. Repeat with Sonic off and on, then restore the preset. Record which paths retain the EQ. An open upstream report describes spatial content bypassing Equalizer APO while stereo EQ continued to work. [Equalizer APO issue #323](https://sourceforge.net/p/equalizerapo/tickets/323/)
 
 ## Session log
+
+### Commander dashboard and Setup milestone
+
+- Lazy Cooling DLL activation, reentrant paint handling, draft import, and live reading forwarding landed. Save and apply still uses the common host controller session. Standard and private Setup both package successfully. The standard Setup's embedded MSI has one Commander DLL shared only by the Pump and Cooling features. The attached-device control and physical installation checks remain pending.
+
 ### 2026-12-15 — Task 6 follow-ups: hub-presence hotfix, workspace-ownership docs, first-paint freeze WIP (qwen-modular)
 
 - `099658f`: bridge-armed Cooling showed "No supported USB fan controller detected." forever — the hidden native page never ran detection, so op 16 always got hub flag 1. Host now kicks `cooling.detect_async()` on Cooling entry via the bridge; `cooling::SCAN_DONE` re-hides leaked native widgets, re-shows the module with the fresh flag and re-arms the native retry/drain timer; `detect_async` is `pub`. Op-17 sample forwarding still not wired.

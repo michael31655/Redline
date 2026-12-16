@@ -4,7 +4,7 @@ use super::{
 };
 use hidapi::HidApi;
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     io,
     ptr::{null, null_mut},
     sync::{
@@ -181,7 +181,7 @@ struct Controls {
     title: HWND,
     caption: HWND,
     cooling: cooling::Controls,
-    commander: Option<commander_bridge::Bridge>,
+    commander: OnceCell<Option<commander_bridge::Bridge>>,
     headset: headset::Controls,
     leds: led_pages::Controls,
     dashboard: HWND,
@@ -402,11 +402,11 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             CONTROLS.with_borrow(|stored| { if let Some(controls) = stored.as_ref() { controls.leds.tick(); } });
             0
         }
-        WM_TIMER if CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander.as_ref().is_some_and(|bridge| bridge.timer_id() == w as usize))) => {
+        WM_TIMER if CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander().is_some_and(|bridge| bridge.timer_id() == w as usize))) => {
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
-                    if let Some(bridge) = &controls.commander {
-                        bridge.timer();
+                    if let Some(bridge) = controls.commander() {
+                        bridge.timer(&controls.cooling);
                     }
                 }
             });
@@ -536,15 +536,23 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
-        WM_COMMAND if active_page() == COOLING && CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander.as_ref().is_some_and(|bridge| bridge.owns_command((w & 0xffff) as u16)))) => {
+        WM_COMMAND if active_page() == COOLING && CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander().is_some_and(|bridge| {
+            let id = w & 0xffff;
+            id == cooling::SAVE || bridge.owns_command(id as u16)
+        }))) => {
             let id = (w & 0xffff) as u16;
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
-                    if let Some(bridge) = &controls.commander {
-                        if id == bridge.run_control_id() {
-                            if let Err(error) = bridge.toggle_run(&controls.cooling) {
-                                controls.cooling.notice(&error.to_string());
+                    if let Some(bridge) = controls.commander() {
+                        if id as usize == cooling::SAVE {
+                            if let Err(error) = bridge.save_and_apply(&controls.cooling) {
+                                bridge.set_status(&error.to_string());
                             }
+                        } else if id == bridge.run_control_id() {
+                            if let Err(error) = controls.cooling.stop_module_plan() {
+                                bridge.set_status(&error.to_string());
+                            }
+                            bridge.timer(&controls.cooling);
                         } else if let Err(error) = bridge.command(id) {
                             crate::settings::log("commander", &error.to_string());
                         }
@@ -633,7 +641,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.cooling.apply_scan();
-                    if let Some(bridge) = &controls.commander {
+                    if let Some(bridge) = controls.commander() {
                         // show_source may have revealed native widgets; hide
                         // them again, refresh the module's hub hint, and keep
                         // the native timer alive exactly as the visible page
@@ -644,7 +652,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                             bridge.show(true, &controls.cooling);
                             let interval =
                                 if controls.cooling.hub_present() { 400 } else { 2_000 };
-                            unsafe { SetTimer(window, cooling::TIMER, interval, None) };
+                            unsafe { SetTimer(controls.dashboard, cooling::TIMER, interval, None) };
                         }
                     }
                 }
@@ -829,7 +837,11 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             if fields::draw_combo_item(item) {
                 return 1;
             }
-            if CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander.as_ref().is_some_and(|bridge| bridge.paint_item(item)))) {
+            if active_page() == COOLING && CONTROLS.with(|stored| {
+                stored.try_borrow().ok().is_some_and(|stored|
+                    stored.as_ref().and_then(|controls| controls.commander())
+                        .is_some_and(|bridge| bridge.paint_item(item)))
+            }) {
                 return 1;
             }
             if cooling::owns_button(item.CtlID as usize) {
@@ -960,7 +972,7 @@ fn save_editor_profile() -> Result<()> {
         let stored = stored.borrow();
         if let Some(controls) = stored.as_ref() {
             let colors = controls.editor_colors(None)?;
-            if let Some(bridge) = &controls.commander {
+            if let Some(bridge) = controls.commander() {
                 bridge.save(&controls.cooling)?;
             } else {
                 controls.cooling.save_plan()?;
@@ -972,18 +984,10 @@ fn save_editor_profile() -> Result<()> {
     })
 }
 
-/// Stops native fan control and any running module session (sleep / session end).
+/// Stops the shared controller session on sleep or session end.
 fn stop_cooling_session() {
     cooling::stop_control();
-    CONTROLS.with(|stored| {
-        if let Ok(stored) = stored.try_borrow() {
-            if let Some(controls) = stored.as_ref() {
-                if let Some(bridge) = &controls.commander {
-                    bridge.stop_session();
-                }
-            }
-        }
-    });
+
 }
 
 fn reload_editor(window: HWND) {
@@ -1277,7 +1281,7 @@ impl Controls {
             }
         }
         let cooling = cooling::Controls::new(window);
-        let commander = commander_bridge::Bridge::new(window);
+        let commander = OnceCell::new();
         let headset = headset::Controls::new(window);
         let leds = led_pages::Controls::new(window);
         panels::scale::capture_children(window);
@@ -1299,6 +1303,10 @@ impl Controls {
             leds,
             dashboard: window,
         })
+    }
+
+    fn commander(&self) -> Option<&commander_bridge::Bridge> {
+        self.commander.get().and_then(Option::as_ref)
     }
 
     fn set_page(&self, page: usize) {
@@ -1328,14 +1336,24 @@ impl Controls {
         if page == game_profiles::PAGE {
             game_profiles::refresh(self.dashboard, None);
         }
-        match &self.commander {
+        if page == COOLING {
+            self.commander.get_or_init(|| {
+                let bridge = commander_bridge::Bridge::new(self.dashboard)?;
+                panels::scale::capture_new_children(self.dashboard);
+                Some(bridge)
+            });
+        }
+        match self.commander() {
             Some(bridge) => {
                 self.cooling.show(false);
-                if page == COOLING && !self.cooling.hub_present() {
-                    // The native page stays hidden, but the host still owns
-                    // detection: kick it so the module gets flag 2 once the
-                    // scan lands (cooling::SCAN_DONE below).
-                    self.cooling.detect_async();
+                if page == COOLING {
+                    self.cooling.load_saved_plans();
+                    let has_hub = self.cooling.hub_present();
+                    if !has_hub {
+                        self.cooling.detect_async();
+                    }
+                    let interval = if has_hub { 400 } else { 2_000 };
+                    unsafe { SetTimer(self.dashboard, cooling::TIMER, interval, None) };
                 }
                 bridge.show(page == COOLING, &self.cooling);
             }
@@ -1545,15 +1563,6 @@ fn paint_shell(window: HWND, dc: HDC) {
 
 fn paint_dashboard(dc: HDC) {
     let page = active_page();
-    let hdbg = |msg: String| {
-        use std::io::Write;
-        let _ = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(std::env::temp_dir().join("hostbridge_dbg.log"))
-            .and_then(|mut file| writeln!(file, "{msg}"));
-    };
-    hdbg(format!("paint_dashboard: page={page}"));
     if led_pages::is_page(page) {
         led_pages::paint(dc, page);
         return;
@@ -1580,13 +1589,12 @@ fn paint_dashboard(dc: HDC) {
         CONTROLS.with(|stored| {
             if let Ok(stored) = stored.try_borrow() {
                 if let Some(controls) = stored.as_ref() {
-                    if let Some(bridge) = &controls.commander {
-                        hdbg("cooling: bridge paint".to_string());
+                    let painted = controls.commander().is_some_and(|bridge| {
                         let mut client = Default::default();
                         unsafe { GetClientRect(controls.dashboard, &mut client) };
-                        bridge.paint(dc as u64, [0, 0, client.right, client.bottom]);
-                    } else {
-                        hdbg("cooling: native paint".to_string());
+                        bridge.paint(dc as u64, [0, 0, client.right, client.bottom])
+                    });
+                    if !painted {
                         controls.cooling.paint(dc);
                     }
                 }
@@ -1639,7 +1647,7 @@ fn relayout(window: HWND) {
     CONTROLS.with(|stored| {
         if let Ok(stored) = stored.try_borrow() {
             if let Some(controls) = stored.as_ref() {
-                if let Some(bridge) = &controls.commander {
+                if let Some(bridge) = controls.commander() {
                     let mut client = Default::default();
                     unsafe { GetClientRect(controls.dashboard, &mut client) };
                     bridge.resize(client.right, client.bottom);
@@ -1818,7 +1826,8 @@ pub fn check_module_ui() -> Result<()> {
         }
         let result = check_module_ui_lifecycle(&module, root as usize, button_id, page_id);
         DestroyWindow(root);
-        result
+        result?;
+        check_commander_dashboard()
     }
 }
 
@@ -1910,4 +1919,107 @@ fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: 
         return Err("a destroyed page handle was still accepted".into());
     }
     Ok(())
+}
+
+/// Hardware-free exercise of the production dashboard and module bridge. The
+/// shell omits startup/device messages and only forwards the painting and
+/// command messages this probe needs.
+fn check_commander_dashboard() -> Result<()> {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::*,
+        UI::Controls::{DRAWITEMSTRUCT, ODA_DRAWENTIRE, ODT_BUTTON},
+    };
+
+    unsafe extern "system" fn check_shell(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if matches!(message, WM_DRAWITEM | WM_CTLCOLORBTN | WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC)
+            || (message == WM_COMMAND && (0x1010..=0x1028).contains(&(w & 0xffff)))
+        {
+            window_proc(window, message, w, l)
+        } else {
+            DefWindowProcW(window, message, w, l)
+        }
+    }
+
+    unsafe {
+        let instance = GetModuleHandleW(null());
+        let name = wide("RedlineCommanderDashboardCheck");
+        let class = WNDCLASSW {
+            hInstance: instance,
+            lpszClassName: name.as_ptr(),
+            lpfnWndProc: Some(check_shell),
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let root = CreateWindowExW(
+            0, name.as_ptr(), null(), WS_POPUP, 0, 0, 1044, 718,
+            null_mut(), null_mut(), instance, null(),
+        );
+        if root.is_null() {
+            return Err(io::Error::last_os_error().into());
+        }
+        let result = (|| {
+            let controls = Controls::new(root)?;
+            let dashboard = controls.dashboard;
+            ACTIVE_PAGE.set(COOLING);
+            CONTROLS.with(|slot| slot.replace(Some(controls)));
+            CONTROLS.with_borrow(|slot| -> Result<()> {
+                let controls = slot.as_ref().ok_or("No dashboard controls")?;
+                if controls.commander().is_some() {
+                    return Err("Commander loaded before Cooling was opened".into());
+                }
+                let bridge = controls.commander
+                    .get_or_init(|| commander_bridge::Bridge::new(dashboard))
+                    .as_ref().ok_or("No Commander DLL or compatible UI")?;
+                panels::scale::capture_new_children(dashboard);
+                bridge.show_with_flag(2)?;
+                let card = GetDlgItem(dashboard, 0x1010);
+                if card.is_null() {
+                    return Err("No Commander fan card".into());
+                }
+
+                let screen = GetDC(root);
+                let dc = CreateCompatibleDC(screen);
+                let bitmap = CreateCompatibleBitmap(screen, 1044, 718);
+                let previous = SelectObject(dc, bitmap);
+                let drawing = (|| -> Result<()> {
+                    let item = DRAWITEMSTRUCT {
+                        CtlType: ODT_BUTTON,
+                        CtlID: 0x1010,
+                        itemID: 0,
+                        itemAction: ODA_DRAWENTIRE,
+                        hwndItem: card,
+                        hDC: dc,
+                        rcItem: RECT { left: 0, top: 0, right: 158, bottom: 82 },
+                        ..Default::default()
+                    };
+                    if !bridge.paint_item(&item) {
+                        return Err("The bridge did not paint the real fan control id".into());
+                    }
+                    for (width, height) in [(1044, 718), (780, 540), (1044, 718)] {
+                        SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+                        relayout(root);
+                        SendMessageW(dashboard, WM_COMMAND, 0x1010, card as isize);
+                        SendMessageW(dashboard, WM_TIMER, bridge.timer_id(), 0);
+                        SendMessageW(dashboard, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+                        SendMessageW(dashboard, WM_DRAWITEM, item.CtlID as usize, (&raw const item) as isize);
+                    }
+                    Ok(())
+                })();
+                SelectObject(dc, previous);
+                DeleteObject(bitmap);
+                DeleteDC(dc);
+                ReleaseDC(root, screen);
+                drawing?;
+                bridge.show_with_flag(0)?;
+                bridge.show_with_flag(2)?;
+                Ok(())
+            })
+        })();
+        release_controls(root);
+        DestroyWindow(root);
+        result
+    }
 }

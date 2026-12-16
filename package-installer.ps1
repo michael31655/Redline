@@ -50,6 +50,8 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/
             if ($PrivateAudio) { '<ComponentGroupRef Id="PrivatePlayback" />' }
         }
         'firefly' { '<ComponentRef Id="FireflyBackend" />' }
+        'pump' { '<ComponentRef Id="CommanderBackend" />' }
+        'cooling' { '<ComponentRef Id="CommanderBackend" />' }
         'keyboard' { '<ComponentRef Id="KeyboardBackend" />' }
         default { '' }
     }
@@ -86,7 +88,7 @@ if ($PrivateAudio) {
 }
 Set-Content -LiteralPath $themePath -Value $theme.Replace('<!-- devices -->', ($checkboxes -join "`r`n")) -Encoding UTF8
 $backendArgs = @()
-foreach ($backend in @('Aura', 'Firefly', 'Keyboard', 'Ram')) {
+foreach ($backend in @('Aura', 'Commander', 'Firefly', 'Keyboard', 'Ram')) {
     $library = Join-Path $PSScriptRoot "target/release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."
@@ -116,9 +118,12 @@ if ($PrivateAudio) {
 }
 $audio = Join-Path $build ('RedlineAudio-' + [guid]::NewGuid() + '.dll')
 try {
-    & $release --export-audio-component $audio
-    if ($LASTEXITCODE -ne 0) {
-        throw "Redline could not export its audio component (exit code $LASTEXITCODE)."
+    $export = Start-Process -FilePath $release -ArgumentList @('--export-audio-component', ('"{0}"' -f $audio)) -PassThru -Wait -WindowStyle Hidden
+    if ($export.ExitCode -ne 0) {
+        throw "Redline could not export its audio component (exit code $($export.ExitCode))."
+    }
+    if (-not (Test-Path -LiteralPath $audio -PathType Leaf) -or (Get-Item -LiteralPath $audio).Length -eq 0) {
+        throw 'Redline did not produce an audio component.'
     }
     Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
         @privateArgs `

@@ -13,7 +13,7 @@ change that alters any listed behavior without a recorded decision (06) is a reg
 - Multi-cooler rule: `detect_pump_lighting()` (`cooling.rs:234`) still raises an error when
   more than one cooler is connected — safety guard only; never triggers on this machine.
 - Sensors are polled (see 03); drive controls write through the selected cooler's backend.
-- Branch `qwen-modular`: see [modular START](../modular/START.md) for the DLL-backed dashboard, native fallback, and pending verification. Native idle telemetry and Pump Lighting still use the older controller path at the audit baseline.
+- Branch `qwen-modular`: the DLL draws the Cooling dashboard and receives native telemetry snapshots. Save and apply and Use firmware use the same native session as Pump Lighting. The native Cooling screen is the fallback if the DLL cannot be initialized. See [modular START](../modular/START.md).
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 

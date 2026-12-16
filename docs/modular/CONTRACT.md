@@ -170,7 +170,7 @@ a decision-log entry (`appearance.rs:553-554`).
   | 3  | path + `u8 pump` | `u16×8` | one-shot sample; `0xFFFF` = channel absent (RPM ≤ 30000, coolant ≤ 1000 keep the sentinel unreachable) |
   | 4  | path + `u8 pump` + `u8 pump_module` + `u32` plan_len + plan + `u32` frame_len + RGB + `u8 has_color` (+3 B RGB) | — | start the fan/pump session; `pump_module` = host's Pump-device enable flag |
   | 5  | — | — | stop session; failure returns `-1` + message |
-  | 6  | path + plan | — | live plan update; path must match the session |
+  | 6  | path + `u8 pump` + `u32 plan_len` + plan | — | live plan update; path must match the session |
   | 7  | — | `u8 present` (+`u16×8`) | take-latest session reading |
   | 8  | RGB bytes (mult of 3) | `u32 revision` | queue a pump frame |
   | 9  | `u32 revision` | `u8` (0 pending, 1 applied) | failed outcome → `-1` + message |
@@ -181,21 +181,24 @@ a decision-log entry (`appearance.rs:553-554`).
   | 14 | `u32 struct_size` | `u32 page_id`, `u8 device_bit`, `u32 button_id`, `u32 timer_id`, `u32 version` | module UI metadata (§8); PoC: 173 / 3 / `0x1000` / `0x4900` / 1 |
   | 15 | `u64 parent_hwnd` + path (dir) | `u64 page_handle` | `ui_create`: module makes its child controls under the parent |
   | 16 | `u64 page_handle` + `u32 page_id` + `u8 flag` | — | `ui_show`: `flag` 0=hide, 1=show, 2=show + force `has_hub` (host hub hint before any module session samples) |
-  | 17 | `u64 page_handle` | — | `ui_timer` tick |
+  | 17 | `u64 page_handle` optionally followed by `u8 flags` and `u16×8` if bit 2 is set | — | Tick. No flags reads the module session. With flags: bit 0 = pump channels, bit 1 = host session active, bit 2 = one new host sample. Sample order and missing-value sentinel match op 3. |
   | 18 | `u64 page_handle` + `u32 command_id` | — | `ui_command` (WM_COMMAND forwarded) |
   | 19 | `u64 page_handle` + `i32 width` + `i32 height` | — | `ui_resize` (client size) |
   | 20 | `u64 page_handle` | — | `ui_destroy`; later lifecycle ops on the handle fail |
   | 21 | `u64 page_handle` + `u64 hdc` + `i32×4` rect + `u32 percent` + `u32 origin` | `u8 handled` | `ui_paint`: WM_PAINT/WM_PRINTCLIENT page body; host keeps BeginPaint/EndPaint + double-buffering |
   | 22 | `u64 page_handle` + `u32 ctl_id` + `u32 item_action` + `u32 item_state` + `i32×4` item_rect + `u64 hdc` + `u64 hwnd_item` | `u8 handled` | `ui_paint_item`: WM_DRAWITEM on a module-created control; `handled=0` → host draws its generic button |
-  | 23 | `u64 page_handle` | `u32 len` + `len` bytes | `ui_export_plan`: reads the page's draft plan from the EDIT controls; validation errors return the host's exact message as `u32 len` + NUL-terminated UTF-8 |
+  | 23 | `u64 page_handle` | `u32 len` + `len` bytes | `ui_export_plan`: reads the page's draft plan from the EDIT controls; validation errors use the common error buffer from §4 |
   | 24 | `u64 page_handle` + `u32 len` + `len` plan bytes | — | `ui_import_plan`: seeds the draft (host source switch / saved-plan load) |
   | 25 | `u64 page_handle` + `u8 slot` + `u32 len` + NUL-terminated UTF-8 | — | `ui_set_text`: pushes host status text into a planner label (slot 0 detail line, slot 1 message line) |
 
   Plan = 12 or 14 LE `u16`s in `cooling-plans.txt` value order (6 presets,
   6 curve values, optional fixed_percent + fixed_rpm). `build.cmd` publishes
-  `RedlineCommander.dll` next to the exe; the **task 6 host bridge**
-  (`src/window/commander_bridge.rs`, qwen-modular) loads
-  ops 0–19/21–22 to render the Cooling page (native path stays the fallback); `check-module-ui` exercises the rest. Unknown ops fail without opening a device (§4).
+  `Hardware/RedlineCommander.dll` next to the exe. The host bridge in
+  `src/window/commander_bridge.rs` uses the UI ops and loads the DLL when Cooling
+  first opens. Production device operations stay in the host's shared Cooling
+  and Pump Lighting session during the transition (D12). `check-module-ui`
+  exercises the UI ABI and dashboard without hardware. Unknown ops fail
+  without opening a device (§4).
 
   **Paint addendum (ops 21–22, decision D11, 2026-12-15).** Ops 14–20 cover
   lifecycle + `WM_COMMAND` only; the full Cooling page port additionally needs
@@ -232,9 +235,10 @@ a decision-log entry (`appearance.rs:553-554`).
   ships the host planner's standard EDIT controls (point/fixed fields), the RUN
   button and the planner labels (ids §7), all created in op 15. Their values
   never cross the ABI as strings: op 23 `ui_export_plan` reads the eight EDITs,
-  validates with the host's exact `current_plan` messages and returns the draft
-  as plan bytes — feeding the host's SAVE (write file + op 6 live update) and
-  RUN (op 4 session start) paths. Op 24 `ui_import_plan` seeds the draft from
+  validates the draft and returns plan bytes. The host uses them to save
+  settings and start or update its native session. Use firmware stops that
+  same session. Backend ops 4–6 remain available for the eventual transport
+  migration. Op 24 `ui_import_plan` seeds the draft from
   bytes (source switch / saved-plan load). Op 25 `ui_set_text` pushes host
   status text into the detail/message labels. Standard control paints and
   `WM_CTLCOLOR*` stay host-side (the contract rule above, unchanged).

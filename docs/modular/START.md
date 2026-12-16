@@ -7,19 +7,19 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 
 ## Current state
 
-The active worktree is `E:\Local AI Projects\RGB Tool - qwen modular` on `qwen-modular`. Audit baseline `6472016` built in release mode and passed 107 workspace tests (6 ignored) plus the isolated `check-module-ui` probe. The probe uses a test window and synthetic messages, so it does not validate dashboard callbacks or hardware control.
+Active worktree: `E:\Local AI Projects\RGB Tool - qwen modular` on `qwen-modular`. Audit baseline: `f767487`.
 
-- The Commander DLL and Cooling host bridge exist. The first dashboard paint froze in the previous live run. The audit found a possible reentrant lock of module page state through synchronous Win32 owner-draw callbacks. The live cause is unconfirmed.
-- The bridge sends the wrong owner-draw control identifier and a controller path without its required NUL terminator. The Run button hides while control is inactive. Save writes the profile without applying it to a running session.
-- `build.cmd` publishes the DLL locally. Setup and the portable ZIP omit it. A missing DLL uses native Cooling. A loaded bridge has no tested runtime fallback.
-- The bridge opens the module and starts its timer during dashboard construction. Native idle samples do not reach the module. Pump Lighting still writes through the native controller path. Mouse and headset still compile into the executable.
-- Private audio Setup exists. Its clean install and repair, wireless EQ, Windows Sonic, and physical mute remain to be verified on the real headset.
+- The Cooling editor loads from `RedlineCommander.dll` on first entry. It uses the real control ID and action for owner drawing and yields if Win32 asks for paint while the module is changing its child controls. The legacy Cooling page remains the fallback when the DLL cannot load or initialize.
+- The host still owns the single physical controller session used by Cooling and Pump Lighting. It passes cached readings into the DLL and handles Save and apply, the live-plan update, and Use firmware through the existing native backend. The DLL's backend operations exist. Moving production transport ownership into that DLL is the next migration.
+- Both Setup variants build. The packaging script waits for the audio export process and verifies that its DLL exists. In the finished standard Setup, the embedded MSI contains one Commander DLL linked only to Pump and Cooling. Both feature opt-out conditions are present. The Commander DLL extracted from both Setup variants and the portable ZIP matches the release DLL by SHA-256.
+- The GNU release build, 108 automated tests (6 ignored), and the extended `Redline.exe check-module-ui` check passed. The check covers the isolated ABI and a hardware-free dashboard with real Win32 command, paint, and resize routing. No installer was run and no live controller write was performed.
 
 ## Next steps
 
-1. Make the Commander dashboard path usable. Exercise real dashboard drawing and navigation, fix UI reentry and the Run/Save contract, and remove temporary diagnostics. Validate the no-DLL fallback separately.
-2. Add the Commander DLL to Setup and the portable ZIP. Verify payload and ownership, then test with a connected device before certifying control.
-3. Move detection, idle telemetry, and Pump Lighting onto a single Commander session. Keep Pump and Cooling operations serialized. Finish the layout and status integration and check open/tray memory before splitting the mouse or headset.
+1. Verify the Cooling dashboard visually with a connected controller. Check live RPM and coolant readings, saved-plan reload, fan control, firmware recovery, and Pump Lighting while the same session is active. Verify the fallback without the DLL and measure tray and open-window use.
+2. Move production detection, polling, fan control, and Pump Lighting onto the one serialized Commander module session. Keep firmware safety and lifecycle cleanup intact, then verify installed selection with Pump only, Cooling only, both, and neither.
+3. Split the mouse and headset only after that transport is stable. Finish the private Setup clean install, repair, uninstall, wireless EQ, Windows Sonic, and physical mute checklist independently.
+
 
 ## Do NOT
 
@@ -42,8 +42,8 @@ The active worktree is `E:\Local AI Projects\RGB Tool - qwen modular` on `qwen-m
 - Docs are CRLF: multi-line search/replace fails; use single-line fragments or
   line insertion.
 - PowerShell resets cwd between commands — always use absolute paths.
-- `check-module-ui` must run with `CARGO_TARGET_DIR=target\build-cache`, or the exe
-  lands in `target\debug` away from `Hardware\RedlineCommander.dll` (os error 126).
+- Run `target\release\Redline.exe check-module-ui` with the fresh DLL in
+  `target\release\Hardware`. The diagnostic starts in command mode and sends no hardware writes.
 - ABI details that bit us: op 4 takes no base/prefix; ops 5 and 11 take empty input
   (op 5 empty output too); op 15's profile dir is always NUL-terminated (len 1 when
   empty); op 18's command id is `u32`; op 22 passes raw `item_state` (module checks

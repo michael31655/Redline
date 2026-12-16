@@ -15,15 +15,15 @@ use windows_sys::Win32::{
         CreateFontW, CreatePen, CreatePolygonRgn, CreateSolidBrush, DeleteObject,
         DrawTextW, FillRect, FillRgn, GetObjectW, GetStockObject, GetWorldTransform,
         LOGFONTW, ModifyWorldTransform, Polygon, Polyline, RemoveFontMemResourceEx,
-        RestoreDC, RoundRect, SaveDC, SelectObject, SetBkMode, SetGraphicsMode, SetTextColor,
+        RestoreDC, RoundRect, SaveDC, SelectObject, SetBkMode, SetGraphicsMode, SetTextColor, InvalidateRect,
         XFORM, GM_ADVANCED, HDC, HFONT, MWT_IDENTITY, MWT_LEFTMULTIPLY, NULL_PEN,
         PS_SOLID, TRANSPARENT, WINDING, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
     },
     UI::WindowsAndMessaging::{
-        GetWindowTextW,
+        GetParent, GetWindowTextW,
         CreateWindowExW, DestroyWindow, SendMessageW, SetWindowLongW, SetWindowPos,
         SetWindowTextW, ShowWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
-        SW_SHOWNA, WS_CHILD, WS_VISIBLE, WS_EX_RIGHT, GWL_ID, ES_NUMBER, WM_SETFONT, WS_TABSTOP,
+        SW_SHOWNA, WS_CHILD, WS_EX_RIGHT, GWL_ID, ES_NUMBER, WM_SETFONT, WS_TABSTOP,
     },
 };
 
@@ -54,7 +54,7 @@ pub const OPTIONS: u32 = 0x1020;
 // Host cooling VIEW (preview) command id, mirrored so op 18 can toggle the
 // preview from a button click. The host does not forward this to the module
 // yet; the module handles it locally for drivable interaction.
-const VIEW_COMMAND: u32 = 11;
+const VIEW_COMMAND: u32 = 0x1028;
 
 // Plan-editor and action controls, mirroring the host cooling planner
 // (POINT_FIELD/RUN there, ids 540/514): six point EDITs, two fixed EDITs, the
@@ -103,7 +103,7 @@ const RIGHT: i32 = SIDEBAR_WIDTH + DESIGN_WIDTH - 25;
 const CUT_CARD: i32 = 12;
 
 // HWNDs are pointers, not Send; the module is single-threaded per call and
-// every window call happens under the PAGES lock, so the wrapper is sound.
+// every window call uses the owning dashboard thread.
 #[derive(Clone, Copy)]
 struct Hwnd(HWND);
 unsafe impl Send for Hwnd {}
@@ -137,6 +137,7 @@ struct PageState {
     /// True once the EDIT fields were seeded from `plan` (host `show_source`
     /// seeding); set on the first hub show and by the op-24 draft import.
     seeded: bool,
+    active: bool,
 }
 
 impl Default for PageState {
@@ -150,6 +151,7 @@ impl Default for PageState {
             history: VecDeque::new(),
             plan: Plan::default(),
             seeded: false,
+            active: false,
         }
     }
 }
@@ -181,6 +183,8 @@ struct Page {
     height: i32,
 }
 
+// Win32 can request owner drawing synchronously from ShowWindow or SetWindowTextW.
+// Reentrant paint must yield to the host and let the queued redraw retry.
 static PAGES: Mutex<Vec<Page>> = Mutex::new(Vec::new());
 static NEXT: Mutex<u64> = Mutex::new(0);
 fn next() -> Option<u64> {
@@ -226,7 +230,7 @@ fn theme_fonts() -> (Font, Font, [Registration; 2]) {
 }
 
 fn find(handle: u64) -> Option<usize> {
-    PAGES.lock().ok()?.iter().position(|page| page.handle == handle)
+    PAGES.try_lock().ok()?.iter().position(|page| page.handle == handle)
 }
 
 fn button_text(ticks: u32) -> String {
@@ -239,14 +243,6 @@ fn button_text(ticks: u32) -> String {
 ///
 /// # Safety
 /// `hwnd` must be a live parent window; `page_handle` must be writable.
-fn dbg(msg: &str) {
-    use std::io::Write;
-    let _ = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(std::env::temp_dir().join("modui_dbg.log"))
-        .and_then(|mut file| writeln!(file, "{msg}"));
-}
 pub unsafe fn create(
     hwnd: u64,
     profile_dir: Option<&str>,
@@ -284,28 +280,28 @@ pub unsafe fn create(
     let label = unsafe {
         CreateWindowExW(
             0, wide("STATIC").as_ptr(), wide(LABEL_TEXT).as_ptr(),
-            WS_CHILD | WS_VISIBLE, 20, 40, 300, 30, hwnd as HWND, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
+            WS_CHILD, 20, 40, 300, 30, hwnd as HWND, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
         )
     };
     let button = unsafe {
         CreateWindowExW(
             0, wide("BUTTON").as_ptr(), wide(BUTTON_TEXT).as_ptr(),
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 20, 90, 200, 34,
+            WS_CHILD | BS_PUSHBUTTON, 20, 90, 200, 34,
             hwnd as HWND, BUTTON_ID as _, std::ptr::null_mut(), std::ptr::null(),
         )
     };
     let created: Vec<Hwnd> = {
-        let mut created = Vec::with_capacity(30);
+        let mut created = Vec::with_capacity(31);
         for index in 0..8 {
             let [x, y, width, height] = fan_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, 0,
+                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_CHILD | BS_OWNERDRAW, x, y, width, height, 0,
             )));
         }
         for index in 0..8 {
             let [x, y, width, height] = option_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, x, y, width, height, WS_EX_RIGHT,
+                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_CHILD | BS_OWNERDRAW, x, y, width, height, WS_EX_RIGHT,
             )));
         }
         // Plan-editor EDITs (host POINT_FIELD), the RUN button and the
@@ -340,15 +336,13 @@ pub unsafe fn create(
                 hwnd, wide("STATIC").as_ptr(), id, WS_CHILD, x, y, width, height, 0,
             )));
         }
+        created.push(Hwnd(create_control(
+            hwnd, wide("BUTTON").as_ptr(), VIEW_COMMAND, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW,
+            RIGHT - 139, CHART_TOP + 7, 125, 32, 0,
+        )));
+        set_control_text(created[30], "Preview");
         created
     };
-    dbg(&format!(
-        "create: hwnd={} controls={} nulls={} hwnds={:x?}",
-        hwnd,
-        created.len(),
-        created.iter().filter(|control| control.0.is_null()).count(),
-        created.iter().map(|control| control.0 as u64).collect::<Vec<u64>>()
-    ));
     // The RUN button carries the host's label; EDITs and STATIC labels take
     // the body font so their text matches the owner-drawn page (color stays
     // host-side via WM_CTLCOLOREDIT/STATIC, D11).
@@ -379,7 +373,7 @@ pub unsafe fn create(
         }
         return if label_ok { 5 } else { 2 };
     }
-    match PAGES.lock() {
+    match PAGES.try_lock() {
         Ok(mut pages) => pages.push(Page {
             handle: id,
             dir,
@@ -459,18 +453,14 @@ fn create_control(
 /// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
     let Some(index) = find(handle) else { return 1 };
-    let Ok(mut pages) = PAGES.lock() else { return 2 };
+    let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page_ref) = pages.get_mut(index) else { return 2 };
     if page == PAGE_ID {
         // flag: 0 = hide, 1 = show, 2 = show + force has_hub. The host's hub
         // hint lets the planner light up before any module session samples.
-        if flag == 2 {
-            page_ref.state.has_hub = true;
+        if flag != 0 {
+            page_ref.state.has_hub = flag == 2;
         }
-        dbg(&format!(
-            "show: handle={} page={} flag={} has_hub={}",
-            handle, page, flag, page_ref.state.has_hub
-        ));
         unsafe {
             for control in &page_ref.controls {
                 ShowWindow(control.0, if flag != 0 { SW_SHOWNA } else { SW_HIDE });
@@ -492,7 +482,7 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
                 }
                 apply_presence(page_ref);
                 show_editor(page_ref);
-                let active = crate::session::active();
+                let active = page_ref.state.active || crate::session::active();
                 unsafe {
                     ShowWindow(page_ref.run.0, if active { SW_SHOWNA } else { SW_HIDE });
                     set_control_text(
@@ -513,6 +503,7 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
                         &page_ref.units,
                         &page_ref.run,
                         &page_ref.message,
+                        &page_ref.controls[30],
                     ] {
                         ShowWindow(control.0, SW_HIDE);
                     }
@@ -521,6 +512,11 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
             }
         }
     }
+    let parent = unsafe { GetParent(page_ref.run.0) };
+    drop(pages);
+    if flag != 0 {
+        unsafe { InvalidateRect(parent, std::ptr::null(), 0) };
+    }
     0
 }
 
@@ -528,7 +524,7 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
 /// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn timer(handle: u64) -> i32 {
     let Some(index) = find(handle) else { return 1 };
-    let Ok(mut pages) = PAGES.lock() else { return 2 };
+    let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.get_mut(index) else { return 2 };
     unsafe { SetWindowTextW(page.button.0, wide(&button_text(page.ticks)).as_ptr()) };
     page.ticks = page.ticks.saturating_add(1);
@@ -544,9 +540,46 @@ pub unsafe extern "system" fn timer(handle: u64) -> i32 {
 
 /// # Safety
 /// `handle` must have been returned by `create` and not yet destroyed.
+pub unsafe fn host_tick(handle: u64, pump: bool, active: bool, sample: Option<Sample>) -> i32 {
+    let Ok(mut pages) = PAGES.try_lock() else { return 2 };
+    let Some(page) = pages.iter_mut().find(|page| page.handle == handle) else { return 1 };
+    if !page.state.has_hub {
+        return 0;
+    }
+    let activity_changed = page.state.active != active;
+    let changed = activity_changed || page.state.pump != pump || sample.is_some();
+    page.state.active = active;
+    page.state.pump = pump;
+    if let Some(sample) = sample {
+        observe(page, &Ok(sample), pump, Instant::now());
+    } else if changed {
+        apply_presence(page);
+        if activity_changed {
+            set_control_text(
+                page.detail,
+                if active { "Redline is controlling the fans" } else { "Reading sensors…" },
+            );
+        }
+    }
+    if activity_changed {
+        unsafe { ShowWindow(page.run.0, if active { SW_SHOWNA } else { SW_HIDE }) };
+    }
+    if changed {
+        unsafe {
+            InvalidateRect(GetParent(page.run.0), std::ptr::null(), 0);
+            for control in &page.controls[..8] {
+                InvalidateRect(control.0, std::ptr::null(), 0);
+            }
+        }
+    }
+    0
+}
+
+/// # Safety
+/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     let Some(index) = find(handle) else { return 1 };
-    let Ok(mut pages) = PAGES.lock() else { return 2 };
+    let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.get_mut(index) else { return 2 };
     // Fan cards select a channel (and leave preview); preset options and the
     // VIEW button toggle preview. Mirrors the host cooling `handle`.
@@ -566,6 +599,8 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     {
         set_control_text(page.chart_title, &channel_name(page.state.selected));
         show_editor(page);
+        set_control_text(page.controls[30], if page.state.preview { "Live history" } else { "Preview" });
+        unsafe { InvalidateRect(GetParent(page.run.0), std::ptr::null(), 0) };
     }
     // PoC marker: the check-module-ui harness asserts this on the button id.
     if command_id == BUTTON_ID {
@@ -580,7 +615,7 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
 /// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn resize(handle: u64, width: i32, height: i32) -> i32 {
     let Some(index) = find(handle) else { return 1 };
-    let Ok(mut pages) = PAGES.lock() else { return 2 };
+    let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.get_mut(index) else { return 2 };
     unsafe {
         SetWindowPos(
@@ -596,10 +631,13 @@ pub unsafe extern "system" fn resize(handle: u64, width: i32, height: i32) -> i3
 /// # Safety
 /// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
-    let Some(index) = find(handle) else { return 1 };
-    let Ok(mut pages) = PAGES.lock() else { return 2 };
-    let Some(page) = pages.get(index) else { return 2 };
-    dbg(&format!("destroy: handle={} controls={}", handle, page.controls.len()));
+    let page = {
+        let Ok(mut pages) = PAGES.try_lock() else { return 2 };
+        let Some(index) = pages.iter().position(|page| page.handle == handle) else {
+            return 1;
+        };
+        pages.remove(index)
+    };
     unsafe {
         DestroyWindow(page.label.0);
         DestroyWindow(page.button.0);
@@ -616,7 +654,6 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
             }
         }
     }
-    pages.remove(index);
     0
 }
 
@@ -844,7 +881,7 @@ fn observe(page: &mut Page, reading: &Reading, pump: bool, now: Instant) {
     let detail = match reading {
         Err(error) => *error,
         Ok(_) => {
-            if crate::session::active() {
+            if page.state.active || crate::session::active() {
                 "Redline is controlling the fans"
             } else {
                 "Live readings every 2 s  ·  Preview"
@@ -1279,6 +1316,7 @@ fn paint_item_page(
 ) -> bool {
     let owned = ctl_id == BUTTON_ID
         || ctl_id == RUN_BUTTON
+        || ctl_id == VIEW_COMMAND
         || (FAN_CARDS..FAN_CARDS + 8).contains(&ctl_id)
         || (OPTIONS..OPTIONS + 8).contains(&ctl_id);
     if !owned {
@@ -1303,13 +1341,17 @@ fn paint_item_page(
     let bounds = [0, 0, design(right - left), design(bottom - top)];
     let (width, height) = (bounds[2], bounds[3]);
     match ctl_id {
-        BUTTON_ID | RUN_BUTTON => {
+        BUTTON_ID | RUN_BUTTON | VIEW_COMMAND => {
             let mut title = [0u16; 64];
             let length = unsafe {
                 GetWindowTextW(hwnd_item as HWND, title.as_mut_ptr(), title.len() as i32)
             };
             let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
-            let fallback = if ctl_id == BUTTON_ID { BUTTON_TEXT } else { RUN_TEXT };
+            let fallback = match ctl_id {
+                BUTTON_ID => BUTTON_TEXT,
+                RUN_BUTTON => RUN_TEXT,
+                _ => "Preview",
+            };
             let title = if title.is_empty() { fallback.to_string() } else { title };
             let focused = item_state & 0x10 != 0;
             let fill = if item_state & 1 != 0 || focused { rgb(39, 15, 17) } else { SURFACE };
@@ -1353,12 +1395,8 @@ fn paint_item_page(
 /// # Safety
 /// `handle` must be live; `hdc` must be a valid DC.
 pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin: u32) -> i32 {
-    dbg(&format!(
-        "paint: handle={} rect={:?} percent={} origin={}",
-        handle, rect, percent, origin
-    ));
     let Some(index) = find(handle) else { return 1 };
-    let Ok(pages) = PAGES.lock() else { return 2 };
+    let Ok(pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.get(index) else { return 2 };
     let dc = hdc as HDC;
     unsafe {
@@ -1405,9 +1443,8 @@ pub unsafe fn paint_item(
     hdc: u64,
     hwnd_item: u64,
 ) -> i32 {
-    let Some(index) = find(handle) else { return 1 };
-    let Ok(pages) = PAGES.lock() else { return 2 };
-    let Some(page) = pages.get(index) else { return 2 };
+    let Ok(pages) = PAGES.try_lock() else { return 1 };
+    let Some(page) = pages.iter().find(|page| page.handle == handle) else { return 1 };
     if paint_item_page(page, ctl_id, item_state, item_rect, hdc as HDC, hwnd_item) {
         0
     } else {
@@ -1423,7 +1460,7 @@ pub unsafe fn paint_item(
 /// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn export_plan(handle: u64) -> Result<Vec<u8>, &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
-    let Ok(pages) = PAGES.lock() else { return Err(BUSY) };
+    let Ok(pages) = PAGES.try_lock() else { return Err(BUSY) };
     let Some(page) = pages.get(index) else { return Err(NO_PAGE) };
     let mut owned: [String; 8] = Default::default();
     for (slot, control) in owned.iter_mut().enumerate() {
@@ -1441,7 +1478,7 @@ pub unsafe fn export_plan(handle: u64) -> Result<Vec<u8>, &'static str> {
 pub unsafe fn import_plan(handle: u64, bytes: &[u8]) -> Result<(), &'static str> {
     let plan = Plan::from_bytes(bytes)?;
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
-    let Ok(mut pages) = PAGES.lock() else { return Err(BUSY) };
+    let Ok(mut pages) = PAGES.try_lock() else { return Err(BUSY) };
     let Some(page) = pages.get_mut(index) else { return Err(NO_PAGE) };
     page.state.plan = plan;
     page.state.selected = 0;
@@ -1460,7 +1497,7 @@ pub unsafe fn import_plan(handle: u64, bytes: &[u8]) -> Result<(), &'static str>
 /// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn set_text(handle: u64, slot: u8, text: &str) -> Result<(), &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
-    let Ok(pages) = PAGES.lock() else { return Err(BUSY) };
+    let Ok(pages) = PAGES.try_lock() else { return Err(BUSY) };
     let Some(page) = pages.get(index) else { return Err(NO_PAGE) };
     let control = match slot {
         0 => page.detail,
@@ -1500,6 +1537,15 @@ mod tests {
             width: 0,
             height: 0,
         }
+    }
+
+    #[test]
+    fn paint_callback_yields_while_a_window_update_holds_page_state() {
+        let _page_update = PAGES.lock().unwrap();
+        assert_eq!(
+            unsafe { paint_item(1, FAN_CARDS, 0, 0, [0, 0, 0, 0], 0, 0) },
+            1
+        );
     }
 
     #[test]
@@ -1617,6 +1663,7 @@ mod tests {
                 )]),
                 plan: Plan::default(),
                 seeded: false,
+            active: false,
             },
             ticks: 0,
             width: 0,
