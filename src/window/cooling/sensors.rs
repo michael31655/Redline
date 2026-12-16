@@ -173,6 +173,24 @@ impl Controller {
         read_lighting(&output[..len])
     }
 
+    pub(super) fn firmware_fan_table(&self) -> Result<[u8; 24]> {
+        let module = Device::Cooling.module()?;
+        let mut output = [0; 24];
+        if module.call(28, &self.input(), &mut output)? != output.len() {
+            return Err(INVALID.into());
+        }
+        Ok(output)
+    }
+
+    pub(super) fn firmware_curve_reports(&self) -> Result<[u8; 432]> {
+        let module = Device::Cooling.module()?;
+        let mut output = [0; 432];
+        if module.call(29, &self.input(), &mut output)? != output.len() {
+            return Err(INVALID.into());
+        }
+        Ok(output)
+    }
+
     fn snapshot(&self) -> AttachmentReading {
         let module = Device::Cooling.module().map_err(|error| error.to_string())?;
         let mut input = self.input();

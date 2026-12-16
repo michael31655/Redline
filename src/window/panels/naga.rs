@@ -1221,6 +1221,9 @@ impl MousePage {
     }
 
     fn show_tab(&mut self, buttons: bool) {
+        if self.buttons_tab != buttons {
+            super::super::clear_saved(unsafe { GetAncestor(self.window, GA_ROOT) });
+        }
         self.buttons_tab = buttons;
         self.assignment_open = false;
         self.buttons.learning.set(false);

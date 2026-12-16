@@ -1,4 +1,5 @@
 mod sensors;
+mod startup;
 use super::{
     appearance, control,
     panels::{scale, SIDEBAR_WIDTH},
@@ -8,6 +9,7 @@ use sensors::Source;
 pub use sensors::Controller;
 pub use sensors::PumpLighting;
 pub use sensors::{pump_hardware, pump_result, set_pump_frame};
+pub(super) use startup::{complete as complete_startup, request as request_startup, READY as STARTUP_READY};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
@@ -65,6 +67,7 @@ pub fn reap_snapshot(wait: bool) {
 }
 
 pub fn stop_control() {
+    startup::cancel();
     reap_snapshot(true);
     if let Err(error) = sensors::stop() {
         crate::settings::log("cooling-stop", &error.to_string());
@@ -78,8 +81,49 @@ pub fn reap_control() -> Option<String> {
     let message = sensors::stop()
         .err()
         .map_or_else(|| "Fan control stopped.".into(), |error| error.to_string());
+    startup::session_stopped();
     crate::settings::log("cooling-stop", &message);
     Some(message)
+}
+
+pub(crate) fn check_firmware(read_curves: bool) -> crate::Result<()> {
+    let mut controllers = sensors::detect(crate::hardware::Device::Cooling)?
+        .into_iter().filter_map(|source| source.controller.filter(|controller| controller.pump));
+    let controller = controllers.next().ok_or("No supported liquid cooler detected.")?;
+    if controllers.next().is_some() {
+        return Err("Multiple cooling controllers detected. This probe needs one supported cooler.".into());
+    }
+    let table = controller.firmware_fan_table()?;
+    println!("Commander firmware {}.{}.{}", table[0], table[1], table[2]);
+    println!("Firmware mode by output (pump, then fans 1–6): {:?}", &table[3..10]);
+    let duty: [u16; 7] = std::array::from_fn(|index| {
+        u16::from_le_bytes([table[10 + 2 * index], table[11 + 2 * index]])
+    });
+    println!("Fixed duty table by output (stored values): {duty:?}");
+    if read_curves {
+        let curves = controller.firmware_curve_reports()?;
+        for packet in curves.chunks_exact(216) {
+            let address = packet[0];
+            let kind = [packet[1], packet[2]];
+            if kind == [u8::MAX; 2] {
+                println!("Firmware curve selector {address:#04x}: read rejected or incomplete.");
+                continue;
+            }
+            let count = usize::from(u16::from_le_bytes([packet[3], packet[4]]));
+            let data = packet.get(5..5 + count).ok_or("Invalid firmware curve report length.")?;
+            println!("Firmware curve selector {address:#04x}: type {kind:02x?}, {count} bytes.");
+            if let Some((ports, records)) = data.split_first() {
+                println!("  Port count {ports}; first record header {:02x?}; bytes with data {}.",
+                    &records[..records.len().min(10)], records.iter().filter(|&&value| value != 0).count());
+                if *ports == 7 && records.len() == 7 * 30 {
+                    let headings: Vec<_> = records.chunks_exact(30).map(|record| [record[0], record[1]]).collect();
+                    println!("  Fixed-stride record headers (sensor and point count): {headings:?}");
+                }
+            }
+        }
+    }
+    println!("Firmware control restored. No settings were written.");
+    Ok(())
 }
 
 pub fn controls_fans() -> bool {
@@ -87,6 +131,27 @@ pub fn controls_fans() -> bool {
 }
 
 pub const LIGHTING_FILE: &str = "cooler-lighting.txt";
+
+fn begin_session(window: HWND, controller: &Controller, plan: Plan) -> crate::Result<()> {
+    if let Some(Err(error)) = sensors::collect_snapshot(true) {
+        return Err(error.into());
+    }
+    let aio = crate::hardware::aio::manifest().ok();
+    let pump_enabled = aio.is_some();
+    let frame = aio.as_ref()
+        .and_then(|manifest| super::led_pages::load_pump(&manifest.model).ok())
+        .unwrap_or_default();
+    let color = aio.filter(|manifest| manifest.model.accepts_legacy)
+        .and_then(|_| saved_color())
+        .map(|color| crate::dim_color(color, crate::lighting_brightness()));
+    sensors::start(controller, plan_values(plan), pump_enabled, &frame, color)?;
+    unsafe { SetTimer(window, SESSION_TIMER, 1_000, None) };
+    Ok(())
+}
+
+pub(super) fn observe_startup() {
+    startup::observe();
+}
 
 pub fn saved_color() -> Option<crate::Color> {
     if !crate::hardware::Device::Pump.enabled() {
@@ -199,6 +264,13 @@ fn load_plans() -> BTreeMap<String, Plan> {
     parse_plans(&file)
 }
 
+fn encode_plans(plans: &BTreeMap<String, Plan>) -> String {
+    plans.iter().map(|(key, plan)| {
+        let values = plan_values(*plan).into_iter().map(|value| value.to_string()).collect::<Vec<_>>();
+        format!("{key}\t{}", values.join(","))
+    }).collect::<Vec<_>>().join("\n")
+}
+
 pub(super) fn valid_plans(file: &str) -> bool {
     parse_plans(file).len() == file.lines().count()
 }
@@ -238,6 +310,8 @@ fn parse_plans(file: &str) -> BTreeMap<String, Plan> {
                 .presets
                 .iter()
                 .all(|&preset| usize::from(preset) < PRESET_NAMES.len())
+                && !key.is_empty()
+                && (!plan.presets.contains(&FIXED_PERCENT) || plan.fixed_percent >= 30)
                 && (1..=6000).contains(&plan.fixed_rpm)
                 && valid_curve(custom))
             .then(|| (key.to_owned(), plan))
@@ -423,6 +497,9 @@ impl Controls {
                 POINT_FIELD + 6 + index,
             )
         });
+        for field in points.into_iter().chain(fixed) {
+            super::fields::install_native_edit(field);
+        }
         let run = control(window, "BUTTON", "Use firmware", WS_TABSTOP, [0; 4], RUN);
         let message = control(
             window,
@@ -706,6 +783,7 @@ impl Controls {
     }
 
     fn toggle_control(&self, draft: Option<Plan>) -> crate::Result<()> {
+        startup::prefer_firmware();
         let controller = self
             .sources
             .borrow()
@@ -734,21 +812,8 @@ impl Controls {
             {
                 return Ok(());
             }
-            // The confirmation dialog pumps messages. Join any automatic read
-            // after it closes so the snapshot restores firmware before takeover.
-            if let Some(Err(error)) = sensors::collect_snapshot(true) {
-                return Err(error.into());
-            }
-            let aio = crate::hardware::aio::manifest().ok();
-            let pump_enabled = aio.is_some();
-            let frame = aio.as_ref()
-                .and_then(|manifest| super::led_pages::load_pump(&manifest.model).ok())
-                .unwrap_or_default();
-            let color = aio.filter(|manifest| manifest.model.accepts_legacy)
-                .and_then(|_| saved_color())
-                .map(|color| crate::dim_color(color, crate::lighting_brightness()));
-            sensors::start(&controller, plan_values(plan), pump_enabled, &frame, color)?;
-            unsafe { SetTimer(GetAncestor(self.window, GA_ROOT), SESSION_TIMER, 1000, None) };
+            begin_session(unsafe { GetAncestor(self.window, GA_ROOT) }, &controller, plan)?;
+            startup::prefer_redline();
             self.start_monitor();
             set_text(self.message, "Running the applied plan.");
         }
@@ -764,6 +829,9 @@ impl Controls {
                 }
             }
             SAVE => {
+                if !self.has_hub.get() {
+                    return;
+                }
                 use super::profile_backup::{save_section, Section};
                 let result = self.save_plan().and_then(|()| save_section(Section::Cooling));
                 if let Err(error) = result {
@@ -784,6 +852,7 @@ impl Controls {
                         set_text(self.message, &format!("Plan saved. Apply failed: {error}"));
                     }
                 }
+                super::confirm_saved(unsafe { GetAncestor(self.window, GA_ROOT) }, super::COOLING);
             }
             VIEW => {
                 self.preview.set(!self.preview.get());
@@ -1027,37 +1096,7 @@ impl Controls {
         if !self.has_hub.get() {
             return Ok(());
         }
-        let key = self
-            .key
-            .borrow()
-            .clone()
-            .ok_or("Select a Corsair cooling unit")?;
-        let plan = self.current_plan()?;
-        let mut plans = self.plans.borrow().clone();
-        plans.insert(key, plan);
-        let lines = plans
-            .iter()
-            .map(|(key, plan)| {
-                let numbers = plan
-                    .presets
-                    .into_iter()
-                    .chain(plan.custom.into_iter().flat_map(|(t, p)| [t, p]))
-                    .chain([plan.fixed_percent])
-                    .map(u16::from)
-                    .chain([plan.fixed_rpm]);
-                format!(
-                    "{key}\t{}",
-                    numbers
-                        .map(|number| number.to_string())
-                        .collect::<Vec<_>>()
-                        .join(",")
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        crate::devices::put_file(PLAN_FILE, &lines)?;
-        self.plans.replace(plans);
-        Ok(())
+        self.persist_plan(self.current_plan()?)
     }
 
     /// Hub-presence hint for the module bridge (`flag == 2` on `ui_show`).
@@ -1118,29 +1157,14 @@ impl Controls {
         if !self.has_hub.get() {
             return Ok(());
         }
-        let key = self
-            .key
-            .borrow()
-            .clone()
-            .ok_or("Select a Corsair cooling unit")?;
-        let plan = plan_from_values(values);
-        let mut plans = self.plans.borrow().clone();
+        self.persist_plan(plan_from_values(values))
+    }
+
+    fn persist_plan(&self, plan: Plan) -> crate::Result<()> {
+        let key = self.key.borrow().clone().ok_or("Select a Corsair cooling unit")?;
+        let mut plans = load_plans();
         plans.insert(key, plan);
-        let lines = plans
-            .iter()
-            .map(|(key, plan)| {
-                format!(
-                    "{key}\t{}",
-                    plan_values(*plan)
-                        .iter()
-                        .map(u16::to_string)
-                        .collect::<Vec<_>>()
-                        .join(",")
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        crate::devices::put_file(PLAN_FILE, &lines)?;
+        crate::devices::put_file(PLAN_FILE, &encode_plans(&plans))?;
         self.plans.replace(plans);
         Ok(())
     }
@@ -1633,6 +1657,19 @@ mod tests {
             plan.preview(1),
             ([(15, 2500), (40, 2500), (65, 2500)], 2500)
         );
+    }
+
+    #[test]
+    fn cooling_round_trips_every_preset_and_its_settings() {
+        let file = "0C32-1\t0,1,2,3,4,5,22,37,33,68,48,96,53,1475\n0C1C-1\t6,7,0,1,2,3,25,40,35,65,45,100,40,1000";
+        let plans = parse_plans(file);
+        assert_eq!(plans.len(), 2);
+        let saved = encode_plans(&plans);
+        assert_eq!(parse_plans(&saved)["0C32-1"].presets, [0, 1, 2, 3, 4, 5]);
+        assert_eq!(parse_plans(&saved)["0C1C-1"].presets, [6, 7, 0, 1, 2, 3]);
+        assert_eq!(plan_values(parse_plans(&saved)["0C32-1"]), [0, 1, 2, 3, 4, 5, 22, 37, 33, 68, 48, 96, 53, 1475]);
+        assert!(!valid_plans(&file.replace(",53,1475", ",20,1475")));
+        assert!(valid_plans("0C32-1\t0,1,2,3,4,5,22,37,33,68,48,96"));
     }
 
     #[test]

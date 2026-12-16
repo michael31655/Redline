@@ -856,7 +856,10 @@ impl Controls {
                 });
                 if let Err(error) = saved {
                     set_text(self.status, &format!("Could not save lighting: {error}"));
-                } else if ram {
+                    return;
+                }
+                super::confirm_saved(root, page);
+                if ram {
                     let (send, receive) = mpsc::channel();
                     let worker = std::thread::Builder::new()
                         .name("redline-ram-lighting".into())

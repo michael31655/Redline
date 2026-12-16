@@ -87,6 +87,9 @@ fn run() -> Result<()> {
         #[cfg(windows)]
         Some("check-module-ui") if args.len() == 1 => return window::check_module_ui(),
         #[cfg(windows)]
+        Some("check-cooling-firmware") if args.len() == 1 || args.get(1).is_some_and(|arg| arg == "--curves") && args.len() == 2 =>
+            return window::check_cooling_firmware(args.len() == 2),
+        #[cfg(windows)]
         Some("check-aio-module") if args.len() == 1 => {
             let manifest = hardware::aio::manifest()?;
             println!("AIO module {} has {} layouts.", manifest.model.id, manifest.layouts.len());
@@ -182,6 +185,7 @@ fn print_help() {
         println!("redline check-headset-audio");
         println!("redline check-ram-driver");
         println!("redline check-module-ui");
+        println!("redline check-cooling-firmware [--curves]");
         println!("redline check-aio-module");
     }
     println!("Each header takes its LED count (0 to skip, maximum 120).");

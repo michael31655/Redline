@@ -346,6 +346,11 @@ pub fn select_mouse_tab(owner: HWND, tab: usize) {
     }
 }
 
+pub fn save_editor(page: usize, command: usize) -> bool {
+    let panel = unsafe { GetDlgItem(VIEWPORT.get(), page as i32) };
+    !panel.is_null() && unsafe { SendMessageW(panel, WM_COMMAND, command, 0) == 1 }
+}
+
 pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
     let viewport = viewport(owner)?;
     if !super::is_editor_page(kind) {
@@ -517,21 +522,14 @@ pub fn showing_resize_preview() -> bool {
 /// same window procedure regardless of which editor is in the viewport.
 fn save_apply(owner: HWND, page: usize) {
     let button = unsafe { GetDlgItem(owner, super::SAVE_APPLY as i32) };
-    let has_save = match page {
-        super::COOLING | super::led_pages::RAM | super::led_pages::PUMP => true,
-        super::LIGHTING => true,
-        page if super::headset::is_page(page) => true,
-        KEYBOARD | MOUSE | MACROS => true,
-        _ => false,
-    };
-    if has_save {
+    if super::save_apply_command(page).is_some() {
         let mut bounds = RECT::default();
         if unsafe { GetClientRect(owner, &mut bounds) == 0 || bounds.right <= 0 } {
             return;
         }
         let rect = appearance::save_apply_rect([bounds.right, bounds.bottom]);
         let button = if button.is_null() {
-            control(owner, "BUTTON", "Save and apply", WS_TABSTOP, rect, super::SAVE_APPLY)
+            control(owner, "BUTTON", super::SAVE_APPLY_LABEL, WS_TABSTOP, rect, super::SAVE_APPLY)
         } else {
             button
         };
@@ -841,20 +839,16 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
                 || macros::COMMANDS.contains(&(w & 0xffff)) =>
         {
             PANELS.with(|stored| {
-                if let Some(panel) = stored
-                    .borrow_mut()
-                    .iter_mut()
-                    .find(|panel| panel.window == window)
-                {
-                    let detail = panel
-                        .handle(w & 0xffff)
-                        .unwrap_or_else(|error| error.to_string());
-                    if !detail.is_empty() {
-                        set_text(panel.status, &detail);
-                    }
+                let mut panels = stored.borrow_mut();
+                let Some(panel) = panels.iter_mut().find(|panel| panel.window == window) else { return 0 };
+                let result = panel.handle(w & 0xffff);
+                let saved = result.is_ok();
+                let detail = result.unwrap_or_else(|error| error.to_string());
+                if !detail.is_empty() && !panel.status.is_null() {
+                    set_text(panel.status, &detail);
                 }
-            });
-            0
+                isize::from(saved)
+            })
         }
         WM_DESTROY => {
             PANELS.with(|stored| stored.borrow_mut().retain(|panel| panel.window != window));
@@ -1130,16 +1124,10 @@ impl Panel {
     fn handle(&mut self, command: usize) -> Result<String> {
         match &mut self.page {
             Page::Keyboard(page) => page.handle(command),
-            Page::Mouse(page) => {
-                if let Err(error) = page.handle(command) {
-                    page.report(&error.to_string());
-                }
-                Ok(String::new())
-            }
-            Page::Macros(page) => {
-                page.handle(command);
-                Ok(String::new())
-            }
+            Page::Mouse(page) => page.handle(command)
+                .inspect_err(|error| page.report(&error.to_string()))
+                .map(|()| String::new()),
+            Page::Macros(page) => page.handle(command).map(|()| String::new()),
         }
     }
 }

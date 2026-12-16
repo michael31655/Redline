@@ -7,6 +7,10 @@ One page: current state, next steps, rules, gotchas. Detail lives in
 
 For step-by-step replacement instructions and Qwen prompts, see [the hardware module guide](MODULE_GUIDE.md).
 
+## Startup requirement
+
+Every installed module must apply its saved profile on normal launch and Windows sign-in without creating editor controls. Verify actual hardware response and check the omitted-module and missing-profile paths.
+
 ## Current state
 
 Work on `qwen-modular` in the active E: checkout. Start with the
@@ -19,9 +23,9 @@ Work on `qwen-modular` in the active E: checkout. Start with the
 
 ## Next steps
 
-1. Inspect the physical pump colors and per-LED mapping. The desktop test confirmed Fixed % RPM changes, controller acknowledgement of pump RGB, and the **Use firmware** button with iCUE closed. Verify active tray behavior and suspend or exit separately.
-2. Verify installed-feature choices in a controlled install. When the new AIO model is known, follow [the replacement guide](MODULE_GUIDE.md#worked-example-replace-the-aio-rgb-module). Model and layout evidence is needed before enabling writes. Keep vendor installations and startup settings alone.
-3. Continue the mouse and headset splits. The separate private audio installation, repair, uninstall, wireless EQ, Windows Sonic, and physical mic mute checks remain open.
+1. Finish the Commander and AIO validation before starting the next module. The hidden sign-in test applied the saved Cooling plan and the Commander acknowledged the first fan write. Test sleep and wake, and inspect the physical pump color and individual LED mapping. The user deferred firmware writes. Retain Redline’s software Cooling plan at launch. Revisit onboard curve execution, recovery, and cold-power retention only when firmware work resumes.
+2. Verify installed-feature choices in a controlled install. When the new AIO model is known, follow [the replacement guide](MODULE_GUIDE.md#worked-example-replace-the-aio-rgb-module).
+3. Keep the mouse and headset splits queued until the current module passes its checks. The private audio installation, repair, uninstall, wireless EQ, Windows Sonic, and physical mic mute checks remain open.
 
 ## Do NOT
 

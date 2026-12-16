@@ -21,6 +21,19 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 
 For release testing, check the matching EXE and DLL, missing-DLL behavior, installation with each feature combination, and live telemetry and firmware recovery. Test one Cooling session with pump frames and fan-plan changes together. Include Close to Tray, Use firmware, and suspend or exit. Verify that a lighting-only installation never takes over fan control. The live 55%–80%–55% test, RGB acknowledgement, and firmware-mode readback passed at the backend. The visual LED and UI button checks are still open. See [modular PROGRESS](../modular/PROGRESS.md#validation-log).
 
+## Shared Save and apply and Cooling focus
+
+- On each page that uses **Save and apply**, confirm there is one red footer button.
+  A valid save shows **Saved!** for two seconds. A validation or storage error
+  leaves the default caption visible and puts the error in the page status.
+- Switch tabs while the confirmation is visible and while a headset save is pending.
+  The new page or subpage starts with **Save and apply**. A successful local preset
+  save can show **Saved!** while the existing status reports the hardware result.
+- On Cooling, mouse-click and keyboard-tab into **Fixed %**. The native caret and
+  accent outline show focus. Replace the value with Ctrl+A and type digits, then
+  check that resize and switching between Preview and Live history keep the input
+  and graph aligned.
+
 ## Visual verification (UI changes)
 
 `scripts\capture_window.ps1 -NavId <page-id> -Out <png>` clicks a nav button

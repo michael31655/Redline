@@ -75,7 +75,7 @@ impl Bridge {
         for id in 0x1029..=0x1030 {
             let field = unsafe { GetDlgItem(dashboard, id) };
             if !field.is_null() {
-                super::fields::install(field, "EDIT", 0);
+                super::fields::install_native_edit(field);
             }
         }
         Some(Self {

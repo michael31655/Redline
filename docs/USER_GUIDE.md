@@ -110,7 +110,10 @@ How each page behaves. For install, build, and CLI details see
   a device reconnect or wake while it is running.
 - **Cooling**: lists detected USB fan controllers with up to a minute of
   sensor readings (a dash means unavailable); passive monitoring stops when
-  the page closes. **Save and apply** activates the saved plan. Experimental
+  the page closes. **Save and apply** saves the plan and offers to run it. Redline
+  applies a compatible saved plan automatically on its next launch, including
+  at Windows sign-in with the window closed. **Use firmware** pauses automatic
+  control for the rest of the current Redline session. Experimental
   software control on supported liquid coolers asks for confirmation — exit
   competing cooling software first. The plan runs until you choose **Use
   firmware**, suspend Windows, or exit Redline, and continues in the tray.

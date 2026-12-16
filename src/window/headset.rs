@@ -161,7 +161,7 @@ enum Reply {
 }
 
 thread_local! {
-    static TASK: RefCell<Option<Receiver<Reply>>> = const { RefCell::new(None) };
+    static TASK: RefCell<Option<Receiver<(Reply, Option<(usize, u64)>)>>> = const { RefCell::new(None) };
     static BATTERY: Cell<Option<device::Battery>> = const { Cell::new(None) };
     static GAUGE_ENABLED: Cell<bool> = const { Cell::new(false) };
     static PROMPTS_ENABLED: Cell<bool> = const { Cell::new(false) };
@@ -243,11 +243,15 @@ fn request(root: HWND, action: Request) -> Result<()> {
         }
         let (send, receive) = mpsc::channel();
         let owner = root as usize;
+        let save_page = match action {
+            Request::Device { .. } | Request::Audio(..) | Request::Eq(_) => Some((super::active_page(), super::save_revision())),
+            _ => None,
+        };
         std::thread::Builder::new()
             .name("redline-headset".into())
             .spawn(move || {
                 let reply = run(action, owner as HWND).unwrap_or_else(|error| Reply::Error(error.to_string()));
-                if send.send(reply).is_ok() {
+                if send.send((reply, save_page)).is_ok() {
                     unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
                 }
             })?;
@@ -260,7 +264,12 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     let Some(task) = TASK.with(|task| task.take()) else {
         return;
     };
-    let Ok(reply) = task.try_recv() else { return };
+    let Ok((reply, save_page)) = task.try_recv() else { return };
+    if let Some((page, revision)) = save_page {
+        if revision == super::save_revision() && !matches!(reply, Reply::Error(_)) {
+            super::confirm_saved(root, page);
+        }
+    }
     match reply {
         Reply::State(state) => {
             update_battery(state.device.battery);
@@ -1228,6 +1237,7 @@ impl Controls {
                 }
                 if brightness.is_none() && sleep.is_none() {
                     self.feedback("Headset settings saved.");
+                    super::confirm_saved(root, super::active_page());
                     return Ok(());
                 }
                 Request::Device { brightness, sleep }

@@ -1022,7 +1022,7 @@ impl MacroPage {
         Ok(())
     }
 
-    pub fn handle(&self, id: usize) {
+    pub fn handle(&self, id: usize) -> Result<()> {
         let result = if id == SAVE {
             use super::super::profile_backup::{save_section, Section};
             self.save_draft().and_then(|()| save_section(Section::Macros)).map(|()| {
@@ -1031,9 +1031,7 @@ impl MacroPage {
         } else {
             self.edit(id)
         };
-        if let Err(error) = result {
-            set_text(self.status, &error.to_string());
-        }
+        result.inspect_err(|error| set_text(self.status, &error.to_string()))
     }
 
     fn edit(&self, id: usize) -> Result<()> {

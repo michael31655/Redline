@@ -11,6 +11,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Mutex,
     },
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
@@ -40,6 +41,7 @@ pub(crate) use headset::{
     export_audio_component, install_headset_boost, install_headset_eq,
 };
 pub(crate) use led_pages::check_ram_driver;
+pub(crate) use cooling::check_firmware as check_cooling_firmware;
 mod panels;
 mod profile_backup;
 
@@ -93,6 +95,46 @@ const RESIZE_TIMER: usize = 945;
 /// Single shared "Save and apply" button, anchored to the bottom-right of
 /// the window on every page that has a save action (UI spec 2026-12-14).
 pub(crate) const SAVE_APPLY: usize = 1450;
+const SAVE_APPLY_LABEL: &str = "Save and apply";
+const SAVED_LABEL: &str = "Saved!";
+const SAVE_FEEDBACK_TIMER: usize = 951;
+const SAVE_FEEDBACK_MS: u32 = 2_000;
+
+thread_local! {
+    static SAVE_REVISION: Cell<u64> = const { Cell::new(0) };
+    static SAVED_UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+fn save_revision() -> u64 {
+    SAVE_REVISION.get()
+}
+
+fn clear_saved(window: HWND) {
+    SAVE_REVISION.set(save_revision().wrapping_add(1));
+    SAVED_UNTIL.set(None);
+    unsafe { KillTimer(window, SAVE_FEEDBACK_TIMER) };
+    let button = unsafe { GetDlgItem(window, SAVE_APPLY as i32) };
+    if !button.is_null() && text(button) == SAVED_LABEL {
+        set_text(button, SAVE_APPLY_LABEL);
+        unsafe { InvalidateRect(button, null(), 0) };
+    }
+}
+
+fn confirm_saved(window: HWND, page: usize) {
+    if active_page() != page {
+        return;
+    }
+    let button = unsafe { GetDlgItem(window, SAVE_APPLY as i32) };
+    let deadline = Instant::now() + Duration::from_millis(u64::from(SAVE_FEEDBACK_MS));
+    if !button.is_null()
+        && unsafe { GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0 }
+        && unsafe { SetTimer(window, SAVE_FEEDBACK_TIMER, SAVE_FEEDBACK_MS, None) } != 0
+    {
+        SAVED_UNTIL.set(Some(deadline));
+        set_text(button, SAVED_LABEL);
+        unsafe { InvalidateRect(button, null(), 0) };
+    }
+}
 
 /// Maps a page to its existing save command id. The shared button click is
 /// remapped to this id so every page handler stays untouched.
@@ -104,7 +146,7 @@ fn save_apply_command(page: usize) -> Option<usize> {
         KEYBOARD => panels::SAVE_KEY_SETTINGS,
         MACROS => panels::macros::SAVE,
         MOUSE => panels::naga::save_command()?,
-        LIGHTING => APPLY,
+        LIGHTING | MOUSE_LIGHTING | MOUSEPAD => APPLY,
         _ => return None,
     })
 }
@@ -191,7 +233,6 @@ struct Controls {
 enum Group {
     RootTitle,
     Lighting,
-    LightingApply,
     Settings,
     GameProfiles,
     System,
@@ -205,7 +246,6 @@ impl Group {
         match self {
             Self::RootTitle => !is_editor_page(page),
             Self::Lighting => matches!(page, LIGHTING | MOUSE_LIGHTING | MOUSEPAD),
-            Self::LightingApply => matches!(page, MOUSE_LIGHTING | MOUSEPAD),
             Self::Settings => page == background::SETTINGS_ID,
             Self::GameProfiles => page == game_profiles::PAGE,
             Self::System => matches!(page, LIGHTING | COOLING | led_pages::RAM | led_pages::PUMP),
@@ -440,7 +480,8 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             0
         }
         WM_COMMAND if active_page() == COOLING
-            && (0x1029..=0x1030).contains(&(w & 0xffff)) && w >> 16 == EN_CHANGE as usize =>
+            && (0x1029..=0x1030).contains(&(w & 0xffff))
+            && matches!((w >> 16) as u32, EN_CHANGE | EN_SETFOCUS | EN_KILLFOCUS) =>
         {
             unsafe { InvalidateRect(window, null(), 0) };
             0
@@ -481,7 +522,16 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     // The shared bottom-right Save and apply button dispatches to the active
     // page's own save command, so every page handler stays untouched.
     let w = if message == WM_COMMAND && w & 0xffff == SAVE_APPLY && w >> 16 == BN_CLICKED as usize {
-        save_apply_command(active_page()).unwrap_or(w)
+        let page = active_page();
+        let Some(command) = save_apply_command(page) else { return 0 };
+        clear_saved(window);
+        if is_editor_page(page) {
+            if panels::save_editor(page, command) {
+                confirm_saved(window, page);
+            }
+            return 0;
+        }
+        command
     } else {
         w
     };
@@ -496,6 +546,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 panels::naga::initialize(window);
             }
             background::watch_devices(window);
+            cooling::request_startup(window);
             if page_installed(headset::DEVICE) {
                 headset::initialize(window);
             }
@@ -551,8 +602,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 if let Some(controls) = stored.borrow().as_ref() {
                     if let Some(bridge) = controls.commander() {
                         if id as usize == cooling::SAVE {
-                            if let Err(error) = bridge.save_and_apply(&controls.cooling) {
-                                bridge.set_status(&error.to_string());
+                            match bridge.save_and_apply(&controls.cooling) {
+                                Ok(()) => confirm_saved(window, COOLING),
+                                Err(error) => bridge.set_status(&error.to_string()),
                             }
                         } else if id == bridge.run_control_id() {
                             match controls.cooling.stop_module_plan() {
@@ -642,6 +694,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                     }
                 });
             }
+            0
+        }
+        cooling::STARTUP_READY => {
+            cooling::complete_startup(window);
             0
         }
         cooling::SCAN_DONE => {
@@ -742,6 +798,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             1
         }
         WM_POWERBROADCAST if w == 0x12 => {
+            cooling::request_startup(window);
             background::schedule_refresh(window);
             1
         }
@@ -906,7 +963,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_COMMAND if w & 0xffff == APPLY => {
             CONTROLS.with_borrow(|stored| {
                 if let Some(controls) = stored.as_ref() {
-                    controls.save_lighting();
+                    let page = active_page();
+                    if controls.save_lighting() {
+                        confirm_saved(window, page);
+                    }
                 }
             });
             0
@@ -930,7 +990,22 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
+        WM_TIMER if w == SAVE_FEEDBACK_TIMER => {
+            if let Some(deadline) = SAVED_UNTIL.get() {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    clear_saved(window);
+                } else {
+                    // Windows can deliver a timer tick before the deadline.
+                    // Schedule the remaining time instead of another full interval.
+                    let wait = (remaining.as_millis() + 1) as u32;
+                    unsafe { SetTimer(window, SAVE_FEEDBACK_TIMER, wait, None) };
+                }
+            }
+            0
+        }
         WM_TIMER if w == cooling::SESSION_TIMER => {
+            cooling::observe_startup();
             // Reap an ended worker while Cooling is hidden. An active
             // controller session keeps running when Redline is in the tray.
             if active_page() != COOLING {
@@ -1026,6 +1101,7 @@ fn reload_editor(window: HWND) {
 }
 
 fn release_controls(window: HWND) {
+    clear_saved(window);
     panels::release_view();
     CONTROLS.with(|stored| stored.replace(None));
     ACTIVE_PAGE.set(LIGHTING);
@@ -1274,14 +1350,6 @@ impl Controls {
         if startup_enabled() {
             unsafe { SendMessageW(startup, BM_SETCHECK, 1, 0) };
         }
-        groups.push((control(
-            window,
-            "BUTTON",
-            "Save and apply",
-            WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
-            [801, 635, 157, 42],
-            APPLY,
-        ), Group::LightingApply));
         let feedback = control(
             window,
             "STATIC",
@@ -1454,7 +1522,7 @@ impl Controls {
         Ok(profile)
     }
 
-    fn save_lighting(&self) {
+    fn save_lighting(&self) -> bool {
         color_picker::settle();
         let result = (|| -> Result<String> {
             let page = active_page();
@@ -1485,11 +1553,15 @@ impl Controls {
             })
         })();
         match result {
-            Ok(message) => set_text(self.feedback, &message),
+            Ok(message) => {
+                set_text(self.feedback, &message);
+                true
+            }
             Err(error) => {
                 let detail = error.to_string();
                 crate::settings::log("lighting-save", &detail);
                 set_text(self.feedback, &detail);
+                false
             }
         }
     }
@@ -1682,6 +1754,9 @@ fn relayout(window: HWND) {
 
 fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
     panels::show(window, page, base)?;
+    if page != active_page() {
+        clear_saved(window);
+    }
     ACTIVE_PAGE.set(page);
     CONTROLS.with(|stored| {
         if let Some(controls) = stored.borrow().as_ref() {
@@ -1968,11 +2043,16 @@ fn check_commander_dashboard() -> Result<()> {
     use windows_sys::Win32::{
         Foundation::RECT,
         Graphics::Gdi::*,
-        UI::Controls::{DRAWITEMSTRUCT, ODA_DRAWENTIRE, ODT_BUTTON},
+        System::Threading::GetCurrentThreadId,
+        UI::{
+            Controls::{DRAWITEMSTRUCT, ODA_DRAWENTIRE, ODT_BUTTON},
+            Input::KeyboardAndMouse::{GetFocus, SetFocus},
+        },
     };
 
     unsafe extern "system" fn check_shell(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         if matches!(message, WM_DRAWITEM | WM_CTLCOLORBTN | WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC)
+            || (message == WM_TIMER && w == SAVE_FEEDBACK_TIMER)
             || (message == WM_COMMAND && ((0x1010..=0x1028).contains(&(w & 0xffff))
                 || w & 0xffff == SAVE_APPLY))
         {
@@ -2030,6 +2110,14 @@ fn check_commander_dashboard() -> Result<()> {
                 if input.is_null() || GetWindowLongW(input, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
                     return Err("Fixed % did not show its numeric input".into());
                 }
+                SetFocus(input);
+                let mut gui = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+                if GetFocus() != input || GetGUIThreadInfo(GetCurrentThreadId(), &mut gui) == 0
+                    || gui.hwndCaret != input || gui.rcCaret.right <= gui.rcCaret.left
+                    || gui.rcCaret.bottom <= gui.rcCaret.top
+                {
+                    return Err("Focused Fixed % input does not own a native caret".into());
+                }
                 SendMessageW(input, WM_CHAR, 1, 0); // Ctrl+A
                 SendMessageW(input, WM_CHAR, b'6' as usize, 0);
                 SendMessageW(input, WM_CHAR, b'0' as usize, 0);
@@ -2071,8 +2159,27 @@ fn check_commander_dashboard() -> Result<()> {
                             return Err("Cooling Save and apply is missing from the top of the shell".into());
                         }
                         SendMessageW(root, WM_COMMAND, SAVE_APPLY, footer as isize);
-                        if text(GetDlgItem(dashboard, 0x1036)) != "No supported controller detected." {
-                            return Err("Cooling Save and apply did not dispatch to the Commander".into());
+                        if text(GetDlgItem(dashboard, 0x1036)) != "No supported controller detected."
+                            || text(footer) != SAVE_APPLY_LABEL
+                        {
+                            return Err("A rejected Cooling save did not preserve the default footer label".into());
+                        }
+                        confirm_saved(root, MOUSEPAD);
+                        if text(footer) != SAVE_APPLY_LABEL {
+                            return Err("A save from another page changed the Cooling footer".into());
+                        }
+                        confirm_saved(root, COOLING);
+                        if text(footer) != SAVED_LABEL {
+                            return Err("The shared footer did not confirm the save".into());
+                        }
+                        SendMessageW(root, WM_TIMER, SAVE_FEEDBACK_TIMER, 0);
+                        if text(footer) != SAVED_LABEL {
+                            return Err("A stale timer cleared save confirmation early".into());
+                        }
+                        SAVED_UNTIL.set(Some(Instant::now()));
+                        SendMessageW(root, WM_TIMER, SAVE_FEEDBACK_TIMER, 0);
+                        if text(footer) != SAVE_APPLY_LABEL {
+                            return Err("The shared footer label did not reset".into());
                         }
                         SendMessageW(dashboard, WM_COMMAND, 0x1010, card as isize);
                         SendMessageW(dashboard, WM_TIMER, bridge.timer_id(), 0);
@@ -2086,6 +2193,24 @@ fn check_commander_dashboard() -> Result<()> {
                 DeleteDC(dc);
                 ReleaseDC(root, screen);
                 drawing?;
+                let footer = GetDlgItem(root, SAVE_APPLY as i32);
+                let started = Instant::now();
+                let timeout = Duration::from_millis(u64::from(SAVE_FEEDBACK_MS) + 1_000);
+                confirm_saved(root, COOLING);
+                while text(footer) == SAVED_LABEL && started.elapsed() < timeout {
+                    let mut message = MSG::default();
+                    if PeekMessageW(&mut message, root, WM_TIMER, WM_TIMER, PM_REMOVE) != 0 {
+                        DispatchMessageW(&message);
+                    } else {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+                if text(footer) != SAVE_APPLY_LABEL
+                    || started.elapsed() < Duration::from_millis(u64::from(SAVE_FEEDBACK_MS))
+                    || started.elapsed() >= timeout
+                {
+                    return Err("The shared footer did not restore its label after the confirmation interval".into());
+                }
                 bridge.show_with_flag(0)?;
                 bridge.show_with_flag(2)?;
                 Ok(())

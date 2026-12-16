@@ -92,20 +92,24 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
 
 ## 4. Buttons (DS-002 / DS-005)
 
-Reference pattern: Macros "Save and apply" â€” `button(window, "Save and apply",
-[510, 554, 151, 37], SAVE)` (panels/macros.rs:873), id 432 âˆˆ primary set (appearance.rs:399).
-
-- **Primary (Save/Apply and page actions):** fill `ACTION_PRIMARY`, pressed
-  `ACTION_PRIMARY_PRESSED`, edge = fill, cut `CUT_BUTTON`, label body font centered.
-  Primary ids today: 1, 101, 206, 413, 429, 432, 464, 512, `led_pages::SAVE`,
-  `headset::primary_button` (appearance.rs:399â€“401).
+- **Primary actions:** use the red primary fill, the darker pressed fill, cut corners,
+  and a centered body-font label. Draw the shared footer through the shell's normal
+  owner-draw button handler.
+- **Save and apply:** one shell button for every editor that uses this action, including
+  Mouse Lighting and Mousepad. The button is 151 × 37 logical pixels with a 24-pixel
+  inset from the bottom and right. Keep its position, width, fill, and text alignment
+  stable when the caption changes.
+- **Save feedback:** change the caption to **Saved!** for two seconds after the page
+  successfully saves. Restore **Save and apply** when the timer expires, a new save is
+  attempted, or navigation changes the page or subpage. A validation or save error uses
+  the existing status text. Pages that save a preset locally and apply it to hardware
+  separately can show **Saved!** and report the hardware result in their status text.
+  Confirm an asynchronous headset save only after completion on the originating page.
 - **Secondary:** fill `ACTION_SECONDARY`, pressed `ACTION_SECONDARY_PRESSED`, edge
   `OUTLINE` (or `ACCENT` when focused).
 - **Selected toggle/tab:** fill `ACTION_SELECTED_FILL`, edge `ACTION_SELECTED_EDGE`, text
   `ACTION_SELECTED_TEXT`.
 - **Heights:** standard 34â€“35; primary bottom actions 37; compact (Record/Stop) 30.
-- **Placement:** Save and Apply bottom-right of the usable content region (Macros: x=510,
-  y=554 in a ~660-wide content area; status line below at y=610).
 - **Focus:** `ACCENT` 1px edge whenever `itemState & 0x10` (keyboard focus) â€” focus is
   always a visible edge change, never color-only.
 - **Disabled (DS-002, 2026-12-14):** `FIELD` fill, `MUTED` ink, `OUTLINE` edge, no accent
@@ -119,6 +123,11 @@ Reference pattern: Macros "Save and apply" â€” `button(window, "Save and ap
   button via `rounded_width`) â€” one thickness app-wide, adopted after the small Macros
   Remove/Delete edges read as "thin" at 1px. Cards, nav, fields, swatches and chips keep
   the 1px edge; do not mix widths inside one component.
+
+- **Editable numeric fields:** preserve the native Windows insertion caret and text
+  selection in Cooling, including the Fixed % field. Use the full edit client area
+  and an accent outline when focused. The outline stays visible between caret blinks.
+
 ## 5. Navigation (DS-004)
 
 - Sidebar width 217 (`panels::SIDEBAR_WIDTH`, panels.rs:291), responsive:

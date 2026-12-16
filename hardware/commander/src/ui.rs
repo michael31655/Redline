@@ -19,6 +19,7 @@ use windows_sys::Win32::{
         XFORM, GM_ADVANCED, HDC, HFONT, MWT_IDENTITY, MWT_LEFTMULTIPLY, NULL_PEN,
         PS_SOLID, TRANSPARENT, WINDING, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
     },
+    UI::Input::KeyboardAndMouse::GetFocus,
     UI::WindowsAndMessaging::{
         GetParent, GetWindowLongW, GetWindowTextW,
         CreateWindowExW, DestroyWindow, SendMessageW, SetWindowLongW, SetWindowPos,
@@ -1294,7 +1295,9 @@ fn paint_page(page: &Page, dc: HDC) {
         if visible {
             let [x, y, w, h] = input_bounds(index);
             let outline = rect([x - 3, y - 2, w + 6, h + 4]);
-            rounded(dc, outline, FIELD, Some(OUTLINE), 6);
+            let control = if index < 6 { page.points[index] } else { page.fixed[index - 6] };
+            let focused = !control.0.is_null() && unsafe { GetFocus() == control.0 };
+            rounded(dc, outline, FIELD, Some(if focused { ACCENT } else { OUTLINE }), 6);
         }
     }
     let Ok(plan) = preview_plan(page) else {

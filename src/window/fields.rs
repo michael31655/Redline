@@ -67,6 +67,15 @@ unsafe extern "system" fn list_proc(control: HWND, message: u32, w: WPARAM, l: L
     unsafe { DefSubclassProc(control, message, w, l) }
 }
 
+// Keep the full native client area and caret geometry on compact numeric fields.
+pub fn install_native_edit(control: HWND) {
+    unsafe {
+        SetWindowSubclass(control, Some(edit_proc), 1, 0);
+        SetWindowPos(control, std::ptr::null_mut(), 0, 0, 0, 0,
+            SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+}
+
 unsafe fn center_edit(control: HWND, font: HFONT) {
     unsafe {
         let dc = GetDC(control);
@@ -91,12 +100,12 @@ unsafe extern "system" fn edit_proc(control: HWND, message: u32, w: WPARAM, l: L
             SendMessageW(control, EM_SETSEL, 0, -1);
             return 0;
         }
-        if message == WM_SETFONT {
+        if message == WM_SETFONT && line != 0 {
             let result = DefSubclassProc(control, message, w, l);
             center_edit(control, w as HFONT);
             return result;
         }
-        if message == WM_NCCALCSIZE && l != 0 {
+        if message == WM_NCCALCSIZE && l != 0 && line != 0 {
             // NCCALCSIZE_PARAMS starts with the same RECT used for wParam == 0.
             let rect = &mut *(l as *mut RECT);
             let inset = (rect.bottom - rect.top - line as i32).max(0) / 2;
@@ -104,7 +113,7 @@ unsafe extern "system" fn edit_proc(control: HWND, message: u32, w: WPARAM, l: L
             rect.bottom -= inset;
             return 0;
         }
-        if message == WM_NCPAINT {
+        if message == WM_NCPAINT && line != 0 {
             let dc = GetWindowDC(control);
             let mut rect = RECT::default();
             GetWindowRect(control, &mut rect);

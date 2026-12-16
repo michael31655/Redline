@@ -497,6 +497,24 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             unsafe { ui::import_plan(handle, bytes) }?;
             Ok(0)
         }
+        29 => {
+            let (controller, rest) = controller_input(input)?;
+            if !rest.is_empty() || output.len() < 2 * attachments::FIRMWARE_CURVE_REPORT_LEN {
+                return Err(INVALID);
+            }
+            let mut reply = Writer::new(output);
+            reply.bytes(&attachments::firmware_curve_reports(&controller)?)?;
+            reply.done()
+        }
+        28 => {
+            let (controller, rest) = controller_input(input)?;
+            if !rest.is_empty() || output.len() < 24 {
+                return Err(INVALID);
+            }
+            let mut reply = Writer::new(output);
+            reply.bytes(&attachments::firmware_fan_table(&controller)?)?;
+            reply.done()
+        }
         27 if output.len() >= attachments::REPLY_LEN => {
             let (controller, rest) = controller_input(input)?;
             let capture = match rest {
