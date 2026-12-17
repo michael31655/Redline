@@ -63,6 +63,21 @@ fn run() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("list-modules") if args.len() == 1 => hardware::print_inventory(),
         #[cfg(windows)]
+        Some("configure-aura-dark-boot") if args.len() == 1 => {
+            let (mut colors, counts) = load_profile()?;
+            let brightness = lighting_brightness();
+            for index in [1, 2, 3] {
+                colors[index] = None;
+            }
+            let colors = colors.map(|color| color.map(|color| dim_color(color, brightness)));
+            let aura = aura::open()?;
+            aura.configure_dark_boot()?;
+            aura.apply(colors, counts).map_err(|error| {
+                format!("Dark boot settings sent. Could not restore the running motherboard colors. {error}")
+            })?;
+            println!("Dark boot settings sent and Redline's motherboard colors reapplied.");
+        }
+        #[cfg(windows)]
         Some("--install-headset-eq") if args.len() == 1 => return window::install_headset_eq(),
         #[cfg(windows)]
         Some("--install-headset-boost") if args.len() == 1 => return window::install_headset_boost(),
@@ -187,6 +202,7 @@ fn print_help() {
         println!("redline check-module-ui");
         println!("redline check-cooling-firmware [--curves]");
         println!("redline check-aio-module");
+        println!("redline configure-aura-dark-boot");
     }
     println!("Each header takes its LED count (0 to skip, maximum 120).");
 }

@@ -77,7 +77,7 @@ pub(crate) const NAV_GLYPHS: [(usize, &str); 3] = [
 /// the time of writing is pinned by `HOST_WM_APP_USED` / `HOST_TIMERS_USED`.
 pub(crate) const MODULE_WM_APP: RangeInclusive<u32> = 0x0100..=0x07FF;
 pub(crate) const MODULE_TIMERS: RangeInclusive<usize> = 0x4900..=0x49FF;
-pub(crate) const HOST_WM_APP_USED: [u32; 13] = [1, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21, 22, 46];
+pub(crate) const HOST_WM_APP_USED: [u32; 12] = [1, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21, 46];
 pub(crate) const HOST_TIMERS_USED: [usize; 8] = [1, 944, 945, 949, 950, 0x4741, 0x4853, 0x5247];
 
 /// Theme tokens re-exported for module UI work (CONTRACT §9). Values live in

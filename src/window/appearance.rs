@@ -392,7 +392,6 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let mouse_tab = (420..=421).contains(&id);
     let selected_tab = match id as usize {
         super::SYSTEM_LIGHTING_TAB => super::active_page() == super::LIGHTING,
-        super::SHUTDOWN_MODE => super::shutdown_lighting_mode(),
         super::COOLING => super::active_page() == super::COOLING,
         super::MOUSE_LIGHTING | super::MOUSEPAD | super::led_pages::RAM | super::led_pages::PUMP => super::active_page() == id as usize,
         super::headset::DEVICE_TAB => super::active_page() == super::headset::DEVICE,
@@ -431,7 +430,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let behind = if matches!(id as usize, super::panels::naga::OPEN_ASSIGNMENT | super::panels::naga::CLOSE_ASSIGNMENT)
         || hotspot
         || (401..=412).contains(&id)
-        || matches!(id as usize, super::SHUTDOWN_MODE | super::game_profiles::SAVE | super::game_profiles::NEW | super::game_profiles::REMOVE)
+        || matches!(id as usize, super::game_profiles::SAVE | super::game_profiles::NEW | super::game_profiles::REMOVE)
         || id == 425
         || (434..=436).contains(&id)
         || super::headset::button_on_card(id as usize)

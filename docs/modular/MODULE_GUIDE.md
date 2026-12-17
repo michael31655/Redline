@@ -48,7 +48,7 @@ remain available when the AIO editor is omitted.
 ## Motherboard module
 
 The existing `aura` installer choice includes `RedlineAura.dll`. The DLL owns
-USB identity, topology, runtime RGB packets, and the firmware-logo transaction.
+USB identity, topology, runtime RGB packets, and one-time dark-boot configuration.
 The host wrapper serializes requests. Mobo Lighting uses the host's controls,
 shared picker, and profile storage.
 
@@ -56,7 +56,7 @@ shared picker, and profile storage.
 |---|---|
 | `hardware/aura/src/lib.rs`, `hardware/aura/src/protocol.rs` | ABI dispatch, supported identities, logo and header addressing, firmware transaction |
 | `src/hardware/aura.rs` | Typed host calls and report serialization |
-| `src/window.rs`, `src/window/aura_firmware.rs` | Mobo Lighting controls, detection display, separate firmware save |
+| `src/window.rs` | Mobo Lighting runtime controls and detection display |
 | `src/modules.rs`, `src/hardware.rs`, `hardware/catalog.txt` | Tab routing, module gating, installer entry |
 | `package-installer.ps1`, `installer/redline.wxs`, `package-portable-test.ps1` | Setup feature and portable payload |
 
@@ -68,13 +68,15 @@ report. Verify live preview, save, sign-in replay, and the omitted-module path.
 For firmware `AULA3-AR32-0309` with three headers and two onboard LEDs, the
 verified logo path uses effect channel 0 and direct channel 4. Header 3 uses
 effect channel 3 and direct channel 2. Keep this controller-specific mapping
-separate from the older AR32 order. A temporary diagnostic retained both
-zones with standby power. In the in-app test, the shutdown logo retained its
-color and header 3 did not show its selected shutdown color. At the user's
-request, the host only exposes and writes the logo in Shutdown mode.
-Power-on and Restart showed rainbow before Windows. Treat shutdown storage and the firmware's startup
-display as separate capabilities. Test both before claiming that a replacement
-supports pre-Windows color. [Validation log](PROGRESS.md#validation-log)
+separate from the older AR32 order. Normal-bank Off kept the logo and header 3
+dark during shutdown and boot on the tested board. The sign-in path restored
+both. With Aura On in BIOS, run
+`.\Redline.exe configure-aura-dark-boot` once from the portable release after
+saving visible Windows colors. This commits the normal-bank Off effect on this
+specific firmware and layout, then reapplies the current motherboard colors.
+Use it after a controller reset if the rainbow returns. A regular Redline
+launch, preview, or save does not commit controller settings. No separate
+shutdown profile is loaded. [Validation log](PROGRESS.md#validation-log)
 
 ## Verification commands
 

@@ -87,6 +87,37 @@ pub(crate) fn save_firmware(expected: [u8; 10], color: Color) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn configure_dark_boot() -> Result<()> {
+    let _lock = lock_aura_reports()?;
+    let (device, _) = identify()?;
+    let topology = aura_topology_unlocked(&device)?;
+    let firmware = aura_version(&device)?;
+    for packet in dark_boot_packets(&firmware, &topology)? {
+        write(&device, &packet)?;
+    }
+    Ok(())
+}
+
+fn dark_boot_packets(firmware: &[u8], topology: &AuraTopology) -> Result<Vec<[u8; 65]>> {
+    if firmware != b"AULA3-AR32-0309" || topology.headers != 3 || topology.onboard != 2 {
+        return Err("Dark boot is unavailable for this Aura firmware and layout.".into());
+    }
+    let channels = topology.channels(firmware)?;
+    let mut packets = Vec::with_capacity(9);
+    let zones = std::iter::once((channels.logo_effect, 0, topology.onboard))
+        .chain((0..topology.headers).map(|header| {
+            (channels.first_header_effect + header, topology.onboard + header, 1)
+        }));
+    // The validated Off preset uses the normal bank. Redline's runtime direct
+    // writes are volatile and use the same channels without this commit.
+    for (channel, first, count) in zones {
+        packets.push(effect_packet(channel, false, 0));
+        packets.push(effect_color_packet(first, count, false, [0; 3]));
+    }
+    packets.push(commit_packet());
+    Ok(packets)
+}
+
 pub(crate) fn apply_aura(device: &HidDevice, profile: Profile, counts: [u8; 3]) -> Result<()> {
     let _reports = lock_aura_reports()?;
     let topology = aura_topology_unlocked(device)?;
@@ -254,7 +285,7 @@ fn shutdown_packets(token: [u8; 11], colors: [Option<Color>; 2]) -> Result<Vec<[
             return Err("Shutdown lighting is unavailable for this motherboard logo.".into());
         }
         packets.push(effect_packet(token[8], true, 1));
-        packets.push(shutdown_color_packet(0, token[9], color));
+        packets.push(effect_color_packet(0, token[9], true, color));
     }
     if let Some(color) = header3 {
         if token[10] & 2 == 0 || token[8] != 0 || token[9] != 2 {
@@ -262,21 +293,25 @@ fn shutdown_packets(token: [u8; 11], colors: [Option<Color>; 2]) -> Result<Vec<[
         }
         // Two onboard LEDs followed by one static color slot per ARGB header.
         packets.push(effect_packet(3, true, 1));
-        packets.push(shutdown_color_packet(4, 1, color));
+        packets.push(effect_color_packet(4, 1, true, color));
     }
-    let mut commit = [0; 65];
-    commit[..3].copy_from_slice(&[0xec, 0x3f, 0x55]);
-    packets.push(commit);
+    packets.push(commit_packet());
     Ok(packets)
 }
 
-fn shutdown_color_packet(first: u8, count: u8, color: Color) -> [u8; 65] {
+fn commit_packet() -> [u8; 65] {
+    let mut commit = [0; 65];
+    commit[..3].copy_from_slice(&[0xec, 0x3f, 0x55]);
+    commit
+}
+
+fn effect_color_packet(first: u8, count: u8, shutdown: bool, color: Color) -> [u8; 65] {
     let mask = (((1u32 << count) - 1) << first) as u16;
     let [high, low] = mask.to_be_bytes();
     let start = 5 + usize::from(first) * 3;
     let end = start + usize::from(count) * 3;
     let mut packet = [0; 65];
-    packet[..5].copy_from_slice(&[0xec, 0x36, high, low, 1]);
+    packet[..5].copy_from_slice(&[0xec, 0x36, high, low, u8::from(shutdown)]);
     for led in packet[start..end].as_chunks_mut::<3>().0 {
         *led = color;
     }
@@ -359,6 +394,22 @@ mod tests {
         token[10] = 1;
         assert!(shutdown_packets(token, [None, Some([1; 3])]).is_err());
         assert!(shutdown_packets(token, [None; 2]).is_err());
+    }
+
+    #[test]
+    fn dark_boot_addresses_only_known_aura_zones_before_one_commit() {
+        let topology = AuraTopology { headers: 3, onboard: 2, connected: [false; 3] };
+        let packets = dark_boot_packets(b"AULA3-AR32-0309", &topology).unwrap();
+        assert_eq!(packets.len(), 9);
+        for (channel, (reports, mask)) in packets[..8].chunks_exact(2).zip([3, 4, 8, 16]).enumerate() {
+            assert_eq!(&reports[0][..6], &[0xec, 0x35, channel as u8, 0, 0, 0]);
+            assert_eq!(&reports[1][..5], &[0xec, 0x36, 0, mask, 0]);
+            assert!(reports[1][5..].iter().all(|byte| *byte == 0));
+        }
+        assert_eq!(&packets[8][..3], &[0xec, 0x3f, 0x55]);
+        assert!(dark_boot_packets(b"AULA3-AR32-0207", &topology).is_err());
+        let other_topology = AuraTopology { headers: 2, ..topology };
+        assert!(dark_boot_packets(b"AULA3-AR32-0309", &other_topology).is_err());
     }
 
     #[test]

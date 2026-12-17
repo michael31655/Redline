@@ -123,8 +123,7 @@ How each page behaves. For install, build, and CLI details see
   duty** starts at 30%, and **Zero RPM** allows a stop at or below 30 °C
   coolant. All modes reach full duty by 45 °C. Invalid readings or sustained
   stalls stop control and try to return to firmware.
-- In **Mobo Lighting**, turn on **Shutdown lighting** to set the motherboard
-  logo color while the PC is off with standby power. Use **Choose color** and
-  **Save and apply**, then confirm to store it. Turn the toggle off to edit and
-  preview the running colors for the logo and ARGB headers. Boot-time colors
-  depend on the motherboard.
+- **Mobo Lighting** sets the logo and ARGB header colors that Redline applies
+  in Windows. On the supported Aura firmware, dark boot is a one-time
+  motherboard configuration. The motherboard stays dark while off and while
+  booting, and Redline applies saved colors at sign-in.

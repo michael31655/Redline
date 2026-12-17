@@ -44,6 +44,10 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             protocol::save_shutdown(token, colors)?;
             Ok(0)
         }
+        (6, [], []) => {
+            protocol::configure_dark_boot()?;
+            Ok(0)
+        }
         _ => Err("Unsupported Aura command or invalid request length.".into()),
     }
 }

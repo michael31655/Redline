@@ -17,11 +17,11 @@ Every installed module must apply its saved profile on normal launch and Windows
   Pump and Coolant cannot open fan-curve Preview. Saving one lighting page
   preserves the shared profile if it cannot be read. The GNU release, 114
   enabled tests, and both module diagnostics passed. [Audit reports](../audits)
-- **Aura power-state check.** An in-app save kept both running colors visible
-  and the motherboard logo showed its selected color after shutdown. Header 3
-  did not show its selected shutdown color in that test, and the user wants
-  header editing in the Redline profile only. Power-on and Restart showed
-  rainbow before Windows. Redline restored runtime colors at sign-in. [Validation log](PROGRESS.md#validation-log)
+- **Motherboard dark boot.** The normal-bank Off test kept the logo and
+  header 3 dark while off and during boot. Redline restored both at sign-in.
+  The motherboard now has a single Windows color editor. The portable
+  release can configure dark boot once for the tested Aura firmware and
+  layout. [Validation log](PROGRESS.md#validation-log)
 
 Work on `qwen-modular` in the active E: checkout. Start with the
 [hardware module guide](MODULE_GUIDE.md) for replacement instructions and local Qwen prompts.
@@ -30,7 +30,7 @@ Work on `qwen-modular` in the active E: checkout. Start with the
 - **Commander attachments.** `RedlineCommander.dll` owns the PWM outputs, six fan RPM channels, pump RPM and coolant, and reported RGB port counts. Its RGB transport guard still allows confirmed pump-only frames. The live sample reported a dedicated 29-channel pump and no fan RGB LEDs, so per-fan RGB writes remain unimplemented.
 - **Cooling with iCUE closed.** Firmware ownership prevents background reads on this controller. The visible Cooling page automatically takes bounded sensor readings about every six seconds with iCUE closed. Each reading verifies firmware return and leaves fan settings alone. **Save and apply** can start a continuously monitored Redline fan session. **Use firmware** ends that session. The resize preview preserves the DLL's edit text.
 - **Latest Cooling milestone.** `0dc6803` removed the confirmation from **Save and apply**. The GNU portable build passed 111 enabled workspace tests and the module UI probe. Windows Restart passed on the existing startup build with the saved 35% plan and a Commander acknowledgement about three seconds after Redline launched.
-- **Motherboard.** The optional Aura DLL owns hardware operations. The host owns the editor and save routing. The corrected route passed live logo and header 3 isolation, including the normal static-logo packets before commit. Shutdown retention passed for the logo through the app. A custom pre-Windows color and physical verification of headers 1 and 2 remain open. [Module guide](MODULE_GUIDE.md#motherboard-module)
+- **Motherboard.** The optional Aura DLL owns hardware operations. The host owns the editor and save routing. The corrected route passed live logo and header 3 isolation, including the normal static-logo packets before commit. Dark boot passed for the logo and header 3, and physical verification of headers 1 and 2 remains open. [Module guide](MODULE_GUIDE.md#motherboard-module)
 - Simulated AIO/Commander feature selections and the embedded MSI component links passed. Physical installs remain open. [Validation log](PROGRESS.md#validation-log)
 
 ## Next steps

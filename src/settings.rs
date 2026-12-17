@@ -10,7 +10,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub const AURA_FIRMWARE_COLOR: &str = "aura-logo-firmware.txt";
 pub const PROFILE_FILES: &[&str] = &[
     "profile.txt",
     "keyboard-0.txt",
@@ -34,7 +33,6 @@ pub const PROFILE_FILES: &[&str] = &[
     "headset-mic-boost.txt",
     "ram-leds.txt",
     "pump-leds.txt",
-    AURA_FIRMWARE_COLOR,
 ];
 pub const PRESET_FOLDER: &str = "Presets";
 pub const PRESET_FILES: [&str; 17] = [

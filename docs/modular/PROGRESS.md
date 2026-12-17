@@ -100,6 +100,18 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 ## Validation log
 
+- **Dark boot passed with normal-bank Off.** The user confirmed that the logo
+  and header 3 both stayed dark from full shutdown through power-on. Redline
+  re-enabled both at Windows sign-in. The logo's selected shutdown color was
+  absent even though the first commit included no shutdown-bank reports.
+- **Motherboard-only dark boot release.** The combined write that staged Off
+  with the previously saved static shutdown logo still left the board dark
+  while shut down. The user chose dark shutdown and boot and removed the
+  shutdown profile. The app releases carry a one-time, controller-gated
+  `configure-aura-dark-boot` command and retain runtime-only Mobo Lighting
+  saves. Older preset and backup readers ignore the retired shutdown slot.
+  Headers 1 and 2 have packet coverage and still need a physical check.
+
 - **Boot rainbow investigation.** Reviewed the earlier temporary diagnostic
   source in the local validation artifacts. It sent static effect and color
   reports to both normal and shutdown banks before one commit. OpenRGB uses

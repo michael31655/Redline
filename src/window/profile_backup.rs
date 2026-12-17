@@ -21,7 +21,9 @@ const LEGACY_V6_MAGIC: &[u8] = b"RGBTOOL\x06";
 const LEGACY_V6_FILE_COUNT: usize = 19;
 const LEGACY_V7_MAGIC: &[u8] = b"RGBTOOL\x07";
 const LEGACY_V7_FILE_COUNT: usize = 22;
-const MAGIC: &[u8] = b"RGBTOOL\x08";
+const LEGACY_V8_MAGIC: &[u8] = b"RGBTOOL\x08";
+const LEGACY_V8_FILE_COUNT: usize = 23;
+const MAGIC: &[u8] = b"RGBTOOL\x09";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = 2 * 1024 * 1024;
 
@@ -81,10 +83,14 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
         (rest, LEGACY_V6_FILE_COUNT)
     } else if let Some(rest) = bytes.strip_prefix(LEGACY_V7_MAGIC) {
         (rest, LEGACY_V7_FILE_COUNT)
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V8_MAGIC) {
+        (rest, LEGACY_V8_FILE_COUNT)
     } else {
         return Err("Unrecognized Redline profile".into());
     };
-    read_entries(bytes, entries)
+    let mut snapshot = read_entries(bytes, entries)?;
+    snapshot.truncate(FILES.len());
+    Ok(snapshot)
 }
 
 fn read_entries(mut bytes: &[u8], entries: usize) -> Result<Snapshot> {
@@ -154,7 +160,7 @@ fn legacy(dir: &Path) -> Result<Snapshot> {
         )
         .into());
     }
-    if fs::metadata(&path)?.len() > (FILES.len() * (MAX_FILE + 4) + MAGIC.len()) as u64 {
+    if fs::metadata(&path)?.len() > (LEGACY_V8_FILE_COUNT * (MAX_FILE + 4) + MAGIC.len()) as u64 {
         return Err("Backup is too large".into());
     }
     decode(&fs::read(&path)?)
@@ -241,7 +247,6 @@ impl Section {
     // Indices in PROFILE_FILES are also the on-disk ordering of legacy backups.
     fn files(self) -> &'static [usize] {
         match self {
-            System => &[22],
             Keyboard => &[1, 2, 3, 4, 12],
             Dpi => &[5, 6],
             HotKeys => &[7],
@@ -298,7 +303,6 @@ fn validate_setting(index: usize, file: &str) -> Result<()> {
         15 => super::game_profiles::validate(file)?,
         16 if !file.is_empty() => { crate::parse_color(file)?; }
         17 => super::headset::validate(file)?,
-        22 => { super::aura_firmware::parse_profile(file)?; }
         18 => { super::headset::eq::Profile::parse(file)?; }
         19 => { super::headset::eq::parse_boost(file)?; }
         20 | 21 => { super::led_pages::parse_colors(file, index == 20)?; }
@@ -345,8 +349,10 @@ impl Preset {
         let count = section.colors().len() + usize::from(section == System) + section.files().len();
         let fields = read_entries(payload, count).or_else(|error| {
             if section == System {
-                // Earlier System presets only include the runtime color and header settings.
-                read_entries(payload, count - 1)
+                // Old System presets may end with a shutdown color. Only restore runtime colors.
+                let mut previous = read_entries(payload, count + 1)?;
+                previous.pop();
+                Ok(previous)
             } else {
                 Err(error)
             }
@@ -595,21 +601,34 @@ mod tests {
     }
 
     #[test]
-    fn system_presets_keep_runtime_and_firmware_colors_independent() {
+    fn system_presets_ignore_a_legacy_shutdown_color() {
         let mut shared = vec![None; FILES.len()];
         let red = Some([255, 0, 0]);
         shared[0] = Some(crate::encode_lighting([red; 7], [30; 3]).into_bytes());
-        shared[22] = Some(b"#0000FF\n#112233".to_vec());
         let preset = export(System, &shared).unwrap();
-        let mut current = vec![None; FILES.len()];
-        Preset::parse(&preset).unwrap().merge(&mut current).unwrap();
-        assert_eq!(lighting(&current).unwrap().0[0], red);
-        assert_eq!(current[22], shared[22]);
+        let mut legacy = preset.clone();
+        append_entries(&mut legacy, &vec![Some(b"#0000FF".to_vec())]);
+        for data in [&preset, &legacy] {
+            let parsed = Preset::parse(data).unwrap();
+            assert_eq!(parsed.fields.len(), 5);
+            let mut current = vec![None; FILES.len()];
+            parsed.merge(&mut current).unwrap();
+            let (colors, counts) = lighting(&current).unwrap();
+            assert_eq!(colors[0], red);
+            assert_eq!(counts, [30; 3]);
+        }
+    }
 
-        let legacy = &preset[..preset.len() - 4 - b"#0000FF\n#112233".len()];
-        current[22] = Some(b"#00FF00".to_vec());
-        Preset::parse(legacy).unwrap().merge(&mut current).unwrap();
-        assert_eq!(current[22], Some(b"#00FF00".to_vec()));
+    #[test]
+    fn legacy_v8_backup_drops_only_the_shutdown_setting() {
+        let mut entries = vec![None; FILES.len()];
+        entries[0] = Some(b"#FF0000".to_vec());
+        entries[21] = Some(b"pump colors".to_vec());
+        let mut legacy = LEGACY_V8_MAGIC.to_vec();
+        let mut with_shutdown = entries.clone();
+        with_shutdown.push(Some(b"#0000FF".to_vec()));
+        append_entries(&mut legacy, &with_shutdown);
+        assert_eq!(decode(&legacy).unwrap(), entries);
     }
 
     #[test]

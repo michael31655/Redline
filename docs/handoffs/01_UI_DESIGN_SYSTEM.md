@@ -102,10 +102,8 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
   inset from the bottom and right. Keep its position, width, fill, and text alignment
   stable when the caption changes. Cooling saves and starts or updates Redline fan
   control directly. Report controller problems in the page status.
-- **Mobo Lighting:** use one selected-state **Shutdown lighting** toggle and put
-  the active profile label below it. Both modes use the logo swatch and shared
-  **Save and apply** button. Show ARGB header cards and occupancy only in the
-  Redline profile. Keep runtime and shutdown logo drafts independent. Use
+- **Mobo Lighting:** show the logo and ARGB header controls in a single
+  Windows lighting editor. Use the shared **Save and apply** button. Use
   **Unknown** for headers without reliable occupancy data.
 - **Save feedback:** change the caption to **Saved!** for two seconds after the page
   successfully saves. Restore **Save and apply** when the timer expires, a new save is

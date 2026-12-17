@@ -1,5 +1,5 @@
 use super::{Device, Module};
-use crate::{Color, Profile, Result};
+use crate::{Profile, Result};
 use std::sync::Mutex;
 
 static REPORTS: Mutex<()> = Mutex::new(());
@@ -43,21 +43,8 @@ impl Aura {
         Ok(())
     }
 
-    pub(crate) fn shutdown_snapshot(&self) -> Result<[u8; 11]> {
-        self.call(4, &[])
-    }
-
-    pub(crate) fn save_shutdown(&self, expected: [u8; 11], colors: [Option<Color>; 2]) -> Result<()> {
-        let mut input = [0; 18];
-        input[..11].copy_from_slice(&expected);
-        for (index, color) in colors.into_iter().enumerate() {
-            if let Some(color) = color {
-                let offset = 12 + index * 3;
-                input[11] |= 1 << index;
-                input[offset..offset + 3].copy_from_slice(&color);
-            }
-        }
-        self.call::<0>(5, &input)?;
+    pub(crate) fn configure_dark_boot(&self) -> Result<()> {
+        self.call::<0>(6, &[])?;
         Ok(())
     }
 }

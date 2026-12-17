@@ -9,7 +9,7 @@ use std::{
     ptr::{null, null_mut},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Mutex,
+        Mutex,
     },
     time::{Duration, Instant},
 };
@@ -22,10 +22,9 @@ use windows_sys::Win32::{
         SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX},
         Threading::{GetCurrentProcess, SetProcessWorkingSetSize},
     },
-    UI::{Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled, ReleaseCapture, SetCapture}, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::{IsWindowEnabled, ReleaseCapture, SetCapture}, WindowsAndMessaging::*},
 };
 
-mod aura_firmware;
 mod background;
 mod color_picker;
 mod commander_bridge;
@@ -85,11 +84,7 @@ struct ScanOutcome {
 const SYSTEM_LIGHTING_TAB: usize = 176;
 const HEX_CONTROL: usize = 150;
 const PICK_COLOR: usize = 180;
-pub(super) const SHUTDOWN_MODE: usize = 187;
-const SHUTDOWN_LOGO: usize = 195;
-const REDLINE_LIGHTING_DETAIL: &str = "Set the colors for the motherboard logo and ARGB headers.";
-const SHUTDOWN_LIGHTING_DETAIL: &str = "Set the motherboard logo color while the PC is off.";
-const MOBO_MODE_CARD: [i32; 4] = [612, 187, 348, 151];
+const MOBO_LIGHTING_DETAIL: &str = "Set the motherboard logo and ARGB colors Redline applies in Windows.";
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const RESIZE_TIMER: usize = 945;
@@ -152,15 +147,6 @@ fn save_apply_command(page: usize) -> Option<usize> {
     })
 }
 
-#[cfg(test)]
-#[test]
-fn firmware_controls_do_not_share_settings_ids() {
-    let settings = [background::CLOSE_TO_TRAY, background::LAUNCH_AT_STARTUP,
-        background::SAVE_PROFILE, background::LOAD_PROFILE, background::IMPORT_PRESET];
-    for firmware in [SHUTDOWN_MODE, SHUTDOWN_LOGO] {
-        assert!(!settings.contains(&firmware));
-    }
-}
 const TILE_ORIGINS: [(i32, i32); 7] = [
     (247, 187), (247, 187), (247, 187), (247, 187),
     (247, 403), (489, 403), (731, 403),
@@ -217,9 +203,6 @@ struct Controls {
     startup: HWND,
     close_to_tray: HWND,
     settings_feedback: HWND,
-    mobo_mode_caption: HWND,
-    shutdown_support: RefCell<Option<aura_firmware::Support>>,
-    shutdown_probe: RefCell<Option<mpsc::Receiver<aura_firmware::Support>>>,
     summary: HWND,
     feedback: HWND,
     counts: [u8; 3],
@@ -241,14 +224,12 @@ enum Group {
     GameProfiles,
     System,
     SystemLighting,
-    ArgbHeading,
-    LightingSummary,
     MouseLighting,
     Tile(usize),
 }
 
 impl Group {
-    fn visible(self, page: usize, shutdown: bool) -> bool {
+    fn visible(self, page: usize) -> bool {
         match self {
             Self::RootTitle => !is_editor_page(page),
             Self::Lighting => matches!(page, LIGHTING | MOUSE_LIGHTING | MOUSEPAD),
@@ -256,10 +237,8 @@ impl Group {
             Self::GameProfiles => page == game_profiles::PAGE,
             Self::System => matches!(page, LIGHTING | COOLING | led_pages::RAM | led_pages::PUMP),
             Self::SystemLighting => page == LIGHTING,
-            Self::ArgbHeading => page == LIGHTING && !shutdown,
-            Self::LightingSummary => !shutdown && Self::Lighting.visible(page, shutdown),
             Self::MouseLighting => matches!(page, MOUSE_LIGHTING | MOUSEPAD),
-            Self::Tile(index) => tile_visible(page, index) && (!shutdown || index == 0),
+            Self::Tile(index) => tile_visible(page, index),
         }
     }
 }
@@ -302,18 +281,6 @@ fn lighting_page_save_preserves_existing_profile_on_read_errors() {
     assert!(merge_lighting_page(Err(denied.into()), MOUSEPAD, draft).is_err());
 }
 
-pub(super) fn shutdown_lighting_mode() -> bool {
-    active_page() == LIGHTING && MOBO_SHUTDOWN.get()
-}
-
-fn lighting_field_id(index: usize, shutdown: bool) -> Option<usize> {
-    if shutdown {
-        (index == 0).then_some(SHUTDOWN_LOGO)
-    } else {
-        Some(HEX_CONTROL + index)
-    }
-}
-
 fn is_editor_page(page: usize) -> bool {
     matches!(page, KEYBOARD | MOUSE | MACROS)
 }
@@ -332,7 +299,6 @@ thread_local! {
     static HIDDEN_START: Cell<bool> = const { Cell::new(false) };
     static STARTUP_RETRY: Cell<bool> = const { Cell::new(false) };
     static ACTIVE_PAGE: Cell<usize> = const { Cell::new(LIGHTING) };
-    static MOBO_SHUTDOWN: Cell<bool> = const { Cell::new(false) };
     static LIVE_RESIZE: Cell<bool> = const { Cell::new(false) };
     static RESIZE_PENDING: Cell<bool> = const { Cell::new(false) };
     static CONTROLS: RefCell<Option<Controls>> = const { RefCell::new(None) };
@@ -700,25 +666,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             game_profiles::handle(unsafe { GetParent(l as HWND) }, w & 0xffff);
             0
         }
-        WM_COMMAND if active_page() == LIGHTING && w >> 16 == BN_CLICKED as usize
-            && w & 0xffff == SHUTDOWN_MODE => {
-            if color_picker::dialog_window().is_null() {
-                CONTROLS.with_borrow(|stored| {
-                    if let Some(controls) = stored.as_ref() {
-                        controls.toggle_shutdown_mode();
-                    }
-                });
-            }
-            0
-        }
-        aura_firmware::SUPPORT_READY => {
-            CONTROLS.with_borrow(|stored| {
-                if let Some(controls) = stored.as_ref() {
-                    controls.finish_shutdown_support();
-                }
-            });
-            0
-        }
         background::REOPEN => {
             background::show(window);
             0
@@ -961,10 +908,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 appearance::status(item);
             } else if (PICK_COLOR..PICK_COLOR + 7).contains(&(item.CtlID as usize)) {
                 let index = item.CtlID as usize - PICK_COLOR;
-                let color = lighting_field_id(index, shutdown_lighting_mode()).and_then(|id| {
-                    let field = unsafe { GetDlgItem(GetParent(item.hwndItem), id as i32) };
-                    parse_color(&text(field)).ok()
-                });
+                let field = unsafe { GetDlgItem(GetParent(item.hwndItem), (HEX_CONTROL + index) as i32) };
+                let color = parse_color(&text(field)).ok();
                 appearance::color_button(item, color);
             } else {
                 appearance::draw_button(item);
@@ -985,27 +930,19 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_COMMAND if (PICK_COLOR..PICK_COLOR + 7).contains(&(w & 0xffff)) => {
             let index = (w & 0xffff) - PICK_COLOR;
             let swatch = l as HWND;
-            let shutdown = shutdown_lighting_mode();
-            let Some(id) = lighting_field_id(index, shutdown) else { return 0 };
             if swatch.is_null() || unsafe { IsWindowEnabled(swatch) } == 0 {
                 return 0;
             }
-            let field = unsafe { GetDlgItem(GetParent(swatch), id as i32) };
+            let field = unsafe { GetDlgItem(GetParent(swatch), (HEX_CONTROL + index) as i32) };
             let counts = CONTROLS.with_borrow(|stored| stored.as_ref().map(|view| view.counts));
             if let Some(counts) = counts {
                 let original = parse_color(&text(field)).ok();
                 color_picker::open(window, field, NAMES[index], color_picker::Callbacks {
-                    preview: Box::new(move |color| {
-                        if !shutdown {
-                            preview_tile(index, color, counts);
-                        }
-                    }),
+                    preview: Box::new(move |color| preview_tile(index, color, counts)),
                     finish: Box::new(move |choice| {
                         unsafe { InvalidateRect(swatch, null(), 0) };
-                        if !shutdown {
-                            if let Some(color) = choice.or(original) {
-                                preview_tile(index, color, counts);
-                            }
+                        if let Some(color) = choice.or(original) {
+                            preview_tile(index, color, counts);
                         }
                     }),
                 });
@@ -1157,7 +1094,6 @@ fn release_controls(window: HWND) {
     panels::release_view();
     CONTROLS.with(|stored| stored.replace(None));
     ACTIVE_PAGE.set(LIGHTING);
-    MOBO_SHUTDOWN.set(false);
     headset::close_editor(window);
     unsafe {
         loop {
@@ -1336,16 +1272,8 @@ impl Controls {
             let x = if !page_installed(MOUSE) { 30 } else { x };
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x + panels::SIDEBAR_WIDTH, y, width, height], id), Group::MouseLighting));
         }
-        let shutdown_logo = aura_firmware::load().ok().and_then(|colors| colors[0]);
-        let field = control(window, "EDIT", &format_color(shutdown_logo), 0, [0, 0, 0, 0], SHUTDOWN_LOGO);
-        unsafe { ShowWindow(field, SW_HIDE) };
-        groups.push((control(window, "BUTTON", "Shutdown lighting", WS_TABSTOP,
-            [629, 217, 208, 40], SHUTDOWN_MODE), Group::SystemLighting));
-        let mobo_mode_caption = control(window, "STATIC", "Editing the Redline profile", 0,
-            [629, 270, 305, 27], appearance::LABEL_CARD_MUTED);
-        groups.push((mobo_mode_caption, Group::SystemLighting));
         groups.push((control(window, "STATIC", "ARGB headers", 0,
-            [247, 348, 460, 30], appearance::LABEL_SECTION), Group::ArgbHeading));
+            [247, 348, 460, 30], appearance::LABEL_SECTION), Group::SystemLighting));
         SETTINGS_TIPS.set(appearance::hover_tips(window, &tooltips));
         for (index, name) in NAMES.into_iter().enumerate() {
             let tile = LightingTile::at(index);
@@ -1382,7 +1310,7 @@ impl Controls {
             [247, 589, 706, 25],
             appearance::LABEL_MUTED,
         );
-        groups.push((summary, Group::LightingSummary));
+        groups.push((summary, Group::Lighting));
         if startup_enabled() {
             unsafe { SendMessageW(startup, BM_SETCHECK, 1, 0) };
         }
@@ -1414,9 +1342,6 @@ impl Controls {
             startup,
             close_to_tray,
             settings_feedback,
-            mobo_mode_caption,
-            shutdown_support: RefCell::new(None),
-            shutdown_probe: RefCell::new(None),
             summary,
             feedback,
             counts,
@@ -1436,9 +1361,8 @@ impl Controls {
     }
 
     fn set_page(&self, page: usize) {
-        let shutdown = page == LIGHTING && MOBO_SHUTDOWN.get();
         for &(control, group) in &self.groups {
-            unsafe { ShowWindow(control, if group.visible(page, shutdown) { SW_SHOWNA } else { SW_HIDE }) };
+            unsafe { ShowWindow(control, if group.visible(page) { SW_SHOWNA } else { SW_HIDE }) };
         }
         let (title, detail) = match page {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
@@ -1452,13 +1376,10 @@ impl Controls {
             headset::AUDIO => ("HEADSET", "Corsair Virtuoso SE"),
             headset::LIGHTING => ("HEADSET", "Corsair Virtuoso SE"),
             headset::EQ => ("HEADSET", "Corsair Virtuoso SE"),
-            _ => ("MOBO LIGHTING", REDLINE_LIGHTING_DETAIL),
+            _ => ("MOBO LIGHTING", MOBO_LIGHTING_DETAIL),
         };
         set_text(self.title, title);
         set_text(self.caption, detail);
-        if shutdown {
-            self.show_shutdown_support();
-        }
         if page == background::SETTINGS_ID {
             unsafe { SendMessageW(self.close_to_tray, BM_SETCHECK, usize::from(background::enabled()), 0) };
             unsafe { SendMessageW(self.startup, BM_SETCHECK, usize::from(startup_enabled()), 0) };
@@ -1574,111 +1495,8 @@ impl Controls {
         Ok(profile)
     }
 
-    fn toggle_shutdown_mode(&self) {
-        let root = unsafe { GetAncestor(self.dashboard, GA_ROOT) };
-        clear_saved(root);
-        if shutdown_lighting_mode() {
-            self.update_shutdown_mode(false, 0);
-            set_text(self.feedback, "");
-            return;
-        }
-
-        if self.shutdown_support.borrow().as_ref().is_some_and(|result| result.is_err()) {
-            self.shutdown_support.replace(None);
-        }
-        if self.shutdown_probe.borrow().is_none() {
-            match aura_firmware::request_support(root) {
-                Ok(receiver) => {
-                    self.shutdown_probe.replace(Some(receiver));
-                }
-                Err(error) => {
-                    self.shutdown_support.replace(Some(Err(error.to_string())));
-                }
-            }
-        }
-        self.show_shutdown_support();
-    }
-
-    fn finish_shutdown_support(&self) {
-        let result = match self.shutdown_probe.borrow().as_ref().map(mpsc::Receiver::try_recv) {
-            Some(Ok(result)) => result,
-            Some(Err(mpsc::TryRecvError::Disconnected)) => Err("Could not check shutdown lighting support.".into()),
-            _ => return,
-        };
-        self.shutdown_probe.replace(None);
-        self.shutdown_support.replace(Some(result));
-        if shutdown_lighting_mode() {
-            self.show_shutdown_support();
-        }
-    }
-
-    fn show_shutdown_support(&self) {
-        let (mask, message) = match self.shutdown_support.borrow().as_ref() {
-            Some(Ok(mask)) => (*mask, String::new()),
-            Some(Err(error)) => (0, error.clone()),
-            None => (0, "Checking shutdown lighting support…".into()),
-        };
-        self.update_shutdown_mode(true, mask);
-        set_text(self.feedback, &message);
-    }
-
-    fn update_shutdown_mode(&self, shutdown: bool, support: u8) {
-        let changed = MOBO_SHUTDOWN.replace(shutdown) != shutdown;
-        let (label, detail) = if shutdown {
-            ("Editing the shutdown profile", SHUTDOWN_LIGHTING_DETAIL)
-        } else {
-            ("Editing the Redline profile", REDLINE_LIGHTING_DETAIL)
-        };
-        set_text(self.mobo_mode_caption, label);
-        set_text(self.caption, detail);
-        unsafe {
-            let toggle = GetDlgItem(self.dashboard, SHUTDOWN_MODE as i32);
-            let logo = GetDlgItem(self.dashboard, PICK_COLOR as i32);
-            EnableWindow(logo, i32::from(!shutdown || support & 1 != 0));
-            InvalidateRect(toggle, null(), 0);
-            InvalidateRect(logo, null(), 0);
-            if changed {
-                for &(control, group) in &self.groups {
-                    if matches!(group, Group::ArgbHeading | Group::LightingSummary | Group::Tile(4..=6)) {
-                        ShowWindow(control, if group.visible(LIGHTING, shutdown) { SW_SHOWNA } else { SW_HIDE });
-                    }
-                }
-                InvalidateRect(self.dashboard, null(), 0);
-            }
-        }
-    }
-
-    fn save_shutdown_lighting(&self) -> Result<bool> {
-        match self.shutdown_support.borrow().as_ref() {
-            Some(Ok(_)) => (),
-            Some(Err(error)) => return Err(error.clone().into()),
-            None => return Err("Checking shutdown lighting support. Try again when the logo color is available.".into()),
-        }
-        let field = unsafe { GetDlgItem(self.dashboard, SHUTDOWN_LOGO as i32) };
-        let value = text(field);
-        if value.is_empty() {
-            return Err("Choose a shutdown color before saving.".into());
-        }
-        let root = unsafe { GetAncestor(self.dashboard, GA_ROOT) };
-        aura_firmware::save_logo(root, parse_color(&value)?)
-    }
-
     fn save_lighting(&self) -> bool {
         color_picker::settle();
-        if shutdown_lighting_mode() {
-            return match self.save_shutdown_lighting() {
-                Ok(true) => {
-                    set_text(self.feedback, "Shutdown profile saved. It applies while the PC is off.");
-                    true
-                }
-                Ok(false) => false,
-                Err(error) => {
-                    crate::settings::log("aura-firmware", &error.to_string());
-                    set_text(self.feedback, &error.to_string());
-                    false
-                }
-            };
-        }
         let result = (|| -> Result<String> {
             let page = active_page();
             let draft = self.editor_colors(Some(page))?;
@@ -1850,12 +1668,8 @@ fn paint_dashboard(dc: HDC) {
         return;
     }
     appearance::block(dc, [247, 637, 713, 1], appearance::OUTLINE);
-    if page == LIGHTING {
-        appearance::card(dc, MOBO_MODE_CARD);
-    }
-    let shutdown = shutdown_lighting_mode();
     for index in 0..TILE_ORIGINS.len() {
-        if !Group::Tile(index).visible(page, shutdown) { continue; }
+        if !tile_visible(page, index) { continue; }
         let tile = LightingTile::at(index);
         let [x, y, _, _] = tile.card;
         appearance::card(dc, tile.card);
@@ -2241,71 +2055,12 @@ fn check_commander_dashboard() -> Result<()> {
                 let controls = slot.as_ref().ok_or("No dashboard controls")?;
                 ACTIVE_PAGE.set(LIGHTING);
                 controls.set_page(LIGHTING);
-                let runtime = controls.colors[0];
-                let shutdown_logo = GetDlgItem(dashboard, SHUTDOWN_LOGO as i32);
-                let logo_swatch = GetDlgItem(dashboard, PICK_COLOR as i32);
                 let is_shown = |control: HWND| GetWindowLongW(control, GWL_STYLE) as u32 & WS_VISIBLE != 0;
-                let header_controls: Vec<_> = controls.groups.iter()
-                    .filter(|(_, group)| matches!(group, Group::ArgbHeading | Group::Tile(4..=6)))
-                    .map(|(control, _)| *control).collect();
-                if [runtime, shutdown_logo, logo_swatch].iter().any(|handle| handle.is_null())
-                    || header_controls.len() != 10 || !header_controls.iter().copied().all(is_shown)
-                {
-                    return Err("The motherboard editor is missing its two color profiles".into());
-                }
-                set_text(runtime, "#112233");
-                set_text(shutdown_logo, "#445566");
-                // A delayed hardware result must never block or flip the selected profile.
-                let (send, receive) = mpsc::channel();
-                controls.shutdown_probe.replace(Some(receive));
-                controls.toggle_shutdown_mode();
-                if !shutdown_lighting_mode() || IsWindowEnabled(logo_swatch) != 0
-                    || header_controls.iter().copied().any(is_shown)
-                    || text(controls.feedback) != "Checking shutdown lighting support…"
-                {
-                    return Err("Shutdown mode did not hide the ARGB controls while its support check was pending".into());
-                }
-                controls.finish_shutdown_support();
-                controls.toggle_shutdown_mode();
-                controls.toggle_shutdown_mode();
-                if !shutdown_lighting_mode() || IsWindowEnabled(logo_swatch) != 0
-                    || text(controls.feedback) != "Checking shutdown lighting support…"
-                {
-                    return Err("Returning to Shutdown did not reuse the pending support check".into());
-                }
-                controls.toggle_shutdown_mode();
-                send.send(Ok(3))?;
-                controls.finish_shutdown_support();
-                if shutdown_lighting_mode() || !header_controls.iter().copied().all(is_shown) {
-                    return Err("A late support result changed the active motherboard profile".into());
-                }
-                let (_refresh, receive) = mpsc::channel();
-                controls.shutdown_probe.replace(Some(receive));
-                controls.toggle_shutdown_mode();
-                if !shutdown_lighting_mode()
-                    || text(controls.mobo_mode_caption) != "Editing the shutdown profile"
-                    || lighting_field_id(0, true) != Some(SHUTDOWN_LOGO) || lighting_field_id(6, true).is_some()
-                    || !is_shown(logo_swatch) || IsWindowEnabled(logo_swatch) == 0
-                    || header_controls.iter().copied().any(is_shown)
-                {
-                    return Err("Shutdown mode showed more than the motherboard logo".into());
-                }
-                let unrelated_page = background::SETTINGS_ID;
-                ACTIVE_PAGE.set(unrelated_page);
-                controls.set_page(unrelated_page);
-                ACTIVE_PAGE.set(LIGHTING);
-                controls.set_page(LIGHTING);
-                if header_controls.iter().copied().any(is_shown) {
-                    return Err("Returning to Mobo Lighting exposed the ARGB controls in Shutdown mode".into());
-                }
-                controls.toggle_shutdown_mode();
-                if shutdown_lighting_mode()
-                    || text(controls.mobo_mode_caption) != "Editing the Redline profile"
-                    || lighting_field_id(6, shutdown_lighting_mode()) != Some(HEX_CONTROL + 6)
-                    || !header_controls.iter().copied().all(is_shown)
-                    || text(runtime) != "#112233" || text(shutdown_logo) != "#445566"
-                {
-                    return Err("Switching motherboard modes did not preserve both drafts".into());
+                if ![0, 4, 5, 6].into_iter().all(|index| {
+                    let swatch = GetDlgItem(dashboard, (PICK_COLOR + index) as i32);
+                    !controls.colors[index].is_null() && is_shown(swatch) && IsWindowEnabled(swatch) != 0
+                }) || !GetDlgItem(dashboard, 187).is_null() || !GetDlgItem(dashboard, 195).is_null() {
+                    return Err("Mobo Lighting did not show a single runtime editor".into());
                 }
                 ACTIVE_PAGE.set(COOLING);
                 if controls.commander().is_some() {
