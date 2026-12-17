@@ -22,7 +22,7 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 - **Audit follow-up:** GNU release, 114 workspace tests (6 ignored), and both
   module diagnostics passed. Coverage includes unreadable lighting saves and
   forced Preview commands for Pump and Coolant. Cooling reconnect to a new
-  HID path and the Aura power-state observations remain open.
+  HID path remains open.
 
 - **Cooling:** `0dc6803` passed 111 enabled workspace tests (6 ignored) and
   `Redline.exe check-module-ui`. Live history, Fixed % response, the shared pump
@@ -32,7 +32,9 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 - **Motherboard:** after the user's UI feedback, check live preview and saved
   runtime colors against the logo and each physical ARGB header. Verify the
   topology labels and clean behavior with Aura omitted or its DLL absent.
-  Keep the firmware-logo action separate. [Checklist](../../PROJECT_HANDOFF.md#official-test-checklist)
+  Keep the firmware-logo action separate. The logo and header 3 retained the
+  test colors while shut down. Power-on and Restart showed rainbow before
+  Windows. [Checklist](../../PROJECT_HANDOFF.md#official-test-checklist)
 - **Packaging:** Setup and portable payloads were inspected in earlier milestones.
   Physically install with each relevant feature selection and check the DLLs against
   the catalog before marking installation behavior verified.

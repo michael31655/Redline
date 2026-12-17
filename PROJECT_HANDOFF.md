@@ -17,7 +17,7 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 ## Current focus
 
-**Motherboard.** The current Aura fix passed a live logo-versus-header-3 check in both directions. The normal static-logo packets also changed the logo independently without saving to controller memory. **Save firmware color** is the separate persistence action. A full shutdown and pre-sign-in check for the stored logo color remains open. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
+**Motherboard.** The current Aura fix passed a live logo-versus-header-3 check in both directions. The normal static-logo packets also changed the logo independently without saving to controller memory. A temporary firmware save retained the logo and header 3 colors while shut down with standby power. Power-on and Restart returned to rainbow before Windows, and Redline restored the runtime colors at sign-in. The UI firmware save covers the logo. Header 3 shutdown persistence was demonstrated through the test utility. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
 
 **Cooling.** Windows Restart passed with the saved six-fan **35%** plan. Redline logged the first Commander acknowledgement about three seconds after launch, the saved plan matched the baseline, and the user confirmed prompt application. A separate full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred.
 
@@ -66,7 +66,7 @@ ABI and package checks, and prompts for local Qwen.
 
 The Commander DLL owns the current controller session. The AIO RGB editor is independently replaceable through its own module. Commander owns attached-fan control and telemetry and reports attachment RGB counts. Cooling refreshes sensors automatically while its page is visible, including with iCUE closed. Each temporary firmware-mode read verifies the return to firmware, and its live history continues as new samples arrive. See [modular START](docs/modular/START.md).
 
-- [ ] Finish Mobo Lighting verification on physical headers 1 and 2 and with Aura omitted. Header 3 and logo isolation passed. Confirm the stored firmware-logo color at power-off and before Windows sign-in.
+- [ ] Finish Mobo Lighting verification on physical headers 1 and 2 and with Aura omitted. Logo and header 3 isolation and shutdown retention passed. Custom pre-Windows color remains unsupported by the tested sequence.
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
 
 ### Queued headset UI and hardware work
@@ -80,7 +80,7 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - [ ] Complete the official interface and profile checks below, including page alignment, responsive resizing, icon rendering, Close to Tray, sign-in, and shareable presets. Review the UI with the user before starting live tests.
 - [ ] Test native mouse and mousepad lighting ownership, mouse DPI and remap recovery, and game-scoped macros. Finish any new keyboard onboard-memory writes only after a known-device backup, readback, and recovery path exists.
 - [ ] Finish live RAM slot mapping and LED tests. Deferred Cooling work includes Fixed RPM, custom curves, additional recovery scenarios, and detailed pump LED mapping and shared-stream behavior.
-- [ ] Leave boot and shutdown lighting until last. Verify the BIOS or device firmware retains independent logo and header colors where supported, including startup before Windows loads and shutdown with standby power.
+- [ ] Separate the shutdown color from runtime lighting in the product UI when this work resumes. The live test verified off-state retention. It observed rainbow before Windows after both power-on and Restart.
 
 ## Latest portable validation
 
@@ -163,7 +163,8 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 ### Boot and shutdown lighting, last
 
 - [ ] **Together.** Pick distinct colors for **While Redline is running** and **Startup & shutdown**. Confirm saving or importing runtime lighting leaves firmware settings alone. Confirm importing a System preset fills the separately saved firmware swatch without writing the device.
-- [ ] **Together.** Save the firmware color on supported hardware. Check the motherboard logo after shutdown with standby power, during the next cold boot before sign-in, and after Redline starts. Verify ARGB headers receive their runtime settings after sign-in. Record any firmware or power-state limitation and restore the preferred colors after the check.
+- [x] **Together.** Observe the test colors on the motherboard logo and header 3 with the PC off and standby power present. The saved colors stayed visible.
+- [x] **Together.** Observe power-on and Restart before Windows. Both returned to rainbow. Redline restored runtime colors after Windows started. The tested firmware save did not establish a custom pre-Windows color.
 
 ## Hardware modules and installer
 

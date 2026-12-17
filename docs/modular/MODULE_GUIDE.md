@@ -68,9 +68,11 @@ report. Verify live preview, save, sign-in replay, and the omitted-module path.
 For firmware `AULA3-AR32-0309` with three headers and two onboard LEDs, the
 verified logo path uses effect channel 0 and direct channel 4. Header 3 uses
 effect channel 3 and direct channel 2. Keep this controller-specific mapping
-separate from the older AR32 order. The normal-power static effect was tested
-without committing it. Verify the stored effect through shutdown and startup
-before closing firmware persistence. [Validation log](PROGRESS.md#validation-log)
+separate from the older AR32 order. Shutdown retention passed with
+standby power for the tested logo and header 3. Power-on and Restart showed
+rainbow before Windows. Treat shutdown storage and the firmware's startup
+display as separate capabilities. Test both before claiming that a replacement
+supports pre-Windows color. [Validation log](PROGRESS.md#validation-log)
 
 ## Verification commands
 

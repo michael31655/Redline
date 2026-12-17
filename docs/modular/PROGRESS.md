@@ -28,7 +28,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 8 | Independently replaceable AIO RGB and Commander attachments | **Implemented.** Separate AIO payload and model presets. Commander snapshot covers fan RPM, pump tach, coolant, and reported RGB ports. Physical pump LED mapping is deferred. |
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
-| 11 | Motherboard module | **Live logo and header 3 isolation passed.** The corrected static-logo reports work in the normal power state. Stored firmware behavior and headers 1 and 2 remain unverified. |
+| 11 | Motherboard module | **Live isolation and shutdown retention passed** for the logo and header 3. Both power-on and Restart showed rainbow before Windows. Physical checks for headers 1 and 2 remain open. |
 
 ## Decision log
 
@@ -105,13 +105,19 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   unreadable and missing lighting profiles, stale Preview state in paint,
   and direct Preview commands for Pump and Coolant through the dashboard.
   Live Cooling reconnect after a changed HID path remains open.
-- **Aura power-state test awaiting observation.** A temporary static header 3
-  color changed independently of the logo. The test utility then sent the
-  saved colors for both zones and both power states with one lighting-settings
-  commit. Behavior while shut down and before Windows loads is unverified.
-  Header persistence remains outside the normal Redline UI.
+- **Aura shutdown passed; pre-Windows color failed on power-on and Restart.**
+  The temporary diagnostic sent the saved colors for both zones and both
+  power states in one lighting-settings commit. The user reported that the
+  colors remained while shut down with standby power. Power-on and Restart
+  returned to rainbow before Windows. Runtime colors came back when Redline
+  started. Windows logs corroborate power-off and restart events, and saved
+  profile hashes matched the checkpoint. This is consistent with the
+  [ASUS POST behavior documented in Q3](https://www.asus.com/support/faq/1050213/).
+  The test neither establishes custom POST color support nor verifies
+  retention through loss of standby power. Header persistence was tested
+  through the diagnostic and is still outside the normal Redline UI.
 
-- **Aura logo and ARGB header 3 isolation.** The three-header, two-onboard-LED `AULA3-AR32-0309` variant needs logo effect channel 0 and direct channel 4. Header 3 uses effect channel 3 and direct channel 2. The user confirmed a blue logo with header 3 unchanged, then a teal header and green static logo independently. Each temporary color returned to the saved runtime setting. The test exercised the two normal-power static-logo packets without a firmware commit. The occupied header still reported **Unknown**. The portable release, 112 enabled workspace tests, and the module UI probe passed. The compatible Aura DLL was also published to the active release and verified by its read-only inventory command without restarting the running process. Verify persisted startup and shutdown colors separately and check headers 1 and 2 when available.
+- **Aura logo and ARGB header 3 isolation.** The three-header, two-onboard-LED `AULA3-AR32-0309` variant needs logo effect channel 0 and direct channel 4. Header 3 uses effect channel 3 and direct channel 2. The user confirmed a blue logo with header 3 unchanged, then a teal header and green static logo independently. Each temporary color returned to the saved runtime setting. The test exercised the two normal-power static-logo packets without a firmware commit. The occupied header still reported **Unknown**. The portable release, 112 enabled workspace tests, and the module UI probe passed. The compatible Aura DLL was also published to the active release and verified by its read-only inventory command without restarting the running process. See the power-state results above. Check headers 1 and 2 when available.
 
 - **Windows Restart verified at 35%.** Windows recorded a restart and a new boot. Redline started at sign-in and logged the Commander acknowledgement about three seconds after process start. The six-channel Fixed % plan matched the baseline and the user reported prompt application. This used the existing startup build. The distinct full-shutdown test is deferred.
 

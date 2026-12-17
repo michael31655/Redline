@@ -111,6 +111,12 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-17 — Aura power-state test.** The user observed saved logo and
+  header 3 colors during shutdown with standby power. Power-on and Restart
+  showed rainbow until Redline restored the runtime colors. Record shutdown
+  retention separately from custom pre-Windows color. No code or BIOS changes
+  were made for this documentation update.
+
 - **2026-12-16 — Audit and reliability follow-up.** Kept the scan-worker recovery
   guards, prevented Pump and Coolant from entering fan Preview, and stopped
   lighting saves from replacing an unreadable profile. Updated the audit
