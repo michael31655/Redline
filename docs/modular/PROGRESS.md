@@ -108,8 +108,11 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   cycling rainbow in BIOS Setup, confirming the effect starts before Windows.
   The app's logo-only shutdown save was separately verified while off. ASUS
   describes rainbow or Dark at POST, and the BIOS lighting page describes LED
-  enables by power state. A firmware option that keeps both zones dark during
-  POST and still allows Redline control after sign-in remains unverified. [ASUS POST FAQ, Q3](https://www.asus.com/support/faq/1050213/)
+  enables by power state. The user tested the working-state Aura setting.
+  The alternatives to Aura On left both zones dark even while Redline was
+  running, so the user restored Aura On. ASUS describes Dark as an Armoury
+  Crate effect. A separate boot-only Dark command for this controller remains
+  unverified. [ASUS POST FAQ, Q3](https://www.asus.com/support/faq/1050213/)
   [AMD 800-series BIOS manual, page 55](https://dlcdnets.asus.com/pub/ASUS/mb/13MANUAL/E25269_AMD_800_Series_BIOS_manual_EM_WEB.pdf#page=55)
   [OpenRGB motherboard save](https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/2021)
   [Windows sign-in behavior](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)

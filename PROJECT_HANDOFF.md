@@ -173,6 +173,10 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 - [x] **Together.** Confirm the boot effect in BIOS Setup. The user saw rainbow
   on both the motherboard logo and ARGB header 3 during Restart and while in
   BIOS Setup. The motherboard initializes both zones before Windows loads.
+- [x] **Together.** Test the BIOS working-state Aura setting. The user reported
+  the alternatives to Aura On kept both the logo and header 3 dark with
+  Redline running. The user restored Aura On for runtime control. A separate
+  boot-only lighting override remains unresolved. [ASUS BIOS manual, page 55](https://dlcdnets.asus.com/pub/ASUS/mb/13MANUAL/E25269_AMD_800_Series_BIOS_manual_EM_WEB.pdf#page=55)
 - [x] **Together.** Save through **System → Mobo Lighting → Shutdown lighting**. The runtime logo and header 3 stayed unchanged after save. On shutdown, the logo showed its selected color. Header 3 did not show its selected shutdown color. The user wants ARGB shutdown editing removed.
 - [ ] **Together.** Import a System preset and verify the logo draft fills without committing to the controller.
 - [x] **Together.** Record the earlier temporary diagnostic separately. The logo and header 3 held their test colors while shut down with standby power.
