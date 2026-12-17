@@ -107,9 +107,9 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 - **Motherboard-only dark boot release.** The combined write that staged Off
   with the previously saved static shutdown logo still left the board dark
   while shut down. The user chose dark shutdown and boot and removed the
-  shutdown profile. The app releases carry a one-time, controller-gated
-  `configure-aura-dark-boot` command and retain runtime-only Mobo Lighting
-  saves. Older preset and backup readers ignore the retired shutdown slot.
+  shutdown profile. Redline now applies dark boot automatically once per
+  matching controller. The controller setup record stays outside shareable
+  profiles. Older preset and backup readers ignore the retired shutdown slot.
   Headers 1 and 2 have packet coverage and still need a physical check.
 
 - **Boot rainbow investigation.** Reviewed the earlier temporary diagnostic

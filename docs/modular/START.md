@@ -19,9 +19,8 @@ Every installed module must apply its saved profile on normal launch and Windows
   enabled tests, and both module diagnostics passed. [Audit reports](../audits)
 - **Motherboard dark boot.** The normal-bank Off test kept the logo and
   header 3 dark while off and during boot. Redline restored both at sign-in.
-  The motherboard now has a single Windows color editor. The portable
-  release can configure dark boot once for the tested Aura firmware and
-  layout. [Validation log](PROGRESS.md#validation-log)
+  The motherboard now has a single Windows color editor. Redline configures
+  dark boot automatically once for the tested Aura firmware and layout. [Validation log](PROGRESS.md#validation-log)
 
 Work on `qwen-modular` in the active E: checkout. Start with the
 [hardware module guide](MODULE_GUIDE.md) for replacement instructions and local Qwen prompts.

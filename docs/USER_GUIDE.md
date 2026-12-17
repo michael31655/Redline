@@ -124,6 +124,7 @@ How each page behaves. For install, build, and CLI details see
   coolant. All modes reach full duty by 45 °C. Invalid readings or sustained
   stalls stop control and try to return to firmware.
 - **Mobo Lighting** sets the logo and ARGB header colors that Redline applies
-  in Windows. On the supported Aura firmware, dark boot is a one-time
-  motherboard configuration. The motherboard stays dark while off and while
-  booting, and Redline applies saved colors at sign-in.
+  in Windows. On supported Aura firmware, Redline sets up dark boot
+  automatically the first time it sees the motherboard controller. The
+  motherboard stays dark while off and while booting, and Redline applies
+  saved colors at sign-in.

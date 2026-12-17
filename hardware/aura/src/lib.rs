@@ -45,8 +45,16 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (6, [], []) => {
-            protocol::configure_dark_boot()?;
+            protocol::configure_dark_boot(None)?;
             Ok(0)
+        }
+        (6, identity, []) if identity.len() == 8 => {
+            protocol::configure_dark_boot(Some(u64::from_le_bytes(identity.try_into()?)))?;
+            Ok(0)
+        }
+        (7, [], data) if data.len() == 8 => {
+            data.copy_from_slice(&protocol::identify()?.1.to_le_bytes());
+            Ok(8)
         }
         _ => Err("Unsupported Aura command or invalid request length.".into()),
     }

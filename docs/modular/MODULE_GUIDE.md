@@ -70,13 +70,13 @@ verified logo path uses effect channel 0 and direct channel 4. Header 3 uses
 effect channel 3 and direct channel 2. Keep this controller-specific mapping
 separate from the older AR32 order. Normal-bank Off kept the logo and header 3
 dark during shutdown and boot on the tested board. The sign-in path restored
-both. With Aura On in BIOS, run
-`.\Redline.exe configure-aura-dark-boot` once from the portable release after
-saving visible Windows colors. This commits the normal-bank Off effect on this
-specific firmware and layout, then reapplies the current motherboard colors.
-Use it after a controller reset if the rainbow returns. A regular Redline
-launch, preview, or save does not commit controller settings. No separate
-shutdown profile is loaded. [Validation log](PROGRESS.md#validation-log)
+both. With Aura On in BIOS, Redline configures this policy automatically for
+the supported firmware and layout. The checked controller identity is recorded
+in `.aura-dark-boot-v1` after the lighting-settings commit. Its record lives
+outside profile export and restore. The app reapplies the running colors after
+first-time setup. Subsequent previews, saves, and launches use volatile RGB
+commands. A controller memory reset can require clearing the setup record so
+Redline configures the policy again. [Validation log](PROGRESS.md#validation-log)
 
 ## Verification commands
 

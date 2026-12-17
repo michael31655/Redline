@@ -567,6 +567,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 panels::naga::initialize(window);
             }
             background::watch_devices(window);
+            hardware::aura::initialize();
             cooling::request_startup(window);
             if page_installed(headset::DEVICE) {
                 headset::initialize(window);

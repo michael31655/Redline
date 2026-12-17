@@ -17,7 +17,7 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 ## Current focus
 
-**Motherboard.** Mobo Lighting edits the logo and ARGB headers while Windows is running. The user chose dark shutdown and dark boot for the motherboard module. The physically tested normal-bank Off commit kept the logo and header 3 dark through shutdown and boot, and Redline restored both at sign-in. The combined test still left the shutdown logo dark. The release offers a one-time configuration command for the verified Aura firmware and layout. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
+**Motherboard.** Mobo Lighting edits the logo and ARGB headers while Windows is running. The user chose dark shutdown and dark boot for the motherboard module. The physically tested normal-bank Off commit kept the logo and header 3 dark through shutdown and boot, and Redline restored both at sign-in. The combined test still left the shutdown logo dark. Redline applies the default automatically once per matching controller. There is no dark-boot setting in the app. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
 
 **Cooling.** Windows Restart passed with the saved six-fan **35%** plan. Redline logged the first Commander acknowledgement about three seconds after launch, the saved plan matched the baseline, and the user confirmed prompt application. A separate full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred.
 
@@ -88,9 +88,11 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
   separate shutdown editor and accepts legacy backups and System presets
   while ignoring the old shutdown color. GNU release validation passed all
   116 enabled tests and both module diagnostics. The portable ZIP matched
-  the release binaries. The release command successfully sent the dark-boot
-  configuration and immediately reapplied the running motherboard colors.
-  Retest the full power cycle and verify headers 1 and 2 when in use.
+  the release binaries. The controller accepted dark boot and Redline
+  immediately reapplied the running colors in the live setup test. This
+  release configures the policy automatically and records the completed setup
+  per controller. Retest the full power cycle and verify headers 1 and 2 when
+  in use.
 
 - **Audit follow-up.** Cooling shows live history for Pump and Coolant even if
   a Preview command is queued. Lighting Save and apply stops on an unreadable
@@ -172,7 +174,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 
 - [x] **Together.** Confirm both zones start rainbow before Windows using BIOS Setup. The BIOS setting that turns Aura off kept both zones dark even while Redline was running, so the user restored Aura On.
 - [x] **Together.** Confirm the normal-bank Off test. The logo and header 3 stayed dark when off and during power-on. Redline restored both when it launched in Windows. An explicit shutdown logo color in the same commit still left the LEDs off at shutdown. The user chose dark shutdown instead of further shutdown-color tests.
-- [ ] **Together.** Verify the portable release after the one-time dark-boot configuration. The board should remain dark while off and during boot. Redline should restore both saved colors at sign-in. Check physical headers 1 and 2 if devices are connected there.
+- [ ] **Together.** Verify the portable release after automatic dark-boot setup. The board should remain dark while off and during boot. Redline should restore both saved colors at sign-in. Check physical headers 1 and 2 if devices are connected there.
 
 ## Hardware modules and installer
 

@@ -48,9 +48,12 @@ layout followed by a capability byte (bit 0 logo, bit 1 header 3). Op 5 takes
 that 11-byte token, a one-byte selected-zone mask, and logo and header RGB
 triples. It revalidates the token and writes the selected shutdown-bank
 reports before a single commit. Operations 2–5 remain for older hosts.
-The current host uses 0, 1, and the opt-in dark-boot configuration (6). Op 6
-takes empty input and output and validates firmware and topology before a
-single lighting-settings commit. Aura UI stays host-side. [Module guide](MODULE_GUIDE.md#motherboard-module)
+The current host uses 0, 1, 6, and 7. Op 7 takes empty input and returns the
+8-byte controller identity. The host records each completed setup outside
+profile storage and calls op 6 automatically for a controller that is new to
+Redline. Op 6 takes that identity as input and no output, and verifies identity,
+firmware, and topology before one lighting-settings commit. The original
+empty-input op 6 is retained for compatibility. Aura UI stays host-side. [Module guide](MODULE_GUIDE.md#motherboard-module)
 
 ## 4. v1 backend ABI (`hardware/backend.rs`, `export_backend!`)
 

@@ -87,9 +87,12 @@ pub(crate) fn save_firmware(expected: [u8; 10], color: Color) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn configure_dark_boot() -> Result<()> {
+pub(crate) fn configure_dark_boot(expected_identity: Option<u64>) -> Result<()> {
     let _lock = lock_aura_reports()?;
-    let (device, _) = identify()?;
+    let (device, identity) = identify()?;
+    if expected_identity.is_some_and(|expected| expected != identity) {
+        return Err("The Aura controller changed before configuring dark boot.".into());
+    }
     let topology = aura_topology_unlocked(&device)?;
     let firmware = aura_version(&device)?;
     for packet in dark_boot_packets(&firmware, &topology)? {
