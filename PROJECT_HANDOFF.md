@@ -170,6 +170,9 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 
 ### Boot and shutdown lighting, last
 
+- [x] **Together.** Confirm the boot effect in BIOS Setup. The user saw rainbow
+  on both the motherboard logo and ARGB header 3 during Restart and while in
+  BIOS Setup. The motherboard initializes both zones before Windows loads.
 - [x] **Together.** Save through **System → Mobo Lighting → Shutdown lighting**. The runtime logo and header 3 stayed unchanged after save. On shutdown, the logo showed its selected color. Header 3 did not show its selected shutdown color. The user wants ARGB shutdown editing removed.
 - [ ] **Together.** Import a System preset and verify the logo draft fills without committing to the controller.
 - [x] **Together.** Record the earlier temporary diagnostic separately. The logo and header 3 held their test colors while shut down with standby power.
