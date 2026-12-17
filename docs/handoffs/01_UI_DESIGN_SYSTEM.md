@@ -102,9 +102,11 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
   inset from the bottom and right. Keep its position, width, fill, and text alignment
   stable when the caption changes. Cooling saves and starts or updates Redline fan
   control directly. Report controller problems in the page status.
-- **Mobo Lighting:** use the shared picker, save feedback, and page alignment for
-  runtime colors. Keep **Save firmware color** visually separate from the
-  shared footer. Use **Unknown** for headers without reliable occupancy data.
+- **Mobo Lighting:** use one selected-state **Shutdown lighting** toggle and put
+  the active profile label below it. Both modes reuse the color swatches
+  and shared **Save and apply** button. Disable unsupported shutdown zones.
+  Keep runtime and shutdown drafts independent. Use **Unknown** for headers
+  without reliable occupancy data.
 - **Save feedback:** change the caption to **Saved!** for two seconds after the page
   successfully saves. Restore **Save and apply** when the timer expires, a new save is
   attempted, or navigation changes the page or subpage. A validation or save error uses

@@ -41,7 +41,13 @@ re-verified against the module implementation during the task 6 host-bridge reco
 | Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1`   | legacy |
 | Firefly        | `RedlineFirefly.dll`    | `redline_firefly_v1`    | legacy |
 
-The Pump choice includes the optional AIO model DLL and the shared Commander transport. Cooling alone needs the Commander transport. Aura operations are topology (0), runtime RGB (1), firmware snapshot (2), and guarded firmware save (3). Aura UI stays host-side. [Module guide](MODULE_GUIDE.md#motherboard-module)
+The Pump choice includes the optional AIO model DLL and the shared Commander transport. Cooling alone needs the Commander transport. Aura operations are topology (0), runtime RGB (1), legacy firmware snapshot
+(2) and save (3), plus shutdown capabilities/identity (4) and guarded shutdown
+save (5). Op 4 takes empty input and returns the legacy 10-byte identity and
+layout followed by a capability byte (bit 0 logo, bit 1 header 3). Op 5 takes
+that 11-byte token, a one-byte selected-zone mask, and logo and header RGB
+triples. It revalidates the token and writes the selected shutdown-bank
+reports before a single commit. Aura UI stays host-side. [Module guide](MODULE_GUIDE.md#motherboard-module)
 
 ## 4. v1 backend ABI (`hardware/backend.rs`, `export_backend!`)
 

@@ -30,6 +30,20 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             protocol::save_firmware(snapshot, color)?;
             Ok(0)
         }
+        (4, [], data) if data.len() == 11 => {
+            data.copy_from_slice(&protocol::shutdown_snapshot()?);
+            Ok(11)
+        }
+        (5, bytes, []) if bytes.len() == 18 && (1..=3).contains(&bytes[11]) => {
+            let token = bytes[..11].try_into()?;
+            let colors = std::array::from_fn(|index| {
+                let offset = 12 + index * 3;
+                (bytes[11] & (1 << index) != 0)
+                    .then(|| [bytes[offset], bytes[offset + 1], bytes[offset + 2]])
+            });
+            protocol::save_shutdown(token, colors)?;
+            Ok(0)
+        }
         _ => Err("Unsupported Aura command or invalid request length.".into()),
     }
 }

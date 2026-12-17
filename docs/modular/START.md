@@ -20,8 +20,9 @@ Every installed module must apply its saved profile on normal launch and Windows
 - **Aura power-state check.** The saved logo and header 3 colors stayed visible
   while the PC was shut down with standby power. Both power-on and Restart
   showed rainbow before Windows. Redline restored the runtime colors at sign-in.
-  The app's firmware control covers the logo. Header 3 was tested through a
-  temporary diagnostic. [Validation log](PROGRESS.md#validation-log)
+  The shared editor now offers **Shutdown lighting** for the logo and supported
+  header 3. The diagnostic proved off-state retention. Repeat the live save and
+  shutdown check through the new UI. [Validation log](PROGRESS.md#validation-log)
 
 Work on `qwen-modular` in the active E: checkout. Start with the
 [hardware module guide](MODULE_GUIDE.md) for replacement instructions and local Qwen prompts.

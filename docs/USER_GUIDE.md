@@ -123,8 +123,9 @@ How each page behaves. For install, build, and CLI details see
   duty** starts at 30%, and **Zero RPM** allows a stop at or below 30 °C
   coolant. All modes reach full duty by 45 °C. Invalid readings or sustained
   stalls stop control and try to return to firmware.
-- **While Redline is running** controls the motherboard logo during normal
-  use. **Startup & shutdown** stores a separate firmware color for before
-  Redline starts and after shutdown (requires standby power; verify after a
-  full shutdown and power-on). **Save firmware color** sends it to a
-  supported Aura controller.
+- In **Mobo Lighting**, turn on **Shutdown lighting** to edit the colors
+  shown while the PC is off with standby power. The text below the toggle
+  shows which profile you are editing. Use **Choose color** and **Save and apply**
+  for the motherboard logo and supported ARGB header 3. Turn the toggle off
+  to edit and preview the separate Redline profile. Shutdown colors are
+  stored on confirmation. Boot-time colors depend on the motherboard.

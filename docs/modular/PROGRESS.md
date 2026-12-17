@@ -100,6 +100,13 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 ## Validation log
 
+- **Shutdown lighting editor implemented.** The System page uses the same
+  swatches and footer in Redline and Shutdown modes, and the label names the
+  active profile. Header 3 is gated to the verified controller layout. The
+  additive Aura operations send only shutdown-bank effect and color reports
+  followed by a commit. GNU release, 116 enabled tests, and both module
+  diagnostics passed. The live app save and subsequent shutdown remain open.
+
 - **Audit follow-up passed.** The GNU release, all 114 enabled workspace tests
   (6 ignored), and `check-aio-module` and `check-module-ui` passed. Tests cover
   unreadable and missing lighting profiles, stale Preview state in paint,
@@ -115,7 +122,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   [ASUS POST behavior documented in Q3](https://www.asus.com/support/faq/1050213/).
   The test neither establishes custom POST color support nor verifies
   retention through loss of standby power. Header persistence was tested
-  through the diagnostic and is still outside the normal Redline UI.
+  through the diagnostic at that milestone.
 
 - **Aura logo and ARGB header 3 isolation.** The three-header, two-onboard-LED `AULA3-AR32-0309` variant needs logo effect channel 0 and direct channel 4. Header 3 uses effect channel 3 and direct channel 2. The user confirmed a blue logo with header 3 unchanged, then a teal header and green static logo independently. Each temporary color returned to the saved runtime setting. The test exercised the two normal-power static-logo packets without a firmware commit. The occupied header still reported **Unknown**. The portable release, 112 enabled workspace tests, and the module UI probe passed. The compatible Aura DLL was also published to the active release and verified by its read-only inventory command without restarting the running process. See the power-state results above. Check headers 1 and 2 when available.
 

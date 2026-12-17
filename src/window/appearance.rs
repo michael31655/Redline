@@ -392,6 +392,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let mouse_tab = (420..=421).contains(&id);
     let selected_tab = match id as usize {
         super::SYSTEM_LIGHTING_TAB => super::active_page() == super::LIGHTING,
+        super::SHUTDOWN_MODE => super::shutdown_lighting_mode(),
         super::COOLING => super::active_page() == super::COOLING,
         super::MOUSE_LIGHTING | super::MOUSEPAD | super::led_pages::RAM | super::led_pages::PUMP => super::active_page() == id as usize,
         super::headset::DEVICE_TAB => super::active_page() == super::headset::DEVICE,
@@ -430,7 +431,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let behind = if matches!(id as usize, super::panels::naga::OPEN_ASSIGNMENT | super::panels::naga::CLOSE_ASSIGNMENT)
         || hotspot
         || (401..=412).contains(&id)
-        || matches!(id as usize, super::SAVE_LOGO_EFFECT | super::game_profiles::SAVE | super::game_profiles::NEW | super::game_profiles::REMOVE)
+        || matches!(id as usize, super::SHUTDOWN_MODE | super::game_profiles::SAVE | super::game_profiles::NEW | super::game_profiles::REMOVE)
         || id == 425
         || (434..=436).contains(&id)
         || super::headset::button_on_card(id as usize)
@@ -820,6 +821,7 @@ pub fn color_button(
     let pressed = item.itemState & 1 != 0;
     let font = unsafe { SendMessageW(item.hwndItem, super::WM_GETFONT, 0, 0) as usize };
     let caption = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+    let disabled = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(item.hwndItem) } == 0;
     block(dc, [0, 0, width, height], SURFACE);
     rounded_width(
         dc,
@@ -832,7 +834,8 @@ pub fn color_button(
     // Single standardized stacked layout: color chip on top, centered
     // "Choose color" caption below. Every Choose color button in the app
     // uses the same geometry (see canonical 140x46 size at call sites).
-    let (_, line) = text_size(dc, "Choose color", font);
+    let label = if disabled { "Unavailable" } else { "Choose color" };
+    let (_, line) = text_size(dc, label, font);
     let margin = (height / 12).clamp(3, 8);
     let caption_y = height - line - margin;
     let chip = [margin, margin, width - 2 * margin, caption_y - margin - 2];
@@ -844,13 +847,15 @@ pub fn color_button(
         // the "No color" text is the empty marker here (bare swatches in
         // swatch()/color_preview() use the diagonal slash instead).
         rounded(dc, rect(chip), SWATCH_EMPTY, Some(CHIP_EDGE), 9);
-        draw_text(dc, chip, "No color", MUTED, font, caption);
+        if !disabled {
+            draw_text(dc, chip, "No color", MUTED, font, caption);
+        }
     }
     draw_text(
         dc,
         [0, caption_y, width, line],
-        "Choose color",
-        TEXT,
+        label,
+        if disabled { MUTED } else { TEXT },
         font,
         caption,
     );

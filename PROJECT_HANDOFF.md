@@ -17,7 +17,7 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 ## Current focus
 
-**Motherboard.** The current Aura fix passed a live logo-versus-header-3 check in both directions. The normal static-logo packets also changed the logo independently without saving to controller memory. A temporary firmware save retained the logo and header 3 colors while shut down with standby power. Power-on and Restart returned to rainbow before Windows, and Redline restored the runtime colors at sign-in. The UI firmware save covers the logo. Header 3 shutdown persistence was demonstrated through the test utility. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
+**Motherboard.** The current Aura fix passed a live logo-versus-header-3 check in both directions. The normal static-logo packets also changed the logo independently without saving to controller memory. A temporary firmware save retained the logo and header 3 colors while shut down with standby power. Power-on and Restart returned to rainbow before Windows, and Redline restored the runtime colors at sign-in. Use the Mobo Lighting **Shutdown lighting** toggle and the shared save button for the logo and supported header 3. The new UI path still needs a live save and shutdown check. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
 
 **Cooling.** Windows Restart passed with the saved six-fan **35%** plan. Redline logged the first Commander acknowledgement about three seconds after launch, the saved plan matched the baseline, and the user confirmed prompt application. A separate full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred.
 
@@ -31,7 +31,7 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 - Pump Lighting defaults to the 21 visible control points in the reference photograph, arranged as a 12-point outer ring, an eight-point inner ring, and a center. Extra addresses from the controller report have a separate toggle. The reported 29-channel topology is verified read-only. Confirm LED position and frame writes visually with a supported cooling session during official testing. Frames remain restricted to pump-only RGB layouts until fan lighting can be preserved.
 - The wireless headset tray gauge uses a charge-colored fill and a red outline and terminal. Hover shows the percentage and charging status. The regular Redline build has a Rust Windows playback EQ. The private build is intended to use the upstream Equalizer APO C++ playback engine. Verify wireless output and physical mute on a connected headset. Keep all playback EQ registration away from microphone capture.
 - The regular Redline Setup can install Redline's native audio library and both of its Windows APO registrations along with the RAM driver. Setup attempts to bind a detected Virtuoso SE and preserves other vendors’ effect slots. For a headset connected later, Save and apply can request the Windows permission needed to connect its endpoint. The private installer and its C++ effect need their own setup, repair and uninstall validation. Playback EQ and microphone boost are separate effects. Keep the physical mute under firmware control.
-- Mobo Lighting has separate runtime and startup and shutdown logo controls. System presets retain both colors. Import populates the firmware swatch without writing device memory. Confirm the actual off-state logo color on compatible hardware with standby power available.
+- Mobo Lighting shows the active profile below the Shutdown lighting toggle. The same swatches and footer edit each profile independently. System presets retain runtime and shutdown colors. Import fills both drafts. Only an explicit shutdown save sends firmware settings.
 - Game Profiles discovers executables in the active Windows session only when the picker opens. Existing saved programs can be edited while closed. The System tabs run Mobo Lighting, Pump lighting, RAM lighting, then Cooling. Both LED maps support drag selection with Ctrl to add to the current selection.
 - The headset EQ imports Equalizer APO peaking and center-frequency shelf presets with Q values. It includes RTINGS parametric and fixed-band AutoEq options and a gentler variation for the Virtuoso SE. Measure real playback after installing the selected audio engine.
 - Cooling passed live Fixed % changes and firmware return. Preserve the coolant, RPM, and recovery safeguards when testing Fixed RPM and custom curves later. Motherboard fan-header control is out of scope.
@@ -80,9 +80,14 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - [ ] Complete the official interface and profile checks below, including page alignment, responsive resizing, icon rendering, Close to Tray, sign-in, and shareable presets. Review the UI with the user before starting live tests.
 - [ ] Test native mouse and mousepad lighting ownership, mouse DPI and remap recovery, and game-scoped macros. Finish any new keyboard onboard-memory writes only after a known-device backup, readback, and recovery path exists.
 - [ ] Finish live RAM slot mapping and LED tests. Deferred Cooling work includes Fixed RPM, custom curves, additional recovery scenarios, and detailed pump LED mapping and shared-stream behavior.
-- [ ] Separate the shutdown color from runtime lighting in the product UI when this work resumes. The live test verified off-state retention. It observed rainbow before Windows after both power-on and Restart.
+- [x] Separate shutdown lighting from the Redline profile in the shared motherboard editor. Header 3 is available only for the verified firmware and topology.
 
 ## Latest portable validation
+
+- **Shutdown lighting editor.** GNU release, 116 enabled workspace tests, and
+  both module diagnostics passed. The dashboard probe switches modes using
+  simulated Aura capabilities. The packet tests verify off-state-only effect
+  and color reports. A physical save through the new UI remains open.
 
 - **Audit follow-up.** Cooling shows live history for Pump and Coolant even if
   a Preview command is queued. Lighting Save and apply stops on an unreadable
@@ -162,7 +167,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 
 ### Boot and shutdown lighting, last
 
-- [ ] **Together.** Pick distinct colors for **While Redline is running** and **Startup & shutdown**. Confirm saving or importing runtime lighting leaves firmware settings alone. Confirm importing a System preset fills the separately saved firmware swatch without writing the device.
+- [ ] **Together.** With **Shutdown lighting** on, set different logo and header 3 colors and use **Save and apply**. Confirm the current runtime colors stay visible. Switch modes to check both drafts, then shut down and verify the off-state colors. Test that importing a System preset fills the drafts without committing to the controller.
 - [x] **Together.** Observe the test colors on the motherboard logo and header 3 with the PC off and standby power present. The saved colors stayed visible.
 - [x] **Together.** Observe power-on and Restart before Windows. Both returned to rainbow. Redline restored runtime colors after Windows started. The tested firmware save did not establish a custom pre-Windows color.
 

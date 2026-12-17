@@ -43,15 +43,21 @@ impl Aura {
         Ok(())
     }
 
-    pub(crate) fn firmware_snapshot(&self) -> Result<[u8; 10]> {
-        self.call(2, &[])
+    pub(crate) fn shutdown_snapshot(&self) -> Result<[u8; 11]> {
+        self.call(4, &[])
     }
 
-    pub(crate) fn save_firmware(&self, expected: [u8; 10], color: Color) -> Result<()> {
-        let mut input = [0; 13];
-        input[..10].copy_from_slice(&expected);
-        input[10..].copy_from_slice(&color);
-        self.call::<0>(3, &input)?;
+    pub(crate) fn save_shutdown(&self, expected: [u8; 11], colors: [Option<Color>; 2]) -> Result<()> {
+        let mut input = [0; 18];
+        input[..11].copy_from_slice(&expected);
+        for (index, color) in colors.into_iter().enumerate() {
+            if let Some(color) = color {
+                let offset = 12 + index * 3;
+                input[11] |= 1 << index;
+                input[offset..offset + 3].copy_from_slice(&color);
+            }
+        }
+        self.call::<0>(5, &input)?;
         Ok(())
     }
 }

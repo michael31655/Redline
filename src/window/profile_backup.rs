@@ -298,7 +298,7 @@ fn validate_setting(index: usize, file: &str) -> Result<()> {
         15 => super::game_profiles::validate(file)?,
         16 if !file.is_empty() => { crate::parse_color(file)?; }
         17 => super::headset::validate(file)?,
-        22 => { crate::parse_color(file.trim())?; }
+        22 => { super::aura_firmware::parse_profile(file)?; }
         18 => { super::headset::eq::Profile::parse(file)?; }
         19 => { super::headset::eq::parse_boost(file)?; }
         20 | 21 => { super::led_pages::parse_colors(file, index == 20)?; }
@@ -599,14 +599,14 @@ mod tests {
         let mut shared = vec![None; FILES.len()];
         let red = Some([255, 0, 0]);
         shared[0] = Some(crate::encode_lighting([red; 7], [30; 3]).into_bytes());
-        shared[22] = Some(b"#0000FF".to_vec());
+        shared[22] = Some(b"#0000FF\n#112233".to_vec());
         let preset = export(System, &shared).unwrap();
         let mut current = vec![None; FILES.len()];
         Preset::parse(&preset).unwrap().merge(&mut current).unwrap();
         assert_eq!(lighting(&current).unwrap().0[0], red);
         assert_eq!(current[22], shared[22]);
 
-        let legacy = &preset[..preset.len() - 4 - b"#0000FF".len()];
+        let legacy = &preset[..preset.len() - 4 - b"#0000FF\n#112233".len()];
         current[22] = Some(b"#00FF00".to_vec());
         Preset::parse(legacy).unwrap().merge(&mut current).unwrap();
         assert_eq!(current[22], Some(b"#00FF00".to_vec()));

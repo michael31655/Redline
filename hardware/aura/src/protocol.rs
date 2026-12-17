@@ -28,7 +28,7 @@ fn write(device: &HidDevice, packet: &[u8]) -> Result<()> {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn inspect_firmware(device: &HidDevice, identity: u64) -> Result<[u8; 10]> {
+fn inspect_firmware(device: &HidDevice, identity: u64) -> Result<([u8; 10], bool)> {
     let topology = aura_topology_unlocked(device)?;
     let channels = topology.channels(&aura_version(device)?)?;
     if !channels.firmware_logo {
@@ -39,19 +39,46 @@ fn inspect_firmware(device: &HidDevice, identity: u64) -> Result<[u8; 10]> {
     let mut data = [0; 10];
     data[..8].copy_from_slice(&identity.to_le_bytes());
     data[8..].copy_from_slice(&[channel, topology.onboard]);
-    Ok(data)
+    Ok((data, channels.shutdown_header3))
+}
+
+fn inspect_shutdown(device: &HidDevice, identity: u64) -> Result<[u8; 11]> {
+    let (legacy, header3) = inspect_firmware(device, identity)?;
+    let mut token = [0; 11];
+    token[..10].copy_from_slice(&legacy);
+    token[10] = 1 | (u8::from(header3) << 1);
+    Ok(token)
+}
+
+pub(crate) fn shutdown_snapshot() -> Result<[u8; 11]> {
+    let _lock = lock_aura_reports()?;
+    let (device, identity) = identify()?;
+    inspect_shutdown(&device, identity)
+}
+
+pub(crate) fn save_shutdown(expected: [u8; 11], colors: [Option<Color>; 2]) -> Result<()> {
+    let reports = shutdown_packets(expected, colors)?;
+    let _lock = lock_aura_reports()?;
+    let (device, identity) = identify()?;
+    if inspect_shutdown(&device, identity)? != expected {
+        return Err("The Aura controller changed before saving. Reopen Shutdown lighting and retry.".into());
+    }
+    for report in reports {
+        write(&device, &report)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn firmware_snapshot() -> Result<[u8; 10]> {
     let _lock = lock_aura_reports()?;
     let (device, identity) = identify()?;
-    inspect_firmware(&device, identity)
+    inspect_firmware(&device, identity).map(|(legacy, _)| legacy)
 }
 
 pub(crate) fn save_firmware(expected: [u8; 10], color: Color) -> Result<()> {
     let _lock = lock_aura_reports()?;
     let (device, identity) = identify()?;
-    if inspect_firmware(&device, identity)? != expected {
+    if inspect_firmware(&device, identity)?.0 != expected {
         return Err("The Aura controller changed while the confirmation was open.".into());
     }
     for report in logo_packets(expected[8], expected[9], color)? {
@@ -100,6 +127,7 @@ struct ChannelMap {
     logo_effect: u8,
     first_header_effect: u8,
     firmware_logo: bool,
+    shutdown_header3: bool,
 }
 
 impl AuraTopology {
@@ -117,6 +145,7 @@ impl AuraTopology {
             logo_effect: if logo_first { 0 } else { self.headers },
             first_header_effect: u8::from(logo_first && self.onboard != 0),
             firmware_logo: ar32 && self.headers != 0,
+            shutdown_header3: confirmed_logo_first,
         })
     }
 
@@ -214,6 +243,46 @@ fn read_connected_aura() -> Result<()> {
     Ok(())
 }
 
+fn shutdown_packets(token: [u8; 11], colors: [Option<Color>; 2]) -> Result<Vec<[u8; 65]>> {
+    let [logo, header3] = colors;
+    if logo.is_none() && header3.is_none() {
+        return Err("Choose a shutdown color first.".into());
+    }
+    let mut packets = Vec::with_capacity(5);
+    if let Some(color) = logo {
+        if token[10] & 1 == 0 || token[8] > 4 || !(1..=16).contains(&token[9]) {
+            return Err("Shutdown lighting is unavailable for this motherboard logo.".into());
+        }
+        packets.push(effect_packet(token[8], true, 1));
+        packets.push(shutdown_color_packet(0, token[9], color));
+    }
+    if let Some(color) = header3 {
+        if token[10] & 2 == 0 || token[8] != 0 || token[9] != 2 {
+            return Err("Shutdown lighting is unavailable for ARGB header 3 on this controller.".into());
+        }
+        // Two onboard LEDs followed by one static color slot per ARGB header.
+        packets.push(effect_packet(3, true, 1));
+        packets.push(shutdown_color_packet(4, 1, color));
+    }
+    let mut commit = [0; 65];
+    commit[..3].copy_from_slice(&[0xec, 0x3f, 0x55]);
+    packets.push(commit);
+    Ok(packets)
+}
+
+fn shutdown_color_packet(first: u8, count: u8, color: Color) -> [u8; 65] {
+    let mask = (((1u32 << count) - 1) << first) as u16;
+    let [high, low] = mask.to_be_bytes();
+    let start = 5 + usize::from(first) * 3;
+    let end = start + usize::from(count) * 3;
+    let mut packet = [0; 65];
+    packet[..5].copy_from_slice(&[0xec, 0x36, high, low, 1]);
+    for led in packet[start..end].as_chunks_mut::<3>().0 {
+        *led = color;
+    }
+    packet
+}
+
 // Effect RGB packs onboard LEDs into a 16-bit mask. Shutdown uses the
 // same logo channel with the low-power flag. See OpenRGB's Aura USB docs.
 fn logo_packets(channel: u8, count: u8, color: Color) -> Result<[[u8; 65]; 5]> {
@@ -268,6 +337,28 @@ mod tests {
 
         let other_topology = AuraTopology { onboard: 4, ..topology };
         assert_eq!(other_topology.channels(firmware).unwrap().logo_effect, 3);
+        assert!(!other_topology.channels(firmware).unwrap().shutdown_header3);
+        assert!(!topology.channels(b"AULA3-AR32-0308").unwrap().shutdown_header3);
+        assert!(topology.channels(firmware).unwrap().shutdown_header3);
+    }
+
+    #[test]
+    fn shutdown_profile_writes_only_off_state_and_checks_header_support() {
+        let mut token = [0; 11];
+        token[9..].copy_from_slice(&[2, 3]);
+        let packets = shutdown_packets(token, [Some([11, 12, 13]), Some([21, 22, 23])]).unwrap();
+        assert_eq!(packets.len(), 5);
+        assert_eq!(&packets[0][..6], &[0xec, 0x35, 0, 0, 1, 1]);
+        assert_eq!(&packets[1][..11], &[0xec, 0x36, 0, 3, 1, 11, 12, 13, 11, 12, 13]);
+        assert_eq!(&packets[2][..6], &[0xec, 0x35, 3, 0, 1, 1]);
+        assert_eq!(&packets[3][..5], &[0xec, 0x36, 0, 0x10, 1]);
+        assert!(packets[3][5..17].iter().all(|&byte| byte == 0));
+        assert_eq!(&packets[3][17..20], &[21, 22, 23]);
+        assert_eq!(&packets[4][..3], &[0xec, 0x3f, 0x55]);
+        assert_eq!(shutdown_packets(token, [None, Some([1; 3])]).unwrap().len(), 3);
+        token[10] = 1;
+        assert!(shutdown_packets(token, [None, Some([1; 3])]).is_err());
+        assert!(shutdown_packets(token, [None; 2]).is_err());
     }
 
     #[test]
