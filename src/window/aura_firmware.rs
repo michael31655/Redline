@@ -59,25 +59,15 @@ pub(super) fn request_support(owner: HWND) -> io::Result<mpsc::Receiver<Support>
     Ok(receive)
 }
 
-pub(super) fn save(window: HWND, colors: ShutdownColors) -> Result<bool> {
-    if colors == [None; 2] {
-        return Err("Choose a shutdown color before saving.".into());
-    }
-    let saved = load()?;
+pub(super) fn save_logo(window: HWND, color: Color) -> Result<bool> {
+    let [_, legacy_header] = load()?;
     let aura = crate::aura::open()?;
     let token = aura.shutdown_snapshot()?;
-    for (index, color) in colors.iter().enumerate() {
-        if color.is_some() && token[10] & (1 << index) == 0 {
-            return Err("The connected Aura controller cannot save one of these shutdown colors.".into());
-        }
+    if token[10] & 1 == 0 {
+        return Err("The connected Aura controller cannot save a shutdown logo color.".into());
     }
-    let mut message = String::from("Store these colors for when the PC is shut down?");
-    for (label, color) in ["Motherboard logo", "ARGB header 3"].into_iter().zip(colors) {
-        if color.is_some() {
-            message.push_str(&format!("\n{label}  {}", format_color(color)));
-        }
-    }
-    message.push_str("\n\nShutdown lighting requires standby power.");
+    let message = format!("Store {} for the motherboard logo when the PC is shut down?\n\nShutdown lighting requires standby power.",
+        format_color(Some(color)));
     if unsafe {
         MessageBoxW(window, wide(&message).as_ptr(), wide("Shutdown lighting").as_ptr(),
             MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION)
@@ -85,11 +75,10 @@ pub(super) fn save(window: HWND, colors: ShutdownColors) -> Result<bool> {
     {
         return Ok(false);
     }
-    aura.save_shutdown(token, colors)?;
-    crate::settings::log("aura-firmware", "Shutdown colors sent to the Aura controller.");
-    let merged = std::array::from_fn(|index| colors[index].or(saved[index]));
-    devices::put_file(AURA_FIRMWARE_COLOR, &encode_profile(merged))
-        .map_err(|error| format!("Shutdown colors sent. Their local copy could not be saved. {error}"))?;
+    aura.save_shutdown(token, [Some(color), None])?;
+    crate::settings::log("aura-firmware", "Shutdown logo color sent to the Aura controller.");
+    devices::put_file(AURA_FIRMWARE_COLOR, &encode_profile([Some(color), legacy_header]))
+        .map_err(|error| format!("Shutdown logo color sent. Its local copy could not be saved. {error}"))?;
     if let Err(error) = super::profile_backup::save_section(super::profile_backup::Section::System) {
         crate::settings::log("aura-firmware", &format!("Could not save the System preset: {error}"));
     }

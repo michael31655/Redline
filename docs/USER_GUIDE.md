@@ -123,9 +123,8 @@ How each page behaves. For install, build, and CLI details see
   duty** starts at 30%, and **Zero RPM** allows a stop at or below 30 °C
   coolant. All modes reach full duty by 45 °C. Invalid readings or sustained
   stalls stop control and try to return to firmware.
-- In **Mobo Lighting**, turn on **Shutdown lighting** to edit the colors
-  shown while the PC is off with standby power. The text below the toggle
-  shows which profile you are editing. Use **Choose color** and **Save and apply**
-  for the motherboard logo and supported ARGB header 3. Turn the toggle off
-  to edit and preview the separate Redline profile. Shutdown colors are
-  stored on confirmation. Boot-time colors depend on the motherboard.
+- In **Mobo Lighting**, turn on **Shutdown lighting** to set the motherboard
+  logo color while the PC is off with standby power. Use **Choose color** and
+  **Save and apply**, then confirm to store it. Turn the toggle off to edit and
+  preview the running colors for the logo and ARGB headers. Boot-time colors
+  depend on the motherboard.

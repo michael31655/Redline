@@ -86,7 +86,9 @@ const SYSTEM_LIGHTING_TAB: usize = 176;
 const HEX_CONTROL: usize = 150;
 const PICK_COLOR: usize = 180;
 pub(super) const SHUTDOWN_MODE: usize = 187;
-const SHUTDOWN_FIELDS: [(usize, usize); 2] = [(0, 195), (6, 196)];
+const SHUTDOWN_LOGO: usize = 195;
+const REDLINE_LIGHTING_DETAIL: &str = "Set the colors for the motherboard logo and ARGB headers.";
+const SHUTDOWN_LIGHTING_DETAIL: &str = "Set the motherboard logo color while the PC is off.";
 const MOBO_MODE_CARD: [i32; 4] = [612, 187, 348, 151];
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
@@ -155,7 +157,7 @@ fn save_apply_command(page: usize) -> Option<usize> {
 fn firmware_controls_do_not_share_settings_ids() {
     let settings = [background::CLOSE_TO_TRAY, background::LAUNCH_AT_STARTUP,
         background::SAVE_PROFILE, background::LOAD_PROFILE, background::IMPORT_PRESET];
-    for firmware in [SHUTDOWN_MODE, SHUTDOWN_FIELDS[0].1, SHUTDOWN_FIELDS[1].1] {
+    for firmware in [SHUTDOWN_MODE, SHUTDOWN_LOGO] {
         assert!(!settings.contains(&firmware));
     }
 }
@@ -239,12 +241,14 @@ enum Group {
     GameProfiles,
     System,
     SystemLighting,
+    ArgbHeading,
+    LightingSummary,
     MouseLighting,
     Tile(usize),
 }
 
 impl Group {
-    fn visible(self, page: usize) -> bool {
+    fn visible(self, page: usize, shutdown: bool) -> bool {
         match self {
             Self::RootTitle => !is_editor_page(page),
             Self::Lighting => matches!(page, LIGHTING | MOUSE_LIGHTING | MOUSEPAD),
@@ -252,8 +256,10 @@ impl Group {
             Self::GameProfiles => page == game_profiles::PAGE,
             Self::System => matches!(page, LIGHTING | COOLING | led_pages::RAM | led_pages::PUMP),
             Self::SystemLighting => page == LIGHTING,
+            Self::ArgbHeading => page == LIGHTING && !shutdown,
+            Self::LightingSummary => !shutdown && Self::Lighting.visible(page, shutdown),
             Self::MouseLighting => matches!(page, MOUSE_LIGHTING | MOUSEPAD),
-            Self::Tile(index) => tile_visible(page, index),
+            Self::Tile(index) => tile_visible(page, index) && (!shutdown || index == 0),
         }
     }
 }
@@ -302,7 +308,7 @@ pub(super) fn shutdown_lighting_mode() -> bool {
 
 fn lighting_field_id(index: usize, shutdown: bool) -> Option<usize> {
     if shutdown {
-        SHUTDOWN_FIELDS.iter().find(|(tile, _)| *tile == index).map(|(_, id)| *id)
+        (index == 0).then_some(SHUTDOWN_LOGO)
     } else {
         Some(HEX_CONTROL + index)
     }
@@ -1330,18 +1336,16 @@ impl Controls {
             let x = if !page_installed(MOUSE) { 30 } else { x };
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x + panels::SIDEBAR_WIDTH, y, width, height], id), Group::MouseLighting));
         }
-        let shutdown_colors = aura_firmware::load().unwrap_or([None; 2]);
-        for ((_, id), color) in SHUTDOWN_FIELDS.into_iter().zip(shutdown_colors) {
-            let field = control(window, "EDIT", &format_color(color), 0, [0, 0, 0, 0], id);
-            unsafe { ShowWindow(field, SW_HIDE) };
-        }
+        let shutdown_logo = aura_firmware::load().ok().and_then(|colors| colors[0]);
+        let field = control(window, "EDIT", &format_color(shutdown_logo), 0, [0, 0, 0, 0], SHUTDOWN_LOGO);
+        unsafe { ShowWindow(field, SW_HIDE) };
         groups.push((control(window, "BUTTON", "Shutdown lighting", WS_TABSTOP,
             [629, 217, 208, 40], SHUTDOWN_MODE), Group::SystemLighting));
         let mobo_mode_caption = control(window, "STATIC", "Editing the Redline profile", 0,
             [629, 270, 305, 27], appearance::LABEL_CARD_MUTED);
         groups.push((mobo_mode_caption, Group::SystemLighting));
         groups.push((control(window, "STATIC", "ARGB headers", 0,
-            [247, 348, 460, 30], appearance::LABEL_SECTION), Group::SystemLighting));
+            [247, 348, 460, 30], appearance::LABEL_SECTION), Group::ArgbHeading));
         SETTINGS_TIPS.set(appearance::hover_tips(window, &tooltips));
         for (index, name) in NAMES.into_iter().enumerate() {
             let tile = LightingTile::at(index);
@@ -1378,7 +1382,7 @@ impl Controls {
             [247, 589, 706, 25],
             appearance::LABEL_MUTED,
         );
-        groups.push((summary, Group::Lighting));
+        groups.push((summary, Group::LightingSummary));
         if startup_enabled() {
             unsafe { SendMessageW(startup, BM_SETCHECK, 1, 0) };
         }
@@ -1432,8 +1436,9 @@ impl Controls {
     }
 
     fn set_page(&self, page: usize) {
+        let shutdown = page == LIGHTING && MOBO_SHUTDOWN.get();
         for &(control, group) in &self.groups {
-            unsafe { ShowWindow(control, if group.visible(page) { SW_SHOWNA } else { SW_HIDE }) };
+            unsafe { ShowWindow(control, if group.visible(page, shutdown) { SW_SHOWNA } else { SW_HIDE }) };
         }
         let (title, detail) = match page {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
@@ -1447,11 +1452,11 @@ impl Controls {
             headset::AUDIO => ("HEADSET", "Corsair Virtuoso SE"),
             headset::LIGHTING => ("HEADSET", "Corsair Virtuoso SE"),
             headset::EQ => ("HEADSET", "Corsair Virtuoso SE"),
-            _ => ("MOBO LIGHTING", "Set the colors for the motherboard logo and ARGB headers."),
+            _ => ("MOBO LIGHTING", REDLINE_LIGHTING_DETAIL),
         };
         set_text(self.title, title);
         set_text(self.caption, detail);
-        if page == LIGHTING && MOBO_SHUTDOWN.get() {
+        if shutdown {
             self.show_shutdown_support();
         }
         if page == background::SETTINGS_ID {
@@ -1618,21 +1623,27 @@ impl Controls {
     }
 
     fn update_shutdown_mode(&self, shutdown: bool, support: u8) {
-        MOBO_SHUTDOWN.set(shutdown);
-        let label = if shutdown { "Editing the shutdown profile" } else { "Editing the Redline profile" };
+        let changed = MOBO_SHUTDOWN.replace(shutdown) != shutdown;
+        let (label, detail) = if shutdown {
+            ("Editing the shutdown profile", SHUTDOWN_LIGHTING_DETAIL)
+        } else {
+            ("Editing the Redline profile", REDLINE_LIGHTING_DETAIL)
+        };
         set_text(self.mobo_mode_caption, label);
+        set_text(self.caption, detail);
         unsafe {
             let toggle = GetDlgItem(self.dashboard, SHUTDOWN_MODE as i32);
+            let logo = GetDlgItem(self.dashboard, PICK_COLOR as i32);
+            EnableWindow(logo, i32::from(!shutdown || support & 1 != 0));
             InvalidateRect(toggle, null(), 0);
-            for index in [0, 4, 5, 6] {
-                let allowed = match index {
-                    0 => support & 1 != 0,
-                    6 => support & 2 != 0,
-                    _ => false,
-                };
-                let swatch = GetDlgItem(self.dashboard, (PICK_COLOR + index) as i32);
-                EnableWindow(swatch, i32::from(!shutdown || allowed));
-                InvalidateRect(swatch, null(), 0);
+            InvalidateRect(logo, null(), 0);
+            if changed {
+                for &(control, group) in &self.groups {
+                    if matches!(group, Group::ArgbHeading | Group::LightingSummary | Group::Tile(4..=6)) {
+                        ShowWindow(control, if group.visible(LIGHTING, shutdown) { SW_SHOWNA } else { SW_HIDE });
+                    }
+                }
+                InvalidateRect(self.dashboard, null(), 0);
             }
         }
     }
@@ -1641,21 +1652,15 @@ impl Controls {
         match self.shutdown_support.borrow().as_ref() {
             Some(Ok(_)) => (),
             Some(Err(error)) => return Err(error.clone().into()),
-            None => return Err("Checking shutdown lighting support. Try again when the swatches are enabled.".into()),
+            None => return Err("Checking shutdown lighting support. Try again when the logo color is available.".into()),
         }
-        let mut colors = [None; 2];
-        for (slot, (index, id)) in SHUTDOWN_FIELDS.into_iter().enumerate() {
-            let swatch = unsafe { GetDlgItem(self.dashboard, (PICK_COLOR + index) as i32) };
-            if unsafe { IsWindowEnabled(swatch) } != 0 {
-                let field = unsafe { GetDlgItem(self.dashboard, id as i32) };
-                let value = text(field);
-                if !value.is_empty() {
-                    colors[slot] = Some(parse_color(&value)?);
-                }
-            }
+        let field = unsafe { GetDlgItem(self.dashboard, SHUTDOWN_LOGO as i32) };
+        let value = text(field);
+        if value.is_empty() {
+            return Err("Choose a shutdown color before saving.".into());
         }
         let root = unsafe { GetAncestor(self.dashboard, GA_ROOT) };
-        aura_firmware::save(root, colors)
+        aura_firmware::save_logo(root, parse_color(&value)?)
     }
 
     fn save_lighting(&self) -> bool {
@@ -1848,8 +1853,9 @@ fn paint_dashboard(dc: HDC) {
     if page == LIGHTING {
         appearance::card(dc, MOBO_MODE_CARD);
     }
+    let shutdown = shutdown_lighting_mode();
     for index in 0..TILE_ORIGINS.len() {
-        if !tile_visible(page, index) { continue; }
+        if !Group::Tile(index).visible(page, shutdown) { continue; }
         let tile = LightingTile::at(index);
         let [x, y, _, _] = tile.card;
         appearance::card(dc, tile.card);
@@ -2234,31 +2240,35 @@ fn check_commander_dashboard() -> Result<()> {
             CONTROLS.with_borrow(|slot| -> Result<()> {
                 let controls = slot.as_ref().ok_or("No dashboard controls")?;
                 ACTIVE_PAGE.set(LIGHTING);
-                let runtime = controls.colors[6];
-                let header3 = GetDlgItem(dashboard, SHUTDOWN_FIELDS[1].1 as i32);
-                let header1_swatch = GetDlgItem(dashboard, (PICK_COLOR + 4) as i32);
-                let header2_swatch = GetDlgItem(dashboard, (PICK_COLOR + 5) as i32);
-                let header3_swatch = GetDlgItem(dashboard, (PICK_COLOR + 6) as i32);
-                if [runtime, header3, header1_swatch, header2_swatch, header3_swatch]
-                    .iter().any(|handle| handle.is_null())
+                controls.set_page(LIGHTING);
+                let runtime = controls.colors[0];
+                let shutdown_logo = GetDlgItem(dashboard, SHUTDOWN_LOGO as i32);
+                let logo_swatch = GetDlgItem(dashboard, PICK_COLOR as i32);
+                let is_shown = |control: HWND| GetWindowLongW(control, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+                let header_controls: Vec<_> = controls.groups.iter()
+                    .filter(|(_, group)| matches!(group, Group::ArgbHeading | Group::Tile(4..=6)))
+                    .map(|(control, _)| *control).collect();
+                if [runtime, shutdown_logo, logo_swatch].iter().any(|handle| handle.is_null())
+                    || header_controls.len() != 10 || !header_controls.iter().copied().all(is_shown)
                 {
                     return Err("The motherboard editor is missing its two color profiles".into());
                 }
                 set_text(runtime, "#112233");
-                set_text(header3, "#445566");
+                set_text(shutdown_logo, "#445566");
                 // A delayed hardware result must never block or flip the selected profile.
                 let (send, receive) = mpsc::channel();
                 controls.shutdown_probe.replace(Some(receive));
                 controls.toggle_shutdown_mode();
-                if !shutdown_lighting_mode() || IsWindowEnabled(header3_swatch) != 0
+                if !shutdown_lighting_mode() || IsWindowEnabled(logo_swatch) != 0
+                    || header_controls.iter().copied().any(is_shown)
                     || text(controls.feedback) != "Checking shutdown lighting support…"
                 {
-                    return Err("Shutdown mode did not switch while its support check was pending".into());
+                    return Err("Shutdown mode did not hide the ARGB controls while its support check was pending".into());
                 }
                 controls.finish_shutdown_support();
                 controls.toggle_shutdown_mode();
                 controls.toggle_shutdown_mode();
-                if !shutdown_lighting_mode() || IsWindowEnabled(header3_swatch) != 0
+                if !shutdown_lighting_mode() || IsWindowEnabled(logo_swatch) != 0
                     || text(controls.feedback) != "Checking shutdown lighting support…"
                 {
                     return Err("Returning to Shutdown did not reuse the pending support check".into());
@@ -2266,7 +2276,7 @@ fn check_commander_dashboard() -> Result<()> {
                 controls.toggle_shutdown_mode();
                 send.send(Ok(3))?;
                 controls.finish_shutdown_support();
-                if shutdown_lighting_mode() || IsWindowEnabled(header3_swatch) == 0 {
+                if shutdown_lighting_mode() || !header_controls.iter().copied().all(is_shown) {
                     return Err("A late support result changed the active motherboard profile".into());
                 }
                 let (_refresh, receive) = mpsc::channel();
@@ -2274,22 +2284,26 @@ fn check_commander_dashboard() -> Result<()> {
                 controls.toggle_shutdown_mode();
                 if !shutdown_lighting_mode()
                     || text(controls.mobo_mode_caption) != "Editing the shutdown profile"
-                    || lighting_field_id(6, shutdown_lighting_mode()) != Some(SHUTDOWN_FIELDS[1].1)
-                    || IsWindowEnabled(header1_swatch) != 0 || IsWindowEnabled(header2_swatch) != 0
-                    || IsWindowEnabled(header3_swatch) == 0
+                    || lighting_field_id(0, true) != Some(SHUTDOWN_LOGO) || lighting_field_id(6, true).is_some()
+                    || !is_shown(logo_swatch) || IsWindowEnabled(logo_swatch) == 0
+                    || header_controls.iter().copied().any(is_shown)
                 {
-                    return Err("Shutdown mode did not select the right fields and available headers".into());
+                    return Err("Shutdown mode showed more than the motherboard logo".into());
                 }
-                controls.update_shutdown_mode(true, 1);
-                if IsWindowEnabled(header3_swatch) != 0 {
-                    return Err("Header 3 shutdown editing must be gated by controller support".into());
+                let unrelated_page = background::SETTINGS_ID;
+                ACTIVE_PAGE.set(unrelated_page);
+                controls.set_page(unrelated_page);
+                ACTIVE_PAGE.set(LIGHTING);
+                controls.set_page(LIGHTING);
+                if header_controls.iter().copied().any(is_shown) {
+                    return Err("Returning to Mobo Lighting exposed the ARGB controls in Shutdown mode".into());
                 }
-                controls.update_shutdown_mode(false, 0);
+                controls.toggle_shutdown_mode();
                 if shutdown_lighting_mode()
                     || text(controls.mobo_mode_caption) != "Editing the Redline profile"
                     || lighting_field_id(6, shutdown_lighting_mode()) != Some(HEX_CONTROL + 6)
-                    || IsWindowEnabled(header1_swatch) == 0 || IsWindowEnabled(header3_swatch) == 0
-                    || text(runtime) != "#112233" || text(header3) != "#445566"
+                    || !header_controls.iter().copied().all(is_shown)
+                    || text(runtime) != "#112233" || text(shutdown_logo) != "#445566"
                 {
                     return Err("Switching motherboard modes did not preserve both drafts".into());
                 }

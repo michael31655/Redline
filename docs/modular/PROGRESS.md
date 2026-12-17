@@ -100,12 +100,12 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 ## Validation log
 
-- **Shutdown lighting editor implemented.** The System page uses the same
-  swatches and footer in Redline and Shutdown modes, and the label names the
-  active profile. Header 3 is gated to the verified controller layout. The
-  additive Aura operations send only shutdown-bank effect and color reports
-  followed by a commit. GNU release, 116 enabled tests, and both module
-  diagnostics passed. The live app save and subsequent shutdown remain open.
+- **Shutdown lighting editor.** The user confirmed that saving through the app
+  preserved the running colors and that the logo held its selected color when
+  the PC shut down. Header 3 did not show its selected shutdown color. At the
+  user's request, Shutdown mode hides the ARGB controls and saves only the
+  logo. The installed startup build again showed rainbow until Redline opened.
+  The GNU release, 116 enabled tests, and both module diagnostics passed.
 
 - **Audit follow-up passed.** The GNU release, all 114 enabled workspace tests
   (6 ignored), and `check-aio-module` and `check-module-ui` passed. Tests cover
