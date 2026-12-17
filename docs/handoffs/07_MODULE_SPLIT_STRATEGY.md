@@ -1,5 +1,7 @@
 # 07_MODULE_SPLIT_STRATEGY.md
 
+> **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
+
 **Research document — 2026-12-15.** How to split every supported hardware family into its own
 loadable module so any module can be dropped, replaced, or swapped for new hardware without
 breaking other systems. Written as an executable brief: exact paths, line references, no

@@ -1,5 +1,7 @@
 # 03_PERFORMANCE_AND_LIFECYCLE.md
 
+> **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
+
 Companion to `00_MASTER_HANDOFF.md`. Records performance measurements, known bottlenecks,
 and the application lifecycle policy. Measurements marked TO MEASURE must be captured before
 any optimization work begins.

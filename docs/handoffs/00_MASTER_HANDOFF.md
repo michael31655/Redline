@@ -1,5 +1,7 @@
 # 00_MASTER_HANDOFF.md
 
+> **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
+
 **All future AI agents and developers must read this file first.**
 
 **Workspace ownership:** Codex is the only agent allowed to touch the ChatGPT/OneDrive
@@ -23,6 +25,12 @@ Reading order after this file:
    For modular (`qwen-modular`) work, start at `docs/modular/START.md` instead.
 
 ## Active workstream (2026-12-16)
+
+Read [the audit reports](../audits) for the discovery, Cooling UI, and profile
+save follow-up. The active folder's old Git link is orphaned. A separate
+metadata copy was used to reconcile this milestone against the existing
+GitHub history. See the [repository audit](../audits/06-repo-hygiene.md)
+before changing checkouts.
 
 Use [modular START](../modular/START.md) as the current entry point on `qwen-modular`.
 The 35% Cooling plan passed Windows Restart. Cooling and AIO follow-ups are

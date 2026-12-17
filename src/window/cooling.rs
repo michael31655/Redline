@@ -276,6 +276,8 @@ pub(super) fn valid_plans(file: &str) -> bool {
 }
 
 fn parse_plans(file: &str) -> BTreeMap<String, Plan> {
+    // Audit 10 nit: malformed lines are dropped, and duplicate keys collapse
+    // last-wins via the BTreeMap insert. Both are intentional leniency.
     file.lines()
         .filter_map(|line| {
             let (key, fields) = line.split_once('\t')?;
@@ -841,7 +843,7 @@ impl Controls {
                 super::confirm_saved(unsafe { GetAncestor(self.window, GA_ROOT) }, super::COOLING);
             }
             VIEW => {
-                self.preview.set(!self.preview.get());
+                self.preview.set(self.selected.get() < 6 && !self.preview.get());
                 self.update_title();
             }
             id if (FAN_CARDS..FAN_CARDS + 8).contains(&id) => {
@@ -876,7 +878,17 @@ impl Controls {
         }
         let window = unsafe { GetAncestor(self.window, GA_ROOT) } as isize;
         std::thread::spawn(move || {
-            let sources = sensors::detect(crate::hardware::Device::Cooling).map_err(|error| error.to_string());
+            // Audit 09: DETECT_BUSY only clears via the posted SCAN_DONE, so a
+            // panic here would strand it. Contain the panic, release the guard.
+            let sources = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                sensors::detect(crate::hardware::Device::Cooling).map_err(|error| error.to_string())
+            })) {
+                Ok(sources) => sources,
+                Err(_) => {
+                    DETECT_BUSY.store(false, Ordering::Release);
+                    return;
+                }
+            };
             if let Ok(mut slot) = DETECT_RESULT.lock() {
                 *slot = Some(sources);
             }
@@ -1304,7 +1316,7 @@ impl Controls {
                 appearance::OUTLINE,
             );
         }
-        if !self.preview.get() {
+        if channel >= 6 || !self.preview.get() {
             let history = self.history.borrow();
             let values = history.iter().filter_map(|(_, sample)| sample[channel]);
             let summary = match (values.clone().min(), values.max()) {

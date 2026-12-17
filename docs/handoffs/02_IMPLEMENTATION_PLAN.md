@@ -1,5 +1,7 @@
 # 02_IMPLEMENTATION_PLAN.md
 
+> **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
+
 Status values: `Identified` → `Specified` → `Implemented` → `Validated`.
 `Validated` requires build + tests + (for UI/behavior) user review. Hardware-dependent
 requirements may never exceed `Implemented` without an official hardware session

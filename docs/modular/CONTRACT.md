@@ -19,16 +19,16 @@ re-verified against the module implementation during the task 6 host-bridge reco
 
 - Portable exe `Redline.exe`; modules live in `Hardware\*.dll` next to the exe.
 - Loading: `LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`
-  against `<exe dir>\Hardware\<file>` (`hardware.rs:153-167`).
+  against `<exe dir>\Hardware\<file>` (`hardware.rs`).
 - Managed installs drop `catalog-v1` + one `{device}.module` marker per selected
-  device (`Selection::at`, `hardware.rs:102-118`); portable runs enable all devices
+  device (`Selection::at`); portable runs enable all devices
   (`enabled = u8::MAX`).
 - Catalog keys (`hardware/catalog.txt`): `aura`, `keyboard`, `ram`, `mouse`, `pump`,
   `cooling`, `firefly`, `headset`. Device bit order in the enable mask is the
-  `Device` enum declaration order (`hardware.rs:7-16`) — changing that order is a
+  `Device` enum declaration order (`hardware.rs`) — changing that order is a
   breaking change for existing installs' `.module` markers.
 
-## 3. Module inventory (verified: `src/hardware.rs:44-59`, `:184-222`)
+## 3. Module inventory (verified: `src/hardware.rs`)
 
 | Device(s)      | DLL                     | Entry point             | ABI    |
 |----------------|-------------------------|-------------------------|--------|
@@ -59,7 +59,7 @@ int redline_backend_v1(uint32_t operation,
 - The macro wraps dispatch in `catch_unwind`; a module must never let a panic
   escape (it becomes "The hardware module failed unexpectedly.").
 - Unknown operations must fail **without opening a device** (established test
-  pattern: `hardware/keyboard/src/lib.rs:54-59`).
+  pattern: `hardware/keyboard/src/lib.rs`).
 
 ## 5. Legacy ABIs (frozen)
 
@@ -67,13 +67,13 @@ int redline_backend_v1(uint32_t operation,
   (0 = ok, 1 = error + message). Ops: 0 probe/open, 1 apply 144-key frame,
   2 firmware playback (`hardware/keyboard/src/lib.rs`).
 - Firefly: `redline_firefly_v1(present, rgb, message, capacity) -> u32`
-  (`src/hardware.rs:188-199`).
+  (`src/hardware.rs`).
 - Neither migrates to v1 without an explicit approved task (decision D6).
 
 ## 6. Threading
 
 The host serializes calls per module family with static mutexes (`REPORTS` in
-`src/hardware/aura.rs:5`, `src/hardware.rs:208`). A module may assume single
+`src/hardware/aura.rs` and `src/hardware.rs`). A module may assume single
 threaded entry per DLL.
 
 ## 7. ID reservations (verified host usage 2026-12-15)
@@ -83,7 +83,7 @@ Host WM_APP in use: `+1` (panels KEYBOARD_DOWN), `+8` (TRAY_CALLBACK), `+9`
 `+19` (headset READY), `+20` (headset TRAY), `+46` (led_pages POINTER_DOWN).
 
 Host timer IDs in use: `1` (dpi_toast), `944` (cooling), `945` (window RESIZE),
-`950` (led_pages), `0x4741` ('GA', game_profiles), `0x4853` ('HS', headset),
+`949` (cooling session, `cooling::SESSION_TIMER`), `950` (led_pages), `0x4741` ('GA', game_profiles), `0x4853` ('HS', headset),
 `0x5247` ('RG', background refresh).
 
 Reserved for modules (declared here before first use, decision D3):
@@ -111,42 +111,42 @@ standard STATIC + BUTTON controls, marker-file write on command, tick
 counter on timer). The full Cooling page port (ops 21–25) is implemented on top
 this ABI; the task 6 host bridge (`src/window/commander_bridge.rs`) forwards WM_TIMER/PAINT/DRAWITEM/COMMAND/SIZE through it.
 
-Current hardcoded facts the registry must mirror (dormant copy: `src/modules.rs`):
+Current hardcoded facts the registry mirrors (live source: `src/modules.rs`):
 
-- Top nav (`window.rs:276-284`): System→106, Keyboard→103, Mouse→104, Headset→107,
-  Macros→105. Nav icons (`appearance.rs:475-518`): Keyboard `\u{e92e}`, Mouse
+- Top nav (`window::navigation()`): System→106, Keyboard→103, Mouse→104, Headset→107,
+  Macros→105. Nav icons (`appearance::nav_icon()`): Keyboard `\u{e92e}`, Mouse
   `\u{e962}`, Macros `\u{e945}` (Segoe Fluent Icons, MDL2 fallback); Lighting draws a
   custom motherboard icon; Headset draws its own.
-- System pages + gating (`window.rs:249-274`): Lighting 106↔Aura, Pump lighting
+- System pages + gating (`window::system_pages()`): Lighting 106↔Aura, Pump lighting
   179↔Pump, RAM lighting 178↔Ram, Cooling 173↔Cooling; Keyboard 103↔Keyboard;
   Mouse 104 + Mouse lighting 175↔Mouse; Mousepad 108↔Firefly; headset pages↔Headset.
-- System tab row (`window.rs:1112-1129`): "Mobo Lighting" 176→page 106, "Pump
+- System tab row (tab-row block in `window.rs`): "Mobo Lighting" 176→page 106, "Pump
   lighting" 179, "RAM lighting" 178, "Cooling" 173; y=117, width=140, gap=8.
-- Geometry standards (`src/window/appearance.rs:535-540`): `TAB_ROW_Y=117`,
-  `TAB_CONTENT_GAP=24`; Save-and-apply 151×37 at margin 24 (`:588-600`).
+- Geometry standards (`src/window/appearance.rs`): `TAB_ROW_Y=117`,
+  `TAB_CONTENT_GAP=24`; Save-and-apply 151×37 at margin 24 (margin constants in `appearance.rs`).
 
-## 9. Theme tokens (verified: `src/window/appearance.rs:18-20, 535-586`)
+## 9. Theme tokens (verified: `src/window/appearance.rs`)
 
 Colors are `0x00RRGGBB` (`rgb(r,g,b) = r | g<<8 | b<<16`): BACKGROUND `rgb(0,0,0)`,
 FIELD `rgb(24,24,24)`, TEXT `rgb(245,245,245)`, SIDEBAR `rgb(8,8,8)`, SURFACE
 `rgb(13,13,13)`, OUTLINE `rgb(40,40,40)`, MUTED `rgb(169,169,169)`, ACCENT
 `rgb(255,83,92)`; design-token groups ACTION_*, NAV_*, STATUS_* and DESTRUCTIVE
-`rgb(203,34,49)` (exact values: `appearance.rs:555-574`). Cuts: BUTTON 7, NAV 10,
+`rgb(203,34,49)` (exact values: `appearance.rs`). Cuts: BUTTON 7, NAV 10,
 CARD 12; button edge width 2. Fonts: Oxanium Bold (title/section/brand), Space
 Grotesk (body), Consolas (data), Segoe Fluent Icons + MDL2 Assets (glyphs);
-Bahnschrift fallback (`appearance.rs:48-74`). Token values must not change without
-a decision-log entry (`appearance.rs:553-554`).
+Bahnschrift fallback (font setup in `appearance.rs`). Token values must not change without
+a decision-log entry (note beside the constants in `appearance.rs`).
 
 ## 10. Commander (implemented — Phase 2 backend + UI ops)
 
 - One `RedlineCommander.dll` serving Pump + Cooling (mapping already exists in
-  `hardware.rs:54`). USB: Corsair Commander ST `1b1c:0c32` (`src/main.rs:37`);
+  `hardware.rs`). USB: Corsair Commander ST `1b1c:0c32` (`src/main.rs` USB table);
   the host driver also accepts Commander Core `1b1c:0c1c`
-  (`cooling/sensors/drive.rs:225`).
+  (`hardware/commander/src/wire.rs`).
 - Read-only probe run 2026-12-15 on the installed unit (Q1 answered: hardware
   available). Enumerated HID interfaces: **if0 usage `FF42:0001`** and **if1
   usage `FF42:0002`** (Corsair vendor page `FF42`). Current host code binds
-  **if0 only** (`drive.rs:225-226`) — all pump frames and fan readings travel
+  **if0 only** (`wire.rs`) — all pump frames and fan readings travel
   over if0; if1 is unused today. Phase 2 ops are defined against if0 without
   changing wire frames.
 - Q2 resolved: pump lighting **is** routed through the Commander (HID to
@@ -205,7 +205,7 @@ a decision-log entry (`appearance.rs:553-554`).
   lifecycle + `WM_COMMAND` only; the full Cooling page port additionally needs
   page-body paint (`cooling::paint(dc)` from the dashboard `WM_PAINT`) and
   owner-draw buttons (`WM_DRAWITEM` → `cooling::draw_button`,
-  `window.rs:784-812`). Rules pinned here, amending D10's "no owner-draw until
+  `window.rs`). Rules pinned here, amending D10's "no owner-draw until
   the full page ports":
 
   - **Handle lifetime** — every window/GDI handle (`HDC`, `HWND`, `HFONT`,
@@ -268,7 +268,7 @@ count and colors. Untagged presets require the module's explicit legacy flag.
 
 - Additive ops within `redline_backend_v1` are fine; document them here.
 - Breaking ABI change ⇒ new entry point (`redline_backend_v2`); the host loader is
-  entry-name generic (`Module::call`, `hardware.rs:67-69`).
+  entry-name generic (`Module::call` in `hardware.rs`).
 - New module crates join `[workspace] members` in the root `Cargo.toml` and follow
   the `hardware/<name>/src/lib.rs` + `#[path = "../../backend.rs"]` pattern
-  (`hardware/aura/src/lib.rs:1-2`).
+  (`hardware/aura/src/lib.rs`).

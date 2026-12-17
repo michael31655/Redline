@@ -11,8 +11,8 @@ mod devices;
 mod hardware;
 #[cfg(windows)]
 #[cfg_attr(not(test), allow(dead_code))]
-// Dormant host-side registry for the modular plan (docs/modular/CONTRACT.md).
-// Not wired into the UI yet; unit tests pin current hardcoded behavior.
+// Host-side registry for the modular plan (docs/modular/CONTRACT.md).
+// Wired into window.rs nav/tab routing (task 4); tests pin the mirrored tables.
 mod modules;
 #[cfg(not(windows))]
 #[allow(dead_code)]

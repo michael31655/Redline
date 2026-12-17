@@ -543,9 +543,8 @@ pub unsafe extern "system" fn timer(handle: u64) -> i32 {
     unsafe { SetWindowTextW(page.button.0, wide(&button_text(page.ticks)).as_ptr()) };
     page.ticks = page.ticks.saturating_add(1);
     // 5c feed: pull one reading from the module's own sensor session when one
-    // is running. Dormant until the host forwards WM_TIMER/paint (task 6/7), so
-    // there is zero behavior change today; the page paints from fed state via
-    // op 21 once the host wires it.
+    // is running. The host bridge forwards WM_TIMER/paint (tasks 6/7 done), so
+    // the page paints from fed state via op 21 on each tick.
     if let Some(reading) = crate::session::latest() {
         observe(page, &reading, crate::session::pump(), Instant::now());
     }
@@ -608,7 +607,7 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     } else if (OPTIONS..OPTIONS + 8).contains(&command_id) {
         select_preset(page, (command_id - OPTIONS) as usize);
     } else if command_id == VIEW_COMMAND {
-        page.state.preview = !page.state.preview;
+        page.state.preview = page.state.selected < 6 && !page.state.preview;
     }
     // Mirror the host's update_title: the chart title follows the selected
     // channel and the editor visibility follows the preset kind.
@@ -1023,6 +1022,14 @@ fn show_editor(page: &Page) {
                 if page.state.selected < 6 { SW_SHOWNA } else { SW_HIDE },
             );
         }
+        // Mirror the host show_editor, which chains the view button into the
+        // same loop: hide it for pump/coolant channels too. Previewing
+        // channel 6/7 would index plan.presets (len 6) out of bounds in
+        // paint_page (audit 01).
+        ShowWindow(
+            page.controls[VIEW_INDEX].0,
+            if page.state.selected < 6 { SW_SHOWNA } else { SW_HIDE },
+        );
         set_control_text(page.edit_title, heading);
         set_control_text(page.units, label);
         for index in 0..6 {
@@ -1266,7 +1273,7 @@ fn paint_page(page: &Page, dc: HDC) {
     for row in 0..=4 {
         block(dc, [left, top + high * row / 4, span, 1], OUTLINE);
     }
-    if !state.preview {
+    if channel >= 6 || !state.preview {
         let values = state.history.iter().filter_map(|(_, sample)| sample[channel]);
         let summary = match (values.clone().min(), values.max()) {
             (Some(low), Some(high)) => format!(
@@ -1798,6 +1805,22 @@ mod tests {
         unsafe {
             DeleteObject(bitmap);
             DeleteDC(dc);
+            ReleaseDC(std::ptr::null_mut(), screen);
+        }
+    }
+
+    #[test]
+    fn pump_and_coolant_paint_live_history_even_with_stale_preview_state() {
+        let mut page = fixture(true);
+        let (dc, screen, bitmap) = memory_dc(RIGHT + 8, 740);
+        assert!(!dc.is_null());
+        for channel in [6, 7] {
+            page.state.selected = channel;
+            paint_page(&page, dc);
+        }
+        unsafe {
+            DeleteDC(dc);
+            DeleteObject(bitmap);
             ReleaseDC(std::ptr::null_mut(), screen);
         }
     }

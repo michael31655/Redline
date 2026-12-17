@@ -10,7 +10,7 @@ use crate::hardware::Device;
 use crate::window::appearance;
 use std::ops::RangeInclusive;
 
-/// Page id ↔ device gating mirroring `window::system_pages()` (window.rs:249-256).
+/// Page id ↔ device gating mirroring `window::system_pages()`.
 pub(crate) const SYSTEM_PAGES: [(usize, Device); 4] = [
     (106, Device::Aura),    // LIGHTING
     (179, Device::Pump),    // led_pages::PUMP
@@ -18,7 +18,7 @@ pub(crate) const SYSTEM_PAGES: [(usize, Device); 4] = [
     (173, Device::Cooling), // COOLING
 ];
 
-/// Top-nav entries mirroring `window::navigation()` (window.rs:276-284):
+/// Top-nav entries mirroring `window::navigation()`:
 /// label, page id, visibility gate.
 pub(crate) const NAV: [(&str, usize, NavGate); 5] = [
     ("System", 106, NavGate::System),
@@ -49,7 +49,7 @@ impl NavGate {
     }
 }
 
-/// System tab row mirroring window.rs:1112-1129: label, tab id, target page.
+/// System tab row mirroring the tab-row block in `window.rs`: label, tab id, target page.
 /// "Mobo Lighting" (176) redirects to the Lighting page (106); the other tabs
 /// are their own pages.
 pub(crate) const SYSTEM_TABS: [(&str, usize, usize); 4] = [
@@ -59,12 +59,12 @@ pub(crate) const SYSTEM_TABS: [(&str, usize, usize); 4] = [
     ("Cooling", 173, 173),
 ];
 
-/// Tab-row geometry mirroring window.rs:1125-1128 and appearance::TAB_ROW_Y.
+/// Tab-row geometry mirroring the tab-row block in `window.rs` and appearance::TAB_ROW_Y.
 pub(crate) const SYSTEM_TAB_Y: i32 = 117;
 pub(crate) const SYSTEM_TAB_WIDTH: i32 = 140;
 pub(crate) const SYSTEM_TAB_GAP: i32 = 8;
 
-/// Nav glyphs mirroring `appearance::nav_icon` (appearance.rs:484-489):
+/// Nav glyphs mirroring `appearance::nav_icon`:
 /// page id → Segoe Fluent Icons codepoint (MDL2 fallback at draw time).
 /// Lighting (106) and Headset (107) draw custom icons instead.
 pub(crate) const NAV_GLYPHS: [(usize, &str); 3] = [
@@ -124,7 +124,7 @@ mod tests {
     use super::*;
 
     // Under `cargo test` no Hardware\catalog-v1 sits next to the test exe, so
-    // every device is enabled (Selection::at, hardware.rs:102-118). The gates
+    // every device is enabled (Selection::at). The gates
     // must therefore all be visible, in nav order.
     #[test]
     fn nav_mirror_matches_window_order_labels_and_gates() {

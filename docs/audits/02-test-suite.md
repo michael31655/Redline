@@ -1,0 +1,53 @@
+# Audit 02 — Test Suite Run & Coverage Assessment
+
+Date: 2026-12-16 · Status: run executed, no code changed
+
+## Command
+
+```
+cargo +stable-x86_64-pc-windows-gnu test --workspace --locked -- --skip read_connected
+```
+
+Environment note: this machine has **no Visual Studio / MSVC linker** (`link.exe` not
+found), so the default MSVC toolchain cannot build here. The GNU toolchain works and
+matches `build.cmd --windows-gnu` (rust self-contained
+`x86_64-w64-mingw32-gcc.exe` + `C:\msys64\mingw64\bin` on PATH). Compile ~30 s, tests ~3 s.
+
+## Results — 112 passed, 0 failed, 3 ignored, 3 filtered
+
+| Crate | Passed | Failed | Ignored | Filtered (`read_connected_*`) |
+|---|---|---|---|---|
+| redline (root) | 70 | 0 | 3 | 2 |
+| redline-aio | 2 | 0 | 0 | 0 |
+| redline-aura | 3 | 0 | 0 | 1 |
+| redline-commander | 35 | 0 | 0 | 0 |
+| redline-firefly | **0** | 0 | 0 | 0 |
+| redline-keyboard | 1 | 0 | 0 | 0 |
+| redline-ram | 1 | 0 | 0 | 0 |
+
+Ignored tests are deliberate native/hardware probes (speech install check, live spatial
+readback, SMBIOS DIMM inventory) — correctly marked `#[ignore]`.
+
+## Coverage observations
+
+**Strong:** root crate covers settings/startup registry logic, cooling plan validation
+(`cooling_preview_rejects_unordered_curves`, preset round-trips), macros (escaping,
+ordering, repeat), profile backup/restore, game profiles, EQ DSP/parametric math, Naga
+DPI, module↔host mirroring tests (`modules::tests::*` pin duplicated tables), and
+layout/resize geometry. Commander module is the best-tested crate (35 tests incl.
+malformed-input rejection and paint dispatch).
+
+**Gaps:**
+1. `redline-firefly` has **zero tests**; `redline-keyboard` and `redline-ram` have one
+   each. Their protocol/packet builders are untested beyond happy-path checksums.
+2. No test exercises **preview painting on pump/coolant channels (6/7)** — precisely the
+   module divergence found in audit 01. A test like "preview paint with selected=6 does
+   not panic" would have caught it.
+3. Root-crate window code (`window.rs` ~2000 lines) is covered only via extracted helpers;
+   the raw WndProc glue is untested (typical for Win32 code, noted for completeness).
+
+## Verdict
+
+Suite is healthy and fast; mirroring tests between host and module are a genuinely good
+pattern. Main actionable gap: firefly/keyboard/ram test depth, and a regression test for
+the audit-01 VIEW-button state.

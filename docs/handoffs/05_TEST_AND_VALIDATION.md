@@ -1,5 +1,7 @@
 # 05_TEST_AND_VALIDATION.md
 
+> **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
+
 Regression checklist with actual recorded results. Every code change to the spec must re-run
 this and update the results table below.
 
@@ -16,6 +18,11 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
   Never run them as part of automated validation without user consent.
 
 ## Modular hardware validation
+
+- **Audit follow-up:** GNU release, 114 workspace tests (6 ignored), and both
+  module diagnostics passed. Coverage includes unreadable lighting saves and
+  forced Preview commands for Pump and Coolant. Cooling reconnect to a new
+  HID path and the Aura power-state observations remain open.
 
 - **Cooling:** `0dc6803` passed 111 enabled workspace tests (6 ignored) and
   `Redline.exe check-module-ui`. Live history, Fixed % response, the shared pump

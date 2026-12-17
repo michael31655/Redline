@@ -1,5 +1,7 @@
 # 04_FEATURE_BEHAVIOR.md
 
+> **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
+
 Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen-modular`. The remaining file and line references come from the earlier `qwen-test` design sweep.
 
 ## Cooling

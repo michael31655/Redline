@@ -260,6 +260,40 @@ fn tile_visible(page: usize, index: usize) -> bool {
     matches!((page, index), (LIGHTING, 0 | 4..=6) | (MOUSE_LIGHTING, 2) | (MOUSEPAD, 3))
 }
 
+fn merge_lighting_page(saved: Result<(Profile, [u8; 3])>, page: usize, draft: Profile) -> Result<Profile> {
+    let mut profile = match saved {
+        Ok((profile, _)) => profile,
+        Err(error) if error.downcast_ref::<io::Error>().is_some_and(|error| error.kind() == io::ErrorKind::NotFound) => [None; 7],
+        Err(error) => return Err(format!("Could not read the existing lighting profile. It was kept. {error}").into()),
+    };
+    for (index, color) in profile.iter_mut().enumerate() {
+        if tile_visible(page, index) {
+            *color = draft[index];
+        }
+    }
+    Ok(profile)
+}
+
+#[cfg(test)]
+#[test]
+fn lighting_page_save_preserves_existing_profile_on_read_errors() {
+    let mut draft = [None; 7];
+    draft[3] = Some([20, 30, 40]);
+    let missing = io::Error::from(io::ErrorKind::NotFound);
+    let first = merge_lighting_page(Err(missing.into()), MOUSEPAD, draft).unwrap();
+    assert_eq!(first, draft);
+
+    let mut existing = [Some([1, 2, 3]); 7];
+    let updated = merge_lighting_page(Ok((existing, [120; 3])), MOUSEPAD, draft).unwrap();
+    existing[3] = draft[3];
+    assert_eq!(updated, existing);
+
+    let invalid = super::decode_lighting("#FF0000\nbad color");
+    assert!(merge_lighting_page(invalid, MOUSEPAD, draft).is_err());
+    let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+    assert!(merge_lighting_page(Err(denied.into()), MOUSEPAD, draft).is_err());
+}
+
 fn is_editor_page(page: usize) -> bool {
     matches!(page, KEYBOARD | MOUSE | MACROS)
 }
@@ -1469,7 +1503,16 @@ impl Controls {
         }
         let window = unsafe { GetAncestor(self.dashboard, GA_ROOT) } as isize;
         std::thread::spawn(move || {
-            let outcome = scan_devices();
+            // Audit 09: SCAN_BUSY only clears when a posted SCAN_DONE arrives,
+            // so a worker panic would wedge it forever. Contain the panic and
+            // release the guard instead.
+            let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(scan_devices)) {
+                Ok(outcome) => outcome,
+                Err(_) => {
+                    SCAN_BUSY.store(false, Ordering::Release);
+                    return;
+                }
+            };
             if let Ok(mut slot) = SCAN_RESULT.lock() {
                 *slot = Some(outcome);
             }
@@ -1537,12 +1580,7 @@ impl Controls {
         let result = (|| -> Result<String> {
             let page = active_page();
             let draft = self.editor_colors(Some(page))?;
-            let mut profile = load_profile().map(|(profile, _)| profile).unwrap_or([None; 7]);
-            for index in 0..profile.len() {
-                if tile_visible(page, index) {
-                    profile[index] = draft[index];
-                }
-            }
+            let profile = merge_lighting_page(load_profile(), page, draft)?;
             save_profile(profile, self.counts)?;
             {
                 use profile_backup::Section;
@@ -2159,6 +2197,16 @@ fn check_commander_dashboard() -> Result<()> {
                     if !bridge.paint_item(&item) {
                         return Err("The bridge did not paint the real fan control id".into());
                     }
+                    for sensor in [0x1016, 0x1017] {
+                        bridge.command(sensor)?;
+                        bridge.command(0x1028)?;
+                        if GetWindowLongW(view, GWL_STYLE) as u32 & WS_VISIBLE != 0 || text(view) != "Preview"
+                            || !bridge.paint(dc as u64, [0, 0, 1044, 718])
+                        {
+                            return Err("Pump and Coolant must stay on live history when sent the Preview command".into());
+                        }
+                    }
+                    bridge.command(0x1010)?;
                     for (width, height) in [(1044, 718), (780, 540), (1044, 718)] {
                         SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
                         relayout(root);

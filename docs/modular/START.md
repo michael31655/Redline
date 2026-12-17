@@ -13,6 +13,15 @@ Every installed module must apply its saved profile on normal launch and Windows
 
 ## Current state
 
+- **Audit follow-up.** Discovery workers clear their busy flags on caught panics.
+  Pump and Coolant cannot open fan-curve Preview. Saving one lighting page
+  preserves the shared profile if it cannot be read. The GNU release, 114
+  enabled tests, and both module diagnostics passed. [Audit reports](../audits)
+- **Aura power-state check.** A temporary diagnostic sent the saved logo and
+  header 3 colors to both power states. Physical observations while the PC
+  is off and before Windows loads are still pending. The app's firmware
+  color control still applies to the logo.
+
 Work on `qwen-modular` in the active E: checkout. Start with the
 [hardware module guide](MODULE_GUIDE.md) for replacement instructions and local Qwen prompts.
 

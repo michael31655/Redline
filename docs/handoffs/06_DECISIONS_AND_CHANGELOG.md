@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+> **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
+
 Every user decision and every code change, newest first. Append; do not rewrite history.
 
 ## Decisions
@@ -108,6 +110,12 @@ Every user decision and every code change, newest first. Append; do not rewrite 
   fields, swatches, chips keep 1px. Spec: 01 Â§3/Â§4.
 
 ## Changelog
+
+- **2026-12-16 — Audit and reliability follow-up.** Kept the scan-worker recovery
+  guards, prevented Pump and Coolant from entering fan Preview, and stopped
+  lighting saves from replacing an unreadable profile. Updated the audit
+  conclusions and verified 114 workspace tests and both module diagnostics.
+  Cooling reconnect and the physical Aura power-state observations remain open.
 
 - **2026-12-16 — Isolated Aura logo and ARGB header 3.** Fixed the effect-channel
   selection for the observed firmware and topology. The user confirmed colors

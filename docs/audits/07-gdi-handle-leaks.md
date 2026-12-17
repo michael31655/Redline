@@ -1,0 +1,44 @@
+# Audit 07 — GDI / Handle Leak Audit
+
+Date: 2026-12-16 · Status: investigated, no code changed · Severity: none found (static
+analysis; runtime profiling not performed — needs a live session with the app running).
+
+## Method
+
+Inventoried every GDI/kernel handle creation site in `src/` (`CreateSolidBrush`, `CreatePen`,
+`CreateFontW`, `AddFontMemResourceEx`, `GetDC/GetWindowDC`, `CreateCompatibleDC`,
+`GetIconInfo`, `CreateFileMappingW`, `CreateToolhelp32Snapshot`, `ShellExecuteExW` process
+handles, COM allocs, tray icon, timers, subclasses) and checked each against its release call.
+
+## Findings — all paired
+
+| Class | Pattern | Verdict |
+|---|---|---|
+| Shared fonts/brushes (appearance.rs) | created once in `resources()` behind `OnceLock`, freed by `release_editor_resources()` (DeleteObject + RemoveFontMemResourceEx); callers: window.rs WM_DESTROY (1127), tests | clean |
+| Menu font (background.rs `menu_font` 258–281) | AddFontMemResourceEx + CreateFontW once, cached in statics, never released | bounded one-shot, process lifetime by design — not a leak (audit-of-audits addition; original table omitted it) |
+| Per-paint brushes/pens (`block`, `beveled_width`, `rounded_width`, fields.rs pen, dpi_toast) | create → use → DeleteObject in the same function | clean |
+| Memory DCs (window.rs icon load, panels.rs macro grid, dpi_toast) | GetDC/CreateCompatibleDC → ... → DeleteDC + ReleaseDC, all paths incl. early returns | clean |
+| GetIconInfo bitmaps (window.rs:51–60) | hbmMask/hbmColor both DeleteObject'd | clean |
+| Tray icon (background.rs) | NIM_ADD (118) / NIM_DELETE (165) paired | clean |
+| Process snapshot (background.rs visit_processes) | CloseHandle on every exit path (401, 408) | clean |
+| ShellExecuteExW process handle (private_audio.rs) | SEE_MASK_NOCLOSEPROCESS → CloseHandle (120) | clean |
+| COM (audio.rs CoInitializeEx/CoUninitialize; CoTaskMemAlloc/Free in spatial.rs, eq.rs, settings.rs) | paired, guard-struct pattern | clean |
+| Timers | KillTimer paired at each stop path (window.rs, cooling.rs, commander_bridge.rs) | clean |
+| Popups/tooltips/toasts | DestroyWindow on every close path (color_picker, dpi_toast, hover_tips, panels dialogs) | clean |
+| Subclasses | SetWindowSubclass with fixed subclassID (replace-not-append); comctl32 drops entries on window destroy | no accumulation |
+| Threads | `thread::spawn` sites are one-shot jobs (scan, sensor poll), detached by design | no leak |
+
+HWND lifecycle: controls are created once inside the `CONTROLS` struct and shown/hidden per
+page — no per-page-switch window churn; main window destroyed once at WM_DESTROY.
+
+## Residual risk
+
+Static pairing looks textbook, but leaks hide in error paths only hit on real hardware
+(e.g. a paint failure mid-draw). If desired, verify empirically: run the app, flip pages for
+an hour, watch `Handle Count` / `GDI Objects` in Task Manager (Details tab) — flat lines =
+confirmed. That check wasn't possible here (no live session).
+
+## Verdict
+
+No leak found; the codebase consistently pairs create/free, including early-return paths.
+Lowest-priority of the round-2 items unless runtime numbers show drift.

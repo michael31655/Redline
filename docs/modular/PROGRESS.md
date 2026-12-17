@@ -90,7 +90,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   hardware before defining ops.
 - **Q2** — **Answered by code tracing + user rule:** pump lighting **is routed
   through the Commander** — `cooling::sensors::drive` writes pump frames over
-  HID directly to controllers `0x0c32|0x0c1c` (drive.rs:225), pump detection is
+  HID directly to controllers `0x0c32|0x0c1c` (drive.rs:225 — file since removed; the
+  pump logic now lives in `hardware/commander/src/wire.rs` and host `sensors.rs`), pump detection is
   shared with Cooling (cooling.rs:229,238-244), and `hardware.rs:54` maps
   `Device::Pump → RedlineCommander.dll`. Per the user's rule, pump lighting
   belongs in the **Commander module** (D5).
@@ -98,6 +99,17 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   nothing else is in scope for now.
 
 ## Validation log
+
+- **Audit follow-up passed.** The GNU release, all 114 enabled workspace tests
+  (6 ignored), and `check-aio-module` and `check-module-ui` passed. Tests cover
+  unreadable and missing lighting profiles, stale Preview state in paint,
+  and direct Preview commands for Pump and Coolant through the dashboard.
+  Live Cooling reconnect after a changed HID path remains open.
+- **Aura power-state test awaiting observation.** A temporary static header 3
+  color changed independently of the logo. The test utility then sent the
+  saved colors for both zones and both power states with one lighting-settings
+  commit. Behavior while shut down and before Windows loads is unverified.
+  Header persistence remains outside the normal Redline UI.
 
 - **Aura logo and ARGB header 3 isolation.** The three-header, two-onboard-LED `AULA3-AR32-0309` variant needs logo effect channel 0 and direct channel 4. Header 3 uses effect channel 3 and direct channel 2. The user confirmed a blue logo with header 3 unchanged, then a teal header and green static logo independently. Each temporary color returned to the saved runtime setting. The test exercised the two normal-power static-logo packets without a firmware commit. The occupied header still reported **Unknown**. The portable release, 112 enabled workspace tests, and the module UI probe passed. The compatible Aura DLL was also published to the active release and verified by its read-only inventory command without restarting the running process. Verify persisted startup and shutdown colors separately and check headers 1 and 2 when available.
 

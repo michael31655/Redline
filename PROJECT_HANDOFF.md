@@ -84,6 +84,12 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 
 ## Latest portable validation
 
+- **Audit follow-up.** Cooling shows live history for Pump and Coolant even if
+  a Preview command is queued. Lighting Save and apply stops on an unreadable
+  shared profile and leaves it in place. The Windows GNU release, 114 workspace
+  tests (6 ignored), and both module diagnostics passed. Cooling reconnect and
+  Git worktree recovery remain separate follow-ups.
+
 - **One-click Cooling in `0dc6803`.** Save and apply saves and starts or updates fan control directly. The GNU portable build, 111 enabled workspace tests, and the module UI probe passed. The later Windows Restart check used the existing startup executable with Cooling profile replay.
 
 - The Commander now starts a saved Cooling plan at Redline launch or Windows sign-in, without opening the editor. The real hidden sign-in command tested with vendor software absent applied the saved Fixed % plan and the controller acknowledged its first fan write. The saved plan file stayed byte-for-byte unchanged. Automatic startup is scoped to one compatible controller with a matching saved entry. Use firmware pauses automatic control for the current run.
