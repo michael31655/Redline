@@ -14,7 +14,9 @@ How each page behaves. For install, build, and CLI details see
   keep running; the tray menu can reapply saved settings or return an
   active cooling session to firmware. Keep the executable at a stable path
   so the sign-in entry stays valid.
-- **Save and apply** on a page also writes a shareable `.redpreset` file.
+- A fresh Redline settings folder includes an internal lighting profile and
+  the shareable starter presets under **Documents > Redline > Presets**.
+  **Save and apply** on a page updates its own preset.
   **Save Profile** writes every preset file to **Documents > Redline >
   Presets**. **Import Preset** replaces one category; **Load Profile**
   loads the folder (a legacy `Saved Profile.redline` still works when no

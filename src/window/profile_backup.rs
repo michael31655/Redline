@@ -269,7 +269,7 @@ impl Section {
 fn lighting(snapshot: &Snapshot) -> Result<(crate::Profile, [u8; 3])> {
     match &snapshot[0] {
         Some(data) => crate::decode_lighting(std::str::from_utf8(data)?),
-        None => Ok(([None; 7], [120; 3])),
+        None => Ok(([None; 7], crate::settings::DEFAULT_HEADER_COUNTS)),
     }
 }
 
@@ -406,6 +406,34 @@ fn read_preset(path: &Path) -> Result<Vec<u8>> {
         return Err("Preset exceeds the size limit".into());
     }
     Ok(bytes)
+}
+
+pub(crate) fn seed_initial_presets(dir: &Path) -> Result<()> {
+    let folder = dir.join(PRESET_FOLDER);
+    if folder.try_exists()? || dir.join(SAVED).try_exists()? || dir.join("profile-backup.rgbtool").try_exists()? {
+        return Ok(());
+    }
+    let current = capture(dir)?;
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
+    let pending = dir.join(format!(".redline-presets-{}-{time}", std::process::id()));
+    fs::create_dir(&pending)?;
+    let result = (|| -> Result<()> {
+        for section in SECTIONS {
+            fs::write(pending.join(section.filename()), export(section, &current)?)?;
+        }
+        match crate::settings::create_from_temp(&pending, &folder) {
+            Ok(()) => Ok(()),
+            Err(_) if folder.is_dir() => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    })();
+    if pending.is_dir() {
+        for section in SECTIONS {
+            let _ = fs::remove_file(pending.join(section.filename()));
+        }
+        let _ = fs::remove_dir(pending);
+    }
+    result
 }
 
 fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
@@ -629,6 +657,47 @@ mod tests {
         with_shutdown.push(Some(b"#0000FF".to_vec()));
         append_entries(&mut legacy, &with_shutdown);
         assert_eq!(decode(&legacy).unwrap(), entries);
+    }
+
+    #[test]
+    fn starter_presets_preserve_existing_saves_and_legacy_fallbacks() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("redline-starter-presets-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let legacy = dir.join(SAVED);
+        let folder = dir.join(PRESET_FOLDER);
+        fs::write(&legacy, encode(&vec![None; FILES.len()])).unwrap();
+        seed_initial_presets(&dir).unwrap();
+        assert!(!folder.exists());
+        fs::remove_file(legacy).unwrap();
+
+        let selected_color = Some([80, 0, 24]);
+        let settings = crate::encode_lighting([selected_color; 7], [21, 30, 35]);
+        fs::write(dir.join(FILES[0]), &settings).unwrap();
+        seed_initial_presets(&dir).unwrap();
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), SECTIONS.len());
+        for section in SECTIONS {
+            let parsed = Preset::parse(&read_preset(&folder.join(section.filename())).unwrap()).unwrap();
+            assert_eq!(parsed.section, section);
+        }
+
+        let system = folder.join(System.filename());
+        let starter = fs::read(&system).unwrap();
+        fs::write(dir.join(FILES[0]), crate::encode_lighting([None; 7], [3; 3])).unwrap();
+        seed_initial_presets(&dir).unwrap();
+        assert_eq!(fs::read(&system).unwrap(), starter);
+        let mut snapshot = capture(&dir).unwrap();
+        Preset::parse(&starter).unwrap().merge(&mut snapshot).unwrap();
+        let (colors, counts) = lighting(&snapshot).unwrap();
+        assert_eq!(colors[0], selected_color);
+        assert_eq!(counts, [21, 30, 35]);
+        for section in SECTIONS {
+            fs::remove_file(folder.join(section.filename())).unwrap();
+        }
+        fs::remove_dir(folder).unwrap();
+        fs::remove_file(dir.join(FILES[0])).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]

@@ -5,13 +5,15 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
-        OnceLock,
+        Mutex, OnceLock,
     },
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub const LIGHTING_PROFILE: &str = "profile.txt";
+pub const DEFAULT_HEADER_COUNTS: [u8; 3] = [120; 3];
 pub const PROFILE_FILES: &[&str] = &[
-    "profile.txt",
+    LIGHTING_PROFILE,
     "keyboard-0.txt",
     "keyboard-1.txt",
     "keyboard-2.txt",
@@ -56,6 +58,7 @@ pub const PRESET_FILES: [&str; 17] = [
 ];
 
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+static DIRECTORY_INIT: Mutex<()> = Mutex::new(());
 static TEMP_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
 
 #[cfg(windows)]
@@ -90,14 +93,18 @@ pub fn directory() -> Result<&'static Path> {
     if let Some(path) = DIRECTORY.get() {
         return Ok(path);
     }
+    let _initialize = DIRECTORY_INIT.lock().map_err(|_| "Redline settings initialization was interrupted.")?;
+    if let Some(path) = DIRECTORY.get() {
+        return Ok(path);
+    }
     let preferred = documents().map(|path| path.join("Redline"));
     let path = choose_location(preferred)?;
-    let skipped = import_legacy(&path)?;
-    let path = DIRECTORY.get_or_init(|| path);
-    if skipped {
-        log_at(path, "migration", "Some earlier settings were inaccessible. Redline left them in place and can retry on the next launch.");
+    initialize_defaults(&path)?;
+    #[cfg(windows)]
+    if let Err(error) = crate::window::seed_initial_presets(&path) {
+        log_at(&path, "preset-defaults", &error.to_string());
     }
-    Ok(path)
+    Ok(DIRECTORY.get_or_init(|| path))
 }
 
 fn choose_location(preferred: Result<PathBuf>) -> Result<PathBuf> {
@@ -125,7 +132,7 @@ fn choose_location(preferred: Result<PathBuf>) -> Result<PathBuf> {
                 ))
             })?;
             if let Ok(path) = preferred {
-                copy_settings(&path, &local, false)?;
+                copy_settings(&path, &local)?;
             }
             atomic_write(&local.join(".local-storage"), b"1")?;
             log_at(
@@ -138,20 +145,16 @@ fn choose_location(preferred: Result<PathBuf>) -> Result<PathBuf> {
     }
 }
 
-fn import_legacy(path: &Path) -> Result<bool> {
-    let mark = path.join(".settings-migrated");
-    if mark.exists() {
-        return Ok(false);
+fn initialize_defaults(path: &Path) -> Result<()> {
+    let lighting = path.join(LIGHTING_PROFILE);
+    if !lighting.try_exists()? {
+        let defaults = crate::encode_lighting([None; 7], DEFAULT_HEADER_COUNTS);
+        write_settings(&lighting, defaults.as_bytes(), false)?;
     }
-    let Some(root) = env::var_os("LOCALAPPDATA") else {
-        return Ok(false);
-    };
-    copy_settings(&PathBuf::from(root).join("RGB Tool"), path, true)
+    Ok(())
 }
 
-fn copy_settings(old: &Path, path: &Path, legacy: bool) -> Result<bool> {
-    let mut skipped = false;
-    let mut copied = false;
+fn copy_settings(old: &Path, path: &Path) -> Result<()> {
     let files = PROFILE_FILES.iter().chain(&[
         "naga-onboard-backup.txt",
         "naga-replacements.txt",
@@ -168,19 +171,11 @@ fn copy_settings(old: &Path, path: &Path, legacy: bool) -> Result<bool> {
         let bytes = match fs::read(old.join(&name)) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) if !legacy => return Err(error.into()),
-            Err(_) => {
-                skipped = true;
-                continue;
-            }
+            Err(error) => return Err(error.into()),
         };
-        atomic_write(&destination, &bytes)?;
-        copied = true;
+        write_settings(&destination, &bytes, false)?;
     }
-    if legacy && !skipped && copied {
-        atomic_write(&path.join(".settings-migrated"), b"1")?;
-    }
-    Ok(skipped)
+    Ok(())
 }
 
 fn path_error(task: &str, path: &Path, source: io::Error) -> io::Error {
@@ -191,6 +186,10 @@ fn path_error(task: &str, path: &Path, source: io::Error) -> io::Error {
 }
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
+    write_settings(path, data, true)
+}
+
+fn write_settings(path: &Path, data: &[u8], replace: bool) -> Result<()> {
     let folder = path.parent().ok_or("Settings directory unavailable")?;
     fs::create_dir_all(folder)
         .map_err(|error| path_error("open settings folder", folder, error))?;
@@ -208,21 +207,63 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
         drop(file);
         let mut attempt = 0;
         loop {
-            match fs::rename(&temporary, path) {
+            let installed = if replace {
+                fs::rename(&temporary, path)
+            } else {
+                create_from_temp(&temporary, path)
+            };
+            match installed {
                 Ok(()) => return Ok(()),
+                Err(error) if !replace && error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
                 Err(error) if attempt < 3 && matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
                     attempt += 1;
                     std::thread::sleep(std::time::Duration::from_millis(35 * attempt));
                 }
-                Err(error) => return Err(path_error("replace settings", path, error).into()),
+                Err(error) => return Err(path_error("install settings file", path, error).into()),
             }
         }
     })();
-    if let Err(error) = result {
+    if !replace || result.is_err() {
         let _ = fs::remove_file(temporary);
-        return Err(error);
+    }
+    result
+}
+
+#[cfg(windows)]
+pub(crate) fn create_from_temp(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+
+    let from: Vec<u16> = from.as_os_str().encode_wide().chain([0]).collect();
+    let to: Vec<u16> = to.as_os_str().encode_wide().chain([0]).collect();
+    if unsafe { MoveFileW(from.as_ptr(), to.as_ptr()) } == 0 {
+        return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn create_from_temp(from: &Path, to: &Path) -> io::Result<()> {
+    fs::hard_link(from, to)
+}
+
+#[test]
+fn fresh_settings_seed_a_valid_profile_without_overwriting_custom_colors() {
+    let path = std::env::temp_dir().join(format!(
+        "redline-default-settings-{}-{}", std::process::id(), TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    ));
+    initialize_defaults(&path).unwrap();
+    let profile = path.join(LIGHTING_PROFILE);
+    let generated = fs::read_to_string(&profile).unwrap();
+    assert_eq!(crate::decode_lighting(&generated).unwrap(), ([None; 7], DEFAULT_HEADER_COUNTS));
+
+    let custom = crate::encode_lighting([Some([17, 34, 51]); 7], [42; 3]);
+    atomic_write(&profile, custom.as_bytes()).unwrap();
+    initialize_defaults(&path).unwrap();
+    write_settings(&profile, generated.as_bytes(), false).unwrap();
+    assert_eq!(fs::read_to_string(&profile).unwrap(), custom);
+    fs::remove_file(profile).unwrap();
+    fs::remove_dir(path).unwrap();
 }
 
 pub fn log(event: &str, detail: &str) {

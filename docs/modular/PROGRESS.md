@@ -100,6 +100,17 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 ## Validation log
 
+- **Dark boot regression in the release.** The logo stayed off while shut
+  down. The user saw rainbow on both restart and power-on before sign-in.
+  The setup marker and log confirmed the release had sent the one-time
+  configuration, and the later log recorded runtime lighting at sign-in.
+  The first successful trial left Off active until shutdown, whereas the
+  release restores runtime colors immediately after setup. A temporary
+  diagnostic can leave Off active before another power transition without
+  a lighting-settings commit. The diagnostic was built and its packet
+  tests passed. The hardware write was withheld when the saved Redline
+  profiles became unavailable at their expected paths.
+
 - **Dark boot passed with normal-bank Off.** The user confirmed that the logo
   and header 3 both stayed dark from full shutdown through power-on. Redline
   re-enabled both at Windows sign-in. The logo's selected shutdown color was

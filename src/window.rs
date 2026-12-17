@@ -43,6 +43,7 @@ pub(crate) use led_pages::check_ram_driver;
 pub(crate) use cooling::check_firmware as check_cooling_firmware;
 mod panels;
 mod profile_backup;
+pub(crate) use profile_backup::seed_initial_presets;
 
 #[cfg(test)]
 #[test]
@@ -1177,7 +1178,7 @@ impl Controls {
     fn new(owner: HWND) -> Result<Self> {
         let window = panels::create_dashboard(owner)?;
         let saved = load_profile();
-        let (profile, counts) = saved.as_ref().copied().unwrap_or(([None; 7], [120; 3]));
+        let (profile, counts) = saved.as_ref().copied().unwrap_or(([None; 7], crate::settings::DEFAULT_HEADER_COUNTS));
         let mut colors = [null_mut(); 7];
         let mut availability = [null_mut(); 7];
         let mut groups = Vec::new();

@@ -82,6 +82,13 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - [x] Remove the separate motherboard shutdown profile. Keep runtime preview and save independent from the one-time dark-boot configuration.
 ## Latest portable validation
 
+- **Fresh settings.** After the user deletes Documents/Redline, the next
+  launch creates a valid empty runtime lighting profile and all 17 starter
+  presets in the Presets folder. Existing presets and legacy whole-profile
+  backups keep their Load Profile behavior. The old RGB Tool directory is
+  no longer automatically imported during a clean start. The runtime profile
+  is internal. The Presets folder contains the shareable files.
+
 - **Motherboard dark boot.** The user verified the logo and ARGB header 3
   stayed dark during shutdown and power-on with the normal-bank Off test.
   Redline restored their running colors at sign-in. The release removes the

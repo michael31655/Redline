@@ -339,7 +339,7 @@ fn apply_razer(device: &HidDevice, pid: u16, color: Color) -> Result<()> {
 }
 
 fn profile_path() -> Result<std::path::PathBuf> {
-    Ok(settings::directory()?.join("profile.txt"))
+    Ok(settings::directory()?.join(settings::LIGHTING_PROFILE))
 }
 
 const BRIGHTNESS_FILE: &str = "lighting-brightness.txt";
