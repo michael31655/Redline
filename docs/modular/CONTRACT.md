@@ -82,11 +82,13 @@ The host serializes calls per module family with static mutexes (`REPORTS` in
 `src/hardware/aura.rs` and `src/hardware.rs`). A module may assume single
 threaded entry per DLL.
 
-## 7. ID reservations (verified host usage 2026-12-15)
+## 7. ID reservations (verified host message usage 2026-12-17)
 
 Host WM_APP in use: `+1` (panels KEYBOARD_DOWN), `+8` (TRAY_CALLBACK), `+9`
-(REOPEN), `+10` (window SCAN_DONE), `+11` (cooling SCAN_DONE), `+18` (DPI_READBACK),
-`+19` (headset READY), `+20` (headset TRAY), `+46` (led_pages POINTER_DOWN).
+(REOPEN), `+10` (window SCAN_DONE), `+11` (cooling SCAN_DONE),
+`+16` (macros GAME_CHANGED), `+17` (macros RECORDING_DONE), `+18` (DPI_READBACK),
+`+19` (headset READY), `+20` (headset TRAY), `+21` (cooling startup READY),
+`+22` (shutdown lighting SUPPORT_READY), `+46` (led_pages POINTER_DOWN).
 
 Host timer IDs in use: `1` (dpi_toast), `944` (cooling), `945` (window RESIZE),
 `949` (cooling session, `cooling::SESSION_TIMER`), `950` (led_pages), `0x4741` ('GA', game_profiles), `0x4853` ('HS', headset),

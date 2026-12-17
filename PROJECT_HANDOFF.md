@@ -85,9 +85,11 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 ## Latest portable validation
 
 - **Shutdown lighting editor.** GNU release, 116 enabled workspace tests, and
-  both module diagnostics passed. The dashboard probe switches modes using
-  simulated Aura capabilities. The packet tests verify off-state-only effect
-  and color reports. A physical save through the new UI remains open.
+  both module diagnostics passed. The profile toggle redraws immediately while
+  the read-only Aura support check runs in the background. The dashboard probe
+  covers switching away and back during a pending check and ignoring the late
+  result in Redline mode. The packet tests verify off-state-only effect and
+  color reports. A physical save through the editor remains open.
 
 - **Audit follow-up.** Cooling shows live history for Pump and Coolant even if
   a Preview command is queued. Lighting Save and apply stops on an unreadable

@@ -2,10 +2,12 @@ use super::{wide, HWND};
 use crate::{
     devices, format_color, parse_color, settings::AURA_FIRMWARE_COLOR, Color, Result,
 };
-use std::io;
+use std::{io, sync::mpsc};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub(super) type ShutdownColors = [Option<Color>; 2];
+pub(super) type Support = std::result::Result<u8, String>;
+pub(super) const SUPPORT_READY: u32 = WM_APP + 22;
 
 pub(super) fn parse_profile(file: &str) -> Result<ShutdownColors> {
     let mut lines = file.lines();
@@ -39,8 +41,22 @@ pub(super) fn load() -> Result<ShutdownColors> {
     }
 }
 
-pub(super) fn supported_zones() -> Result<u8> {
-    Ok(crate::aura::open()?.shutdown_snapshot()?[10])
+pub(super) fn request_support(owner: HWND) -> io::Result<mpsc::Receiver<Support>> {
+    let (send, receive) = mpsc::channel();
+    let owner = owner as usize;
+    std::thread::Builder::new().name("redline-shutdown-support".into()).spawn(move || {
+        let result = std::panic::catch_unwind(|| {
+            crate::aura::open()
+                .and_then(|aura| aura.shutdown_snapshot())
+                .map(|token| token[10])
+                .map_err(|error| error.to_string())
+        })
+        .unwrap_or_else(|_| Err("Could not check shutdown lighting support.".into()));
+        if send.send(result).is_ok() {
+            unsafe { PostMessageW(owner as HWND, SUPPORT_READY, 0, 0) };
+        }
+    })?;
+    Ok(receive)
 }
 
 pub(super) fn save(window: HWND, colors: ShutdownColors) -> Result<bool> {

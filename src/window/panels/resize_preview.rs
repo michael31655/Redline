@@ -319,6 +319,8 @@ fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
                 close_to_tray: null_mut(),
                 settings_feedback: null_mut(),
                 mobo_mode_caption: null_mut(),
+                shutdown_support: Default::default(),
+                shutdown_probe: Default::default(),
                 summary: null_mut(),
                 feedback: null_mut(),
                 counts: [120; 3],

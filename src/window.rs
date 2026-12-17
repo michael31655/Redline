@@ -9,7 +9,7 @@ use std::{
     ptr::{null, null_mut},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        mpsc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -216,6 +216,8 @@ struct Controls {
     close_to_tray: HWND,
     settings_feedback: HWND,
     mobo_mode_caption: HWND,
+    shutdown_support: RefCell<Option<aura_firmware::Support>>,
+    shutdown_probe: RefCell<Option<mpsc::Receiver<aura_firmware::Support>>>,
     summary: HWND,
     feedback: HWND,
     counts: [u8; 3],
@@ -695,18 +697,20 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_COMMAND if active_page() == LIGHTING && w >> 16 == BN_CLICKED as usize
             && w & 0xffff == SHUTDOWN_MODE => {
             if color_picker::dialog_window().is_null() {
-                let shutdown = !shutdown_lighting_mode();
-                let support = if shutdown { aura_firmware::supported_zones() } else { Ok(0) };
                 CONTROLS.with_borrow(|stored| {
                     if let Some(controls) = stored.as_ref() {
-                        let root = unsafe { GetAncestor(controls.dashboard, GA_ROOT) };
-                        clear_saved(root);
-                        let mask = support.as_ref().copied().unwrap_or(0);
-                        controls.update_shutdown_mode(shutdown, mask);
-                        set_text(controls.feedback, &support.err().map_or_else(String::new, |error| error.to_string()));
+                        controls.toggle_shutdown_mode();
                     }
                 });
             }
+            0
+        }
+        aura_firmware::SUPPORT_READY => {
+            CONTROLS.with_borrow(|stored| {
+                if let Some(controls) = stored.as_ref() {
+                    controls.finish_shutdown_support();
+                }
+            });
             0
         }
         background::REOPEN => {
@@ -1407,6 +1411,8 @@ impl Controls {
             close_to_tray,
             settings_feedback,
             mobo_mode_caption,
+            shutdown_support: RefCell::new(None),
+            shutdown_probe: RefCell::new(None),
             summary,
             feedback,
             counts,
@@ -1445,6 +1451,9 @@ impl Controls {
         };
         set_text(self.title, title);
         set_text(self.caption, detail);
+        if page == LIGHTING && MOBO_SHUTDOWN.get() {
+            self.show_shutdown_support();
+        }
         if page == background::SETTINGS_ID {
             unsafe { SendMessageW(self.close_to_tray, BM_SETCHECK, usize::from(background::enabled()), 0) };
             unsafe { SendMessageW(self.startup, BM_SETCHECK, usize::from(startup_enabled()), 0) };
@@ -1560,6 +1569,54 @@ impl Controls {
         Ok(profile)
     }
 
+    fn toggle_shutdown_mode(&self) {
+        let root = unsafe { GetAncestor(self.dashboard, GA_ROOT) };
+        clear_saved(root);
+        if shutdown_lighting_mode() {
+            self.update_shutdown_mode(false, 0);
+            set_text(self.feedback, "");
+            return;
+        }
+
+        if self.shutdown_support.borrow().as_ref().is_some_and(|result| result.is_err()) {
+            self.shutdown_support.replace(None);
+        }
+        if self.shutdown_probe.borrow().is_none() {
+            match aura_firmware::request_support(root) {
+                Ok(receiver) => {
+                    self.shutdown_probe.replace(Some(receiver));
+                }
+                Err(error) => {
+                    self.shutdown_support.replace(Some(Err(error.to_string())));
+                }
+            }
+        }
+        self.show_shutdown_support();
+    }
+
+    fn finish_shutdown_support(&self) {
+        let result = match self.shutdown_probe.borrow().as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Ok(result)) => result,
+            Some(Err(mpsc::TryRecvError::Disconnected)) => Err("Could not check shutdown lighting support.".into()),
+            _ => return,
+        };
+        self.shutdown_probe.replace(None);
+        self.shutdown_support.replace(Some(result));
+        if shutdown_lighting_mode() {
+            self.show_shutdown_support();
+        }
+    }
+
+    fn show_shutdown_support(&self) {
+        let (mask, message) = match self.shutdown_support.borrow().as_ref() {
+            Some(Ok(mask)) => (*mask, String::new()),
+            Some(Err(error)) => (0, error.clone()),
+            None => (0, "Checking shutdown lighting support…".into()),
+        };
+        self.update_shutdown_mode(true, mask);
+        set_text(self.feedback, &message);
+    }
+
     fn update_shutdown_mode(&self, shutdown: bool, support: u8) {
         MOBO_SHUTDOWN.set(shutdown);
         let label = if shutdown { "Editing the shutdown profile" } else { "Editing the Redline profile" };
@@ -1581,6 +1638,11 @@ impl Controls {
     }
 
     fn save_shutdown_lighting(&self) -> Result<bool> {
+        match self.shutdown_support.borrow().as_ref() {
+            Some(Ok(_)) => (),
+            Some(Err(error)) => return Err(error.clone().into()),
+            None => return Err("Checking shutdown lighting support. Try again when the swatches are enabled.".into()),
+        }
         let mut colors = [None; 2];
         for (slot, (index, id)) in SHUTDOWN_FIELDS.into_iter().enumerate() {
             let swatch = unsafe { GetDlgItem(self.dashboard, (PICK_COLOR + index) as i32) };
@@ -2184,7 +2246,32 @@ fn check_commander_dashboard() -> Result<()> {
                 }
                 set_text(runtime, "#112233");
                 set_text(header3, "#445566");
-                controls.update_shutdown_mode(true, 3);
+                // A delayed hardware result must never block or flip the selected profile.
+                let (send, receive) = mpsc::channel();
+                controls.shutdown_probe.replace(Some(receive));
+                controls.toggle_shutdown_mode();
+                if !shutdown_lighting_mode() || IsWindowEnabled(header3_swatch) != 0
+                    || text(controls.feedback) != "Checking shutdown lighting support…"
+                {
+                    return Err("Shutdown mode did not switch while its support check was pending".into());
+                }
+                controls.finish_shutdown_support();
+                controls.toggle_shutdown_mode();
+                controls.toggle_shutdown_mode();
+                if !shutdown_lighting_mode() || IsWindowEnabled(header3_swatch) != 0
+                    || text(controls.feedback) != "Checking shutdown lighting support…"
+                {
+                    return Err("Returning to Shutdown did not reuse the pending support check".into());
+                }
+                controls.toggle_shutdown_mode();
+                send.send(Ok(3))?;
+                controls.finish_shutdown_support();
+                if shutdown_lighting_mode() || IsWindowEnabled(header3_swatch) == 0 {
+                    return Err("A late support result changed the active motherboard profile".into());
+                }
+                let (_refresh, receive) = mpsc::channel();
+                controls.shutdown_probe.replace(Some(receive));
+                controls.toggle_shutdown_mode();
                 if !shutdown_lighting_mode()
                     || text(controls.mobo_mode_caption) != "Editing the shutdown profile"
                     || lighting_field_id(6, shutdown_lighting_mode()) != Some(SHUTDOWN_FIELDS[1].1)
