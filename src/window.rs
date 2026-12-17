@@ -43,7 +43,7 @@ pub(crate) use led_pages::check_ram_driver;
 pub(crate) use cooling::check_firmware as check_cooling_firmware;
 mod panels;
 mod profile_backup;
-pub(crate) use profile_backup::seed_initial_presets;
+pub(crate) use profile_backup::ensure_presets;
 
 #[cfg(test)]
 #[test]

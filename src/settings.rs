@@ -101,7 +101,7 @@ pub fn directory() -> Result<&'static Path> {
     let path = choose_location(preferred)?;
     initialize_defaults(&path)?;
     #[cfg(windows)]
-    if let Err(error) = crate::window::seed_initial_presets(&path) {
+    if let Err(error) = crate::window::ensure_presets(&path) {
         log_at(&path, "preset-defaults", &error.to_string());
     }
     Ok(DIRECTORY.get_or_init(|| path))
@@ -149,7 +149,7 @@ fn initialize_defaults(path: &Path) -> Result<()> {
     let lighting = path.join(LIGHTING_PROFILE);
     if !lighting.try_exists()? {
         let defaults = crate::encode_lighting([None; 7], DEFAULT_HEADER_COUNTS);
-        write_settings(&lighting, defaults.as_bytes(), false)?;
+        create_settings(&lighting, defaults.as_bytes())?;
     }
     Ok(())
 }
@@ -173,7 +173,7 @@ fn copy_settings(old: &Path, path: &Path) -> Result<()> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error.into()),
         };
-        write_settings(&destination, &bytes, false)?;
+        create_settings(&destination, &bytes)?;
     }
     Ok(())
 }
@@ -187,6 +187,10 @@ fn path_error(task: &str, path: &Path, source: io::Error) -> io::Error {
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     write_settings(path, data, true)
+}
+
+pub(crate) fn create_settings(path: &Path, data: &[u8]) -> Result<()> {
+    write_settings(path, data, false)
 }
 
 fn write_settings(path: &Path, data: &[u8], replace: bool) -> Result<()> {
@@ -230,7 +234,7 @@ fn write_settings(path: &Path, data: &[u8], replace: bool) -> Result<()> {
 }
 
 #[cfg(windows)]
-pub(crate) fn create_from_temp(from: &Path, to: &Path) -> io::Result<()> {
+fn create_from_temp(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileW;
 
@@ -260,7 +264,7 @@ fn fresh_settings_seed_a_valid_profile_without_overwriting_custom_colors() {
     let custom = crate::encode_lighting([Some([17, 34, 51]); 7], [42; 3]);
     atomic_write(&profile, custom.as_bytes()).unwrap();
     initialize_defaults(&path).unwrap();
-    write_settings(&profile, generated.as_bytes(), false).unwrap();
+    create_settings(&profile, generated.as_bytes()).unwrap();
     assert_eq!(fs::read_to_string(&profile).unwrap(), custom);
     fs::remove_file(profile).unwrap();
     fs::remove_dir(path).unwrap();

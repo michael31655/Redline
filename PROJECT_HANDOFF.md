@@ -84,8 +84,10 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 
 - **Fresh settings.** After the user deletes Documents/Redline, the next
   launch creates a valid empty runtime lighting profile and all 17 starter
-  presets in the Presets folder. Existing presets and legacy whole-profile
-  backups keep their Load Profile behavior. The old RGB Tool directory is
+  presets in the Presets folder. On later launches, Redline recreates individual
+  missing presets from current settings and preserves existing presets.
+  For a legacy-only backup, the startup repair seeds from that backup.
+  [Preset research](docs/audits/12-preset-creation.md) The old RGB Tool directory is
   no longer automatically imported during a clean start. The runtime profile
   is internal. The Presets folder contains the shareable files.
 
