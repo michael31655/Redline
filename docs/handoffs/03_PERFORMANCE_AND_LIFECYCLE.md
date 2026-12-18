@@ -3,25 +3,27 @@
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 Companion to `00_MASTER_HANDOFF.md`. Records performance measurements, known bottlenecks,
-and the application lifecycle policy. Measurements marked TO MEASURE must be captured before
-any optimization work begins.
+and the application lifecycle policy. Measurements marked TO MEASURE are still open. Rerun relevant benchmarks
+when evaluating performance changes.
 
 ## Lifecycle policy
 
 - **Startup:** Load Commander only for a matching saved plan, Cooling, or pump topology. Sign-in discovery runs off the UI thread. The host pins the DLL for a running fan session, including in the tray, and releases it after the worker stops. Restart verification recorded the first fan acknowledgement about three seconds after Redline launched. See [current evidence](../modular/PROGRESS.md#validation-log).
 - **Runtime:** message loop via `WM_COMMAND` dispatch; GDI painting is immediate-mode (every
-  `WM_PAINT` redraws from state). No caching layer exists — repaint cost scales with control
-  count, which is why the design system (01) introduces shared drawing helpers rather than
-  retaining per-control objects.
+  `WM_PAINT` redraws from state). Some painters cache local data, including the color wheel.
+  Repaint cost and actual resource use need measurement at the current viewport and scale.
 - **Tray / exit:** `src/window/background.rs` hosts the tray icon (`Shell_NotifyIconW`).
-  Closing the window hides to tray; exit happens only via the custom popup menu's "Exit
-  Redline" (`QUIT` → `DestroyWindow` on the owner → WM_DESTROY → `cooling::stop_control` +
-  `PostQuitMessage`). The menu window (class `RedlineTrayMenu`) is created lazily on first
+  Closing the window hides it when Close to Tray is enabled and tray icon
+  registration succeeds. The custom popup menu's Exit action ends the
+  background session.
+  Exit destroys the owner window, stops cooling control and quits the
+  process. The menu window (class `RedlineTrayMenu`) is created lazily on first
   right-click and hidden (not destroyed) on dismiss; `show()` hides it first. All geometry
   constants are logical pixels (app is DPI-unaware; DWM scales the finished window).
   Any new lifecycle behavior must preserve the two-item menu (TRAY-002).
-- **Persistence:** profiles are written to `%USERPROFILE%\Documents\Redline` (and `Presets`)
-  by `src/settings.rs`; saves are user-triggered, not periodic.
+- **Persistence:** `src/settings.rs` selects the Windows Documents known folder or
+  falls back to Local AppData. Both use Redline/Presets inside the active folder.
+  Startup can create missing preset files, and the editor explicitly saves changes.
 
 ## Known bottlenecks (qualitative)
 

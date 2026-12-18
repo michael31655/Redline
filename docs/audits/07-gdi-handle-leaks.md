@@ -1,5 +1,8 @@
 # Audit 07 — GDI / Handle Leak Audit
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: investigated, no code changed · Severity: none found (static
 analysis; runtime profiling not performed — needs a live session with the app running).
 
@@ -52,3 +55,12 @@ created once in `theme_fonts`/`create`, released in `destroy` (DeleteObject ×3
 up too; per-paint brushes/pens/memory bitmaps are paired in-function; the
 module never calls SetTimer. No new leak found. The runtime Handle-Count/GDI
 profiling suggestion still stands, unperformed.
+
+## Current source cross-check
+
+Host shared fonts are stored in a thread-local Cell, and release_controls
+cleans them up when the editor is released, including close-to-tray and
+reload paths. The RAM DLL owns its own page resources. Pairing resource
+creation and cleanup in source is not a runtime leak measurement.
+Repeat resource-count comparisons across editor open/close and with a live
+device session separately.

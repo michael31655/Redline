@@ -1,5 +1,8 @@
 # Audit 11 — Documentation Drift
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: investigated, no code changed · Severity: medium (docs only) —
 handoff docs' line-number citations are ~80% stale; substance still largely accurate.
 
@@ -59,3 +62,11 @@ contributor reads them, or accept the banner approach.
 Recommendation 1 was applied: every `docs/handoffs/*.md` carries the audit-11
 banner ("trust symbol names over line numbers"). New docs follow recommendation
 2 (`docs/modular/RAM_MODULE_REPORT.md` cites symbols, not line numbers).
+
+## Current source cross-check
+
+This report records a spot-check, not a guarantee for all line citations.
+The current documentation review checked source identifiers, package paths,
+and status wording. Prefer named functions and headings. The older reference
+to the Commander drive module describes a historical layout. Current wire
+and sensor paths live in the Commander DLL and host cooling bridge.

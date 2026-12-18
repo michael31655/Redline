@@ -9,7 +9,7 @@ this and update the results table below.
 
 ```
 build.cmd --windows-gnu
-cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
+cargo +stable-x86_64-pc-windows-gnu test --workspace --locked -- --test-threads=1
 ```
 
 - Only `stable-x86_64-pc-windows-gnu` works on this machine (no MSVC linker).
@@ -19,12 +19,10 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 
 ## Modular hardware validation
 
-- **RAM (D16 port, 2026-12-17, uncommitted):** gate green at port time —
-  workspace 133 passed / 0 failed / 6 ignored, `build.cmd --windows-gnu` exit 0.
-  Live DIMM validation in progress: selection, picker, frame commit and scan are
-  runtime-log-proven; SMBus writes need an elevated session; the newest fourth
-  DIMM fails with `os error 433` (per-address bus diagnostics staged in
-  `protocol.rs`). Full audit: `RAM_MODULE_REPORT.md`.
+- **RAM:** the single-process candidate passed 137 enabled tests, with six
+  ignored, and the Windows module UI check. The standard desktop diagnostic
+  verified the signed module but was denied driver access before issuing SMBus
+  commands. Live output remains blocked in that session. [RAM evidence](../modular/RAM_MODULE_REPORT.md).
 
 - **Audit follow-up:** GNU release, 114 workspace tests (6 ignored), and both
   module diagnostics passed. Coverage includes unreadable lighting saves and
@@ -39,9 +37,8 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 - **Motherboard:** after the user's UI feedback, check live preview and saved
   runtime colors against the logo and each physical ARGB header. Verify the
   topology labels and clean behavior with Aura omitted or its DLL absent.
-  Keep the firmware-logo action separate. The logo and header 3 retained the
-  test colors while shut down. Power-on and Restart showed rainbow before
-  Windows. [Checklist](../../PROJECT_HANDOFF.md#official-test-checklist)
+  The firmware-logo editor was removed. The automatic build stayed dark
+  after shutdown, but rainbow returned at power-on and Restart. [Checklist](../../PROJECT_HANDOFF.md#official-test-checklist)
 - **Packaging:** Setup and portable payloads were inspected in earlier milestones.
   Physically install with each relevant feature selection and check the DLLs against
   the catalog before marking installation behavior verified.
@@ -76,9 +73,8 @@ Gotchas that cost real debugging time (2026-12-14):
   Always run `scripts\capture_window.ps1 -NavId 104` before capturing its sub-tabs.
 - Sub-tab buttons exist in two sets (a hidden duplicate). Child enumeration must filter on
   `IsWindowVisible` or you will click/capture the wrong control.
-- Kill the `Redline` process before rebuilding (locked exe) and relaunch before capturing.
-- `build.cmd --windows-gnu` exit code is unreliable (stderr false-positives); trust
-  "Finished `release` profile".
+- Exit Redline from its tray menu before replacing the executable so cooling
+  can return to firmware. Verify the build exit code and staged EXE and DLLs.
 - `git` is not on PATH in agent shells; use `C:\Program Files\Git\cmd\git.exe` with
   `--no-pager` so the log pager cannot hang the terminal.
 - Sub-tab capture helpers are in-repo: `scripts\tab_cap.ps1` clicks a Mouse sub-tab by id
@@ -100,9 +96,9 @@ Gotchas that cost real debugging time (2026-12-14):
   logical pixels; compare physical capture sizes against logical constants × 1.25.
 
 ## Recorded results
-- Modular workstream (branch `qwen-modular`): results live in `docs/modular/PROGRESS.md`
-  (validation log); its gate adds `Redline.exe check-module-ui`, which must run with
-  `CARGO_TARGET_DIR=target\build-cache` so the exe lands beside `Hardware\*.dll`.
+- See the [modular validation log](../modular/PROGRESS.md#validation-log).
+  Run Redline.exe check-module-ui next to the matching Hardware DLLs in the
+  staged release. This checks the Commander and host UI without live writes.
 
 ### Baseline (commit 236204b, 2026-12-13/14, log `redline-test4.log`)
 
@@ -174,7 +170,7 @@ keyboard page, Choose-color row aligned, no "Per-key editor" tab on the Lighting
 
 `n/r` = not re-run; aura/keyboard/ram crates unchanged since baseline.
 `*` = `build.cmd --windows-gnu` exited 1 on stderr noise while the build actually succeeded;
-the pass signal is "Finished `release` profile" in the output, never the exit code.
+these historical entries record compilation only. Release staging needs its own successful check.
 
 ## Per-change checklist
 
@@ -183,7 +179,7 @@ the pass signal is "Finished `release` profile" in the output, never the exit co
 3. Visual changes: launch `target/release/Redline.exe`, exercise the touched page, check
    resize behavior (controls reflow, no overlap).
 4. Behavior changes: verify against `04_FEATURE_BEHAVIOR.md` contract; record decision in 06.
-5. Commit on the working branch only — `qwen-test`, or `qwen-modular` in its worktree per `docs/modular/PROGRESS.md`; never touch `main`/`origin` of the original repo.
+5. Commit routine work on qwen-modular. Merge to main when requested.
 
 ## Environment validation notes (2026-12-14)
 

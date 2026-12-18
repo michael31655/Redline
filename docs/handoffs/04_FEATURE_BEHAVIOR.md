@@ -19,8 +19,9 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
 ## Mobo Lighting
 
 - The Aura DLL owns hardware operations. The host owns the editor and its normal
-  profile lifecycle. Logo and ARGB runtime colors are separate from the guarded
-  firmware-logo save action.
+  profile lifecycle. The page edits runtime colors. The former firmware-logo
+  save action was removed. Redline attempts dark-boot setup on verified
+  firmware. [Observed behavior](../modular/MODULE_GUIDE.md#motherboard-module).
 - Use **Connected** only when topology reports an attached device. Ambiguous
   occupancy shows **Unknown**. Physical header isolation remains a live test.
 
@@ -32,9 +33,9 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
   infrastructure: color picker, apply worker thread, `ram-leds.txt` (format
   unchanged) and the SAVE_APPLY remap. `led_pages.rs` is now pump-only.
 - **No native fallback**: a missing `RedlineRam.dll` leaves the page inert.
-- SMBus writes require an **elevated session** — the PawnIO driver denies
-  non-admin access. The iCUE/Aura competing-app guard stays host-side
-  (`led_pages/ram_hardware.rs`). ABI audit: `RAM_MODULE_REPORT.md`.
+- The installed PawnIO driver rejects standard-session accesses. The local
+  candidate runs RAM preview and apply in one process with direct calls and
+  leaves the iCUE/Aura guard in the host. [RAM audit](../modular/RAM_MODULE_REPORT.md).
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 
@@ -75,6 +76,7 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
 
 ## Tray (`src/window/background.rs`)
 
+- Close to Tray hides the editor only when enabled and icon registration succeeds.
 - Icon: `Shell_NotifyIconW` (`TRAY_CALLBACK` = `WM_APP+8` carries the mouse message). Left
   click / double click → `show()` (restore + foreground). Right click → `show_menu()` at
   `GetCursorPos`, flipped inside `SPI_GETWORKAREA` so the menu never leaves the work area.

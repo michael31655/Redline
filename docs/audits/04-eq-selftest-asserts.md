@@ -1,5 +1,8 @@
 # Audit 04 — eq.rs Install Self-Test: asserts/unwrap vs. error path
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: investigated, no code changed · Severity: none — concern did not
 materialize; runtime path is already clean.
 
@@ -29,3 +32,11 @@ user instead of showing the normal MessageBox error?
 
 No papercut. The test module's assert-heavy style is appropriate, and the user-facing install
 already has a proper MessageBox error path. No action recommended.
+
+## Current source cross-check
+
+The native APO runtime install path returns errors through Result in the
+reviewed branches. The embedded binary also has a compile-time include_bytes
+using the build-provided environment path. The test opens that generated
+path separately. This inspection is limited to the installer/self-test path,
+with no claim about every audio callback or missing artifact at runtime.

@@ -1,5 +1,8 @@
 # Audit 06 — Repo / Artifact Hygiene
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: investigated, nothing deleted or changed · Severity: one broken
 repo link (medium), otherwise tidy.
 
@@ -69,3 +72,11 @@ Finding 1 is superseded: the Git link was repaired (`00_MASTER_HANDOFF.md`
 HEAD is `qwen-modular` at `8a843d3` plus the uncommitted D16 RAM port, and
 `origin/main` comparisons work. Findings 2–5 stand as recorded (sizes are
 dated snapshots).
+
+## Current source cross-check
+
+The repository repair is complete. GitHub main and qwen-modular were last
+verified at the fast-forward checkpoint 677cca1. The earlier dangling link
+and target-directory sizes are historical. Do not run repair or cleanup
+commands solely because of those snapshots. Keep generated bundles and
+test artifacts in ignored target storage.

@@ -1,5 +1,8 @@
 # Audit 09 — Panic-Boundary Sweep
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: investigated, no code changed · Severity: low — DLL side fully
 contained; two host-side gaps (WndProc, worker busy-flags) plus one documented tradeoff (EQ).
 
@@ -54,3 +57,11 @@ it if system-audio collateral damage would be unacceptable.
 The modular architecture's most safety-critical surface (host↔DLL) is consistently
 contained — six DLLs, six guards. The two host gaps are cheap hardening opportunities, not
 active bugs; no known panic trigger found in current code.
+
+## Current source cross-check
+
+The discovery workers in Controls::refresh and cooling::Controls::detect_async
+now catch panics and report completion. The headset worker still has the
+separate pending-task concern in Audit 13. A backend dispatch catch does not
+cover unrelated window callbacks or repair a poisoned mutex. A panic reaching
+a Rust non-unwinding extern system callback may terminate the process.

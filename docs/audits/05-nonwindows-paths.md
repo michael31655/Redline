@@ -1,5 +1,8 @@
 # Audit 05 — Non-Windows `cfg(not(windows))` Code Paths
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: investigated, no code changed · Severity: none — dormant scaffolding,
 low maintenance cost, but unverified and undocumented.
 
@@ -46,3 +49,10 @@ built with `linux-native-basic-udev`, so a Linux build was at least contemplated
 
 Dormant, low-risk scaffolding. No action needed; pick option 1 or 2 deliberately if the
 question resurfaces.
+
+## Current source cross-check
+
+This is a Windows-only editor. cfg(not(windows)) retains some CLI and
+hardware code paths, while the window, installation and device-support
+paths differ or are unavailable. No current Linux or macOS build was
+verified in this audit. Those paths remain in scope for normal review.

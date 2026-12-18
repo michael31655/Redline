@@ -1,133 +1,128 @@
 # Redline user guide
 
-How each page behaves. For install, build, and CLI details see
-[README.md](../README.md).
+Redline runs on Windows. See the [README](../README.md) for build and installer
+commands and the [test checklist](../PROJECT_HANDOFF.md#official-test-checklist)
+for hardware validation.
 
 ## Getting started
 
-- Pick a device page or **System > Mobo Lighting**, select **Choose color**
-  (hex or RGB, with preview), then **Save and apply** — colors persist
-  across launches.
-- **Settings** offers **Launch at startup** (registers at Windows sign-in
-  and reapplies saved lighting) and **Close to Tray**. With Close to Tray
-  on, closing the window hides Redline while lighting, hotkeys, and macros
-  keep running; the tray menu can reapply saved settings or return an
-  active cooling session to firmware. Keep the executable at a stable path
-  so the sign-in entry stays valid.
-- Redline creates missing shareable presets on launch under **Documents >
-  Redline > Presets**. A missing preset uses current settings or factory
-  defaults. Existing preset files keep their saved values. **Save and apply**
-  updates the current page's preset.
-  **Save Profile** writes every preset file to **Documents > Redline >
-  Presets**. **Import Preset** replaces one category; **Load Profile**
-  loads the folder (a legacy `Saved Profile.redline` still works when no
-  preset files exist). Both keep a recovery copy — save open edits first.
-- Pages fit the window as it resizes; long lists scroll with the wheel or
-  arrow keys. Minimizing trims Redline's working set, and passive
-  monitoring releases its USB handle after each sample.
+- Pick a lighting page, select **Choose color**, and use the wheel, hex field,
+  or RGB fields. **Save and apply** writes the page's settings and attempts the
+  hardware update. Preview and hardware output depend on device access.
+- **Settings → Launch at startup** registers Redline for Windows sign-in.
+  Keep the executable at a stable path. Sign-in reapplies the saved device
+  lighting it supports and starts a compatible saved cooling plan. RAM and
+  per-LED pump settings have their own editors.
+- **Close to Tray** hides the window and releases the editor controls while
+  Redline keeps monitoring devices and handling shortcuts and macros. Use
+  the tray menu to reopen or exit. Closing the window exits when Close to
+  Tray is off or the tray icon cannot be registered.
+- **Save Profile** updates every shareable preset. **Load Profile** loads
+  the categories it finds in the Presets folder. **Import Preset** reads
+  one .redpreset category. Load and Import write a recovery copy before
+  updating the active settings. Save open edits before loading or importing.
+- The preset folder is **Documents → Redline → Presets**, or
+  **Local AppData → Redline → Presets** when Redline uses local storage.
+  Run **check-storage** to see the active location. Redline creates missing
+  presets from active settings on launch and preserves preset files that
+  already exist. An older whole-profile backup can seed the first set of
+  presets. **Save and apply** updates the current category where it has a
+  shareable preset.
 
 ## Keyboard, DPI and macros
 
-- **Keyboard**: click keys or drag to select; hold Ctrl to extend.
-  **Save and apply** sends per-key colors and stores them as a local
-  override. **Return to hardware playback** clears the override so the
-  keyboard uses its own presets. The **Lighting** tab sets a uniform color.
-  Up to three local profiles save and load; the physical Profile key still
-  selects onboard slots.
-- **Mouse > Mousepad** and **Mouse > Lighting** control mousepad and mouse
-  lighting.
-- **Mouse > DPI**: up to five profiles (100–16000, both axes equal).
-  **Profile count** limits which profiles the previous/next hotkeys cycle;
-  leaving a field blank skips that slot and keeps the hidden value.
-  **Save and apply** updates any verified DPI-only pair already saved to
-  the mouse.
-- **Mouse > Hot Keys**: clickable button map plus four Redline app
-  profiles. Use **Detected inputs** / **Identify** to find what a side
-  button emits, then assign a previous/next DPI profile or a shortcut such
-  as Ctrl+Shift+M. Assignments run while Redline is open, minimized, or in
-  the tray, and the original button input still reaches Windows.
-  Firmware-only buttons that emit no Windows input cannot be assigned.
-- **Apply DPI-only** stores the selected buttons and saved DPI stages
-  directly in supported mouse memory; the two buttons then switch stages
-  without emitting their old inputs. Redline verifies the mouse identity,
-  reads the changes back, and rolls back if verification fails. **Restore**
-  recovers the original settings.
-- **Replace input** (supported wheel/side buttons) installs a verified
-  onboard trigger in place of the original input and saves a serial-specific
-  recovery file. Redline reserves one F13–F24 key per replacement while the
-  mouse is connected; software actions need Redline running. **Restore**
-  reverts the mappings and DPI settings.
-- **Macros**: named macros of keyboard, mouse, text, and delay steps
-  (delays in milliseconds), optionally scoped to a game executable.
-  Trigger with a shortcut or **Run saved macro** on the Hot Keys page.
-  **Record** captures key and button edges and their delays in the first
-  other window you use — press Esc or click **Stop** to finish. **While
-  held** repeats a sequence with a single-key shortcut or an assigned mouse
-  button; Ctrl+Shift+F12 stops playback when available.
-- **Settings > Game Profiles**: link a running program to a DPI value, zone
-  colors, or one of the four mouse button profiles. Desktop settings are
-  restored when the game loses focus. Macros can share the same executable
-  name; cooling stays on its own plan.
+- **Keyboard** supports clicking individual keys and dragging a selection
+  rectangle. Hold Ctrl while dragging to extend the selection. **Save and
+  apply** stores the per-key desktop override and sends it to the keyboard.
+  Use the **Local profiles** controls to store or load three layouts.
+  **Use onboard lighting** hands lighting back to the keyboard. Its physical
+  Profile key selects the onboard slots.
+- **Mouse → Lighting** and **Mouse → Mousepad** control each device's color.
+- **Mouse → DPI** offers up to five stages from 100 to 16,000 DPI, with both
+  axes set together. **Profile count** sets how many stages are visible and
+  eligible for cycling. Skipping a blank stage keeps its stored number
+  available for later. **Save and apply** also updates stages for an existing
+  verified DPI-only button pair when supported.
+- **Mouse → Hot Keys** has a clickable Naga button map and four software
+  profiles. Use **Detected inputs** or **Identify** to match side buttons
+  that emit Windows input. Ordinary assignments listen for that input and
+  leave its original Windows action active.
+- **Apply DPI-only** programs the selected stage buttons on supported mouse
+  memory so they change stages without also emitting the old action.
+  **Replace input** programs a verified replacement on supported wheel or
+  side buttons and stores a device-specific recovery file. Software actions
+  on those replacement triggers require Redline to be running. Redline
+  verifies identity and reads changes back. **Restore** recovers the backed
+  up mappings and DPI settings.
+- **Macros** combine keyboard and mouse actions, typed text, and delays in
+  milliseconds. Assign a shortcut or use **Run saved macro** in Hot Keys.
+  **Record** captures key and button changes plus delays in the first other
+  window you use. Press Esc or **Stop** to finish. **While held** uses a
+  single keyboard key or an assigned mouse button. Ctrl+Shift+F12 stops
+  playback when Windows lets Redline register the shortcut.
+- **Settings → Game Profiles** can select a running program from a list.
+  Focus can select a DPI, a color for the configured lighting zones, or one
+  of four mouse button profiles. Redline restores desktop settings when
+  the game loses focus. Macros can use the same executable name. Cooling
+  continues to use its own plan.
 
 ## Headset (Virtuoso SE)
 
-- **Device** reads battery and charging state, receiver polling rate, logo
-  brightness, and sleep timer. Voice prompts for wireless connection and
-  low battery, plus an optional tray battery gauge (colors with charge,
-  exact percentage on hover), are included in **Save Profile**.
-- **Audio** sets playback and microphone volume and mute on the Windows
-  endpoints, with an optional 0–+18 dB boost and a capture effect that keeps
-  silent buffers silent. **Windows Sonic** applies on supported builds. The
-  physical mute button stays under firmware control.
-- **EQ**: ten adjustable bands with a response graph and bypass. Bundled
-  AutoEq presets include the RTINGS parametric and fixed-band versions plus
-  a gentler variation. **Import EQ** loads Equalizer APO parametric `.txt`
-  filters (Preamp plus peaking, low-shelf, or high-shelf with explicit Q, up
-  to ten active). Redline uses the upstream Equalizer APO engine when it is
-  registered and connected to the headset output, otherwise its own Rust
-  playback effect; the installer registers both and connects them on first
-  use, and Windows may ask for administrator approval.
-- **Lighting** adjusts logo brightness. There are no onboard color presets:
-  streaming a custom color needs software mode, which hands the physical
-  mute button to the PC.
-- `check-receiver` verifies headset and receiver identities and the live
-  wireless link with read-only queries. Receiver pairing itself still
-  requires protocol validation.
+- **Device** reports connection mode, battery and charging state, and
+  polling rate where available. It exposes logo brightness and a **Sleep
+  mode** switch that preserves the headset's current timeout. **Voice
+  prompts** covers connection and low-battery alerts. The optional wireless
+  battery gauge shows the percentage on hover when available.
+- **Audio** sets playback and mic volume and mute on the Windows endpoints.
+  You can enable up to +18 dB of mic boost. The capture effect preserves
+  silence, and the physical mute button stays under firmware control.
+  **Windows Sonic** depends on the Windows build and selected endpoint.
+- **EQ** has ten adjustable bands, a response graph, and bypass. Its AutoEq
+  choices include RTINGS parametric, fixed bands, and gentle correction.
+  **Import EQ** accepts supported Equalizer APO text presets with a preamp
+  and up to ten active peaking or shelf filters. Normal Redline Setup
+  installs the native playback and mic effects. The optional private
+  Equalizer APO engine is a separate installer choice, and an existing
+  Equalizer APO installation can also be used. Installing or attaching
+  headset effects may require Windows approval.
+- **Lighting** controls logo brightness. Custom logo color is unavailable
+  with the firmware-owned mute button. **Receiver pairing** reports the
+  detected link and receiver state. The **check-receiver** diagnostic reads
+  those identities without pairing or changing firmware.
 
 ## System lighting and cooling
 
-- **RAM lighting**: six LEDs per DIMM across four slots — click or drag,
-  Ctrl keeps the selection; colors can be saved for empty slots. On
-  supported AMD systems, live output uses the signed PawnIO driver and the
-  signed `SmbusPIIX4.bin` module (see [PAWNIO-NOTICE.md](../PAWNIO-NOTICE.md)).
-  Setup runs the official PawnIO installer when PawnIO is absent, keeps
-  existing installations, and uninstalling Redline keeps the shared driver.
-  Hardware writes still need live verification.
-- **Pump lighting**: selectable map with drag selection and quick groups;
-  **Show extra channels** exposes addresses beyond the visible map. Output
-  uses Redline's active cooling session and does not change pump speed.
-- **Aura headers**: the page scans HID interfaces, queries available
-  channels, and reports **Connected**/**Unknown** occupancy plus detected
-  vendor apps that may apply their own settings. Solid colors send
-  120-pixel frames per selected header. Redline reapplies its settings after
-  a device reconnect or wake while it is running.
-- **Cooling**: lists detected USB fan controllers with up to a minute of
-  sensor readings (a dash means unavailable); passive monitoring stops when
-  the page closes. **Save and apply** saves the plan and offers to run it. Redline
-  applies a compatible saved plan automatically on its next launch, including
-  at Windows sign-in with the window closed. **Use firmware** pauses automatic
-  control for the rest of the current Redline session. Experimental
-  software control on supported liquid coolers asks for confirmation — exit
-  competing cooling software first. The plan runs until you choose **Use
-  firmware**, suspend Windows, or exit Redline, and continues in the tray.
-  Fan commands omit the pump channel, and hardware speed and cooler-lighting
-  changes still need physical validation.
-- Fan modes: **Fixed RPM** adjusts duty from measured fan speeds, **Fixed
-  duty** starts at 30%, and **Zero RPM** allows a stop at or below 30 °C
-  coolant. All modes reach full duty by 45 °C. Invalid readings or sustained
-  stalls stop control and try to return to firmware.
-- **Mobo Lighting** sets the logo and ARGB header colors that Redline applies
-  in Windows. On supported Aura firmware, Redline sets up dark boot
-  automatically the first time it sees the motherboard controller. The
-  motherboard stays dark while off and while booting, and Redline applies
-  saved colors at sign-in.
+- **RAM Lighting** shows four DIMM slots with six selectable LEDs each.
+  Click or drag to select LEDs, or use a DIMM group button. Ctrl adds to a
+  selection. You can save colors for empty slots. Live wheel and brightness
+  preview and **Save and apply** use the same direct RAM backend. It needs
+  an AMD SMBus controller, matched Corsair DIMMs, and access to signed
+  PawnIO and its pinned module. When Windows denies driver access, colors
+  remain editable and savable locally, and hardware writes fail. The
+  experimental approval helpers in checkpoint 677cca1 are removed in
+  the single-process candidate. See the [RAM validation notes](modular/RAM_MODULE_REPORT.md)
+  and [PawnIO notice](../PAWNIO-NOTICE.md).
+- **Pump Lighting** has a device-specific selectable LED map, quick groups,
+  drag selection, and **Show extra channels** where supported. It routes RGB
+  through the Commander transport, sharing the live controller session if
+  one is active. Pump lighting does not adjust pump speed.
+- **Mobo Lighting** controls the Aura logo and ARGB headers. **Connected**
+  means Aura reported an attachment. **Unknown** can also appear on a
+  header with a strip attached. Each selected header uses the saved LED
+  count, up to 120. Redline attempts dark-boot setup on verified firmware
+  and applies the saved runtime colors in Windows. On tested hardware the
+  automatic build kept the lights off during shutdown, but rainbow lighting
+  could return before Windows on startup or Restart.
+- **Cooling** monitors a supported USB controller while the page is open.
+  Graphs show up to a minute of sensor history, with a dash for unavailable
+  readings. **Save and apply** starts or updates a compatible software plan.
+  A matching saved plan can start automatically at launch or sign-in when
+  one eligible controller is present. **Use firmware** returns control for
+  the current run unless you apply another plan. A running plan can
+  continue in the tray. This controls fan channels, with pump RPM and
+  coolant temperature used as sensor inputs.
+- **Fixed %** has a 30% floor, and **Fixed RPM** adjusts duty using the
+  measured fan speed. **Zero RPM** can stop a cool fan at or below 30 °C
+  coolant. The safety floor reaches full duty by 45 °C. Invalid readings,
+  sustained stalls, or lost communication can end the software session
+  and cause Redline to attempt a return to firmware.

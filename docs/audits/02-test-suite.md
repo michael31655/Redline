@@ -1,5 +1,8 @@
 # Audit 02 — Test Suite Run & Coverage Assessment
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: run executed, no code changed
 
 ## Command
@@ -60,3 +63,13 @@ Gap 1 partly closed by the D16 RAM port: `redline-ram` went from 1 test to 16
 commander 36/0/0, firefly 0/0/0, keyboard 1/0/0, ram 15/0/1. Firefly still has
 zero tests; the audit-01 VIEW regression test remains open (coverage noted in
 audit 01's resolution covers the command-handler side).
+
+## Current source cross-check
+
+The serial workspace run on the local single-process RAM candidate passed
+137 and ignored six. Totals are Redline 77/4, AIO 2/0, Aura 5/1, Commander
+36/0, Firefly 0/0, Keyboard 1/0, and RAM 16/1 (passed/ignored).
+The module UI diagnostic also passed. Pump/Coolant Preview now has a focused
+regression test and host UI coverage. Tests and command diagnostics do not
+verify live lighting or installation. A parallel RAM test previously exposed
+contention between registry-lock tests, so the reported totals are serial.

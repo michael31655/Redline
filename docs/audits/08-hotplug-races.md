@@ -1,5 +1,8 @@
 # Audit 08 — Hot-Plug / Device-Removal Races
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16. Static review only. Device-read failures surface in the UI.
 Cooling recovery after a changed HID path remains open.
 
@@ -44,3 +47,11 @@ other error. DLL statics are per-process, so no cross-instance state to corrupt.
 The code handles device-read errors visibly. Automatic Cooling recovery
 after a reconnect to a different HID path still needs a fix and a physical
 test. This follow-up changed the audit only.
+
+## Current source cross-check
+
+Headset refresh uses a shorter cadence on the Device page and a slower
+background cadence when the battery gauge is active. It depends on successful
+worker completion. A worker panic can leave the headset busy, as tracked in
+Audit 13. Treat port re-enumeration and ownership recovery as live acceptance
+checks rather than assuming a fresh handle always solves a disconnect.

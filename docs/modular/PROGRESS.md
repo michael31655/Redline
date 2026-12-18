@@ -6,7 +6,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 ## Ground rules
 
 - Branch `qwen-modular` only, in worktree `E:\Local AI Projects\RGB Tool - qwen modular`.
-- `main` (project folder) and `qwen-test` (`8c20ec2`) are untouched.
+- The user-approved GitHub main fast-forward and qwen-modular were verified at 677cca1. qwen-test is historical.
 - The active checkout publishes to `target/release`. Stage a matching EXE and modules separately under `target/` when the running binary is locked.
 - Build and test gate for code or packaging changes: `build.cmd --windows-gnu` **and**
   `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` (MSYS2
@@ -29,7 +29,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
 | 11 | Motherboard module | **Live isolation and shutdown retention passed** for the logo and header 3. Both power-on and Restart showed rainbow before Windows. Physical checks for headers 1 and 2 remain open. |
-| 12 | RAM Lighting page port (D16) | **Done.** Page + scan + ops 3/14–30 in `RedlineRam.dll`; host bridge, `led_pages.rs` pump-only strip and op-3 apply validation landed. Workspace gate green; live DIMM hardware check pending. |
+| 12 | RAM Lighting page port (D16) | **Done.** Page + scan + ops 3/14–30 in `RedlineRam.dll`; host bridge, `led_pages.rs` pump-only strip and op-3 apply validation landed. Committed in 677cca1. Direct-only candidate passed 137 tests. Standard-session hardware access remains blocked. |
 
 ## Decision log
 
@@ -51,7 +51,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 - **D8** — Cooling module scope (Q3): **lighting + fan curves only** for now;
   other firmware features are explicitly out of scope.
 - **D9** — Commander session ownership: the **module** owns the control
-  session (static mutex inside the DLL, single threaded entry per §6); the
+  session (static synchronization inside the DLL; callers may enter on multiple threads); the
   host keeps device-enable checks and user-facing logging, and passes the
   initial pump frame/color to op 4. Plan serialization reuses the plan-file
   value order (12/14 LE u16s) — no new semantics. Op table: CONTRACT §10.

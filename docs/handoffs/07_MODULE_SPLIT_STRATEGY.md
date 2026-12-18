@@ -1,5 +1,11 @@
 # 07_MODULE_SPLIT_STRATEGY.md
 
+This records the early design. See the [current ABI](../modular/CONTRACT.md)
+and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses
+the AIO descriptor and Commander transport. The RAM editor has no native
+fallback. Exit Redline before replacing a loaded DLL. Work on qwen-modular
+and merge to main when requested.
+
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 **Research document — 2026-12-15.** How to split every supported hardware family into its own
@@ -27,7 +33,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 | Catalog key | Device | Implementation today | ABI | DLL | Notes |
 |---|---|---|---|---|---|
 | aura | ASUS Aura motherboard | `hardware/aura` crate and `src/hardware/aura.rs` wrapper | `redline_backend_v1` | `RedlineAura.dll` | Backend shipped. Host owns the page. Next for review. |
-| ram | Corsair Vengeance DDR5 | `hardware/ram` crate; wrapper `src/window/led_pages/ram_hardware.rs` | `redline_backend_v1` | `RedlineRam.dll` (built) | **Full page port (D16, 2026-12-17):** page UI + SMBIOS scan (op 3) + UI ops 14–30 in the DLL; host bridge `src/window/ram_bridge.rs`; SMBus write via op 1 (elevated session required); no native fallback. Audit: `../modular/RAM_MODULE_REPORT.md`. |
+| ram | Corsair Vengeance DDR5 | `hardware/ram` crate; wrapper `src/window/led_pages/ram_hardware.rs` | `redline_backend_v1` | `RedlineRam.dll` (built) | **Full page port (D16, 2026-12-17):** page UI + SMBIOS scan (op 3) + UI ops 14–30 in the DLL; host bridge `src/window/ram_bridge.rs`; SMBus write via op 1 requires driver access. There is no native fallback. [RAM evidence](../modular/RAM_MODULE_REPORT.md). |
 | keyboard | K70 RGB MK.2 | `hardware/keyboard` crate; dispatch `src/hardware.rs:203–223` | `redline_keyboard_v1` (legacy) | `RedlineKeyboard.dll` (built) | Bypasses `Device::module`; host holds the `REPORTS` mutex. |
 | firefly | Razer Firefly V2 | `hardware/firefly` crate; dispatch `src/hardware.rs:184–200` | `redline_firefly_v1` (legacy) | `RedlineFirefly.dll` (built) | Vendors `razer.rs` via `#[path]` (`firefly/src/lib.rs:3`); legacy fallback for pre-catalog portable layouts. |
 | pump | Capellix XT pump | AIO model module and shared Commander transport | `redline_backend_v1` | `RedlineAio.dll` and `RedlineCommander.dll` | Frame acknowledged live. Individual LED mapping deferred. |

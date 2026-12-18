@@ -1,5 +1,9 @@
 # 01_UI_DESIGN_SYSTEM.md
 
+This is the design baseline. RAM and Commander own some page drawing and
+mirror host tokens. Dated geometry and captures describe the builds tested.
+Verify current controls and sizes in the source and in a fresh capture.
+
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 Status: **Phase C complete + Phase D verified (2026-12-14) — tokens finalized from code evidence
@@ -70,8 +74,7 @@ Label style ids: `LABEL_MUTED` (901), `LABEL_CARD` (902), `LABEL_SIDEBAR` (903),
 
 ## 3. Cut-corner geometry (single source of truth)
 
-`appearance::bevel_points` (appearance.rs:564) is the **only** cut-corner construction in
-the app: top-left and bottom-right corners cut, clamped to `min(width,height)/2`, drawn by
+`appearance::bevel_points` (appearance.rs:564) is the host cut-corner reference. Module-owned painters mirror the geometry: top-left and bottom-right corners cut, clamped to `min(width,height)/2`, drawn by
 `beveled()` as a 6-point `Polygon` with a 1px pen (buttons use `beveled_width()` at
 `BUTTON_EDGE_WIDTH` = 2 — see §4 "Edge width"). The battery-icon test
 `battery_icon_uses_charge_colors_and_redline_corners` validates this construction renders
@@ -119,11 +122,11 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
 - **Focus:** `ACCENT` 1px edge whenever `itemState & 0x10` (keyboard focus) — focus is
   always a visible edge change, never color-only.
 - **Disabled (DS-002, 2026-12-14):** `FIELD` fill, `MUTED` ink, `OUTLINE` edge, no accent
-  ring; painted by the shared `draw_button` so every page inherits it. No page currently
-  disables a control.
+  ring. The host button painter uses this style. Device-dependent pages such as
+  Headset disable unavailable controls.
 - **Destructive (DS-002, 2026-12-14):** `ACTION_SECONDARY` fill + `DESTRUCTIVE`
   (`rgb(203,34,49)`) ink and edge; consumers: game-profile `REMOVE`, macro `Delete`,
-  step `Remove`. Focus edge stays `ACCENT`; loading state N/A (no async UI-feedback op).
+  step `Remove`. Focus edge stays `ACCENT`. Use the Save feedback rules for asynchronous actions.
 - **Edge width (DS-008, 2026-12-14):** every control button strokes its outline at
   `appearance::BUTTON_EDGE_WIDTH` = 2px (`draw_button` via `beveled_width`, Choose-color
   button via `rounded_width`) — one thickness app-wide, adopted after the small Macros
@@ -146,8 +149,8 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
 
 ## 6. Page layout (DS-007)
 
-- Header: title at `x = sidebar + HEADER_X(30)`, `y = HEADER_Y(25)`, box `[_, 280, 48]`,
-  `title` font; caption at `y = CAPTION_Y(76)`, height 21, `LABEL_MUTED`
+- Header: title at `x = sidebar + HEADER_X(30)`, `y = HEADER_Y(25)`, title width 430 and height 48,
+  `title` font; caption at `y = CAPTION_Y(76)`, width 638 and height 21, `LABEL_MUTED`
   (window.rs:921,931; panels.rs:297–299).
 - Keyboard page exception (KB-001 gutter fix, re-based by UI-STD-004): the header
   stack sits 12px higher (`HEADER_Y` 13, `CAPTION_Y` 64, help y 83) and the action
@@ -169,10 +172,9 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
 
 ## 7. Choose Color buttons (DS-003 / KB-001)
 
-Single shared painter: `appearance::color_button`. **Every** "Choose color"
-button in the app — Mobo tiles and ARGB headers (`window.rs` `LightingTile`),
-Keyboard pick, RAM/Pump pick, startup/firmware pick — is owner-drawn by this
-one function at the canonical **140×46** size. Never add a page-local variant.
+The host uses `appearance::color_button` for its **Choose color** controls.
+The RAM DLL mirrors the **140×46** size and visual states in its own painter.
+The old startup/firmware color picker has been removed.
 
 Layout contract (values shared by both states; geometry never differs between
 assigned and empty):
@@ -195,9 +197,7 @@ assigned and empty):
   `DT_CENTER | DT_VCENTER | DT_SINGLELINE`.
 
 Toolbar rows: the Choose color button is 140×46; sibling action buttons sit
-top-flush at the same y as the button and are sized to their label ("Save
-firmware color" is the documented exception: 159×46 — its 19-char label needs
-the extra width at height 46). KB-001 (overlapping rects on the Keyboard page)
+top-flush at the same y and use widths that fit their labels. KB-001 (overlapping rects on the Keyboard page)
 was a layout defect fixed by shifting the header stack up — the painter was kept.
 
 Page-top tab/nav rows (UI-STD-003, commit `18e1aad`): the system row (Mobo
@@ -213,7 +213,7 @@ sits at `appearance::TAB_ROW_Y` (117) and the first content element starts at
 `TAB_ROW_Y + 46 + TAB_CONTENT_GAP` = 187 — a canonical 24px vertical gutter
 (`TAB_CONTENT_GAP` = 24, both tokens in `appearance.rs`). Applied by shifting page
 content only, never a painter: mouse +28 (`panels/naga.rs`), headset +21
-(`headset.rs`), system tiles/firmware card/divider +14 (`window.rs`), keyboard
+(`headset.rs`), system tiles and their layout offsets (`window.rs`), keyboard
 grid band 187..460 with design key rows `193 + 37·row` (`panels.rs`).
 
 ## 8. Tooltips (HELP-002 baseline)

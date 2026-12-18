@@ -74,8 +74,8 @@ Message/ownership handoffs:
 ## 3. Live-test status
 
 Windows and Redline identify all four installed Corsair RGB DIMMs. PawnIO
-denied access from a standard Windows session. Save and apply now saves the
-preset and asks for Windows approval for a RAM-only helper when needed.
+denied access from a standard Windows session. The helper experiment in the merged checkpoint asked for Windows approval.
+The direct-only candidate has removed that path.
 
 With the earlier static-effect write path, the user saw red at the ends
 and an unexpected center color or dark center on DIMMs 3, 4 and then 1
@@ -114,18 +114,16 @@ from release packages.
 
 ## 4. Live preview
 
-The RAM color wheel, brightness slider, and numeric fields use the same
-guarded static RGB transport as Save and apply. Redline starts a worker only
-for an open picker, and merges pending edits by taking the newest frame.
-At standard Windows privileges the first live edit requests approval for a
-RAM-only helper. The helper accepts one fixed-size color frame per request
-over a local named pipe. Both sides check the Windows-reported peer process
-ID. Cancel queues the original colors, and Save and apply waits for the
-preview worker so its final update cannot overwrite a saved frame.
-
-The workspace tests cover packet decoding and the local pipe handshake
-without sending SMBus commands. Verify live color wheel, brightness, Cancel,
-and worker exit in the portable Windows build.
+The checkpoint 677cca1 included a temporary picker-scoped approval helper.
+The local single-process candidate removes the helper commands and pipe.
+The RAM wheel, brightness, and typed color fields queue frames to a worker
+inside Redline. It uses the newest pending frame. Cancel queues the original
+colors, and Save and apply waits for the preview worker before writing its
+frame. User-facing status distinguishes permission or hardware failure
+from local preset storage. Automated tests cover the picker selection,
+Cancel restoration, queue behavior and the Windows module UI harness.
+Direct hardware preview and apply remain blocked in the tested normal
+desktop session.
 
 ## 5. Single-process requirement
 
@@ -142,3 +140,33 @@ to open PawnIO before any SMBus transactions. The older standard-session
 configuration that the user remembers as working remains unidentified.
 The fourth DIMM and RGB controller state cannot explain this early
 permission failure.
+
+## 6. GitHub main comparison and installed driver
+
+GitHub main was fast-forwarded from 8c20ec2 to the modular checkpoint
+677cca1. Both builds passed the signed SMBus module check and received
+Windows access denied opening PawnIO in the same standard session.
+The test sent no SMBus commands.
+
+The registered PawnIO kernel image comes from Flydigi Space Station.
+Windows logged Flydigi registrations on December 11 and December 12, before
+Redline first added the RAM editor. The registered driver was running during
+the comparison, which was repeated outside the Codex sandbox with a
+verified standard desktop token.
+It has a valid signature and no version resource. Static inspection of
+the vendor's PawnIOLib version export returned 2.0.0. That value labels
+the library and does not identify the exact kernel build. Redline Setup
+recognizes the Flydigi driver registration and skips its bundled PawnIO
+2.2.0 installer. The default official device ACL grants access to
+administrators and System. The publisher discourages sharing general
+PawnIO device access with non-administrator accounts.
+[Official driver default](https://github.com/namazso/PawnIO/blob/2.2.0/PawnIO/PawnIO.inf.in)
+[PawnIO release notes](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0)
+
+The local single-process candidate removes both RAM elevation commands and
+the preview pipe. The color picker, brightness changes, Cancel and Save
+and apply use the guarded direct RGB backend in the Redline process.
+Windows continues to deny driver access on this setup. No service, driver
+or startup changes were made. Normal-session hardware verification needs
+a supported, appropriately scoped driver path. The single-process build
+passed 137 enabled serial workspace tests and the Windows module UI check.

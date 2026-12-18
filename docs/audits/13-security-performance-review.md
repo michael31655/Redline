@@ -1,5 +1,8 @@
 # Audit 13 — Full-Codebase Security & Performance Review
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-17 · Scope: entire codebase incl. the uncommitted D16 RAM port ·
 Method: four parallel read-only sweeps (host core, UI layer, hardware DLLs,
 build/packaging), cross-checked against audits 01–12 to report only new
@@ -146,3 +149,20 @@ already on the next-actions list in 00_MASTER.
    the note).
 3. H1: strip TEMP diagnostics before the RAM commit (already planned).
 4. M3: worker-offload the game-profile apply path the way PERF-003 did cooling.
+
+## Current source cross-check
+
+This was a static review before the D16 checkpoint 677cca1. The temporary
+per-click RAM diagnostics cited in H1 were removed. The RAM worker join is
+off the GUI thread, while the shared picker settle can still block a caller.
+Starting a fresh cooling session may join an in-flight snapshot; updating an
+existing session takes a different path. The shared SMBus mutex can contend
+with processes that can open it. Module validation deliberately fails closed
+when a higher-priority copy fails its hash check.
+
+The generic dispatch macro covers AIO, Aura, Commander and RAM. Keyboard and
+Firefly have separate legacy entry points and guards. The old report's marker
+directory claim verified a bounded, final-NUL field, not Windows truncation
+on this machine. Package integrity claims refer to the named pinned assets;
+the code review did not establish a general absence of vulnerabilities or a
+measured desktop performance baseline.

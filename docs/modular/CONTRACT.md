@@ -8,7 +8,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 
 ## 1. Branch and repo rules
 
-- `main` (project folder, OneDrive) is never touched by modular work.
+- Use qwen-modular for routine work. GitHub main was fast-forwarded to 677cca1 at the user's request.
 - `qwen-test` is frozen at `8c20ec2`; no new commits.
 - All modular work happens on `qwen-modular`, in the worktree
   `E:\Local AI Projects\RGB Tool - qwen modular`, pushed to `origin/qwen-modular`.
@@ -26,7 +26,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 - Catalog keys (`hardware/catalog.txt`): `aura`, `keyboard`, `ram`, `mouse`, `pump`,
   `cooling`, `firefly`, `headset`. Device bit order in the enable mask is the
   `Device` enum declaration order (`hardware.rs`) — changing that order is a
-  breaking change for existing installs' `.module` markers.
+  change to internal masks and ABI metadata. The marker filenames are string keys.
 
 ## 3. Module inventory (verified: `src/hardware.rs`)
 
@@ -49,8 +49,7 @@ that 11-byte token, a one-byte selected-zone mask, and logo and header RGB
 triples. It revalidates the token and writes the selected shutdown-bank
 reports before a single commit. Operations 2–5 remain for older hosts.
 The current host uses 0, 1, 6, and 7. Op 7 takes empty input and returns the
-8-byte controller identity. The host records each completed setup outside
-profile storage and calls op 6 automatically for a controller that is new to
+8-byte controller identity. The host records each completed setup in its settings folder, outside the shareable preset data and calls op 6 automatically for a controller that is new to
 Redline. Op 6 takes that identity as input and no output, and verifies identity,
 firmware, and topology before one lighting-settings commit. The original
 empty-input op 6 is retained for compatibility. Aura UI stays host-side. [Module guide](MODULE_GUIDE.md#motherboard-module)
@@ -65,7 +64,7 @@ int redline_backend_v1(uint32_t operation,
 ```
 
 - Host owns every buffer; success returns output byte count `>= 0`; failure returns
-  `-1` with a NUL-terminated message in `error`.
+  `-1` with a NUL-terminated message when the error buffer is present and nonempty.
 - `input`/`output` must be non-null when their length is non-zero, disjoint, and
   `<= 16_384` bytes; the module borrows them for the call only.
 - The macro wraps dispatch in `catch_unwind`; a module must never let a panic
@@ -84,9 +83,12 @@ int redline_backend_v1(uint32_t operation,
 
 ## 6. Threading
 
-The host serializes calls per module family with static mutexes (`REPORTS` in
-`src/hardware/aura.rs` and `src/hardware.rs`). A module may assume single
-threaded entry per DLL.
+Module::call dispatches without a global host lock. UI calls normally
+originate on the GUI thread, and hardware operations can run on workers.
+Treat the DLL entry as concurrent. Aura and keyboard serialize report
+sequences with host locks. Commander protects controller ownership and UI
+state in its DLL. RAM uses the shared SMBus mutex for bus transactions and a
+separate page registry lock for UI state.
 
 ## 7. ID reservations (verified host message usage 2026-12-17)
 
@@ -97,10 +99,12 @@ Host WM_APP in use: `+1` (panels KEYBOARD_DOWN), `+8` (TRAY_CALLBACK), `+9`
 `+46` (led_pages POINTER_DOWN). Module-to-host `WM_APP+0x100` (0x8100) is the
 RAM module's LED-pointer message (D16): its subclassed LED buttons post it to
 the dashboard with dashboard x/y in `l`, and the bridge routes it into op 26.
+The host RAM preview worker reports failure to the dashboard via WM_APP+0x101.
 
 Host timer IDs in use: `1` (dpi_toast), `944` (cooling), `945` (window RESIZE),
 `949` (cooling session, `cooling::SESSION_TIMER`), `950` (led_pages), `0x4741` ('GA', game_profiles), `0x4853` ('HS', headset),
-`0x5247` ('RG', background refresh).
+`0x5247` (background refresh), 951 (Save feedback), 0x4d43 (macros),
+and 0x5245 (recording).
 
 Reserved for modules (declared here before first use, decision D3):
 
@@ -116,7 +120,7 @@ Reserved for modules (declared here before first use, decision D3):
   decision D16): LED buttons `0x1040..=0x1057` (slot n = LEDs n*6..n*6+6),
   Choose color `0x1058`, Select all `0x1059`, DIMM groups
   `0x105A..=0x105D`. The host's hidden swatch EDIT stays at `1302`
-  (`led_pages`); the shared Save and apply remap stays `1300`.
+  (`led_pages`). Visible shared Save and apply is 1450, remapped to 1300 on RAM and Pump.
 - **Timers `0x4910..=0x491F`** — RAM Lighting block (D3 allocation). The RAM
   module never arms one: op 14 returns `0x4910` for lifecycle symmetry and op
   17 is a no-op; the apply poll rides the host's own `950` timer.
@@ -151,7 +155,7 @@ Current hardcoded facts the registry mirrors (live source: `src/modules.rs`):
 
 ## 9. Theme tokens (verified: `src/window/appearance.rs`)
 
-Colors are `0x00RRGGBB` (`rgb(r,g,b) = r | g<<8 | b<<16`): BACKGROUND `rgb(0,0,0)`,
+Win32 COLORREF tokens are `0x00BBGGRR` (`rgb(r,g,b) = r | g<<8 | b<<16`): BACKGROUND `rgb(0,0,0)`,
 FIELD `rgb(24,24,24)`, TEXT `rgb(245,245,245)`, SIDEBAR `rgb(8,8,8)`, SURFACE
 `rgb(13,13,13)`, OUTLINE `rgb(40,40,40)`, MUTED `rgb(169,169,169)`, ACCENT
 `rgb(255,83,92)`; design-token groups ACTION_*, NAV_*, STATUS_* and DESTRUCTIVE
@@ -173,12 +177,10 @@ a decision-log entry (note beside the constants in `appearance.rs`).
   **if0 only** (`wire.rs`) — all pump frames and fan readings travel
   over if0; if1 is unused today. Phase 2 ops are defined against if0 without
   changing wire frames.
-- Q2 resolved: pump lighting **is** routed through the Commander (HID to
-  `0x0c32|0x0c1c`, detection shared with Cooling) → it **moves to the Commander
-  module**. `led_pages.rs` splits: pump layout/editor/state move, RAM page stays
-  host-side. The split must not change wire frames. *(Superseded for the RAM
-  page by D16: the full RAM page now lives in `RedlineRam.dll`; the host file
-  keeps the pump editor plus the RAM constants.)*
+- Q2 resolved: Pump Lighting uses the shared Commander transport. D14
+  keeps the generic editor in the host and moves the layout and model
+  checks to RedlineAio.dll. D16 moves the RAM page to RedlineRam.dll.
+
 - Q3 resolved (D8): Cooling exposes **lighting + fan curves only**; other
   firmware features are out of scope.
 - **Phase 2 op table** (implemented 2026-12-15 in `hardware/commander`; all
@@ -194,7 +196,7 @@ a decision-log entry (note beside the constants in `appearance.rs`).
   | 4  | path + `u8 pump` + `u8 pump_module` + `u32` plan_len + plan + `u32` frame_len + RGB + `u8 has_color` (+3 B RGB) | — | start the fan/pump session; `pump_module` = host's Pump-device enable flag |
   | 5  | — | — | stop session; failure returns `-1` + message |
   | 6  | path + `u8 pump` + `u32 plan_len` + plan | — | live plan update; path must match the session |
-  | 7  | — | `u8 present` (+`u16×8`) | take-latest session reading |
+  | 7  | — | `u8 present` (+`u16×8`) | copy the latest session reading when available |
   | 8  | RGB bytes (mult of 3) | `u32 revision` | queue a pump frame |
   | 9  | `u32 revision` | `u8` (0 pending, 1 applied) | failed outcome → `-1` + message |
   | 10 | `u8 has_color` (+3 B) | — | ambient cooler color; no session = no-op |
@@ -234,11 +236,11 @@ a decision-log entry (note beside the constants in `appearance.rs`).
   `window.rs`). Rules pinned here, amending D10's "no owner-draw until
   the full page ports":
 
-  - **Handle lifetime** — every window/GDI handle (`HDC`, `HWND`, `HFONT`,
-    `HBRUSH`, `HANDLE`) crosses the boundary only as a per-call `u64` input, is
-    valid only for the duration of the call, is never retained by the module
-    across calls, and is never destroyed by the module unless the module created
-    it. This generalizes D10's "parent HWND crosses once" to all handles.
+- **Handle lifetime** — the module can retain its parent HWND from op 15
+    until the page is destroyed. HDC and item HWND values supplied for paint
+    are borrowed for the call. The module cleans up its own windows and GDI
+    resources.
+
   - **Paint ownership** — the host keeps `BeginPaint`/`EndPaint`/`ValidateRect`
     and double-buffering (Cooling paints buffered); the module draws only into
     the supplied DC. `SaveDC`/`RestoreDC` within the call is allowed (mirrors
@@ -249,8 +251,8 @@ a decision-log entry (note beside the constants in `appearance.rs`).
     and page-independent, so the module reuses the host's `LABEL_*` ids for
     standard-styled controls and gets identical coloring for free.
   - **Fonts** — the module embeds the same theme TTFs (Oxanium Bold, Space
-    Grotesk) in its own crate, registers them `FR_PRIVATE` via
-    `AddFontResourceEx` and creates its own `HFONT`s at the same faces/sizes as
+    Grotesk) in its own crate, registers them in memory via
+    `AddFontMemResourceEx` and creates its own `HFONT`s at the same faces/sizes as
     the host `appearance` constants; host font handles never cross, module fonts
     are freed on the module cleanup path.
   - **Rect encoding** — op 21 `rect` is `[x, y, width, height]` (the host
@@ -309,7 +311,7 @@ Hardware ops 0–2 keep their original shape. Additive ops (all little-endian):
 | 1 | `u8 selected` (slot mask), `u8 installed` (RGB mask), 72 frame bytes | `u8 written` | SMBus write; `written > 4` is rejected host-side |
 | 2 | Empty | Empty | driver check |
 | 3 | Empty | `u8 states[4]` | SMBIOS scan: 0 editable/unknown, 1 empty, 2 Corsair RGB, 3 other RAM; errors when Windows exposes no memory table |
-| 4 | Empty | `u8 needs_elevation` | Opens and closes the driver handle without issuing SMBus commands. 1 means access was denied and Save and apply may request UAC. |
+| 4 | Empty | `u8 needs_elevation` | Opens and closes the driver handle without issuing SMBus commands. 1 means access was denied. Retained for ABI compatibility; the direct-only candidate does not launch helpers. |
 | 14 | `u32` (ignored) | 17 B: page 178, device bit 2, button `0x1040`, timer `0x4910`, version 1 | metadata |
 | 15 | parent HWND `u64`, `u32 len` + NUL-terminated UTF-8 dir (accepted, never read) | `u64` handle | ui_create |
 | 16 | handle, `u32` page, `u8` visible | Empty | ui_show; flag 1 reruns the scan, refills labels, resets status |
@@ -320,7 +322,7 @@ Hardware ops 0–2 keep their original shape. Additive ops (all little-endian):
 | 21 | handle, `u64` hdc, rect `[x, y, w, h]`, `u32` percent, `u32` origin | `u8` handled | ui_paint (host transform already active: 100/0) |
 | 22 | handle, `u32` ctl, `u32` action, `u32` state, rcItem `[l, t, r, b]`, `u64` hdc, `u64` hwnd | `u8` handled | ui_paint_item; ALL/GROUP answer 0 → host generic button |
 | 23 | handle | 76 B: `u32` selection mask + 72 frame bytes | ui_export |
-| 24 | handle + 72 frame bytes | 76 B mask + frame | ui_import (seed/commit; reply feeds the live preview) |
+| 24 | handle + 72 frame bytes | 76 B mask + frame | ui_import (seed/commit; current host builds the hardware frame from its picker snapshot) |
 | 25 | handle, `u8` slot (0 hardware, 1 status), `u32 len` + NUL-terminated UTF-8 | Empty | ui_set_text |
 | 26 | handle, `i32` percent, `u8` modifiers (MK_CONTROL = 8), `i32` x, `i32` y | `u8` started | drag_begin (dashboard coords) |
 | 27 | handle, `i32` percent, `i32` x, `i32` y, `u8` finished | `u8` active | drag_update |
@@ -337,8 +339,8 @@ through op 1.
 ## 11. Versioning
 
 - Additive ops within `redline_backend_v1` are fine; document them here.
-- Breaking ABI change ⇒ new entry point (`redline_backend_v2`); the host loader is
-  entry-name generic (`Module::call` in `hardware.rs`).
+- Breaking ABI changes need a new entry point and explicit host support.
+  Module::call resolves redline_backend_v1 today.
 - New module crates join `[workspace] members` in the root `Cargo.toml` and follow
   the `hardware/<name>/src/lib.rs` + `#[path = "../../backend.rs"]` pattern
   (`hardware/aura/src/lib.rs`).

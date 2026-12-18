@@ -1,5 +1,8 @@
 # Audit 10 — Settings / Profile Corruption Recovery
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16. Follow-up found a save path that could replace an unreadable
 shared lighting profile.
 
@@ -49,3 +52,12 @@ The lighting save now preserves the existing file on read or parse errors.
 Tests cover an absent file, a valid profile, a malformed profile, and access
 being denied. These tests cover page-save behavior. Other recovery paths need
 their own verification.
+
+## Current source cross-check
+
+Current backups are format 9, with legacy formats 1 through 8 supported by
+the decoder. The Pump and RAM editors can fall back to an empty/default view
+when their saved LED data cannot be read. Do not assume every parse error is
+reported in an editor status line. Failed multi-file updates attempt rollback,
+which can also fail. Missing-preset recovery in Audit 12 does not repair
+already-existing corrupt presets.

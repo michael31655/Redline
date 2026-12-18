@@ -1,5 +1,8 @@
 # Audit 01 — Control-ID Arithmetic (underflow / OOB before indexing)
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: investigated, no code changed · Severity: 1 minor functional bug, no security issue
 
 ## Scope
@@ -69,3 +72,10 @@ stale chart data at worst.
 
 The fan-only preview is guarded at both entry points. Pump and Coolant
 continue to show live history.
+
+## Current source cross-check
+
+The Commander DLL still rejects Preview for Pump and Coolant. The regression
+test named pump_and_coolant_paint_live_history_even_with_stale_preview_state
+covers drawing with stale preview state, and check_commander_dashboard
+exercises the host routing. Audit-era line numbers describe the original tree.

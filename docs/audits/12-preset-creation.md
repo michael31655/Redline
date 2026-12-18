@@ -1,5 +1,8 @@
 # Redline preset creation and missing-file recovery
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Local Qwen drafted this review for baseline `8fc24b2`. Codex checked the claims against source and added the validation notes.
 
 ## Baseline behavior
@@ -30,3 +33,12 @@ Run all cases in a temporary settings directory. Verification can use Redline's 
 4. Legacy-only directory: expect values from `Saved Profile.redline` or `profile-backup.rgbtool` to load, with newer-format slots taken from current settings.
 
 The Windows workspace tests passed all four cases. The portable verification used a temporary local storage root. It created all 17 presets in an empty folder, recreated a deleted Mouse Lighting preset, and found the other 16 hashes unchanged.
+
+## Current source cross-check
+
+On Windows, the settings directory initialization calls ensure_presets on
+first access in a process. Errors are logged under preset-defaults and
+initialization can continue. The helper seeds from the whole-profile backup
+only when all 17 expected preset files are absent. It preserves existing
+categories. Missing categories can be recreated, while a corrupt existing
+file still needs a separate recovery path.

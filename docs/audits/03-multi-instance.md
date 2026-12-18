@@ -1,5 +1,8 @@
 # Audit 03 — Multi-Instance / Concurrency Safety
 
+> The observations below record the audit at its stated date. See the
+> current source cross-check at the end for later findings and verification limits.
+
 Date: 2026-12-16 · Status: investigated, no code changed · Severity: low — no corruption, no
 memory-safety exposure; worst case is a garbled device write or a redundant process.
 
@@ -60,3 +63,14 @@ clean fix is a **named mutex** (`CreateMutexW("Local\\Redline.Hardware")`) held 
 open/exchange in the CLI paths, with a short timeout — a per-process static cannot express
 cross-process ownership. Otherwise: document that `apply` should not be run while the editor
 is open. Low priority either way.
+
+## Current source cross-check
+
+The GUI instance guard is best-effort. Windows sign-in calls start_at_sign_in
+before the window-level single-instance check. Do not treat this guard or
+the in-process Razer report mutex as a cross-process transaction lock.
+Atomic settings writes avoid partial file replacement, but a capture and
+restore across several files does not serialize multiple Redline copies.
+Check each CLI command separately. The cooling firmware inspection can
+temporarily acquire and return controller ownership, even when it does not
+write settings.

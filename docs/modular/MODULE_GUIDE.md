@@ -69,7 +69,7 @@ For firmware `AULA3-AR32-0309` with three headers and two onboard LEDs, the
 verified logo path uses effect channel 0 and direct channel 4. Header 3 uses
 effect channel 3 and direct channel 2. Keep this controller-specific mapping
 separate from the older AR32 order. Normal-bank Off kept the logo and header 3
-dark during shutdown and boot on the tested board. The sign-in path restored
+dark during shutdown and boot in the isolated test. The automatic build stayed dark when off, but rainbow returned before Windows. The sign-in path restored
 both. With Aura On in BIOS, Redline configures this policy automatically for
 the supported firmware and layout. The checked controller identity is recorded
 in `.aura-dark-boot-v1` after the lighting-settings commit. Its record lives
@@ -78,11 +78,26 @@ first-time setup. Subsequent previews, saves, and launches use volatile RGB
 commands. A controller memory reset can require clearing the setup record so
 Redline configures the policy again. [Validation log](PROGRESS.md#validation-log)
 
+## RAM module
+
+RedlineRam.dll owns the four-slot page, SMBIOS scan and guarded RGB transport.
+The host bridge owns preset and picker routing. Check the signed module and
+driver with check-ram-driver. It opens the driver without sending SMBus
+transactions. Use an installed copy with Components/SmbusPIIX4.bin or an
+extracted portable package with Ram Driver/SmbusPIIX4.bin. The ordinary build
+stages the EXE and hardware DLLs. Portable packaging adds the signed module,
+installer, source archive and notice.
+
+Setup selects the shared PawnIO package for the RAM feature on AMD, checks
+for an existing registration, and retains the shared driver on uninstall.
+The standard-session driver-access blocker is documented in the
+[RAM report](RAM_MODULE_REPORT.md#6-github-main-comparison-and-installed-driver).
+
 ## Verification commands
 
 ```powershell
 git diff --check
-cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline
+cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline -- --test-threads=1
 .\build.cmd --windows-gnu
 .\target\release\Redline.exe check-aio-module
 .\target\release\Redline.exe check-module-ui

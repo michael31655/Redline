@@ -24,34 +24,28 @@ Reading order after this file:
    `docs/modular/CONTRACT.md` (modular workstream, branch `qwen-modular`).
    For modular (`qwen-modular`) work, start at `docs/modular/START.md` instead.
 
-## Active workstream (2026-12-17)
+## Active workstream
 
-The active checkout is on `qwen-modular`. The earlier Git link was repaired.
-The **RAM Lighting page port (D16) is in progress, uncommitted**: `RedlineRam.dll`
-now owns the page UI (4 DIMM × 6 LEDs, marquee drag), the SMBIOS scan (op 3) and
-the SMBus write (op 1); host bridge `src/window/ram_bridge.rs` keeps the picker,
-apply worker, `ram-leds.txt` (format unchanged) and the SAVE_APPLY remap;
-`led_pages.rs` is pump-only. No native fallback. Gate was green at port time
-(workspace 133 passed / 0 failed / 6 ignored). Live DIMM validation is in
-progress: selection/picker/frame/scan are log-proven; SMBus writes need an
-elevated session, and the newest fourth DIMM fails with `os error 433` (per-address
-bus diagnostics staged in `protocol.rs`). Audit + status: `RAM_MODULE_REPORT.md`.
-The latest verified code and portable build are from `8a843d3`. The settings
-initializer fills missing presets on launch and keeps the existing files.
-The isolated test created all 17 presets, then rebuilt one missing preset
-with the others unchanged. Keep future verification out of the user's
-Documents folder. [Preset research](../audits/12-preset-creation.md)
+GitHub main and qwen-modular were verified at 677cca1 after the requested
+fast-forward. Use the active qwen-modular checkout for routine work and
+merge to main when requested.
 
-Motherboard lighting stays dark while powered off. Rainbow returned on
-restart and power-on with the automatic dark-boot build. The temporary
-Off handoff without a controller-memory commit is prepared. Physical testing
-is deferred until the user resumes and has visible Windows test colors saved.
-Leave Armoury Crate uninstalled. [Motherboard checklist](../../PROJECT_HANDOFF.md#motherboard-boot-and-shutdown-lighting)
+D16 moved the RAM page and SMBIOS scan into RedlineRam.dll. The host owns
+the picker, apply worker, and settings file. The single-process candidate
+removes the experimental approval helpers from the merged checkpoint.
+It passed 137 enabled serial workspace tests and the Windows module UI
+check. Both main builds were denied access to the installed PawnIO driver
+before sending RAM commands from an ordinary desktop session. The user
+requires one Redline process and declined a service and runtime prompts.
+[RAM evidence](../modular/RAM_MODULE_REPORT.md)
 
-Local Qwen reviewed the preset code and drafted the research note. Its helper
-worked through the documented PowerShell invocation with access to localhost
-on port 8080. Direct invocation hit the script-signing rule. Verify Qwen's
-technical claims against the source before saving its output.
+Startup creates missing presets and preserves existing preset files.
+Tests covered an empty folder, one missing preset, and legacy backup
+seeding. [Preset research](../audits/12-preset-creation.md)
+
+The automatic motherboard build stayed dark while powered off. Rainbow
+returned on power-on and Restart before Windows. See the
+[motherboard verification history](../modular/MODULE_GUIDE.md#motherboard-module).
 
 ## Historical qwen-test baseline (2026-12-14 to 2026-12-15)
 
@@ -97,8 +91,8 @@ technical claims against the source before saving its output.
 - Tray: `src/window/background.rs` — `Shell_NotifyIconW` icon (left/double-click shows the
   window). Right-click opens a **custom owner-drawn popup menu window** (class `RedlineTrayMenu`,
   `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`), NOT the system context menu: 129×52 logical
-  px (pad 6, two 32px items `OPEN "Open Redline"` / `QUIT "Exit Redline"` — exactly two,
-  TRAY-001/002), embedded Space Grotesk font, hover band, ESC/kill-focus dismiss, work-area
+  logical px (pad 4, two 22px items `OPEN "Open Redline"` / `QUIT "Exit Redline"`,
+  TRAY-001/002), embedded Oxanium with a Bahnschrift fallback, hover band, ESC/kill-focus dismiss, work-area
   edge flipping. Geometry contract: 04; capture recipe: 05.
 - **Build / test / visual-verify on this machine — the ONLY working recipe (memorize this):**
   the default MSVC toolchain has **no linker installed** on this machine (`cl.exe`/`link.exe`
@@ -217,19 +211,13 @@ technical claims against the source before saving its output.
   past x≈707 clip; that constraint plus the tab-row collision killed two placement attempts
   before the removal decision.
 - Profiles and machine details stay out of Git (`%USERPROFILE%\Documents\Redline`).
-- Do not touch the original repo's `main`/`origin` or the `qwen-test` branch; modular work
-  happens on branch `qwen-modular` in the `RGB Tool - qwen modular` worktree.
+- Keep routine work on qwen-modular. Merge to main on explicit user request.
 - Do not move the project back into OneDrive.
 
 ## Entry points & next safe action
 
 - Entry points: `src/main.rs` → `src/window.rs`; pages in `src/window/panels.rs`,
   `src/window/led_pages/`, `cooling.rs`, `headset.rs`; hardware DLL backends in `hardware/`.
-- Next safe actions (priority order): 0) finish live DIMM validation of the RAM port (D16):
-  run Redline elevated, Save and apply on the RAM Lighting page, read `redline.log` (the
-  staged per-address SMBus diagnostics name the failing bus step), then strip all TEMP
-  DIAGNOSTIC blocks (`ram_bridge.rs`, `ram_hardware.rs`, `protocol.rs`), re-run the gate and
-  commit; 1) MAC-001 — get the Redline-feature port list from the user; 2) DEC-002 — the
-  pending question must be restated (06 register); 3) confirm the tray menu with the user on
-  the real desktop at 125% DPI; 4) PERF-001 + MEM-001 per `03_PERFORMANCE_AND_LIFECYCLE.md`.
-  Re-run `build.cmd --windows-gnu` + workspace tests after every change (see 05).
+- Resume RAM hardware tests when a supported standard-session driver path
+  is available. Keep physical observations separate from unit and UI tests.
+- For other devices, use the [official test checklist](../../PROJECT_HANDOFF.md#official-test-checklist).
