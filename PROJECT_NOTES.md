@@ -100,6 +100,23 @@ Reports: docs/audits/01..11. Source edits limited to the fixes above.
 - Corrected the Cooling reconnect and repository recovery audits. Runtime
   reconnect and Git worktree recovery remain deferred.
 
+## RAM Lighting page port (D16) — 2026-12-17
+
+- Full page ported into `RedlineRam.dll` (ops 3, 14–30; `hardware/ram/src/ui.rs`),
+  host bridge `src/window/ram_bridge.rs`, `led_pages.rs` now pump-only,
+  `ram_hardware::apply` validates module op 3 before writing.
+- Details in `docs/modular/PROGRESS.md` (D16, task board row 12, validation log).
+- Gate: workspace tests 133 passed / 0 failed; `build.cmd --windows-gnu` exit 0.
+- Live test (2026-12-17, user machine): selection/picker/frame/scan all log-proven
+  working. SMBus write needs an **elevated** session (PawnIO denies non-admin).
+  With the newest 4th DIMM installed the write fails `os error 433` (0 slots
+  written) — hardware-level, not the port (`protocol.rs` committed state =
+  origin/main). Per-address bus diagnostics staged in `protocol::send_buffer`.
+- Open: elevated run to capture the per-address failure, strip ALL TEMP
+  DIAGNOSTIC blocks (`ram_bridge.rs`, `ram_hardware.rs`, `protocol.rs`), re-run
+  gate, commit on `qwen-modular` (4 pre-existing doc edits left untouched).
+  Handoff audit: `docs/modular/RAM_MODULE_REPORT.md`.
+
 ### Report files (docs/audits/)
 
 - 01-control-id-arithmetic.md
@@ -108,6 +125,18 @@ Reports: docs/audits/01..11. Source edits limited to the fixes above.
 - 04-eq-selftest-asserts.md
 - 05-nonwindows-paths.md
 - 06-repo-hygiene.md
+
+## Session handoff (2026-12-17, qwen4 → Codex)
+
+- Wrote `docs/audits/13-security-performance-review.md` (full-codebase
+  security/perf sweep; no exploitable holes; top item = headset worker lacks
+  catch_unwind → permanent wedge; four UI-thread freeze risks; RAM low notes).
+  No fixes applied — user declined, Codex taking over.
+- Updated handoffs 00/02/04/05/07 + audits 02/06/07/11 (staleness notes,
+  append-style) and `docs/handoffs/06` changelog (RAM port entry).
+- Diagnostic build published at `target/release/Redline.exe` (TEMP logging
+  active); `Ram Driver\` staged beside it manually — build.cmd does not stage it.
+- Log: `%USERPROFILE%\OneDrive\Documents\Redline\Logs\redline.log`.
 
 ### Key context
 

@@ -82,14 +82,27 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - [x] Remove the separate motherboard shutdown profile. Keep runtime preview and save independent from the one-time dark-boot configuration.
 ## Latest portable validation
 
+- **RAM Lighting repair.** Save and apply uses a RAM-only elevation request
+  when PawnIO denies standard-session access. Direct word and block lighting
+  transfers acknowledged writes despite visible failures. After a single-slot
+  block test, DIMM 1 again reported RGB update mode. The rebuilt backend
+  uses the documented static RGB sequence for the six-LED Vengeance RGB RS
+  DDR5 and checks CRC and the final controller identity. A scoped static
+  test visibly changed the previously blue center of DIMM 1 to red.
+  The user confirmed the regular editor applies red. The picker and brightness
+  slider now use a picker-scoped RAM preview worker with one approval when
+  needed. Physical preview and Cancel checks remain open.
+  [RAM module report](docs/modular/RAM_MODULE_REPORT.md)
+
 - **Fresh settings.** After the user deletes Documents/Redline, the next
   launch creates a valid empty runtime lighting profile and all 17 starter
   presets in the Presets folder. On later launches, Redline recreates individual
   missing presets from current settings and preserves existing presets.
-  For a legacy-only backup, the startup repair seeds from that backup.
-  [Preset research](docs/audits/12-preset-creation.md) The old RGB Tool directory is
-  no longer automatically imported during a clean start. The runtime profile
-  is internal. The Presets folder contains the shareable files.
+  For a legacy-only backup, the startup repair seeds from that backup. The
+  runtime profile is internal and the Presets folder holds the shareable
+  files. Release `8a843d3` passed 119 enabled tests and both module
+  diagnostics. A temporary folder test verified creation and single-file repair.
+  [Preset research](docs/audits/12-preset-creation.md)
 
 - **Motherboard dark boot.** The user verified the logo and ARGB header 3
   stayed dark during shutdown and power-on with the normal-bank Off test.
@@ -183,7 +196,8 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 
 - [x] **Together.** Confirm both zones start rainbow before Windows using BIOS Setup. The BIOS setting that turns Aura off kept both zones dark even while Redline was running, so the user restored Aura On.
 - [x] **Together.** Confirm the normal-bank Off test. The logo and header 3 stayed dark when off and during power-on. Redline restored both when it launched in Windows. An explicit shutdown logo color in the same commit still left the LEDs off at shutdown. The user chose dark shutdown instead of further shutdown-color tests.
-- [ ] **Together.** Verify the portable release after automatic dark-boot setup. The board should remain dark while off and during boot. Redline should restore both saved colors at sign-in. Check physical headers 1 and 2 if devices are connected there.
+- [x] **Together.** Check the automatic dark-boot release. The board stayed dark while off and cycled rainbow on both power-on and Restart.
+- [ ] **Deferred.** Once visible runtime colors are saved, verify whether the temporary Off handoff keeps boot dark without another memory commit. The user's clean reset removed the previous test colors. Check physical headers 1 and 2 if devices are connected there.
 
 ## Hardware modules and installer
 

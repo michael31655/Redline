@@ -111,6 +111,27 @@ Every user decision and every code change, newest first. Append; do not rewrite 
 
 ## Changelog
 
+- **2026-12-17 — RAM Lighting page port (D16, uncommitted).** `RedlineRam.dll`
+  gained the full page (4 DIMM × 6 LEDs, marquee drag, presets), the SMBIOS
+  scan (op 3) and UI lifecycle ops 14–30; `led_pages.rs` is now pump-only.
+  Host bridge `src/window/ram_bridge.rs` keeps picker/apply worker/profile
+  files/SAVE_APPLY remap; no native fallback. CONTRACT.md RAM section + §7 id
+  amendment updated; full host↔module handoff audit in
+  `docs/modular/RAM_MODULE_REPORT.md`. Live hardware validation in progress
+  (SMBus write needs an elevated session; a fourth, newer DIMM fails with
+  `os error 433` — per-address bus diagnostics staged).
+
+- **2026-12-17 — Preset recovery on launch.** Release `8a843d3` repairs
+  missing presets regardless of whether the Presets folder already exists.
+  Existing files keep their settings. The isolated release check verified all
+  17 files on empty storage and unchanged hashes for the other 16 after
+  rebuilding one missing file. [Qwen research](../audits/12-preset-creation.md)
+
+- **2026-12-17 — Dark boot follow-up deferred.** The user confirmed dark
+  shutdown and rainbow on power-on and Restart in the automatic build.
+  The Off handoff probe is ready for use after new test colors are saved.
+  Keep this work scoped to the motherboard module.
+
 - **2026-12-17 — Aura power-state test.** The user observed saved logo and
   header 3 colors during shutdown with standby power. Power-on and Restart
   showed rainbow until Redline restored the runtime colors. Record shutdown

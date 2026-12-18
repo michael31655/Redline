@@ -34,8 +34,8 @@ requirements may never exceed `Implemented` without an official hardware session
 
 > The register above records the earlier `qwen-test` requirements. On
 > `qwen-modular`, the 35% Cooling plan passed Windows Restart and the one-click
-> save build passed automated checks. The next active task is Mobo Lighting
-> feedback and the Aura module boundary. See [modular START](../modular/START.md)
+> save build passed automated checks. The active task is the RAM Lighting module
+> port (D16) and its live DIMM validation. See [modular START](../modular/START.md)
 > and [PROGRESS](../modular/PROGRESS.md) for current status.
 
 ## Traceability matrix (first pass)

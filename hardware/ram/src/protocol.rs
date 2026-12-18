@@ -29,6 +29,8 @@ const LOAD_SIGNED_MODULE: u32 = (41_394 << 16) | (0x821 << 2);
 const INVOKE_MODULE: u32 = (41_394 << 16) | (0x841 << 2);
 const BUSY: &str = "The SMBus is busy. Try again after other hardware tools release it.";
 const SLOT_ADDRESSES: [u8; 4] = [0x18, 0x19, 0x1a, 0x1b];
+// PawnIO maps a missing SMBus acknowledgment to STATUS_NO_SUCH_DEVICE.
+const SMBUS_NO_ACK: i32 = 433;
 const MODULE_FILE: &str = "SmbusPIIX4.bin";
 const MODULE_SIZE: u64 = 42_404;
 // Official signed PawnIO.Modules 0.2.12, matched to the portable build script.
@@ -94,7 +96,7 @@ fn verified_module() -> Result<Vec<u8>> {
     read_module(&installed)?.ok_or("The signed SMBus module is missing. Repair Redline Setup or extract the full portable bundle.".into())
 }
 
-fn open_driver() -> Result<Handle> {
+fn open_driver_handle() -> io::Result<Handle> {
     let handle = unsafe {
         CreateFileW(
             windows_sys::core::w!(r"\\?\GLOBALROOT\Device\PawnIO"),
@@ -107,16 +109,21 @@ fn open_driver() -> Result<Handle> {
         )
     };
     if handle == INVALID_HANDLE_VALUE {
-        let error = io::Error::last_os_error();
-        return Err(if error.kind() == io::ErrorKind::PermissionDenied {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Handle(handle))
+}
+
+fn open_driver() -> Result<Handle> {
+    open_driver_handle().map_err(|error| {
+        if error.kind() == io::ErrorKind::PermissionDenied {
             "Windows denied access to the SMBus driver. Use an elevated Redline session during validation.".into()
         } else if error.kind() == io::ErrorKind::NotFound {
             "Windows could not open PawnIO. Check that Redline Setup finished and complete any requested restart.".into()
         } else {
             format!("Unable to open the signed PawnIO driver ({error}).").into()
-        });
-    }
-    Ok(Handle(handle))
+        }
+    })
 }
 
 pub(super) fn verify_module() -> Result<()> {
@@ -125,6 +132,23 @@ pub(super) fn verify_module() -> Result<()> {
 
 pub(super) fn check_driver() -> Result<()> {
     open_driver().map(drop)
+}
+
+pub(super) fn driver_needs_elevation() -> Result<bool> {
+    match open_driver_handle() {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Ok(true),
+        Err(error) => Err(format!("Unable to open the signed PawnIO driver ({error}).").into()),
+    }
+}
+
+fn io_status(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
+    error.downcast_ref::<io::Error>().and_then(io::Error::raw_os_error)
+        .or_else(|| error.source().and_then(io_status))
+}
+
+fn no_ack(error: &(dyn std::error::Error + 'static)) -> bool {
+    io_status(error) == Some(SMBUS_NO_ACK)
 }
 
 struct BusLock(Handle);
@@ -228,9 +252,29 @@ impl Bus {
         Ok(())
     }
 
-    fn supported(&self, address: u8) -> bool {
-        matches!(self.read(address, 0x43).ok(), Some(0x1a..=0x1c))
-            && self.read(address, 0x44).ok() == Some(4)
+    fn read_probe(&self, address: u8, register: u8, installed: bool) -> Result<Option<u8>> {
+        let retries = if installed { 2 } else { 0 };
+        for attempt in 0..=retries {
+            match self.read(address, register) {
+                Ok(value) => return Ok(Some(value)),
+                Err(error) if no_ack(error.as_ref()) && attempt < retries => {
+                    thread::sleep(Duration::from_millis(4));
+                }
+                Err(error) if no_ack(error.as_ref()) => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(None)
+    }
+
+    fn rgb_protocol(&self, address: u8, installed: bool) -> Result<Option<u8>> {
+        // These identity registers have no advancing FIFO or write side effects.
+        let vendor = self.read_probe(address, 0x43, installed)?;
+        if matches!(vendor, Some(0x1a..=0x1c)) {
+            self.read_probe(address, 0x44, installed)
+        } else {
+            Ok(None)
+        }
     }
 
     fn verify_module(&self, address: u8) -> Result<()> {
@@ -252,43 +296,74 @@ impl Bus {
     }
 
     fn send_frame(&self, address: u8, colors: &[Color]) -> Result<()> {
-        let mut effect = [0; 20];
-        effect[0] = 0x10;
-        effect[2] = 1;
-        effect[7] = 0xff;
-        effect[11] = 0xff;
-        self.send_buffer(address, &effect, 1)?;
-        self.send_buffer(address, &color_frame(colors), 2)
+        let colors = <&[Color; 6]>::try_from(colors)?;
+        let (effect, pixels) = static_packets(colors);
+
+        // Binho AN0016 §5.4 bench-tested this sequence on the six-LED
+        // Vengeance RGB RS DDR5. Effect selection is volatile and the
+        // controller accepts pixel data only while the effect is static.
+        self.commit_lighting_packet(address, &effect, 1)?;
+        self.commit_lighting_packet(address, &pixels, 2)?;
+        thread::sleep(Duration::from_millis(200));
+        self.verify_module(address)
     }
 
-    fn send_buffer(&self, address: u8, data: &[u8], kind: u8) -> Result<()> {
+    fn commit_lighting_packet(&self, address: u8, bytes: &[u8], kind: u8) -> Result<()> {
+        self.require_runtime_mode(address)?;
         self.write(address, 0x0b, 0)?;
         self.write(address, 0x21, 0)?;
-        for &byte in data {
+        for &byte in bytes {
             self.write(address, 0x20, byte)?;
         }
-        if self.read(address, 0x42)? != crc8(data) {
-            return Err(
-                "The DIMM rejected the RGB checksum. Its new colors were not submitted.".into(),
-            );
+        if self.read(address, 0x42)? != crc8(bytes) {
+            return Err("The DIMM lighting checksum did not match. The packet was discarded.".into());
         }
         self.write(address, 0x82, kind)?;
-        let until = Instant::now() + Duration::from_millis(150);
-        while self.read(address, 0x30)? & 8 != 0 {
-            if Instant::now() >= until {
-                return Err("DIMM lighting did not finish applying.".into());
-            }
-            thread::sleep(Duration::from_millis(3));
+        // Give the device time to assert its busy flag before checking it.
+        thread::sleep(Duration::from_millis(25));
+        self.wait_until_ready(address)?;
+        self.require_runtime_mode(address)
+    }
+
+    fn require_runtime_mode(&self, address: u8) -> Result<()> {
+        match self.rgb_protocol(address, true)? {
+            Some(4) => Ok(()),
+            Some(1) => Err("The RGB controller entered firmware-update mode.".into()),
+            _ => Err("The normal RGB controller stopped responding.".into()),
         }
-        Ok(())
+    }
+
+    fn wait_until_ready(&self, address: u8) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_millis(400);
+        loop {
+            match self.read(address, 0x30) {
+                Ok(status) if status & 8 == 0 => return Ok(()),
+                Ok(_) => (),
+                Err(error) if no_ack(error.as_ref()) => (),
+                Err(error) => return Err(error),
+            }
+            if Instant::now() >= deadline {
+                return Err("The DIMM did not become ready for RGB data.".into());
+            }
+            thread::sleep(Duration::from_millis(8));
+        }
     }
 }
 
-fn color_frame(colors: &[Color]) -> Vec<u8> {
-    colors
-        .iter()
-        .flat_map(|&[r, g, b]| [r, g, b, 0xff])
-        .collect()
+fn static_packets(colors: &[Color; 6]) -> ([u8; 20], [u8; 24]) {
+    let mut effect = [0; 20];
+    effect[0] = 0x10; // Static.
+    effect[2] = 1; // Custom color.
+    effect[4..7].copy_from_slice(&colors[0]);
+    effect[7] = 0xff;
+    effect[8..11].copy_from_slice(&colors[0]);
+    effect[11] = 0xff;
+
+    let mut pixels = [0xff; 24];
+    for (pixel, color) in pixels.chunks_exact_mut(4).zip(colors) {
+        pixel[..3].copy_from_slice(color);
+    }
+    (effect, pixels)
 }
 
 fn crc8(data: &[u8]) -> u8 {
@@ -299,6 +374,30 @@ fn crc8(data: &[u8]) -> u8 {
         }
         crc
     })
+}
+
+fn slot_mask(slots: [bool; 4]) -> u8 {
+    slots.into_iter().enumerate().fold(0, |mask, (slot, found)| mask | (u8::from(found) << slot))
+}
+
+fn choose_rgb_port(observed: [[bool; 4]; 2], expected: [bool; 4]) -> Result<usize> {
+    let [a, b] = observed.map(slot_mask);
+    let want = slot_mask(expected);
+    match (a == want, b == want) {
+        (true, false) => return Ok(0),
+        (false, true) => return Ok(1),
+        (true, true) => return Err("Two SMBus ports matched the DIMMs. Port identity is ambiguous.".into()),
+        (false, false) => (),
+    }
+    // Only use a partial port when it is the sole responder and every
+    // responding address belongs to a Corsair DIMM confirmed by SMBIOS.
+    if a != 0 && b == 0 && a & !want == 0 {
+        return Ok(0);
+    }
+    if b != 0 && a == 0 && b & !want == 0 {
+        return Ok(1);
+    }
+    Err(format!("Could not identify the RAM RGB bus (expected {want:#x}, ports {a:#x}/{b:#x}).").into())
 }
 
 pub(super) fn apply(frame: &[Color], requested: [bool; 4], expected: [bool; 4]) -> Result<usize> {
@@ -313,35 +412,57 @@ pub(super) fn apply(frame: &[Color], requested: [bool; 4], expected: [bool; 4]) 
     let bus = Bus::open()?;
     let original = bus.select(u64::MAX)?;
     let result = (|| {
-        let mut matched = None;
-        for port in [0, 1] {
-            bus.select(port)?;
-            if SLOT_ADDRESSES.map(|address| bus.supported(address)) == expected
-                && matched.replace(port).is_some()
-            {
-                return Err("Two SMBus ports matched the DIMMs. Port identity is ambiguous.".into());
+        let mut protocols = [[None; 4]; 2];
+        for (port, states) in protocols.iter_mut().enumerate() {
+            bus.select(port as u64)?;
+            for (slot, (state, address)) in states.iter_mut().zip(SLOT_ADDRESSES).enumerate() {
+                *state = bus.rgb_protocol(address, expected[slot])?;
             }
         }
-        bus.select(matched.ok_or("The DIMM addresses do not match the physical slots.")?)?;
+        let observed = protocols.map(|slots| slots.map(|version| version == Some(4)));
+        let selected_port = choose_rgb_port(observed, expected)?;
+        bus.select(selected_port as u64)?;
+        let available = observed[selected_port];
         let targets = SLOT_ADDRESSES
             .into_iter()
             .zip(expected)
             .enumerate()
             .filter_map(|(index, (address, installed))| {
-                (installed && requested[index]).then_some((index, address))
+                (installed && requested[index] && available[index]).then_some((index, address))
             });
-        for (_, address) in targets.clone() {
-            bus.verify_module(address)?;
-        }
         let mut sent = 0;
-        for (index, address) in targets {
-            bus.send_frame(address, &frame[index * 6..index * 6 + 6])
-                .map_err(|error| {
-                    format!("Sent colors to {sent} DIMMs before the next slot failed. {error}")
-                })?;
-            sent += 1;
+        let mut failures = Vec::new();
+        let labels = ["A1", "A2", "B1", "B2"];
+        for (index, label) in labels.into_iter().enumerate() {
+            if expected[index] && requested[index] && !available[index] {
+                let message = match protocols[selected_port][index] {
+                    Some(1) => "RGB controller reports firmware-update mode.",
+                    Some(_) => "RGB controller reports an unsupported protocol.",
+                    None => "RGB controller did not respond.",
+                };
+                failures.push(format!("{label}: {message}"));
+            }
         }
-        Ok(sent)
+        for (index, address) in targets {
+            let result = bus.verify_module(address).and_then(|()| {
+                bus.send_frame(address, &frame[index * 6..index * 6 + 6])
+            });
+            match result {
+                Ok(()) => sent += 1,
+                Err(error) => {
+                    failures.push(format!("{}: {error}", labels[index]));
+                    if io_status(error.as_ref()).is_some_and(|status| status != SMBUS_NO_ACK) {
+                        // A shared-bus error can affect the following DIMMs too.
+                        break;
+                    }
+                }
+            }
+        }
+        if failures.is_empty() {
+            Ok(sent)
+        } else {
+            Err(format!("Applied to {sent} DIMMs. {}", failures.join(" ")).into())
+        }
     })();
     let restore = bus.select(original);
     match (result, restore) {
@@ -355,10 +476,25 @@ pub(super) fn apply(frame: &[Color], requested: [bool; 4], expected: [bool; 4]) 
 
 #[cfg(test)]
 #[test]
-fn direct_color_buffer_keeps_led_order_and_has_a_stable_checksum() {
+fn partial_discovery_is_limited_to_one_port_and_known_populated_slots() {
+    let empty = [false; 4];
+    let all = [true; 4];
+    let partial = [true, true, false, true];
+    assert_eq!(choose_rgb_port([partial, empty], all).unwrap(), 0);
+    assert_eq!(choose_rgb_port([empty, partial], all).unwrap(), 1);
+    assert_eq!(choose_rgb_port([all, partial], all).unwrap(), 0);
+    assert!(choose_rgb_port([partial, partial], all).is_err());
+    assert!(choose_rgb_port([all, all], all).is_err());
+    assert!(choose_rgb_port([empty, empty], all).is_err());
+    assert!(choose_rgb_port([partial, empty], [false, true, true, true]).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn static_packets_keep_the_six_rgb_values_in_led_order() {
     assert_eq!(crc8(b"123456789"), 0xf4);
-    assert_eq!(
-        color_frame(&[[1, 2, 3], [4, 5, 6]]),
-        [1, 2, 3, 255, 4, 5, 6, 255]
-    );
+    let colors = [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12], [13, 14, 15], [16, 17, 18]];
+    let (effect, pixels) = static_packets(&colors);
+    assert_eq!(effect, [0x10, 0, 1, 0, 1, 2, 3, 255, 1, 2, 3, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(pixels, [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255, 13, 14, 15, 255, 16, 17, 18, 255]);
 }

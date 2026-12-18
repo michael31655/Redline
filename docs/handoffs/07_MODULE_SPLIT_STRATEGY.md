@@ -8,7 +8,7 @@ breaking other systems. Written as an executable brief: exact paths, line refere
 ambiguity. Related: `PROJECT_HANDOFF.md` §Hardware modules and installer; `hardware/backend.rs`.
 > **Status 2026-12-15:** superseded in part by `docs/modular/CONTRACT.md` (that file wins on
 > conflicts) and the modular workstream runs on branch `qwen-modular` in the worktree
-> `RGB Tool - qwen modular`. See [modular START](../modular/START.md) for current verification and open issues. Mobo Lighting is the active module review. Cooling and AIO follow-ups are deferred.
+> `RGB Tool - qwen modular`. See [modular START](../modular/START.md) for current verification and open issues. The RAM Lighting page port (D16, 2026-12-17) is the active module review; Mobo Lighting feedback, Cooling and AIO follow-ups are deferred.
 
 ## Goal
 
@@ -27,7 +27,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 | Catalog key | Device | Implementation today | ABI | DLL | Notes |
 |---|---|---|---|---|---|
 | aura | ASUS Aura motherboard | `hardware/aura` crate and `src/hardware/aura.rs` wrapper | `redline_backend_v1` | `RedlineAura.dll` | Backend shipped. Host owns the page. Next for review. |
-| ram | Corsair Vengeance DDR5 | `hardware/ram` crate; wrapper `src/window/led_pages/ram_hardware.rs` | `redline_backend_v1` | `RedlineRam.dll` (built) | Reference split. |
+| ram | Corsair Vengeance DDR5 | `hardware/ram` crate; wrapper `src/window/led_pages/ram_hardware.rs` | `redline_backend_v1` | `RedlineRam.dll` (built) | **Full page port (D16, 2026-12-17):** page UI + SMBIOS scan (op 3) + UI ops 14–30 in the DLL; host bridge `src/window/ram_bridge.rs`; SMBus write via op 1 (elevated session required); no native fallback. Audit: `../modular/RAM_MODULE_REPORT.md`. |
 | keyboard | K70 RGB MK.2 | `hardware/keyboard` crate; dispatch `src/hardware.rs:203–223` | `redline_keyboard_v1` (legacy) | `RedlineKeyboard.dll` (built) | Bypasses `Device::module`; host holds the `REPORTS` mutex. |
 | firefly | Razer Firefly V2 | `hardware/firefly` crate; dispatch `src/hardware.rs:184–200` | `redline_firefly_v1` (legacy) | `RedlineFirefly.dll` (built) | Vendors `razer.rs` via `#[path]` (`firefly/src/lib.rs:3`); legacy fallback for pre-catalog portable layouts. |
 | pump | Capellix XT pump | AIO model module and shared Commander transport | `redline_backend_v1` | `RedlineAio.dll` and `RedlineCommander.dll` | Frame acknowledged live. Individual LED mapping deferred. |

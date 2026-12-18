@@ -17,10 +17,15 @@ Every installed module must apply its saved profile on normal launch and Windows
   Pump and Coolant cannot open fan-curve Preview. Saving one lighting page
   preserves the shared profile if it cannot be read. The GNU release, 114
   enabled tests, and both module diagnostics passed. [Audit reports](../audits)
-- **Motherboard dark boot.** The normal-bank Off test kept the logo and
-  header 3 dark while off and during boot. Redline restored both at sign-in.
-  The motherboard now has a single Windows color editor. Redline configures
-  dark boot automatically once for the tested Aura firmware and layout. [Validation log](PROGRESS.md#validation-log)
+- **Preset recovery.** Redline fills individual missing presets on launch.
+  Isolated checks passed for an empty folder, a single deleted preset, and an
+  existing legacy backup. Portable build `8a843d3` passed 119 enabled workspace
+  tests and the release diagnostics. [Research note](../audits/12-preset-creation.md)
+- **Motherboard dark boot.** The normal-bank Off diagnostic kept the logo and
+  header 3 dark while powered off and during power-on. In the automatic build,
+  power-off stayed dark and rainbow returned at boot. The temporary handoff
+  test without a controller-memory commit remains pending. The user reset
+  settings, so first verify both Windows test colors are saved. [Validation log](PROGRESS.md#validation-log)
 
 Work on `qwen-modular` in the active E: checkout. Start with the
 [hardware module guide](MODULE_GUIDE.md) for replacement instructions and local Qwen prompts.

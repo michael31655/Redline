@@ -85,6 +85,14 @@ fn run() -> Result<()> {
         #[cfg(windows)]
         Some("check-ram-driver") if args.len() == 1 => return window::check_ram_driver(),
         #[cfg(windows)]
+        Some("--preview-ram-lighting") if args.len() == 3 => {
+            return window::led_pages::ram_hardware::preview::serve(&args[1], &args[2]);
+        }
+        #[cfg(windows)]
+        Some("--apply-ram-lighting") if args.len() == 3 => {
+            return window::led_pages::ram_hardware::apply_elevated(&args[1], &args[2]);
+        }
+        #[cfg(windows)]
         Some("check-module-ui") if args.len() == 1 => return window::check_module_ui(),
         #[cfg(windows)]
         Some("check-cooling-firmware") if args.len() == 1 || args.get(1).is_some_and(|arg| arg == "--curves") && args.len() == 2 =>

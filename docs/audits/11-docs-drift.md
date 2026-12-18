@@ -53,3 +53,9 @@ reality; only the coordinates rotted.
 
 Docs are directionally trustworthy, coordinate-wise fossilized. Fix before the next
 contributor reads them, or accept the banner approach.
+
+## Update (2026-12-17)
+
+Recommendation 1 was applied: every `docs/handoffs/*.md` carries the audit-11
+banner ("trust symbol names over line numbers"). New docs follow recommendation
+2 (`docs/modular/RAM_MODULE_REPORT.md` cites symbols, not line numbers).

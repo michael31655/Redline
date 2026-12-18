@@ -51,3 +51,12 @@ malformed-input rejection and paint dispatch).
 Suite is healthy and fast; mirroring tests between host and module are a genuinely good
 pattern. Main actionable gap: firefly/keyboard/ram test depth, and a regression test for
 the audit-01 VIEW-button state.
+
+## Update (2026-12-17)
+
+Gap 1 partly closed by the D16 RAM port: `redline-ram` went from 1 test to 16
+(15 passed / 1 ignored hardware probe). Full-suite re-run on the port branch:
+**133 passed / 0 failed / 6 ignored** — redline 74/0/4, aio 2/0/0, aura 5/0/1,
+commander 36/0/0, firefly 0/0/0, keyboard 1/0/0, ram 15/0/1. Firefly still has
+zero tests; the audit-01 VIEW regression test remains open (coverage noted in
+audit 01's resolution covers the command-handler side).

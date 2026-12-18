@@ -94,7 +94,9 @@ Host WM_APP in use: `+1` (panels KEYBOARD_DOWN), `+8` (TRAY_CALLBACK), `+9`
 (REOPEN), `+10` (window SCAN_DONE), `+11` (cooling SCAN_DONE),
 `+16` (macros GAME_CHANGED), `+17` (macros RECORDING_DONE), `+18` (DPI_READBACK),
 `+19` (headset READY), `+20` (headset TRAY), `+21` (cooling startup READY),
-`+46` (led_pages POINTER_DOWN).
+`+46` (led_pages POINTER_DOWN). Module-to-host `WM_APP+0x100` (0x8100) is the
+RAM module's LED-pointer message (D16): its subclassed LED buttons post it to
+the dashboard with dashboard x/y in `l`, and the bridge routes it into op 26.
 
 Host timer IDs in use: `1` (dpi_toast), `944` (cooling), `945` (window RESIZE),
 `949` (cooling session, `cooling::SESSION_TIMER`), `950` (led_pages), `0x4741` ('GA', game_profiles), `0x4853` ('HS', headset),
@@ -110,6 +112,14 @@ Reserved for modules (declared here before first use, decision D3):
   options `0x1020..=0x1027`, planner point EDITs `0x1029..=0x102E`, fixed
   EDITs `0x102F..=0x1030`, RUN button `0x1031`, planner labels
   `0x1032..=0x1036` — assigned 2026-12-15, step 5d).
+- **Control ids `0x1040..=0x105F`** — RAM Lighting (assigned 2026-12-17,
+  decision D16): LED buttons `0x1040..=0x1057` (slot n = LEDs n*6..n*6+6),
+  Choose color `0x1058`, Select all `0x1059`, DIMM groups
+  `0x105A..=0x105D`. The host's hidden swatch EDIT stays at `1302`
+  (`led_pages`); the shared Save and apply remap stays `1300`.
+- **Timers `0x4910..=0x491F`** — RAM Lighting block (D3 allocation). The RAM
+  module never arms one: op 14 returns `0x4910` for lifecycle symmetry and op
+  17 is a no-op; the apply poll rides the host's own `950` timer.
 
 ## 8. UI surface (PoC + full Cooling port 2026-12-15; supersedes 07 §3 — decision D1)
 
@@ -166,7 +176,9 @@ a decision-log entry (note beside the constants in `appearance.rs`).
 - Q2 resolved: pump lighting **is** routed through the Commander (HID to
   `0x0c32|0x0c1c`, detection shared with Cooling) → it **moves to the Commander
   module**. `led_pages.rs` splits: pump layout/editor/state move, RAM page stays
-  host-side. The split must not change wire frames.
+  host-side. The split must not change wire frames. *(Superseded for the RAM
+  page by D16: the full RAM page now lives in `RedlineRam.dll`; the host file
+  keeps the pump editor plus the RAM constants.)*
 - Q3 resolved (D8): Cooling exposes **lighting + fan curves only**; other
   firmware features are out of scope.
 - **Phase 2 op table** (implemented 2026-12-15 in `hardware/commander`; all
@@ -277,6 +289,50 @@ coordinates. Commander's transport independently validates the physically
 verified topology and keeps the active firmware ownership checks in force.
 Tagged pump presets use an `aio-model <model-id>` header above the original
 count and colors. Untagged presets require the module's explicit legacy flag.
+
+## RAM Lighting module (implemented — decision D16)
+
+`RedlineRam.dll` is fully self-contained (D16 silo): it owns the RAM Lighting
+page (4 DIMM cards × 6 LEDs, marquee drag, presets UI), its SMBIOS DIMM scan,
+its fonts and GDI helpers, and imports nothing from Commander/Cooling. The
+host bridge (`src/window/ram_bridge.rs`) keeps only shared infrastructure:
+the color picker, the apply worker thread, the profile files and the
+SAVE_APPLY remap. There is **no native RAM fallback** — a missing DLL leaves
+the page inert. Profile formats are unchanged (`ram-leds.txt` stays
+host-owned; the bridge seeds/commits through op 24).
+
+Hardware ops 0–2 keep their original shape. Additive ops (all little-endian):
+
+| Op | Input | Output | Notes |
+|----|-------|--------|-------|
+| 0 | Empty | Empty | verify handshake |
+| 1 | `u8 selected` (slot mask), `u8 installed` (RGB mask), 72 frame bytes | `u8 written` | SMBus write; `written > 4` is rejected host-side |
+| 2 | Empty | Empty | driver check |
+| 3 | Empty | `u8 states[4]` | SMBIOS scan: 0 editable/unknown, 1 empty, 2 Corsair RGB, 3 other RAM; errors when Windows exposes no memory table |
+| 4 | Empty | `u8 needs_elevation` | Opens and closes the driver handle without issuing SMBus commands. 1 means access was denied and Save and apply may request UAC. |
+| 14 | `u32` (ignored) | 17 B: page 178, device bit 2, button `0x1040`, timer `0x4910`, version 1 | metadata |
+| 15 | parent HWND `u64`, `u32 len` + NUL-terminated UTF-8 dir (accepted, never read) | `u64` handle | ui_create |
+| 16 | handle, `u32` page, `u8` visible | Empty | ui_show; flag 1 reruns the scan, refills labels, resets status |
+| 17 | handle | Empty | ui_timer no-op (no per-tick work) |
+| 18 | handle, `u32` command id | `u8` picker flag | 1 = host must open its color picker (PICK with a selection) |
+| 19 | handle, `i32` w, `i32` h | Empty | ui_resize no-op (panels::scale relayouts captured children) |
+| 20 | handle | Empty | ui_destroy |
+| 21 | handle, `u64` hdc, rect `[x, y, w, h]`, `u32` percent, `u32` origin | `u8` handled | ui_paint (host transform already active: 100/0) |
+| 22 | handle, `u32` ctl, `u32` action, `u32` state, rcItem `[l, t, r, b]`, `u64` hdc, `u64` hwnd | `u8` handled | ui_paint_item; ALL/GROUP answer 0 → host generic button |
+| 23 | handle | 76 B: `u32` selection mask + 72 frame bytes | ui_export |
+| 24 | handle + 72 frame bytes | 76 B mask + frame | ui_import (seed/commit; reply feeds the live preview) |
+| 25 | handle, `u8` slot (0 hardware, 1 status), `u32 len` + NUL-terminated UTF-8 | Empty | ui_set_text |
+| 26 | handle, `i32` percent, `u8` modifiers (MK_CONTROL = 8), `i32` x, `i32` y | `u8` started | drag_begin (dashboard coords) |
+| 27 | handle, `i32` percent, `i32` x, `i32` y, `u8` finished | `u8` active | drag_update |
+| 28 | handle | Empty | drag_cancel |
+| 29 | handle, `u8` has (+ 3 RGB bytes when set) | 76 B overlay mask + frame; empty when `has` = 0 | pick_preview |
+| 30 | handle, `u64` hdc | Empty | paint_marquee (dashboard client coords, after host paint) |
+
+Host bridge contract: `owns_command` = `0x1040..=0x105D`; pointer messages
+arrive as `WM_APP+0x100` on the dashboard; the apply poll is the host's own
+`950` timer (the module never self-arms). `ram_hardware::apply` validates
+op 3 states (no 0/3, at least one 2), keeps the iCUE/Aura guard, and writes
+through op 1.
 
 ## 11. Versioning
 

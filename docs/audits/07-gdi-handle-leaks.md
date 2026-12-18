@@ -42,3 +42,13 @@ confirmed. That check wasn't possible here (no live session).
 
 No leak found; the codebase consistently pairs create/free, including early-return paths.
 Lowest-priority of the round-2 items unless runtime numbers show drift.
+
+## Update (2026-12-17)
+
+The new GDI-heavy RAM module (`hardware/ram/src/ui.rs`, D16 port — outside the
+original `src/` scope) was reviewed with the same method: page fonts are
+created once in `theme_fonts`/`create`, released in `destroy` (DeleteObject ×3
++ `release_fonts` → RemoveFontMemResourceEx), and the create error paths clean
+up too; per-paint brushes/pens/memory bitmaps are paired in-function; the
+module never calls SetTimer. No new leak found. The runtime Handle-Count/GDI
+profiling suggestion still stands, unperformed.

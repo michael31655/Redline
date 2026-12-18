@@ -19,6 +19,13 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked
 
 ## Modular hardware validation
 
+- **RAM (D16 port, 2026-12-17, uncommitted):** gate green at port time —
+  workspace 133 passed / 0 failed / 6 ignored, `build.cmd --windows-gnu` exit 0.
+  Live DIMM validation in progress: selection, picker, frame commit and scan are
+  runtime-log-proven; SMBus writes need an elevated session; the newest fourth
+  DIMM fails with `os error 433` (per-address bus diagnostics staged in
+  `protocol.rs`). Full audit: `RAM_MODULE_REPORT.md`.
+
 - **Audit follow-up:** GNU release, 114 workspace tests (6 ignored), and both
   module diagnostics passed. Coverage includes unreadable lighting saves and
   forced Preview commands for Pump and Coolant. Cooling reconnect to a new

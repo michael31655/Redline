@@ -24,19 +24,34 @@ Reading order after this file:
    `docs/modular/CONTRACT.md` (modular workstream, branch `qwen-modular`).
    For modular (`qwen-modular`) work, start at `docs/modular/START.md` instead.
 
-## Active workstream (2026-12-16)
+## Active workstream (2026-12-17)
 
-Read [the audit reports](../audits) for the discovery, Cooling UI, and profile
-save follow-up. The active folder's old Git link is orphaned. A separate
-metadata copy was used to reconcile this milestone against the existing
-GitHub history. See the [repository audit](../audits/06-repo-hygiene.md)
-before changing checkouts.
+The active checkout is on `qwen-modular`. The earlier Git link was repaired.
+The **RAM Lighting page port (D16) is in progress, uncommitted**: `RedlineRam.dll`
+now owns the page UI (4 DIMM × 6 LEDs, marquee drag), the SMBIOS scan (op 3) and
+the SMBus write (op 1); host bridge `src/window/ram_bridge.rs` keeps the picker,
+apply worker, `ram-leds.txt` (format unchanged) and the SAVE_APPLY remap;
+`led_pages.rs` is pump-only. No native fallback. Gate was green at port time
+(workspace 133 passed / 0 failed / 6 ignored). Live DIMM validation is in
+progress: selection/picker/frame/scan are log-proven; SMBus writes need an
+elevated session, and the newest fourth DIMM fails with `os error 433` (per-address
+bus diagnostics staged in `protocol.rs`). Audit + status: `RAM_MODULE_REPORT.md`.
+The latest verified code and portable build are from `8a843d3`. The settings
+initializer fills missing presets on launch and keeps the existing files.
+The isolated test created all 17 presets, then rebuilt one missing preset
+with the others unchanged. Keep future verification out of the user's
+Documents folder. [Preset research](../audits/12-preset-creation.md)
 
-Use [modular START](../modular/START.md) as the current entry point on `qwen-modular`.
-The 35% Cooling plan passed Windows Restart. Cooling and AIO follow-ups are
-deferred. The user will give feedback on **Mobo Lighting** next. Start at the
-[existing Aura module boundary](../modular/MODULE_GUIDE.md#motherboard-module).
-The complete test checklist stays in [PROJECT_HANDOFF](../../PROJECT_HANDOFF.md).
+Motherboard lighting stays dark while powered off. Rainbow returned on
+restart and power-on with the automatic dark-boot build. The temporary
+Off handoff without a controller-memory commit is prepared. Physical testing
+is deferred until the user resumes and has visible Windows test colors saved.
+Leave Armoury Crate uninstalled. [Motherboard checklist](../../PROJECT_HANDOFF.md#motherboard-boot-and-shutdown-lighting)
+
+Local Qwen reviewed the preset code and drafted the research note. Its helper
+worked through the documented PowerShell invocation with access to localhost
+on port 8080. Direct invocation hit the script-signing rule. Verify Qwen's
+technical claims against the source before saving its output.
 
 ## Historical qwen-test baseline (2026-12-14 to 2026-12-15)
 
@@ -75,8 +90,8 @@ The complete test checklist stays in [PROJECT_HANDOFF](../../PROJECT_HANDOFF.md)
   modules: `panels`, `led_pages`, `cooling` (and `cooling/sensors` and `cooling/startup`),
   `headset` (+`audio`, `spatial`, `eq`), `color_picker`, `appearance`, `background`
   (tray via `Shell_NotifyIconW`), `game_profiles`, `profile_backup`, `dpi_toast`,
-  `fields`) and hardware DLLs in `hardware/{aio,aura,commander,firefly,keyboard,ram}` loaded
-  on demand by absolute path.
+  `fields`, module bridges `ram_bridge` + `commander_bridge`) and hardware DLLs in
+  `hardware/{aio,aura,commander,firefly,keyboard,ram}` loaded on demand by absolute path.
 - Persistence: profiles under `%USERPROFILE%\Documents\Redline`, shareable presets under
   `Presets`; storage logic in `src/settings.rs`. Keep profiles and machine details out of Git.
 - Tray: `src/window/background.rs` — `Shell_NotifyIconW` icon (left/double-click shows the
@@ -202,16 +217,19 @@ The complete test checklist stays in [PROJECT_HANDOFF](../../PROJECT_HANDOFF.md)
   past x≈707 clip; that constraint plus the tab-row collision killed two placement attempts
   before the removal decision.
 - Profiles and machine details stay out of Git (`%USERPROFILE%\Documents\Redline`).
-- Do not touch the original repo; all work happens on branch `qwen-test`.
+- Do not touch the original repo's `main`/`origin` or the `qwen-test` branch; modular work
+  happens on branch `qwen-modular` in the `RGB Tool - qwen modular` worktree.
 - Do not move the project back into OneDrive.
 
 ## Entry points & next safe action
 
 - Entry points: `src/main.rs` → `src/window.rs`; pages in `src/window/panels.rs`,
   `src/window/led_pages/`, `cooling.rs`, `headset.rs`; hardware DLL backends in `hardware/`.
-- Next safe actions (priority order): 0) confirm the tray menu with the user on the real
-  desktop at 125% DPI (capture-verified only, `91da7be`); 1) MAC-001 — get the Redline-feature
-  port list from the user; 2) DEC-002 — the pending question must be restated (06 register);
-  3) PERF-001 optimization + MEM-001 per `03_PERFORMANCE_AND_LIFECYCLE.md` (baseline recorded);
-  4) Phase D page migration per `01_UI_DESIGN_SYSTEM.md` §10 (Macros verified; user review after
-  each page). Re-run `build.cmd --windows-gnu` + workspace tests after every change (see 05).
+- Next safe actions (priority order): 0) finish live DIMM validation of the RAM port (D16):
+  run Redline elevated, Save and apply on the RAM Lighting page, read `redline.log` (the
+  staged per-address SMBus diagnostics name the failing bus step), then strip all TEMP
+  DIAGNOSTIC blocks (`ram_bridge.rs`, `ram_hardware.rs`, `protocol.rs`), re-run the gate and
+  commit; 1) MAC-001 — get the Redline-feature port list from the user; 2) DEC-002 — the
+  pending question must be restated (06 register); 3) confirm the tray menu with the user on
+  the real desktop at 125% DPI; 4) PERF-001 + MEM-001 per `03_PERFORMANCE_AND_LIFECYCLE.md`.
+  Re-run `build.cmd --windows-gnu` + workspace tests after every change (see 05).

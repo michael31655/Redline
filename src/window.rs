@@ -28,6 +28,7 @@ use windows_sys::Win32::{
 mod background;
 mod color_picker;
 mod commander_bridge;
+mod ram_bridge;
 mod cooling;
 mod dpi_toast;
 mod fields;
@@ -212,6 +213,7 @@ struct Controls {
     caption: HWND,
     cooling: cooling::Controls,
     commander: OnceCell<Option<commander_bridge::Bridge>>,
+    ram: OnceCell<Option<ram_bridge::Bridge>>,
     headset: headset::Controls,
     leds: led_pages::Controls,
     dashboard: HWND,
@@ -460,8 +462,29 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             });
             0
         }
+        led_pages::ram_hardware::preview::UNAVAILABLE => {
+            CONTROLS.with_borrow(|stored| {
+                if let Some(bridge) = stored.as_ref().and_then(Controls::ram) {
+                    bridge.preview_unavailable();
+                }
+            });
+            0
+        }
         WM_TIMER if w == led_pages::TIMER => {
-            CONTROLS.with_borrow(|stored| { if let Some(controls) = stored.as_ref() { controls.leds.tick(); } });
+            let ram = active_page() == led_pages::RAM;
+            CONTROLS.with_borrow(|stored| {
+                if let Some(controls) = stored.as_ref() {
+                    // The apply poll belongs to whichever page owns it: the
+                    // RAM bridge (D16) or the host pump editor.
+                    if ram {
+                        if let Some(bridge) = controls.ram() {
+                            bridge.tick();
+                        }
+                    } else {
+                        controls.leds.tick();
+                    }
+                }
+            });
             0
         }
         WM_TIMER if CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander().is_some_and(|bridge| bridge.timer_id() == w as usize))) => {
@@ -474,10 +497,23 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             });
             0
         }
-        WM_LBUTTONDOWN | led_pages::POINTER_DOWN if led_pages::is_page(active_page()) => {
-            let started = CONTROLS.with_borrow(|stored| {
-                stored.as_ref().is_some_and(|view| view.leds.begin_drag(active_page(), w, l))
-            });
+        WM_LBUTTONDOWN | led_pages::POINTER_DOWN | ram_bridge::POINTER_DOWN
+            if led_pages::is_page(active_page()) =>
+        {
+            let page = active_page();
+            let started = if page == led_pages::RAM {
+                // The module's LED buttons forward their pointer messages
+                // here (D16); op 26 decides where the marquee may start.
+                CONTROLS.with_borrow(|stored| {
+                    stored.as_ref().is_some_and(|view| {
+                        view.ram().is_some_and(|bridge| bridge.pointer_down(w, l))
+                    })
+                })
+            } else {
+                CONTROLS.with_borrow(|stored| {
+                    stored.as_ref().is_some_and(|view| view.leds.begin_drag(page, w, l))
+                })
+            };
             if started {
                 unsafe { SetCapture(window) };
             }
@@ -485,9 +521,17 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
         }
         WM_MOUSEMOVE | WM_LBUTTONUP if led_pages::is_page(active_page()) => {
             let finished = message == WM_LBUTTONUP;
-            let handled = CONTROLS.with_borrow(|stored| {
-                stored.as_ref().is_some_and(|view| view.leds.update_drag(active_page(), l, finished))
-            });
+            let handled = if active_page() == led_pages::RAM {
+                CONTROLS.with_borrow(|stored| {
+                    stored.as_ref().is_some_and(|view| {
+                        view.ram().is_some_and(|bridge| bridge.pointer_move(l, finished))
+                    })
+                })
+            } else {
+                CONTROLS.with_borrow(|stored| {
+                    stored.as_ref().is_some_and(|view| view.leds.update_drag(active_page(), l, finished))
+                })
+            };
             if finished && handled {
                 unsafe { ReleaseCapture() };
             }
@@ -496,7 +540,15 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
         WM_CAPTURECHANGED => {
             CONTROLS.with(|stored| {
                 if let Ok(view) = stored.try_borrow() {
-                    if let Some(view) = view.as_ref() { view.leds.cancel_drag(); }
+                    if let Some(view) = view.as_ref() {
+                        if active_page() == led_pages::RAM {
+                            if let Some(bridge) = view.ram() {
+                                bridge.cancel_drag();
+                            }
+                        } else {
+                            view.leds.cancel_drag();
+                        }
+                    }
                 }
             });
             0
@@ -520,7 +572,17 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
                 panels::scale::paint(window, dc, panels::SIDEBAR_WIDTH, || paint_dashboard(dc));
                 if led_pages::is_page(active_page()) {
                     CONTROLS.with_borrow(|stored| {
-                        if let Some(view) = stored.as_ref() { view.leds.paint_drag(dc); }
+                        if let Some(view) = stored.as_ref() {
+                            if active_page() == led_pages::RAM {
+                                // The module draws its own marquee after the
+                                // host page paint (op 30, D16).
+                                if let Some(bridge) = view.ram() {
+                                    bridge.paint_marquee(dc as u64);
+                                }
+                            } else {
+                                view.leds.paint_drag(dc);
+                            }
+                        }
                     });
                 }
             };
@@ -647,6 +709,29 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.cooling.handle(w);
+                }
+            });
+            0
+        }
+        WM_COMMAND if active_page() == led_pages::RAM
+            && CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| {
+                let id = w & 0xffff;
+                id == led_pages::SAVE || controls.ram().is_some_and(|bridge| bridge.owns_command(id as u16))
+            })) =>
+        {
+            let id = (w & 0xffff) as u16;
+            CONTROLS.with(|stored| {
+                if let Some(controls) = stored.borrow().as_ref() {
+                    if let Some(bridge) = controls.ram() {
+                        // SAVE is remapped from the shared Save and apply
+                        // button (save_apply_command); everything else is a
+                        // module control.
+                        if id as usize == led_pages::SAVE {
+                            bridge.save(window);
+                        } else if let Err(error) = bridge.command(window, id) {
+                            crate::settings::log("ram", &error.to_string());
+                        }
+                    }
                 }
             });
             0
@@ -902,6 +987,14 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                         controls.cooling.draw_button(item);
                     }
                 });
+            } else if active_page() == led_pages::RAM
+                && CONTROLS.with_borrow(|stored| {
+                    stored.as_ref().is_some_and(|controls| {
+                        controls.ram().is_some_and(|bridge| bridge.paint_item(item))
+                    })
+                })
+            {
+                // The module painted its LED / Choose color control (D16).
             } else if led_pages::is_page(active_page()) && led_pages::draws(item.CtlID as usize) {
                 CONTROLS.with_borrow(|stored| {
                     if let Some(controls) = stored.as_ref() { controls.leds.draw(active_page(), item); }
@@ -1335,6 +1428,7 @@ impl Controls {
         }
         let cooling = cooling::Controls::new(window);
         let commander = OnceCell::new();
+        let ram = OnceCell::new();
         let headset = headset::Controls::new(window);
         let leds = led_pages::Controls::new(window);
         panels::scale::capture_children(window);
@@ -1352,6 +1446,7 @@ impl Controls {
             caption,
             cooling,
             commander,
+            ram,
             headset,
             leds,
             dashboard: window,
@@ -1360,6 +1455,10 @@ impl Controls {
 
     fn commander(&self) -> Option<&commander_bridge::Bridge> {
         self.commander.get().and_then(Option::as_ref)
+    }
+
+    fn ram(&self) -> Option<&ram_bridge::Bridge> {
+        self.ram.get().and_then(Option::as_ref)
     }
 
     fn set_page(&self, page: usize) {
@@ -1396,6 +1495,16 @@ impl Controls {
                 Some(bridge)
             });
         }
+        // The RAM page lives in RedlineRam.dll (D16); create the bridge on
+        // first visit and capture its controls so panels::scale relayouts
+        // them. A missing DLL leaves the page inert.
+        if page == led_pages::RAM {
+            self.ram.get_or_init(|| {
+                let bridge = ram_bridge::Bridge::new(self.dashboard)?;
+                panels::scale::capture_new_children(self.dashboard);
+                Some(bridge)
+            });
+        }
         if page != COOLING {
             self.cooling.pause_monitor();
         }
@@ -1417,6 +1526,9 @@ impl Controls {
         }
         self.headset.show(unsafe { GetAncestor(self.dashboard, GA_ROOT) }, page);
         self.leds.show(page);
+        if let Some(bridge) = self.ram() {
+            bridge.show(page == led_pages::RAM);
+        }
     }
 
     fn refresh(&self) {
@@ -1628,7 +1740,21 @@ fn paint_shell(window: HWND, dc: HDC) {
 fn paint_dashboard(dc: HDC) {
     let page = active_page();
     if led_pages::is_page(page) {
-        led_pages::paint(dc, page);
+        if page == led_pages::RAM {
+            // The module paints the RAM page body (D16); the host transform
+            // is already active, so percent/origin stay at identity.
+            CONTROLS.with_borrow(|stored| {
+                if let Some(controls) = stored.as_ref() {
+                    if let Some(bridge) = controls.ram() {
+                        let mut client = Default::default();
+                        unsafe { GetClientRect(controls.dashboard, &mut client) };
+                        bridge.paint(dc as u64, [0, 0, client.right, client.bottom]);
+                    }
+                }
+            });
+        } else {
+            led_pages::paint(dc, page);
+        }
         return;
     }
     if headset::is_page(page) {
@@ -1708,9 +1834,12 @@ fn relayout(window: HWND) {
     CONTROLS.with(|stored| {
         if let Ok(stored) = stored.try_borrow() {
             if let Some(controls) = stored.as_ref() {
+                let mut client = Default::default();
+                unsafe { GetClientRect(controls.dashboard, &mut client) };
                 if let Some(bridge) = controls.commander() {
-                    let mut client = Default::default();
-                    unsafe { GetClientRect(controls.dashboard, &mut client) };
+                    bridge.resize(client.right, client.bottom);
+                }
+                if let Some(bridge) = controls.ram() {
                     bridge.resize(client.right, client.bottom);
                 }
             }

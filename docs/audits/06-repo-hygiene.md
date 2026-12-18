@@ -61,3 +61,11 @@ series. No stray binaries or archives at root.
 
 The orphaned worktree cannot use its original Git metadata. Reconcile the
 local edits in a separate clone before publishing. Build-cache cleanup is optional.
+
+## Update (2026-12-17)
+
+Finding 1 is superseded: the Git link was repaired (`00_MASTER_HANDOFF.md`
+"Active workstream"). `git log`/`diff`/`status` run cleanly in this folder,
+HEAD is `qwen-modular` at `8a843d3` plus the uncommitted D16 RAM port, and
+`origin/main` comparisons work. Findings 2–5 stand as recorded (sizes are
+dated snapshots).

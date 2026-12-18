@@ -29,6 +29,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
 | 11 | Motherboard module | **Live isolation and shutdown retention passed** for the logo and header 3. Both power-on and Restart showed rainbow before Windows. Physical checks for headers 1 and 2 remain open. |
+| 12 | RAM Lighting page port (D16) | **Done.** Page + scan + ops 3/14–30 in `RedlineRam.dll`; host bridge, `led_pages.rs` pump-only strip and op-3 apply validation landed. Workspace gate green; live DIMM hardware check pending. |
 
 ## Decision log
 
@@ -82,6 +83,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 - **D14** — AIO model and layout now live in the optional AIO DLL. Commander owns transport, attached ports, and fan control. This supersedes the AIO ownership part of D5. The generic Pump Lighting editor stays with the host.
 - **D15** — Move to the motherboard after the successful 35% restart. Defer a separate full shutdown, individual pump LED mapping, and Commander firmware writes.
+- **D16** — RAM Lighting page moves to `RedlineRam.dll` (supersedes the RAM part of D5; the pump half of D5 stands via D14). Full page port, Cooling-style: the DLL owns the page UI (DIMM cards, 4×6 LED editor, marquee drag, presets), its SMBIOS scan and its fonts; `led_pages.rs` becomes pump-only. The host bridge (`src/window/ram_bridge.rs`) keeps the shared infrastructure the page rides on: color picker, apply worker, profile files (`ram-leds.txt` format unchanged) and the SAVE_APPLY remap. RAM is fully siloed — zero commander/cooling imports; no native fallback (missing DLL = inert page). IDs: controls `0x1040..=0x105D`, timer `0x4910` (never armed), pointer message `WM_APP+0x100`.
 
 ## 2026-12-15 design questions (historical)
 
@@ -409,3 +411,16 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   Gates (workspace tests + `build.cmd --windows-gnu`) intentionally not run
   for this checkpoint per user instruction; the two fixes are unverified on
   screen beyond 'paint op now reaches ui::paint' and 'controls are children'.
+
+- **2026-12-17 — RAM Lighting page port (D16).** `RedlineRam.dll` gained the
+  full page (ops 3, 14–30; `hardware/ram/src/ui.rs` + dispatch rewrite, 15
+  tests passing, 1 ignored SMBIOS query). Host: new `src/window/ram_bridge.rs`
+  (create/seed, show, command, save + apply worker, picker closures, drag,
+  paint/paint_item/marquee, resize, destroy); `window.rs` routes RAM timer /
+  drag / command / drawitem / paint / relayout through it; `led_pages.rs`
+  stripped to pump-only (RAM constants + file format kept); `ram_hardware.rs`
+  validates op 3 states before writing via op 1. Workspace gate green:
+  `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` — 133
+  passed / 0 failed / 6 ignored. **Not yet verified on screen:** open the RAM
+  page on the live machine (DIMM scan, drag, picker, Save and apply) before
+  calling task 12 fully closed.

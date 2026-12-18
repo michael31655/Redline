@@ -24,6 +24,18 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
 - Use **Connected** only when topology reports an attached device. Ambiguous
   occupancy shows **Unknown**. Physical header isolation remains a live test.
 
+## RAM Lighting (D16 — the page lives in `RedlineRam.dll`)
+
+- The DLL owns the whole page: 4 DIMM cards × 6 LEDs, marquee drag, Select all +
+  DIMM group buttons, Choose color, the SMBIOS scan (op 3) and the SMBus write
+  (op 1). The host bridge (`src/window/ram_bridge.rs`) keeps only shared
+  infrastructure: color picker, apply worker thread, `ram-leds.txt` (format
+  unchanged) and the SAVE_APPLY remap. `led_pages.rs` is now pump-only.
+- **No native fallback**: a missing `RedlineRam.dll` leaves the page inert.
+- SMBus writes require an **elevated session** — the PawnIO driver denies
+  non-admin access. The iCUE/Aura competing-app guard stays host-side
+  (`led_pages/ram_hardware.rs`). ABI audit: `RAM_MODULE_REPORT.md`.
+
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 
 - "Keyboard lighting" entry: REMOVED per user decision (KB-002, 2026-12-14) — button id 174
@@ -86,5 +98,6 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
 
 ## Hardware backends (`hardware/`)
 
-- `hardware/{aura,firefly,keyboard,ram}` (+ `commander` on `qwen-modular`) + `hardware/backend.rs` (in-progress split). Loaded
-  on demand by absolute path; missing DLL must degrade the page gracefully, never crash.
+- `hardware/{aio,aura,commander,firefly,keyboard,ram}` + `hardware/backend.rs`. Loaded
+  on demand by absolute path; missing DLL must degrade the page gracefully, never crash
+  (RAM is the exception by design: D16 leaves its page inert).
