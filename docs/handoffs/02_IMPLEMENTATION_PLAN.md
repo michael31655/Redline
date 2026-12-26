@@ -39,8 +39,7 @@ requirements may never exceed `Implemented` without an official hardware session
 
 > The register above records the earlier `qwen-test` requirements. On
 > `qwen-modular`, the 35% Cooling plan passed Windows Restart and the one-click
-> save build passed automated checks. The active task is the RAM Lighting module
-> port (D16) and its standard-session driver access blocker. The original plan records a firmware-logo picker that has since been removed. See [modular START](../modular/START.md)
+> save build passed automated checks. Astra keeps RAM presets built in while physical lighting awaits a signed RGB-only path. The original plan records a firmware-logo picker that has since been removed. See [modular START](../modular/START.md)
 > and [PROGRESS](../modular/PROGRESS.md) for current status.
 
 ## Traceability matrix (first pass)
@@ -58,7 +57,7 @@ Use [Astra](../audits/15-astra.md) for remaining work.
 [Audit 14](../audits/14-security-ui-performance-review.md) is the baseline.
 It records the observed trust-boundary, UI and performance issues and the
 limits of the current evidence. The single-process RAM work addresses the
-runtime architecture. PawnIO permission and physical acceptance remain open.
+runtime architecture. A signed RGB-only interface and physical acceptance remain open.
 
 1. Phase A: audit + baseline + docs (DONE — see 05 file for evidence)
 2. Phase B: design decisions + token module; representative page; user review

@@ -16,6 +16,7 @@ lto = true
 strip = true
 
 [target.'cfg(windows)'.dependencies]
+redline-ram = { path = "hardware/ram" }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_Console",
     "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Security", "Win32_Security_Cryptography",

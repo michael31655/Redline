@@ -1,38 +1,35 @@
 //! Bridge wiring the `hardware/ram` module's RAM Lighting page into the
 //! dashboard, following the modular contract (`docs/modular/CONTRACT.md`,
-//! decision D16). The page is fully siloed in the DLL; the bridge keeps the
-//! shared host infrastructure the page rides on: the color picker, the apply
-//! worker thread, the profile file and the SAVE_APPLY button.
+//! decision D16). The page is fully siloed in the RAM crate; the bridge keeps the
+//! shared host infrastructure the page rides on: the color picker, the
+//! profile file and the SAVE_APPLY button.
 //!
 //! Paint note: `dashboard_proc` already wraps `paint_dashboard` in
 //! `panels::scale::paint`, so op 21 is called with `percent == 100` /
 //! `origin == 0`; the module draws in logical coordinates under the active
-//! transform. The module never self-arms timers — the 180 ms apply poll is
-//! the host's own `TIMER`.
+//! transform.
 
-use super::{color_picker, led_pages::{self, ram_hardware::{self, preview}}, profile_backup};
+use super::{color_picker, led_pages, profile_backup};
 use crate::{
     hardware::{Device, Module},
     Color, Result,
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     ptr::{null, null_mut},
     rc::Rc,
-    sync::mpsc,
 };
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
     Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_INVALIDATE},
     UI::{
         Controls::{DRAWITEMSTRUCT, ODT_BUTTON},
-        WindowsAndMessaging::{GetDlgItem, GetParent, KillTimer, SetTimer, WM_APP},
+        WindowsAndMessaging::{GetDlgItem, GetParent, WM_APP},
     },
 };
 
 /// The hidden swatch EDIT the color picker anchors to (host-owned, mirrors
 /// led_pages' private SWATCH_VALUE).
-pub const TIMER: usize = 952;
 const SWATCH: usize = 1302;
 const RAM_FILE: &str = "ram-leds.txt";
 
@@ -47,14 +44,11 @@ pub struct Bridge {
     dashboard: HWND,
     swatch: HWND,
     dirty: Rc<Cell<bool>>,
-    ram_apply: RefCell<Option<mpsc::Receiver<std::result::Result<usize, String>>>>,
-    ram_preview: RefCell<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl Bridge {
     /// Creates the module page under `dashboard` and seeds it from the saved
-    /// preset; `None` when the DLL is missing, in which case the page stays
-    /// inert (the RAM page has no native fallback — D16 silos it).
+    /// preset. Disabled modules and failed UI creation return None.
     pub fn new(dashboard: HWND) -> Option<Self> {
         let module = crate::hardware::Device::Ram.module().ok()?;
         // op 14 — module metadata: page id, device bit, button/timer ids.
@@ -90,8 +84,6 @@ impl Bridge {
             dashboard,
             swatch: unsafe { GetDlgItem(dashboard, SWATCH as i32) },
             dirty: Rc::default(),
-            ram_apply: RefCell::new(None),
-            ram_preview: RefCell::new(None),
         };
         // Seed the saved preset through op 24 (the file format stays
         // host-owned; a missing or invalid file simply starts all-off).
@@ -143,14 +135,14 @@ impl Bridge {
     }
 
     /// op 16 — show/hide. The module refreshes its SMBIOS slot states on
-    /// show; the host re-arms the apply poll when a request is in flight.
+    /// show. Preview stays inside the editor.
     pub fn show(&self, visible: bool) {
         let mut input = self.base();
         input.extend_from_slice(&self.page_id.to_le_bytes());
         input.push(u8::from(visible));
         let _ = self.call(16, &input, &mut []);
-        if visible && self.ram_apply.borrow().is_some() {
-            unsafe { SetTimer(self.dashboard, TIMER, 180, None) };
+        if visible {
+            self.set_text(1, redline_ram::PRESET_ONLY);
         }
     }
 
@@ -221,22 +213,12 @@ impl Bridge {
         Ok(())
     }
 
-    /// The SAVE_APPLY remap (led_pages::SAVE): write the preset, back it up,
-    /// then run the guarded apply worker exactly like the pre-port page.
+    /// Only acknowledge a local save after both files have been written.
     pub fn save(&self, root: HWND) {
-        if self.ram_apply.borrow().is_some() {
-            self.set_text(1, "The previous RAM lighting request is still running.");
-            return;
-        }
-        let Ok((selection, colors)) = self.export_frame() else {
+        let Ok((_, frame)) = self.export_frame() else {
             self.set_text(1, "Could not read the LED editor.");
             return;
         };
-        let previous = crate::profile_path().ok()
-            .and_then(|path| std::fs::read_to_string(path.with_file_name(RAM_FILE)).ok())
-            .and_then(|value| led_pages::parse_colors(&value, true).ok());
-        let requested = slots_to_apply(previous.as_deref(), &colors, selection);
-        let frame = colors;
         let saved = crate::devices::put_file(RAM_FILE, &led_pages::encode(&frame))
             .and_then(|()| profile_backup::save_section(profile_backup::Section::RamLighting));
         if let Err(error) = saved {
@@ -246,36 +228,12 @@ impl Bridge {
         }
         self.dirty.set(false);
         super::confirm_saved(root, led_pages::RAM);
-        let preview_worker = self.ram_preview.take();
-        let (send, receive) = mpsc::channel();
-        let worker = std::thread::Builder::new()
-            .name("redline-ram-lighting".into())
-            .spawn(move || {
-                if let Some(worker) = preview_worker {
-                    let _ = worker.join();
-                }
-                let _ = send.send(
-                    ram_hardware::apply(&frame, requested)
-                        .map_err(|error| error.to_string()),
-                );
-            });
-        if worker.is_ok() {
-            self.ram_apply.replace(Some(receive));
-            self.set_text(1, "RAM preset saved. Applying lighting…");
-            unsafe { SetTimer(self.dashboard, TIMER, 180, None) };
-        } else {
-            self.set_text(1, "RAM preset saved. Could not start the lighting task.");
-        }
+        self.set_text(1, "Saved locally. RAM LEDs are unchanged.");
     }
 
     /// The picker lives in the host; its callbacks keep their own module
     /// handle so they never borrow the bridge (which outlives them anyway).
     fn open_picker(&self, root: HWND) {
-        self.tick();
-        if self.ram_apply.borrow().is_some() {
-            self.set_text(1, "Applying RAM lighting. Choose a color when it finishes.");
-            return;
-        }
         let Ok((selection, colors)) = self.export_frame() else {
             self.set_text(1, "Could not read the RAM color selection.");
             return;
@@ -287,21 +245,7 @@ impl Bridge {
         }
         let selected_color = original[selection.trailing_zeros() as usize];
         super::set_text(self.swatch, &crate::format_color(Some(selected_color)));
-        let send = {
-            match preview::start(self.ram_preview.take(), self.dashboard) {
-                Ok((send, worker)) => {
-                    self.ram_preview.replace(Some(worker));
-                    Some(send)
-                }
-                Err(error) => {
-                    crate::settings::log("ram", &format!("Could not start live preview. {error}"));
-                    self.preview_unavailable();
-                    None
-                }
-            }
-        };
         let dirty = Rc::clone(&self.dirty);
-        let live = send.clone();
         let dashboard = self.dashboard;
         let swatch = self.swatch;
         let handle = self.handle;
@@ -312,7 +256,6 @@ impl Bridge {
         color_picker::open(root, swatch, "LED color", color_picker::Callbacks {
             preview: Box::new(move |color| {
                 let _ = preview_with(&preview_picker, handle, color);
-                preview_ram(live.as_ref(), &picker_frame(original, selection, Some(color)), selection);
                 unsafe {
                     RedrawWindow(
                         dashboard,
@@ -329,7 +272,6 @@ impl Bridge {
                     return;
                 }
                 if frame != original { dirty.set(true); }
-                preview_ram(send.as_ref(), &frame, selection);
                 unsafe {
                     RedrawWindow(
                         dashboard,
@@ -387,34 +329,6 @@ impl Bridge {
         let _ = self.call(19, &input, &mut []);
     }
 
-    /// Poll the apply worker (host-owned 180 ms timer) exactly like the
-    /// pre-port page tick did.
-    pub fn tick(&self) {
-        let reply = self
-            .ram_apply
-            .borrow()
-            .as_ref()
-            .map(mpsc::Receiver::try_recv);
-        let result = match reply {
-            Some(Ok(result)) => Some(result),
-            Some(Err(mpsc::TryRecvError::Disconnected)) =>
-                Some(Err("The RAM lighting task stopped. Try Save and apply again.".into())),
-            _ => None,
-        };
-        if let Some(result) = result {
-            self.ram_apply.replace(None);
-            unsafe { KillTimer(self.dashboard, TIMER) };
-            match result {
-                Ok(count) => self.set_text(1, &format!("RAM lighting applied to {count} DIMMs.")),
-                Err(error) => self.set_text(1, &format!("RAM preset saved. {error}")),
-            }
-        }
-    }
-
-    pub fn preview_unavailable(&self) {
-        self.set_text(1, "Live RAM preview unavailable. Check the RAM driver or see Logs.");
-    }
-
     pub fn set_text(&self, slot: u8, text: &str) {
         let mut input = self.base();
         input.push(slot);
@@ -434,34 +348,6 @@ impl Drop for Bridge {
 // ---------------------------------------------------------------------------
 // Picker-callback helpers (own module handle, no bridge borrow).
 // ---------------------------------------------------------------------------
-
-fn slots_to_apply(previous: Option<&[Color]>, frame: &[Color], selection: u32) -> [bool; 4] {
-    if let Some(previous) = previous {
-        let changed = std::array::from_fn(|slot| {
-            let range = slot * 6..slot * 6 + 6;
-            previous.get(range.clone()) != frame.get(range)
-        });
-        if changed.contains(&true) {
-            return changed;
-        }
-    }
-    if selection == 0 {
-        [true; 4]
-    } else {
-        std::array::from_fn(|slot| selection & (0x3f << (slot * 6)) != 0)
-    }
-}
-
-#[test]
-fn ram_saves_apply_changed_slots_and_can_retry_the_selection() {
-    let before = [[0; 3]; 24];
-    let mut edited = before;
-    edited[12] = [1, 2, 3];
-    assert_eq!(slots_to_apply(Some(&before), &edited, 0x00ff_ffff), [false, false, true, false]);
-    assert_eq!(slots_to_apply(Some(&edited), &edited, 1 << 18), [false, false, false, true]);
-    assert_eq!(slots_to_apply(Some(&edited), &edited, 0), [true; 4]);
-    assert_eq!(slots_to_apply(None, &edited, 1 << 12), [false, false, true, false]);
-}
 
 fn reply_frame(output: &[u8]) -> (u32, Vec<Color>) {
     let mask = u32::from_le_bytes(output[..4].try_into().unwrap()) & 0x00ff_ffff;
@@ -507,12 +393,4 @@ fn picker_preview_and_cancel_preserve_leds_outside_the_selection() {
     assert_eq!(preview[..6], [[0, 0, 255]; 6]);
     assert_eq!(preview[6..], original[6..]);
     assert_eq!(picker_frame(original, selected, None), original);
-}
-
-fn preview_ram(send: Option<&preview::Sender>, frame: &[[u8; 3]; 24], mask: u32) {
-    let Some(send) = send else { return };
-    let slots = std::array::from_fn(|slot| mask & (0x3f << (slot * 6)) != 0);
-    if slots.contains(&true) {
-        send.send(preview::Frame { slots, colors: *frame });
-    }
 }

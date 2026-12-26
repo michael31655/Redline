@@ -50,7 +50,7 @@ impl Device {
         }
         let file = match self {
             Self::Aura => "RedlineAura.dll",
-            Self::Ram => "RedlineRam.dll",
+            Self::Ram => return Ok(Module(Backend::Ram)),
             Self::Headset => "RedlineHeadset.dll",
             Self::Mouse => "RedlineNaga.dll",
             Self::Pump => "RedlineAio.dll",
@@ -72,17 +72,26 @@ impl Device {
 #[cfg(windows)]
 fn open_module(file: &str) -> crate::Result<Module> {
     let library = loader::Library::load(file, false)?.ok_or("Device module is missing.")?;
-    Ok(Module(library))
+    Ok(Module(Backend::Library(library)))
 }
 
 #[cfg(windows)]
-pub struct Module(loader::Library);
+pub struct Module(Backend);
+
+#[cfg(windows)]
+enum Backend {
+    Library(loader::Library),
+    Ram,
+}
 
 #[cfg(windows)]
 impl Module {
     pub fn call(&self, operation: u32, input: &[u8], output: &mut [u8]) -> crate::Result<usize> {
+        let Backend::Library(library) = &self.0 else {
+            return redline_ram::call(operation, input, output);
+        };
         type Dispatch = unsafe extern "C" fn(u32, *const u8, u32, *mut u8, u32, *mut u8, u32) -> i32;
-        let call = unsafe { std::mem::transmute::<loader::Entry, Dispatch>(self.0.entry(c"redline_backend_v1")?) };
+        let call = unsafe { std::mem::transmute::<loader::Entry, Dispatch>(library.entry(c"redline_backend_v1")?) };
         let mut error = [0; 256];
         let result = unsafe {
             call(
@@ -100,6 +109,18 @@ impl Module {
         }
         Ok(count)
     }
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn built_in_ram_accepts_metadata_and_refuses_legacy_writes() {
+    let module = Module(Backend::Ram);
+    let mut meta = [0; 17];
+    assert_eq!(module.call(14, &4u32.to_le_bytes(), &mut meta).unwrap(), 17);
+    assert_eq!(meta[4], Device::Ram as u8);
+    let mut frame = [0; 74];
+    frame[..2].fill(15);
+    assert_eq!(module.call(1, &frame, &mut [0]).unwrap_err().to_string(), redline_ram::PRESET_ONLY);
 }
 
 static SELECTION: OnceLock<Selection> = OnceLock::new();

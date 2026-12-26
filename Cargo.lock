@@ -86,6 +86,7 @@ name = "redline"
 version = "0.1.4"
 dependencies = [
  "hidapi",
+ "redline-ram",
  "windows-sys",
 ]
 

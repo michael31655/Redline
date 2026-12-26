@@ -1,4 +1,44 @@
-# RAM Lighting module (RedlineRam.dll) — port report & handoff audit
+# RAM lighting on Astra
+
+The RAM crate is now linked into Redline.exe. It keeps slot inventory, drag
+selection and the color editor. Save preset stores the same 24 RGB values in
+ram-leds.txt and the shareable preset. No physical RAM preview, write, or
+sign-in replay is available. The CLI check-ram-driver returns failure with a
+preset-only explanation. No RAM DLL, device handle, worker or prompt is needed.
+
+The previous Astra build verified its module hash and hit access denied before
+any bus traffic. Windows registered a shared PawnIO device through game
+controller software. That observation says nothing about a dependency on the
+game controller. Installing a second copy would not grant a standard account
+driver access. Leave existing drivers, services, ACLs and startup settings alone.
+
+## Restoring physical output
+
+1. Keep the editor and device logic in hardware/ram. Retain the catalog opt-out.
+   Windows identifies installed DIMMs via SMBIOS, which cannot change colors.
+   No compatible Windows LampArray interface was identified on the test PC.
+2. Look for a supported, signed lighting interface. If building one, start with
+   a standard-user RGB-only request accepting a four-bit slot mask and exactly
+   24 RGB triples. Keep bus addresses, identity checks, controller state,
+   transaction limits and serialization in the trusted driver. Never expose raw
+   register, firmware, IO port or arbitrary bus commands. A separate kernel
+   package needs [Windows signing](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-offerings).
+   A signed driver has no separate desktop process. No service or elevation
+   during use. Do not install anything on the daily PC without approval.
+3. Refer to revision 1465594 for the old static packet fixtures, CRC, bus
+   restore, controller identity checks and latest-frame preview tests. Preserve
+   the four-known-slot guard, competing-writer check and Cancel restore.
+   Do not restore the old generic driver transport. Test malformed requests,
+   unknown inventory, mismatched device identity and teardown offline first.
+4. In an approved isolated test, verify all four sticks independently, color
+   and brightness changes, prompt-free Cancel and Save and apply, then startup
+   replay. Require actual output before reporting hardware success.
+
+## Historical DLL report
+
+The sections below describe earlier builds only. The final pre-removal host
+used timer 952 for RAM, distinct from pump timer 950. Neither the old packaging
+instructions nor the old hardware checks describe the current runtime.
 
 Date: 2026-12-17 · Branch: `qwen-modular` · Decision: D16 (supersedes D5's host-side RAM)
 

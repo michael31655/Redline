@@ -108,13 +108,25 @@ fn save_revision() -> u64 {
     SAVE_REVISION.get()
 }
 
+fn save_label(page: usize) -> &'static str {
+    if page == led_pages::RAM { "Save preset" } else { SAVE_APPLY_LABEL }
+}
+
+#[test]
+fn only_ram_saves_without_applying_lighting() {
+    assert_eq!(save_label(led_pages::RAM), "Save preset");
+    for page in [LIGHTING, led_pages::PUMP, COOLING, KEYBOARD, MOUSE_LIGHTING] {
+        assert_eq!(save_label(page), SAVE_APPLY_LABEL);
+    }
+}
+
 fn clear_saved(window: HWND) {
     SAVE_REVISION.set(save_revision().wrapping_add(1));
     SAVED_UNTIL.set(None);
     unsafe { KillTimer(window, SAVE_FEEDBACK_TIMER) };
     let button = unsafe { GetDlgItem(window, SAVE_APPLY as i32) };
-    if !button.is_null() && text(button) == SAVED_LABEL {
-        set_text(button, SAVE_APPLY_LABEL);
+    if !button.is_null() && text(button) != save_label(active_page()) {
+        set_text(button, save_label(active_page()));
         unsafe { InvalidateRect(button, null(), 0) };
     }
 }
@@ -468,22 +480,10 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             });
             0
         }
-        led_pages::ram_hardware::preview::UNAVAILABLE => {
-            CONTROLS.with_borrow(|stored| {
-                if let Some(bridge) = stored.as_ref().and_then(Controls::ram) {
-                    bridge.preview_unavailable();
-                }
-            });
-            0
-        }
-        WM_TIMER if w == led_pages::TIMER || w == ram_bridge::TIMER => {
+        WM_TIMER if w == led_pages::TIMER => {
             CONTROLS.with_borrow(|stored| {
                 if let Some(controls) = stored.as_ref() {
-                    if w == ram_bridge::TIMER {
-                        if let Some(bridge) = controls.ram() { bridge.tick(); }
-                    } else {
-                        controls.leds.tick();
-                    }
+                    controls.leds.tick();
                 }
             });
             0
@@ -1536,9 +1536,9 @@ impl Controls {
                 Some(bridge)
             });
         }
-        // The RAM page lives in RedlineRam.dll (D16); create the bridge on
+        // The RAM page lives in the built-in RAM module; create the bridge on
         // first visit and capture its controls so panels::scale relayouts
-        // them. A missing DLL leaves the page inert.
+        // them. A disabled module leaves the page inert.
         if page == led_pages::RAM {
             self.ram.get_or_init(|| {
                 let bridge = ram_bridge::Bridge::new(self.dashboard)?;
@@ -1547,7 +1547,7 @@ impl Controls {
             });
         }
         if page == led_pages::RAM && self.ram().is_none() {
-            set_text(self.caption, "RAM module unavailable. Install the matching RedlineRam.dll and reopen the editor.");
+            set_text(self.caption, "RAM module unavailable. Check the RAM selection in Setup.");
         }
         if page != COOLING {
             self.cooling.pause_monitor();
@@ -1798,7 +1798,7 @@ fn paint_dashboard(dc: HDC) {
                         appearance::card(dc, [247, 174, 711, 140]);
                         appearance::draw_text(dc, [270, 202, 663, 32], "RAM lighting is unavailable",
                             appearance::TEXT, appearance::font(), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                        appearance::draw_text(dc, [270, 249, 663, 27], "Check Hardware\\RedlineRam.dll or repair the RAM component in Setup.",
+                        appearance::draw_text(dc, [270, 249, 663, 27], "Check the RAM selection in Setup and reopen the editor.",
                             appearance::MUTED, appearance::font(), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                     }
                 }
@@ -1902,9 +1902,9 @@ fn relayout(window: HWND) {
 fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
     panels::show(window, page, base)?;
     if page != active_page() {
+        ACTIVE_PAGE.set(page);
         clear_saved(window);
     }
-    ACTIVE_PAGE.set(page);
     CONTROLS.with(|stored| {
         if let Some(controls) = stored.borrow().as_ref() {
             controls.set_page(page);

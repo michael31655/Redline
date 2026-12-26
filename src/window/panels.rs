@@ -529,7 +529,7 @@ fn save_apply(owner: HWND, page: usize) {
         }
         let rect = appearance::save_apply_rect([bounds.right, bounds.bottom]);
         let button = if button.is_null() {
-            control(owner, "BUTTON", super::SAVE_APPLY_LABEL, WS_TABSTOP, rect, super::SAVE_APPLY)
+            control(owner, "BUTTON", super::save_label(page), WS_TABSTOP, rect, super::SAVE_APPLY)
         } else {
             button
         };

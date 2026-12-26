@@ -7,7 +7,7 @@ RGB, keyboard, mouse, mousepad, headset, and fan control in one window.
 
 - ASUS Aura motherboards: RGB headers and logo
 - Corsair K70 RGB MK.2 keyboard, Virtuoso SE headset
-- Corsair Vengeance DDR5 RGB memory (AMD SMBus, via PawnIO)
+- Corsair Vengeance DDR5 RGB memory (slot inventory and local presets only)
 - Corsair Elite Capellix XT pump lighting, Commander ST cooling
 - Razer Naga Trinity mouse, Firefly V2 mousepad
 
@@ -22,7 +22,7 @@ ZIP just needs its `Hardware` folder kept next to `Redline.exe`.
 
 - Pick a device page or a **System** tab (Mobo Lighting, Pump lighting, RAM
   lighting, Cooling), choose a color, **Save and apply**. Colors persist
-  across launches.
+  across launches. RAM uses **Save preset** and previews colors on screen only.
 - **Settings** covers launch at startup, close to tray, and **Game Profiles**
   (link a game to a lighting color, DPI, or mouse button profile).
 - Settings and profiles live in **Documents > Redline** (falls back to Local
@@ -48,8 +48,8 @@ Page-by-page behavior: [User guide](docs/USER_GUIDE.md).
 
 Fonts [Oxanium](https://github.com/sevmeyer/oxanium) /
 [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (OFL, in
-`assets`). RAM lighting uses the [PawnIO](https://github.com/namazso/PawnIO)
-driver + modules (see [PAWNIO-NOTICE.md](PAWNIO-NOTICE.md)). Headset protocol:
+`assets`). The legacy packaging scripts still include [PawnIO](PAWNIO-NOTICE.md).
+The built-in RAM editor never opens it. Headset protocol:
 [HeadsetControl PR #570](https://github.com/Sapd/HeadsetControl/pull/570).
 EQ presets: [AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT, in
 `assets`). Optional EQ engine: [Equalizer APO](https://equalizerapo.com/).

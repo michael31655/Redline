@@ -1,9 +1,9 @@
-// RAM Lighting page owned by `RedlineRam.dll` (CONTRACT §10 RAM addendum,
+// RAM Lighting page owned by the built-in RAM module (CONTRACT §10 RAM addendum,
 // decision D16). The page is fully siloed here: geometry, editor state,
 // drag/marquee selection, SMBIOS DIMM detection and owner-draw all live in
 // this module. The host bridge (`src/window/ram_bridge.rs`) only forwards
 // lifecycle/paint/command/drag ops and keeps the shared infrastructure the
-// page rides on: color picker, apply worker, profile files, SAVE_APPLY.
+// page rides on: color picker, profile files, SAVE_APPLY.
 //
 // Handles are opaque u64 ids, never HWNDs; the parent HWND crosses once as a
 // u64 in op 15. Every GDI/window handle crosses per-call as u64 (D11). The
@@ -131,9 +131,8 @@ const NO_PAGE: &str = "The module UI page was already closed.";
 const BUSY: &str = "The module UI registry is busy.";
 
 // HWNDs are pointers, not Send; the module is single-threaded per call on the
-// dashboard thread and every window call uses the owning thread. Ops 3 (SMBIOS
-// scan) and hardware ops 1/2 may run on the apply worker; they never touch
-// the page registry or window handles, so concurrent entry stays safe.
+// dashboard thread and every window call uses the owning thread. The read-only SMBIOS scan
+// never touches the page registry or window handles.
 #[derive(Clone, Copy)]
 struct Hwnd(HWND);
 unsafe impl Send for Hwnd {}
@@ -775,8 +774,7 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
 /// # Safety
 /// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn timer(_handle: u64) -> i32 {
-    // The RAM page has no per-tick work (the apply worker is polled by the
-    // host); the op exists for lifecycle symmetry and stays a no-op.
+    // The RAM page has no per-tick work. Keep the lifecycle op a no-op.
     find(_handle).map_or(1, |_| 0)
 }
 

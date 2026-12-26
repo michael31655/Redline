@@ -15,19 +15,24 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 155 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 152 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
 - All-target Rust lint check passed without warnings using the matching
   MSVC Clippy driver and the explicit Windows GNU target. The compiler and
   optimized build used Windows GNU. No packages were downloaded.
-- Static export and file-copy checks passed for AIO, Aura, Commander, Firefly,
-  Keyboard and RAM. The staged SMBus module matched the pinned size and SHA-256.
-  No installer or driver was executed. The packaging PowerShell and six XML
-  files parsed. MSI actions, real deployment and hardware are unverified.
-- RAM is still one process. Normal-session access to PawnIO previously failed
-  before bus traffic. No elevation, new service or permission change was added.
+- The earlier build verified six hardware DLLs and the old signed RAM
+  payload. Those checks are historical. The current RAM page is statically
+  linked. Its diagnostic ran with just the new EXE and the startup guard,
+  then with RAM omitted and selected. The two enabled configurations
+  reported preset-only mode. The omitted one reported omission. The EXE
+  scan found no references to PawnIO, SmbusPIIX4 or the RAM DLL.
+- Before the change a verified signed module still met access denied at
+  driver open in the normal Windows session. No bus traffic was issued.
+  The RAM driver is no longer accessed. No installer ran, and no device
+  policy, service or startup setting changed. The legacy packaging path
+  still includes the old payload. Hold deployment pending packaging review.
 - Future acceptance needs a planned switch from the working build, a settings
   backup and explicit approval for live testing. Check the mic with a recording
   outside any call. Keep a matching Commander DLL, and verify firmware return
@@ -49,7 +54,7 @@ Do not open it alongside the owner's running build.
   The installed helper is checked against the package hash before elevation.
   Existing headset installs need matching Setup. No RAM elevation or service.
 - Added guards for oversized internal SMBus arguments and a panicking headset
-  worker. RAM transport, controller firmware and driver policy remain unchanged.
+  worker. Astra subsequently retired that RAM transport.
 
 ### Deferred acceptance
 
@@ -94,9 +99,9 @@ or rejected command can require a power cycle. Never silently unmute on exit.
 
 - Save Profile flushes confirmed RAM and Pump color edits without invoking
   either page's Apply. Untouched defaults do not overwrite a preset.
-- Missing or incompatible RAM editor shows repair guidance and disables the
-  shared footer. Opening the picker during an apply now explains when to retry.
-  Pump and RAM no longer share a timer. Both swatches track the selection.
+- RAM creation failure disables the shared footer. On RAM the footer
+  says Save preset and confirms local files only. Other pages retain
+  Save and apply. Both swatches track the selection.
 - Tray arrow keys wrap. Enter or Space activates a choice. Escape dismisses.
   RAM buttons have DIMM and LED names. White keyboard focus is distinct from
   red selection on RAM and Pump. The scale denominator has a minimum of one.
@@ -109,10 +114,8 @@ or rejected command can require a power cycle. Never silently unmute on exit.
 
 ## Performance
 
-- RAM preview retains one pending frame. The test replaces it 10,000 times
-  and closes with a restore frame. The worker applies that last frame before
-  ending. Slot replies require exactly four known states and at least one
-  supported DIMM. No change to timings, driver access or process count.
+- The former bounded RAM hardware preview queue and apply poll were retired
+  with the driver transport. In-editor preview remains synchronous and local.
 - Host lighting creates the shared HID context only for a legacy route.
   The headset report reuses an inventory and avoids a second receiver
   connection for endpoint selection while the mic worker owns the receiver.

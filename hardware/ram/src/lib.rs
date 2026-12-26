@@ -1,17 +1,17 @@
-// RedlineRam.dll — RAM Lighting backend + page module (CONTRACT §3, §8, §10
-// RAM addendum, decision D16). Hardware ops 0-2 keep their original shape;
-// op 3 (SMBIOS DIMM scan) and the ui_* lifecycle ops 14-30 mirror the
-// Commander table shape and are additive within v1 (§11). The page is fully
-// siloed here; the host bridge (`src/window/ram_bridge.rs`) owns the picker,
-// apply worker and profile files.
+//! RAM Lighting is a separate Rust module linked directly into Redline.
+//! Keep the existing page command format, without a DLL or driver lookup.
 #![cfg(windows)]
 
 #[path = "../../backend.rs"]
 mod backend;
-mod protocol;
 mod ui;
 
-use protocol::Result;
+// Keep the old packaging target usable without providing hardware access.
+export_backend!(dispatch);
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+pub const PRESET_ONLY: &str = "Presets only. Live RAM lighting is unavailable.";
 
 const INVALID: &str = "Invalid RAM lighting module command.";
 const TRUNCATED: &str = "Invalid RAM lighting module input.";
@@ -112,25 +112,19 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// Only the UI and read-only slot inventory are supported. Retire the old
+/// hardware commands even when a legacy module is still on disk.
+pub fn call(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
+    if input.len() > 16_384 || output.len() > 16_384 {
+        return Err(INVALID.into());
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(operation, input, output)))
+        .map_err(|_| "The RAM module failed unexpectedly.")?
+}
+
 fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
     match (operation, input, output) {
-        (0, [], []) => {
-            protocol::verify_module()?;
-            Ok(0)
-        }
-        (1, [selected, installed, bytes @ ..], [written])
-            if *selected <= 15 && (1..=15).contains(installed) && bytes.len() == 72 =>
-        {
-            let leds = bytes.as_chunks::<3>().0;
-            let selected = std::array::from_fn(|index| selected & (1 << index) != 0);
-            let installed = std::array::from_fn(|index| installed & (1 << index) != 0);
-            *written = protocol::apply(leds, selected, installed)? as u8;
-            Ok(1)
-        }
-        (2, [], []) => {
-            protocol::check_driver()?;
-            Ok(0)
-        }
+        (0..=2 | 4, _, _) => Err(PRESET_ONLY.into()),
         // SMBIOS DIMM inventory (moved from the host led_pages.rs): one state
         // byte per slot — 0 editable/unknown, 1 empty, 2 Corsair RGB,
         // 3 other RAM. Fails when Windows exposes no memory table.
@@ -140,10 +134,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
                 *byte = slot.byte();
             }
             Ok(4)
-        }
-        (4, [], [needed]) => {
-            *needed = u8::from(protocol::driver_needs_elevation()?);
-            Ok(1)
         }
         (14, meta, output) => {
             // Contract §8: module metadata (17-byte output, Commander shape).
@@ -430,11 +420,23 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
     }
 }
 
-export_backend!(dispatch);
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_hardware_commands_cannot_reach_a_driver() {
+        let mut written = [0xaa];
+        let mut frame = [0; 74];
+        frame[..2].copy_from_slice(&[15, 15]);
+        for op in [0, 2] {
+            assert_eq!(call(op, &[], &mut []).unwrap_err().to_string(), PRESET_ONLY);
+        }
+        assert!(call(1, &frame, &mut written).is_err());
+        assert!(call(4, &[], &mut written).is_err());
+        assert_eq!(written, [0xaa]);
+        assert!(call(14, &[0; 16_385], &mut [0; 17]).is_err());
+    }
 
     #[test]
     fn meta_reports_the_page_identity() {

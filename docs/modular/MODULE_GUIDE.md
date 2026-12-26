@@ -80,18 +80,10 @@ Redline configures the policy again. [Validation log](PROGRESS.md#validation-log
 
 ## RAM module
 
-RedlineRam.dll owns the four-slot page, SMBIOS scan and guarded RGB transport.
-The host bridge owns preset and picker routing. Check the signed module and
-driver with check-ram-driver. It opens the driver without sending SMBus
-transactions. Use an installed copy with Components/SmbusPIIX4.bin or an
-extracted portable package with Ram Driver/SmbusPIIX4.bin. The ordinary build
-stages the EXE and hardware DLLs. Portable packaging adds the signed module,
-installer, source archive and notice.
-
-Setup selects the shared PawnIO package for the RAM feature on AMD, checks
-for an existing registration, and retains the shared driver on uninstall.
-The standard-session driver-access blocker is documented in the
-[RAM report](RAM_MODULE_REPORT.md#6-github-main-comparison-and-installed-driver).
+Keep the Rust crate in hardware/ram. It links directly into Redline.exe.
+The host bridge owns the shared picker and the local preset. Startup and
+editing must never open a general-purpose hardware driver. See the
+[RAM report](RAM_MODULE_REPORT.md) before planning physical LED support.
 
 ## Verification commands
 

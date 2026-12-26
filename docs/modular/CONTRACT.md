@@ -30,7 +30,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 | Device(s)      | DLL                     | Entry point             | ABI    |
 |----------------|-------------------------|-------------------------|--------|
 | Aura           | `RedlineAura.dll`       | `redline_backend_v1`    | v1     |
-| Ram            | `RedlineRam.dll`        | `redline_backend_v1`    | v1     |
+| Ram            | built-in Rust crate     | redline_ram::call       | UI v1  |
 | Headset        | `RedlineHeadset.dll`    | planned                 | reserved name, still host-side |
 | Mouse (Naga)   | `RedlineNaga.dll`       | planned                 | reserved name, still host-side |
 | AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
@@ -84,8 +84,7 @@ Module::call dispatches without a global host lock. UI calls normally
 originate on the GUI thread, and hardware operations can run on workers.
 Treat the DLL entry as concurrent. Aura and keyboard serialize report
 sequences with host locks. Commander protects controller ownership and UI
-state in its DLL. RAM uses the shared SMBus mutex for bus transactions and a
-separate page registry lock for UI state.
+state in its DLL. RAM keeps its own page registry lock. It never opens a bus device.
 
 ## 7. ID reservations (verified host message usage 2026-12-17)
 
@@ -96,7 +95,7 @@ Host WM_APP in use: `+1` (panels KEYBOARD_DOWN), `+8` (TRAY_CALLBACK), `+9`
 `+46` (led_pages POINTER_DOWN). Module-to-host `WM_APP+0x100` (0x8100) is the
 RAM module's LED-pointer message (D16): its subclassed LED buttons post it to
 the dashboard with dashboard x/y in `l`, and the bridge routes it into op 26.
-The host RAM preview worker reports failure to the dashboard via WM_APP+0x101.
+WM_APP+0x101 is retired with the old physical preview worker.
 
 Host timer IDs in use: `1` (dpi_toast), `944` (cooling), `945` (window RESIZE),
 `949` (cooling session, `cooling::SESSION_TIMER`), `950` (led_pages), `0x4741` ('GA', game_profiles), `0x4853` ('HS', headset),
@@ -176,7 +175,7 @@ a decision-log entry (note beside the constants in `appearance.rs`).
   changing wire frames.
 - Q2 resolved: Pump Lighting uses the shared Commander transport. D14
   keeps the generic editor in the host and moves the layout and model
-  checks to RedlineAio.dll. D16 moves the RAM page to RedlineRam.dll.
+  checks to RedlineAio.dll. Astra links the separate D16 RAM crate into the host.
 
 - Q3 resolved (D8): Cooling exposes **lighting + fan curves only**; other
   firmware features are out of scope.
@@ -290,26 +289,17 @@ verified topology and keeps the active firmware ownership checks in force.
 Tagged pump presets use an `aio-model <model-id>` header above the original
 count and colors. Untagged presets require the module's explicit legacy flag.
 
-## RAM Lighting module (implemented — decision D16)
+## RAM Lighting module (Astra revision to D16)
 
-`RedlineRam.dll` is fully self-contained (D16 silo): it owns the RAM Lighting
-page (4 DIMM cards × 6 LEDs, marquee drag, presets UI), its SMBIOS DIMM scan,
-its fonts and GDI helpers, and imports nothing from Commander/Cooling. The
-host bridge (`src/window/ram_bridge.rs`) keeps only shared infrastructure:
-the color picker, the apply worker thread, the profile files and the
-SAVE_APPLY remap. There is **no native RAM fallback** — a missing DLL leaves
-the page inert. Profile formats are unchanged (`ram-leds.txt` stays
-host-owned; the bridge seeds/commits through op 24).
-
-Hardware ops 0–2 keep their original shape. Additive ops (all little-endian):
+The hardware/ram Rust crate owns the page and read-only SMBIOS scan.
+Device::Ram.module() honors the setup marker and routes directly to Rust.
+The host bridge keeps the picker, ram-leds.txt, preset export and Save preset
+button. Operations 0, 1, 2 and 4 always return a preset-only error. The page
+command format remains little-endian and has a 16 KiB buffer limit.
 
 | Op | Input | Output | Notes |
 |----|-------|--------|-------|
-| 0 | Empty | Empty | verify handshake |
-| 1 | `u8 selected` (slot mask), `u8 installed` (RGB mask), 72 frame bytes | `u8 written` | SMBus write; `written > 4` is rejected host-side |
-| 2 | Empty | Empty | driver check |
 | 3 | Empty | `u8 states[4]` | SMBIOS scan: 0 editable/unknown, 1 empty, 2 Corsair RGB, 3 other RAM; errors when Windows exposes no memory table |
-| 4 | Empty | `u8 needs_elevation` | Opens and closes the driver handle without issuing SMBus commands. 1 means access was denied. Retained for ABI compatibility. The host uses direct driver access for RAM. |
 | 14 | `u32` (ignored) | 17 B: page 178, device bit 2, button `0x1040`, timer `0x4910`, version 1 | metadata |
 | 15 | parent HWND `u64`, `u32 len` + NUL-terminated UTF-8 dir (accepted, never read) | `u64` handle | ui_create |
 | 16 | handle, `u32` page, `u8` visible | Empty | ui_show; flag 1 reruns the scan, refills labels, resets status |
@@ -320,7 +310,7 @@ Hardware ops 0–2 keep their original shape. Additive ops (all little-endian):
 | 21 | handle, `u64` hdc, rect `[x, y, w, h]`, `u32` percent, `u32` origin | `u8` handled | ui_paint (host transform already active: 100/0) |
 | 22 | handle, `u32` ctl, `u32` action, `u32` state, rcItem `[l, t, r, b]`, `u64` hdc, `u64` hwnd | `u8` handled | ui_paint_item; ALL/GROUP answer 0 → host generic button |
 | 23 | handle | 76 B: `u32` selection mask + 72 frame bytes | ui_export |
-| 24 | handle + 72 frame bytes | 76 B mask + frame | ui_import (seed/commit; current host builds the hardware frame from its picker snapshot) |
+| 24 | handle + 72 frame bytes | 76 B mask + frame | ui_import (seed/commit from the picker snapshot) |
 | 25 | handle, `u8` slot (0 hardware, 1 status), `u32 len` + NUL-terminated UTF-8 | Empty | ui_set_text |
 | 26 | handle, `i32` percent, `u8` modifiers (MK_CONTROL = 8), `i32` x, `i32` y | `u8` started | drag_begin (dashboard coords) |
 | 27 | handle, `i32` percent, `i32` x, `i32` y, `u8` finished | `u8` active | drag_update |
@@ -329,10 +319,7 @@ Hardware ops 0–2 keep their original shape. Additive ops (all little-endian):
 | 30 | handle, `u64` hdc | Empty | paint_marquee (dashboard client coords, after host paint) |
 
 Host bridge contract: `owns_command` = `0x1040..=0x105D`; pointer messages
-arrive as `WM_APP+0x100` on the dashboard; the apply poll is the host's own
-`950` timer (the module never self-arms). `ram_hardware::apply` validates
-op 3 states (no 0/3, at least one 2), keeps the iCUE/Aura guard, and writes
-through op 1.
+arrive as `WM_APP+0x100` on the dashboard. RAM has no active timer.
 
 ## 11. Versioning
 

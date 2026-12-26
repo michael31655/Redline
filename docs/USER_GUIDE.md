@@ -102,14 +102,10 @@ Logo color applies only during this test mode.
 
 - **RAM Lighting** shows four DIMM slots with six selectable LEDs each.
   Click or drag to select LEDs, or use a DIMM group button. Ctrl adds to a
-  selection. You can save colors for empty slots. Live wheel and brightness
-  preview and **Save and apply** use the same direct RAM backend. It needs
-  an AMD SMBus controller, matched Corsair DIMMs, and access to signed
-  PawnIO and its pinned module. When Windows denies driver access, colors
-  remain editable and savable locally, and hardware writes fail. RAM preview
-  and apply run inside Redline and report driver errors in the page status.
-  See the [RAM validation notes](modular/RAM_MODULE_REPORT.md)
-  and [PawnIO notice](../PAWNIO-NOTICE.md).
+  selection. You can save colors for empty slots. The wheel and brightness
+  preview colors on screen. **Save preset** saves all four slots locally.
+  Physical RAM lighting is unavailable in this build.
+  See the [RAM validation notes](modular/RAM_MODULE_REPORT.md).
 - **Pump Lighting** has a device-specific selectable LED map, quick groups,
   drag selection, and **Show extra channels** where supported. It routes RGB
   through the Commander transport, sharing the live controller session if

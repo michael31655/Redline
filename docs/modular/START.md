@@ -1,6 +1,6 @@
 # Modular workstream
 
-[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 155 offline
+[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 152 offline
 tests. Keep .no-startup-sync with the candidate. The owner has not requested
 a live test. Do not open it, replace target/release or change the running copy.
 
@@ -11,13 +11,9 @@ Do not publish over the working release.
 
 ## Current state
 
-- **RAM.** D16 split the page and guarded hardware transport into the RAM DLL.
-  The single-process build removes the RAM approval helpers from the
-  merged checkpoint. It passed 137 enabled serial tests, the Windows module
-  UI check and the AIO manifest check. The exact old and merged main builds got Access denied opening the
-  installed PawnIO driver in a standard desktop session before SMBus traffic.
-  The current Flydigi driver setup and the remaining permission blocker are in
-  the [RAM report](RAM_MODULE_REPORT.md).
+- **RAM.** The separate Rust crate links into the executable. Editor preview
+  and local presets work without a driver. Physical output awaits a signed
+  RGB-only interface. [RAM report](RAM_MODULE_REPORT.md)
 - **Presets.** Startup fills missing presets and preserves existing files.
   Empty-folder, one-missing-file, and legacy-backup checks passed.
   [Preset audit](../audits/12-preset-creation.md)

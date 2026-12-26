@@ -17,11 +17,12 @@ use windows_sys::Win32::{
     },
 };
 
-// The RAM Lighting page is fully owned by `RedlineRam.dll` (decision D16);
-// this file keeps the Pump Lighting editor only, plus the RAM constants the
-// host still needs (page id, SAVE remap, preset format).
-pub(crate) mod ram_hardware;
-pub(crate) use ram_hardware::check_ram_driver;
+// The RAM page is statically linked. Keep the CLI diagnostic explicit and
+// fail closed so scripts cannot mistake a saved preset for a hardware write.
+pub(crate) fn check_ram_driver() -> Result<()> {
+    crate::hardware::Device::Ram.module()?;
+    Err(redline_ram::PRESET_ONLY.into())
+}
 
 pub const RAM: usize = 178;
 pub const PUMP: usize = 179;
@@ -821,7 +822,7 @@ pub fn paint(dc: HDC, _page: usize) {
 fn ram_preset_round_trips_through_the_shared_file_format() {
     // The 24-LED file format stays host-owned (ram_bridge seeds and saves
     // it); the module owns the editor semantics.
-    let frame = [[225, 36, 49]; RAM_LEDS];
+    let frame: [Color; RAM_LEDS] = std::array::from_fn(|i| [i as u8, 36, 49]);
     assert_eq!(parse_colors(&encode(&frame), true).unwrap(), frame.to_vec());
 }
 

@@ -1,6 +1,6 @@
 # 00_MASTER_HANDOFF.md
 
-[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 155 offline
+[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 152 offline
 tests. Keep .no-startup-sync with the candidate. The owner has not requested
 a live test. Do not open it, replace target/release or change the running copy.
 
@@ -8,8 +8,7 @@ a live test. Do not open it, replace target/release or change the running copy.
 matching Commander DLL. Deferred starts require verified sensor cleanup.
 Keep the DLL loaded through stop confirmation. Hardware testing is pending.
 
-See [Astra performance changes](../audits/15-astra.md#performance) for the bounded RAM preview,
-device scan reuse, background profile work and pending desktop tests.
+See [Astra performance changes](../audits/15-astra.md#performance) for device scan reuse, background profile work and pending desktop tests.
 Keep the active release intact.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
@@ -42,13 +41,10 @@ Main includes the retired modular branch at 28476f4. Use astra for the
 [current fixes and acceptance tests](../audits/15-astra.md).
 Avoid build.cmd, deployment and hardware probes during the isolated audit.
 
-D16 moved the RAM page and SMBIOS scan into RedlineRam.dll. The host owns
-the picker, apply worker, and settings file. The single-process build
-removes the experimental approval helpers from the merged checkpoint.
-It passed 137 enabled serial workspace tests and the Windows module UI
-check. Both main builds were denied access to the installed PawnIO driver
-before sending RAM commands from an ordinary desktop session. The user
-requires one Redline process and declined a service and runtime prompts.
+The RAM crate is now part of Redline.exe. Four editable DIMMs, read-only
+inventory and local presets remain. Physical preview and writes are deferred
+until a signed RGB-only interface supports one ordinary Redline process
+without approval prompts. Do not change any shared driver settings.
 [RAM evidence](../modular/RAM_MODULE_REPORT.md)
 
 Startup creates missing presets and preserves existing preset files.

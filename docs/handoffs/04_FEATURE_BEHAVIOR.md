@@ -32,17 +32,13 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
 - Use **Connected** only when topology reports an attached device. Ambiguous
   occupancy shows **Unknown**. Physical header isolation remains a live test.
 
-## RAM Lighting (D16 — the page lives in `RedlineRam.dll`)
+## RAM Lighting (Astra)
 
-- The DLL owns the whole page: 4 DIMM cards × 6 LEDs, marquee drag, Select all +
-  DIMM group buttons, Choose color, the SMBIOS scan (op 3) and the SMBus write
-  (op 1). The host bridge (`src/window/ram_bridge.rs`) keeps only shared
-  infrastructure: color picker, apply worker thread, `ram-leds.txt` (format
-  unchanged) and the SAVE_APPLY remap. `led_pages.rs` is now pump-only.
-- **No native fallback**: a missing `RedlineRam.dll` leaves the page inert.
-- The installed PawnIO driver rejects standard-session accesses. The
-  current build runs RAM preview and apply in one process with direct calls and
-  leaves the iCUE/Aura guard in the host. [RAM audit](../modular/RAM_MODULE_REPORT.md).
+- The built-in hardware/ram crate owns four six-LED cards, drag selection,
+  slot groups, the color preview and the SMBIOS inventory.
+- The bridge owns the shared picker and the unchanged ram-leds.txt format.
+  **Save preset** confirms both local writes. No hardware output, approval
+  helper or physical preview. [RAM report](../modular/RAM_MODULE_REPORT.md)
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 
