@@ -580,14 +580,22 @@ fn load_sections(dir: &Path) -> Result<()> {
     prepare_load(dir)?.commit(dir)
 }
 
-pub(super) fn load(window: super::HWND) -> Result<bool> {
+pub(super) fn review(path: Option<PathBuf>) -> Result<(Restore, String, String)> {
     let dir = directory()?;
-    let plan = prepare_load(dir)?;
-    if !plan.confirm(window, "Load the saved preset files and replace the matching settings?")? {
-        return Ok(false);
+    if let Some(path) = path {
+        let preset = Preset::parse(&read_preset(&path)?)?;
+        let name = preset.section.name();
+        let prompt = format!("Replace your {name} settings with the preset from {}?",
+            path.file_name().unwrap_or_default().to_string_lossy());
+        Ok((prepare_import(dir, preset)?, prompt, format!("Imported {name}.")))
+    } else {
+        Ok((prepare_load(dir)?, "Load the saved preset files and replace the matching settings?".into(),
+            "Profile loaded.".into()))
     }
-    plan.commit(dir)?;
-    Ok(true)
+}
+
+pub(super) fn commit(plan: Restore) -> Result<()> {
+    plan.commit(directory()?)
 }
 
 fn prepare_import(dir: &Path, preset: Preset) -> Result<Restore> {
@@ -597,7 +605,7 @@ fn prepare_import(dir: &Path, preset: Preset) -> Result<Restore> {
     Ok(Restore { before, after })
 }
 
-pub fn import(window: super::HWND) -> Result<Option<Section>> {
+pub(super) fn choose_import(window: super::HWND) -> Result<Option<PathBuf>> {
     use std::{
         ffi::OsString,
         os::windows::ffi::{OsStrExt, OsStringExt},
@@ -639,17 +647,7 @@ pub fn import(window: super::HWND) -> Result<Option<Section>> {
         .iter()
         .position(|&c| c == 0)
         .ok_or("Invalid file name")?;
-    let path = PathBuf::from(OsString::from_wide(&path[..length]));
-    let preset = Preset::parse(&read_preset(&path)?)?;
-    let section = preset.section;
-    let plan = prepare_import(dir, preset)?;
-    let prompt = format!("Replace your {} settings with the preset from {}?",
-        section.name(), path.file_name().unwrap_or_default().to_string_lossy());
-    if !plan.confirm(window, &prompt)? {
-        return Ok(None);
-    }
-    plan.commit(dir)?;
-    Ok(Some(section))
+    Ok(Some(PathBuf::from(OsString::from_wide(&path[..length]))))
 }
 
 #[cfg(test)]

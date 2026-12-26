@@ -37,6 +37,7 @@ struct Runtime {
     desired: Option<Rule>,
     applied: Option<Rule>,
     desktop_dpi: Option<[u16; 2]>,
+    recovery: Option<bool>,
 }
 
 thread_local! {
@@ -170,19 +171,28 @@ fn apply_lighting(color: Color) -> Result<()> {
         .map_err(|error| error.into())
 }
 
-fn apply_profile(window: HWND, recovery: bool, sign_in: bool) {
-    let (previous, desired, desktop_dpi) = STATE.with(|state| {
-        let state = state.borrow();
-        (state.applied, state.desired, state.desktop_dpi)
-    });
+// Mouse bindings and cooler state live on the UI thread. Return DPI
+// readback to that thread as well, so the tray monitor keeps its version.
+#[derive(Default)]
+struct Applied {
+    baseline: Option<[u16; 2]>,
+    written: Option<[u16; 2]>,
+    generation: usize,
+}
+
+fn apply_devices(previous: Option<Rule>, desired: Option<Rule>, desktop_dpi: Option<[u16; 2]>,
+                 recovery: bool, sign_in: bool, generation: usize) -> Applied {
     let before = previous.unwrap_or_default();
     let after = desired.unwrap_or_default();
-    if !recovery && previous == desired {
-        return;
-    }
-    report(super::panels::naga::select_game_slot(window, after.mouse));
+    let mut written = None;
+    let mut apply_dpi = |axes| -> Result<()> {
+        if devices::apply_dpi_if(axes, || generation == super::dpi_toast::manual_change())? {
+            written = Some(axes);
+        }
+        Ok(())
+    };
     if recovery || before.color != after.color {
-        super::cooling::refresh_color(after.color);
+        super::color_picker::settle();
         if let Some(color) = after.color {
             report(apply_lighting(color));
         } else if let Ok((colors, counts)) = load_profile() {
@@ -198,7 +208,7 @@ fn apply_profile(window: HWND, recovery: bool, sign_in: bool) {
         }
     }
     let mut baseline = desktop_dpi;
-    if recovery || before.dpi != after.dpi {
+    if (recovery || before.dpi != after.dpi) && crate::hardware::Device::Mouse.enabled() {
         if let Some(dpi) = after.dpi {
             if baseline.is_none() {
                 baseline = devices::DpiProfiles::read()
@@ -209,7 +219,7 @@ fn apply_profile(window: HWND, recovery: bool, sign_in: bool) {
                     .or_else(|| devices::read_dpi().ok());
             }
             if baseline.is_some() {
-                report(super::dpi_toast::apply([dpi; 2]));
+                report(apply_dpi([dpi; 2]));
             } else {
                 crate::settings::log("game-profile", "Desktop DPI unavailable; game DPI skipped.");
             }
@@ -217,13 +227,13 @@ fn apply_profile(window: HWND, recovery: bool, sign_in: bool) {
             let result = (|| -> Result<_> {
                 if let Some(profiles) = devices::DpiProfiles::read()? {
                     if !sign_in || profiles.startup {
-                        super::dpi_toast::apply([profiles.current()?; 2])?;
+                        apply_dpi([profiles.current()?; 2])?;
                     }
                 } else if let Some(dpi) = baseline {
-                    super::dpi_toast::apply(dpi)?;
+                    apply_dpi(dpi)?;
                 } else if sign_in {
                     if let Some(dpi) = crate::optional_setting(devices::load_dpi())? {
-                        super::dpi_toast::apply(dpi)?;
+                        apply_dpi(dpi)?;
                     }
                 }
                 Ok(())
@@ -234,28 +244,63 @@ fn apply_profile(window: HWND, recovery: bool, sign_in: bool) {
             report(result);
         }
     }
-    STATE.with(|state| {
-        let mut state = state.borrow_mut();
+    Applied { baseline, written, generation }
+}
+
+fn record(desired: Option<Rule>, result: Applied) {
+    STATE.with_borrow_mut(|state| {
         state.applied = desired;
-        state.desktop_dpi = baseline;
+        state.desktop_dpi = result.baseline;
     });
+    if let Some(axes) = result.written.filter(|_| result.generation == super::dpi_toast::manual_change()) {
+        super::dpi_toast::record_applied(axes);
+    }
 }
 
 pub(super) fn apply_pending(window: HWND) {
-    unsafe {
-        KillTimer(window, TIMER);
+    unsafe { KillTimer(window, TIMER) };
+    if super::work::busy() {
+        // Never accumulate foreground events. The next tick sees the newest rule.
+        unsafe { SetTimer(window, TIMER, 100, None) };
+        return;
     }
-    apply_profile(window, false, false);
+    let (previous, desired, baseline, refresh) = STATE.with_borrow_mut(|state| {
+        (state.applied, state.desired, state.desktop_dpi, state.recovery.take())
+    });
+    let recovery = refresh.is_some();
+    if !recovery && previous == desired { return; }
+    let after = desired.unwrap_or_default();
+    let generation = super::dpi_toast::manual_change();
+    let task = super::work::game(window,
+        move || Ok(apply_devices(previous, desired, baseline, recovery, refresh.unwrap_or(false), generation)),
+        move |_, result| match result {
+            Ok(outcome) => record(desired, outcome),
+            Err(error) => crate::settings::log("game-profile", &error.to_string()),
+        });
+    if let Err(error) = task {
+        crate::settings::log("game-profile", &error.to_string());
+        return;
+    }
+    if crate::hardware::Device::Mouse.enabled() {
+        report(super::panels::naga::select_game_slot(window, after.mouse));
+    }
+    if recovery || previous.unwrap_or_default().color != after.color {
+        super::cooling::refresh_color(after.color);
+    }
 }
 
 pub(super) fn recover(window: HWND, sign_in: bool) {
-    apply_profile(window, true, sign_in);
+    STATE.with_borrow_mut(|state| state.recovery = Some(sign_in || state.recovery == Some(true)));
+    apply_pending(window);
 }
 
 pub(super) fn restore_on_exit(window: HWND) {
-    if STATE.with(|state| state.borrow().applied.is_some()) {
-        STATE.with(|state| state.borrow_mut().desired = None);
-        apply_pending(window);
+    unsafe { KillTimer(window, TIMER) };
+    let (previous, baseline) = STATE.with_borrow(|state| (state.applied, state.desktop_dpi));
+    if previous.is_some() {
+        // The last worker has joined. Never let an older game overwrite desktop settings.
+        report(super::panels::naga::select_game_slot(window, None));
+        record(None, apply_devices(previous, None, baseline, false, false, super::dpi_toast::manual_change()));
     }
 }
 
@@ -560,6 +605,9 @@ pub(super) fn handle(window: HWND, command: usize) {
         STATE.with(|state| state.borrow_mut().rules = rules);
         super::panels::install_saved_macros(root);
         refresh(window, name.as_deref());
+        use super::profile_backup::{save_section, Section};
+        save_section(Section::GameProfiles)
+            .map_err(|error| format!("Game settings changed, but preset export failed. {error}"))?;
         Ok(if command == SAVE {
             "Game profile saved."
         } else {
@@ -575,6 +623,14 @@ pub(super) fn handle(window: HWND, command: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_only_switch_does_not_change_the_dpi_baseline() {
+        let rule = Rule { mouse: Some(2), ..Rule::default() };
+        let outcome = apply_devices(None, Some(rule), Some([900; 2]), false, false, 0);
+        assert_eq!(outcome.baseline, Some([900; 2]));
+        assert_eq!(outcome.written, None);
+    }
 
     #[test]
     fn game_profiles_round_trip_with_independent_overrides() {

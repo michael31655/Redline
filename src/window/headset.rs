@@ -178,16 +178,25 @@ thread_local! {
 
 fn collect() -> Report {
     let mut report = Report::default();
+    if !crate::hardware::Device::Headset.enabled() {
+        report.note = "The headset module was omitted during setup.".into();
+        return report;
+    }
     if let Some(status) = mic_light::snapshot() {
         report.device = status;
         report.receiver.receiver = PairingEndpoint::Verified;
         report.receiver.wireless_link = true;
     } else {
-        match device::Device::open() {
-            Ok(device) => report.device = device.status(),
+        match hidapi::HidApi::new() {
+            Ok(api) => {
+                match device::Device::open_with(&api) {
+                    Ok(device) => report.device = device.status(),
+                    Err(error) => report.note = error.to_string(),
+                }
+                report.receiver = device::receiver_status_with(&api, false).unwrap_or_default();
+            }
             Err(error) => report.note = error.to_string(),
         }
-        report.receiver = device::receiver_status(false).unwrap_or_default();
     }
     for (index, level) in report.levels.iter_mut().enumerate() {
         match audio::access(index == 1, None) {
@@ -422,6 +431,9 @@ pub fn mic_update(controls: Option<&Controls>) {
     if let Some(controls) = controls {
         controls.update_mic();
         if let Some(muted) = mic_light::muted() {
+            if text(controls.status) == "Starting wireless mic control…" {
+                controls.feedback("Wireless mic control active.");
+            }
             let mut levels = controls.audio_levels.get();
             if let Some(level) = &mut levels[1] {
                 level.muted = muted;

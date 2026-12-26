@@ -89,16 +89,19 @@ fn interfaces(api: &HidApi, pid: u16) -> impl Iterator<Item = &DeviceInfo> {
 // Read identities only. Existing resources can include link keys and are not
 // accessed by the Device page or included in diagnostic output.
 pub(super) fn receiver_status(check_link: bool) -> Result<ReceiverStatus> {
-    let api = HidApi::new()?;
+    receiver_status_with(&HidApi::new()?, check_link)
+}
+
+pub(super) fn receiver_status_with(api: &HidApi, check_link: bool) -> Result<ReceiverStatus> {
     let probe = |pid, wireless| {
-        let mut devices = interfaces(&api, pid);
+        let mut devices = interfaces(api, pid);
         let Some(info) = devices.next() else {
             return (PairingEndpoint::Missing, false);
         };
         if devices.next().is_some() {
             return (PairingEndpoint::Ambiguous, false);
         }
-        let Ok(hid) = info.open_device(&api) else {
+        let Ok(hid) = info.open_device(api) else {
             return (PairingEndpoint::Unverified, false);
         };
         let device = Device { hid, wireless, level: 0, button: Cell::default() };
@@ -152,10 +155,13 @@ impl Device {
         }
         // Bragi framing and the Virtuoso SE's interface are documented by
         // https://github.com/Sapd/HeadsetControl/pull/570 .
-        let api = HidApi::new()?;
+        Self::open_with(&HidApi::new()?)
+    }
+
+    pub(super) fn open_with(api: &HidApi) -> Result<Self> {
         let mut problem = None;
         for (index, pid) in VIRTUOSO.into_iter().enumerate() {
-            let mut candidates = interfaces(&api, pid);
+            let mut candidates = interfaces(api, pid);
             let Some(info) = candidates.next() else {
                 continue;
             };
@@ -164,7 +170,7 @@ impl Device {
             }
             let result = (|| -> Result<Self> {
                 let mut device = Self {
-                    hid: info.open_device(&api)?,
+                    hid: info.open_device(api)?,
                     wireless: index == 1,
                     level: 0,
                     button: Cell::default(),

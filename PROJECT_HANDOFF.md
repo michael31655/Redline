@@ -1,5 +1,9 @@
 # Redline project handoff
 
+See [Astra performance changes](docs/audits/15-astra.md#performance) for the bounded RAM preview,
+device scan reuse, background profile work and pending desktop tests.
+Keep the active release intact.
+
 Redline is a native Windows utility written in Rust. The goal is to replace the vendor controllers for lighting, keyboard profiles, mouse DPI and remaps, macros, cooling, and headset settings. Keep the startup and tray runtime small. The editor can use more memory while it is open and should release its UI resources when it closes to the tray.
 
 ## Starting a session

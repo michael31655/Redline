@@ -231,7 +231,7 @@ fn startup(_: bool) -> Result<()> {
 fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, String> {
     let brightness = lighting_brightness();
     let scaled = profile.map(|color| color.map(|color| dim_color(color, brightness)));
-    let api = HidApi::new().map_err(|error| error.to_string())?;
+    let api = std::cell::OnceCell::new();
     let mut messages = Vec::new();
     let mut failed = false;
     for (index, &(vid, pid, name)) in DEVICES[..4].iter().enumerate() {
@@ -243,12 +243,14 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
             continue;
         }
         let legacy = || -> Result<()> {
+            let api = api.get_or_init(|| HidApi::new().map_err(|error| error.to_string()))
+                .as_ref().map_err(Clone::clone)?;
             let mut candidates = api.device_list().filter(|entry| {
                 entry.vendor_id() == vid && entry.product_id() == pid && lighting_interface(pid, entry)
             });
             match (candidates.next(), candidates.next()) {
                 (Some(info), None) => info
-                    .open_device(&api)
+                    .open_device(api)
                     .map_err(Into::into)
                     .and_then(|device| apply_razer(&device, pid, scaled[index].expect("selected Razer device has a color"))),
                 (None, _) => Err("lighting interface unavailable".into()),

@@ -251,7 +251,11 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
     if found.len() <= 1 {
         return Ok(found.pop().map(|(endpoint, _)| endpoint));
     }
-    let wireless = super::device::Device::open()?.wireless();
+    // Avoid consuming button reports on a second connection in software mode.
+    let wireless = match super::mic_light::snapshot() {
+        Some(status) => status.wireless,
+        None => super::device::Device::open()?.wireless(),
+    };
     let mut matching = found
         .into_iter()
         .filter_map(|(endpoint, transport)| (transport == Some(wireless)).then_some(endpoint));

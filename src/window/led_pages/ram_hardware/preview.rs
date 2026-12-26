@@ -2,7 +2,7 @@ use super::{apply_with, RAM_LEDS};
 use crate::{hardware::Device, Color, Result};
 use std::{
     io,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{mpsc, Arc, Mutex},
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -18,11 +18,50 @@ pub(crate) struct Frame {
     pub colors: [Color; RAM_LEDS],
 }
 
+// Only the worker and the picker own frames. A wake-up token carries no
+// color data, so a slow SMBus transaction cannot accumulate stale frames.
+#[derive(Clone)]
+pub(crate) struct Sender {
+    pending: Arc<Mutex<Option<Frame>>>,
+    wake: mpsc::SyncSender<()>,
+}
+
+impl Sender {
+    pub(crate) fn send(&self, frame: Frame) {
+        self.pending.lock().unwrap().replace(frame);
+        // Full means the worker already has a wake-up. Disconnected means
+        // the worker already reported an error to the dashboard.
+        let _ = self.wake.try_send(());
+    }
+}
+
+struct Inbox {
+    pending: Arc<Mutex<Option<Frame>>>,
+    wake: mpsc::Receiver<()>,
+}
+
+impl Inbox {
+    fn next(&self) -> Option<Frame> {
+        while self.wake.recv().is_ok() {
+            if let Some(frame) = self.pending.lock().unwrap().take() {
+                return Some(frame);
+            }
+        }
+        None
+    }
+}
+
+fn mailbox() -> (Sender, Inbox) {
+    let pending = Arc::new(Mutex::new(None));
+    let (wake, receive) = mpsc::sync_channel(1);
+    (Sender { pending: pending.clone(), wake }, Inbox { pending, wake: receive })
+}
+
 pub(crate) fn start(
     previous: Option<JoinHandle<()>>,
     dashboard: HWND,
-) -> io::Result<(Sender<Frame>, JoinHandle<()>)> {
-    let (send, receive) = mpsc::channel();
+) -> io::Result<(Sender, JoinHandle<()>)> {
+    let (send, receive) = mailbox();
     let dashboard = dashboard as usize;
     let worker = thread::Builder::new().name("redline-ram-preview".into()).spawn(move || {
         if let Some(previous) = previous {
@@ -36,32 +75,30 @@ pub(crate) fn start(
     Ok((send, worker))
 }
 
-fn latest(receiver: &Receiver<Frame>, mut frame: Frame) -> Frame {
-    while let Ok(newer) = receiver.try_recv() {
-        frame = newer;
-    }
-    frame
-}
-
-fn run(receiver: Receiver<Frame>) -> Result<()> {
-    let Ok(mut frame) = receiver.recv() else { return Ok(()) };
+fn run(receiver: Inbox) -> Result<()> {
+    let Some(mut frame) = receiver.next() else { return Ok(()) };
     let module = Device::Ram.module()?;
     loop {
-        frame = latest(&receiver, frame);
         apply_with(&module, &frame.colors, frame.slots)?;
         thread::sleep(Duration::from_millis(35));
-        let Ok(next) = receiver.recv() else { return Ok(()) };
+        let Some(next) = receiver.next() else { return Ok(()) };
         frame = next;
     }
 }
 
 #[test]
-fn preview_uses_the_last_queued_frame_even_after_the_picker_closes() {
-    let (send, receive) = mpsc::channel();
+fn closing_a_busy_picker_keeps_only_the_final_restore_frame() {
+    let (send, receive) = mailbox();
     let frame = |red| Frame { slots: [true, false, false, false], colors: [[red, 0, 0]; RAM_LEDS] };
-    send.send(frame(30)).unwrap();
-    send.send(frame(255)).unwrap();
+    let live = send.clone();
+    live.send(frame(5));
+    assert_eq!(receive.next().unwrap().colors[0], [5, 0, 0]);
+    for i in 0..10000 {
+        live.send(frame(i as u8));
+    }
+    drop(live);
+    send.send(frame(255));
     drop(send);
-    assert_eq!(latest(&receive, frame(5)).colors, [[255, 0, 0]; RAM_LEDS]);
-    assert!(receive.recv().is_err());
+    assert_eq!(receive.next().unwrap().colors, [[255, 0, 0]; RAM_LEDS]);
+    assert!(receive.next().is_none());
 }

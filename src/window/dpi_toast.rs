@@ -56,15 +56,26 @@ fn next_version() -> usize {
     NEXT_VERSION.fetch_add(1, Ordering::Relaxed)
 }
 
+static MANUAL_CHANGE: AtomicUsize = AtomicUsize::new(0);
+
+pub(super) fn manual_change() -> usize {
+    MANUAL_CHANGE.load(Ordering::Acquire)
+}
+
 pub fn apply(axes: [u16; 2]) -> Result<()> {
+    MANUAL_CHANGE.fetch_add(1, Ordering::AcqRel);
     devices::apply_dpi(axes)?;
+    record_applied(axes);
+    Ok(())
+}
+
+pub(super) fn record_applied(axes: [u16; 2]) {
     DPI.set(Some(axes));
     WATCH.with(|slot| {
         if let Some(watch) = slot.borrow().as_ref() {
             watch.version.store(next_version(), Ordering::Release);
         }
     });
-    Ok(())
 }
 
 pub fn start_monitor(root: HWND) {

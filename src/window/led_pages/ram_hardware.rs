@@ -33,8 +33,8 @@ fn apply_with(module: &Module, frame: &[Color], requested: [bool; 4]) -> Result<
     }
     // State bytes: 0 editable/unknown, 1 empty, 2 Corsair RGB, 3 other RAM.
     let mut states = [0u8; 4];
-    module.call(3, &[], &mut states)?;
-    if states.contains(&0) || states.contains(&3) || !states.contains(&2) {
+    let len = module.call(3, &[], &mut states)?;
+    if !valid_layout(len, states) {
         return Err("The physical slot layout does not match four verified Corsair RGB or empty slots.".into());
     }
     let mut input = [0; 2 + RAM_LEDS * 3];
@@ -52,5 +52,19 @@ fn apply_with(module: &Module, frame: &[Color], requested: [bool; 4]) -> Result<
             crate::settings::log("ram", &format!("op 1 failed: {error}"));
             Err(error)
         }
+    }
+}
+fn valid_layout(len: usize, states: [u8; 4]) -> bool {
+    len == 4 && states.contains(&2) && states.iter().all(|state| matches!(state, 1 | 2))
+}
+
+#[test]
+fn ram_requires_a_complete_known_layout() {
+    assert!(valid_layout(4, [1, 2, 2, 2]));
+    assert!(valid_layout(4, [2; 4]));
+    assert!(!valid_layout(3, [2; 4]));
+    assert!(!valid_layout(4, [1; 4]));
+    for unknown in [0, 3, 4, 255] {
+        assert!(!valid_layout(4, [unknown, 2, 2, 2]));
     }
 }

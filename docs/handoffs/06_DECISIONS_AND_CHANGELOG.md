@@ -1,5 +1,9 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+See [Astra performance changes](../audits/15-astra.md#performance) for the bounded RAM preview,
+device scan reuse, background profile work and pending desktop tests.
+Keep the active release intact.
+
 Astra adds an explicitly opt-in wireless mic LED test. Firmware owns the
 button by default. Software control starts muted, uses only the matching
 wireless capture endpoint and never starts from a saved profile. Follow

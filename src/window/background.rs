@@ -440,6 +440,43 @@ pub fn competing_apps() -> String {
         .filter_map(|(name, running)| running.then_some(name)).collect::<Vec<_>>().join(", ")
 }
 
+fn profile_status(message: &str) {
+    super::CONTROLS.with_borrow(|stored| {
+        if let Some(view) = stored { super::set_text(view.settings_feedback, message); }
+    });
+}
+
+fn profile_error(error: &dyn std::fmt::Display) {
+    let detail = error.to_string();
+    crate::settings::log("profile", &detail);
+    profile_status(&detail);
+}
+
+fn review_profile(window: HWND, path: Option<std::path::PathBuf>) -> crate::Result<String> {
+    use super::{profile_backup, work};
+    work::editor(window, move || profile_backup::review(path), |owner, result| {
+        let next = result.and_then(|(plan, prompt, message)| {
+            if !plan.confirm(owner, &prompt)? {
+                profile_status("No settings changed.");
+                return Ok(());
+            }
+            profile_status("Loading settings…");
+            work::editor(owner, move || profile_backup::commit(plan), move |owner, applied| {
+                match applied {
+                    Ok(()) => {
+                        SESSION_MODE.set(None);
+                        super::reload_editor(owner);
+                        profile_status(&message);
+                    }
+                    Err(error) => profile_error(&error),
+                }
+            })
+        });
+        if let Err(error) = next { profile_error(&error); }
+    })?;
+    Ok("Checking preset files…".into())
+}
+
 pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
     let result = match selected {
         CLOSE_TO_TRAY => save(!enabled()).map(|()| String::new()),
@@ -450,36 +487,23 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
                 else { "Redline startup disabled." }.into()
             })
         }
-        SAVE_PROFILE => {
-            let result = super::save_editor_profile()
-                .and_then(|()| super::profile_backup::save())
-                .map(|path| format!("Profile saved.\n\n{}", path.display()));
-            let (title, icon) = if result.is_ok() {
-                ("Profile saved", MB_ICONINFORMATION)
-            } else {
-                ("Could not save profile", MB_ICONERROR)
-            };
-            let detail = result.as_ref().map_or_else(|error| error.to_string(), Clone::clone);
-            unsafe { MessageBoxW(window, wide(&detail).as_ptr(), wide(title).as_ptr(), MB_OK | icon); }
-            result
-        }
-        LOAD_PROFILE => {
-            match super::profile_backup::load(window) {
-                Ok(false) => return None,
-                Ok(true) => {
-                    SESSION_MODE.set(None);
-                    super::reload_editor(window);
-                    Ok("Profile loaded.".into())
-                }
-                Err(error) => Err(error),
-            }
-        }
-        IMPORT_PRESET => match super::profile_backup::import(window) {
-            Ok(Some(section)) => {
-                SESSION_MODE.set(None);
-                super::reload_editor(window);
-                Ok(format!("Imported {}.", section.name()))
-            }
+        SAVE_PROFILE => super::save_editor_profile().and_then(|()| {
+            super::work::editor(window, super::profile_backup::save, |owner, result| {
+                let (title, icon, detail) = match result {
+                    Ok(path) => ("Profile saved", MB_ICONINFORMATION, format!("Profile saved.\n\n{}", path.display())),
+                    Err(error) => {
+                        profile_error(&error);
+                        ("Could not save profile", MB_ICONERROR, error.to_string())
+                    }
+                };
+                profile_status(&detail);
+                unsafe { MessageBoxW(owner, wide(&detail).as_ptr(), wide(title).as_ptr(), MB_OK | icon); }
+            })?;
+            Ok("Saving profile…".into())
+        }),
+        LOAD_PROFILE => review_profile(window, None),
+        IMPORT_PRESET => match super::profile_backup::choose_import(window) {
+            Ok(Some(path)) => review_profile(window, Some(path)),
             Ok(None) => return None,
             Err(error) => Err(error),
         },

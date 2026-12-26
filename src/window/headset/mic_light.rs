@@ -336,9 +336,10 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
                     previous = Some(frame);
                     if let Some(live) = LIVE.lock().map_err(|_| "Session unavailable.")?.as_mut() {
                         live.status.battery = Some(battery);
-                        live.muted = Some(muted);
+                        if live.muted.replace(muted) != Some(muted) {
+                            notify(owner);
+                        }
                     }
-                    notify(owner);
                 } else if let Some(live) = LIVE.lock().map_err(|_| "Session unavailable.")?.as_mut()
                 {
                     live.status.battery = Some(battery);
@@ -352,8 +353,8 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
     })();
     let muted = mic.muted().unwrap_or(true);
     let restored = guard.restore();
-    if muted || result.is_err() {
-        let _ = mic.set(true);
+    if (muted || result.is_err() || restored.is_err()) && mic.set(true).is_err() {
+        return Err("Microphone mute unconfirmed. Check Windows input and power-cycle the headset.".into());
     }
     restored.map_err(|_| "Firmware return unconfirmed. Power-cycle the headset and check mute.")?;
     result

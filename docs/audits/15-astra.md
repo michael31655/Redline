@@ -78,3 +78,27 @@ or rejected command can require a power cycle. Never silently unmute on exit.
 - [ ] Manually review screen-reader names, focus, live picker behavior and
   missing versus unselected module. Try Save Profile after editing both devices
   and reload each preset independently. Test with a spare profile folder.
+
+## Performance
+
+- RAM preview retains one pending frame. The test replaces it 10,000 times
+  and closes with a restore frame. The worker applies that last frame before
+  ending. Slot replies require exactly four known states and at least one
+  supported DIMM. No change to timings, driver access or process count.
+- Host lighting creates the shared HID context only for a legacy route.
+  The headset report reuses an inventory and avoids a second receiver
+  connection for endpoint selection while the mic worker owns the receiver.
+  Logo changes no longer overwrite an unsaved mute selection.
+- A temporary worker serializes game lighting and DPI changes, page lighting
+  saves including keyboard, full preset export, read and commit. Editor
+  actions temporarily disable edits. The picker, review, confirmation,
+  editor draft collection and mouse bindings stay on the window thread.
+  A timer checks for completion only while busy. No permanent worker.
+  A later manual DPI command takes priority. Saving or deleting a game
+  rule now updates its shareable preset as well as the active rules.
+- [ ] During a slow save, verify repaint, two-second Saved! feedback,
+  error recovery, focus and tray behavior. Check keyboard and mousepad.
+  Exercise game A → B → desktop, a manual DPI change during the switch,
+  and Exit while a switch is in progress. Confirm desktop settings return.
+- [ ] Compare CPU, working set and UI latency with the prior release. No
+  live performance numbers or hardware validation in this audit.

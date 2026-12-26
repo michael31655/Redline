@@ -43,7 +43,16 @@ pub fn try_read_dpi(mouse: &HidDevice) -> Result<Option<[u16; 2]>> {
     }
 }
 
-pub fn apply_dpi([x, y]: [u16; 2]) -> Result<()> {
+pub fn apply_dpi(axes: [u16; 2]) -> Result<()> {
+    apply_dpi_if(axes, || true).map(|_| ())
+}
+
+// A manual DPI change wins over an earlier game switch that was still
+// applying lighting. Check again under the same lock as the hardware write.
+pub fn apply_dpi_if([x, y]: [u16; 2], current: impl Fn() -> bool) -> Result<bool> {
+    if !current() {
+        return Ok(false);
+    }
     if ![x,y].into_iter().all(|dpi| (MIN_DPI..=MAX_DPI).contains(&dpi)) {
         return Err("DPI must be between 100 and 16000".into());
     }
@@ -53,11 +62,19 @@ pub fn apply_dpi([x, y]: [u16; 2]) -> Result<()> {
     let [yh, yl] = y.to_be_bytes();
     // Runtime changes, including hotkeys and sign-in, use volatile storage.
     let _report = crate::lock_razer_reports()?;
+    if !current() {
+        return Ok(false);
+    }
     razer::exchange(&mouse, 0xff, 4, 5, &[0, xh, xl, yh, yl, 0, 0])?;
     if read_dpi_locked(&mouse)? != [x, y] {
         return Err("DPI did not match on readback".into());
     }
-    Ok(())
+    Ok(true)
+}
+
+#[test]
+fn superseded_dpi_never_opens_the_mouse() {
+    assert!(!apply_dpi_if([1600; 2], || false).unwrap());
 }
 
 pub fn load_dpi() -> Result<[u16; 2]> {

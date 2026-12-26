@@ -1,5 +1,9 @@
 # 03_PERFORMANCE_AND_LIFECYCLE.md
 
+See [Astra performance changes](../audits/15-astra.md#performance) for the bounded RAM preview,
+device scan reuse, background profile work and pending desktop tests.
+Keep the active release intact.
+
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 Companion to `00_MASTER_HANDOFF.md`. Records performance measurements, known bottlenecks,
@@ -28,7 +32,7 @@ when evaluating performance changes.
 ## Known bottlenecks (qualitative)
 
 [Audit 14 performance findings](../audits/14-security-ui-performance-review.md#performance)
-trace the current GUI-thread work in profile switching, lighting saves and
+trace the pre-Astra GUI-thread work in profile switching, lighting saves and
 cooling ownership transitions. The measurements below are dated snapshots.
 
 1. `src/window.rs` (~62 KB) redraws the full page per paint; adding controls linearly
@@ -42,7 +46,7 @@ cooling ownership transitions. The measurements below are dated snapshots.
 
 - Tool: `query performance counter` style manual timing or `Measure-Command` around paint
   loops; record on this machine (GNU toolchain build, release EXE).
-- Baseline to beat: debug build from `build.cmd --windows-gnu`; release EXE
+- Baseline to beat: release build from `build.cmd --windows-gnu`; release EXE
   `target/release/Redline.exe`.
 - Record: cold start → first paint ms; page switch ms (per page); first device-page open ms
   (includes DLL load); tray hide/restore ms.

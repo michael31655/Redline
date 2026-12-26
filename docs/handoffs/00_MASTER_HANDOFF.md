@@ -1,5 +1,9 @@
 # 00_MASTER_HANDOFF.md
 
+See [Astra performance changes](../audits/15-astra.md#performance) for the bounded RAM preview,
+device scan reuse, background profile work and pending desktop tests.
+Keep the active release intact.
+
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 **All future AI agents and developers must read this file first.**

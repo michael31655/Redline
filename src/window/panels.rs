@@ -826,6 +826,11 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             naga::slide_dpi(window, l as HWND);
             0
         }
+        WM_COMMAND if w & 0xffff == SAVE_KEY_SETTINGS => {
+            save_keyboard(window);
+            // The footer confirms only on completion.
+            0
+        }
         WM_COMMAND if naga::DPI_FIELDS.contains(&(w & 0xffff)) && w >> 16 == EN_CHANGE as usize => {
             naga::sync_dpi_editor(window, w & 0xffff);
             0
@@ -835,7 +840,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             0
         }
         WM_COMMAND
-            if matches!(w & 0xffff, FILL..=SAVE_KEY_SETTINGS | KEY_BASE..=1143 | naga::SAVE_HOTKEY_SETTINGS | naga::REPLACE_INPUT)
+            if matches!(w & 0xffff, FILL..SAVE_KEY_SETTINGS | KEY_BASE..=1143 | naga::SAVE_HOTKEY_SETTINGS | naga::REPLACE_INPUT)
                 || naga::MOUSE_COMMANDS.contains(&(w & 0xffff))
                 || naga::MAP_BUTTONS.contains(&(w & 0xffff))
                 || matches!(w & 0xffff, naga::OPEN_ASSIGNMENT | naga::CLOSE_ASSIGNMENT)
@@ -1137,6 +1142,44 @@ impl Panel {
     }
 }
 
+fn save_keyboard(window: HWND) {
+    let Some((colors, status)) = PANELS.with_borrow(|panels| {
+        let panel = panels.iter().find(|panel| panel.window == window)?;
+        let Page::Keyboard(page) = &panel.page else { return None };
+        Some((page.colors, panel.status))
+    }) else { return };
+    let root = unsafe { GetAncestor(window, GA_ROOT) };
+    let revision = super::save_revision();
+    let task = super::work::editor(root, move || {
+        super::color_picker::settle();
+        devices::save_keys(0, &colors)?;
+        devices::put_file("keyboard-mode.txt", "keys")?;
+        super::profile_backup::save_section(super::profile_backup::Section::Keyboard)?;
+        Ok(match write_key_colors(&colors) {
+            Ok(()) => "Keyboard profile saved and applied.".into(),
+            Err(error) => format!("Keyboard profile saved. Apply failed: {error}"),
+        })
+    }, move |root, result| {
+        if let Err(error) = &result {
+            crate::settings::log("keyboard-save", &error.to_string());
+        }
+        if super::save_revision() != revision || super::active_page() != KEYBOARD { return; }
+        PANELS.with_borrow_mut(|panels| {
+            for panel in panels {
+                if let Page::Keyboard(page) = &mut panel.page {
+                    if result.is_ok() && page.colors == colors {
+                        page.edited = false;
+                        super::confirm_saved(root, KEYBOARD);
+                    }
+                    set_text(panel.status, &result.unwrap_or_else(|error| error.to_string()));
+                    break;
+                }
+            }
+        });
+    });
+    set_text(status, &task.map_or_else(|error| error.to_string(), |_| "Saving keyboard lighting…".into()));
+}
+
 fn write_key_colors(colors: &KeyColors) -> Result<()> {
     devices::write_keys(colors)
 }
@@ -1218,15 +1261,6 @@ impl Keyboard {
             LOCAL_SAVE => {
                 devices::save_keys(selected(self.local), &self.colors)?;
                 return Ok("Local profile saved.".into());
-            }
-            SAVE_KEY_SETTINGS => {
-                super::color_picker::settle();
-                self.save_colors()?;
-                super::profile_backup::save_section(super::profile_backup::Section::Keyboard)?;
-                return Ok(match write_key_colors(&self.colors) {
-                    Ok(()) => "Keyboard profile saved and applied.".into(),
-                    Err(error) => format!("Keyboard profile saved. Apply failed: {error}"),
-                });
             }
             RESTORE_HARDWARE => {
                 devices::hardware_playback()?;

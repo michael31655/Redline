@@ -9,6 +9,10 @@ this and update the results table below.
 
 Use [Astra validation](../audits/15-astra.md) instead of publishing into
 target/release while the owner is using it. No live hardware tests.
+Use an isolated LOCALAPPDATA with Redline/.local-storage and set CARGO_TARGET_DIR
+to target/validation/astra. Add --offline before the test separator and
+--skip dimm_states_round_trip_through_op_3 after it to omit host inventory.
+Leave all ignored probes disabled. See [work in progress](../audits/15-astra.md#performance).
 
 ## Commands (canonical)
 

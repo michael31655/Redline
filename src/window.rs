@@ -26,6 +26,7 @@ use windows_sys::Win32::{
 };
 
 mod background;
+mod work;
 mod color_picker;
 mod commander_bridge;
 mod ram_bridge;
@@ -959,6 +960,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             panels::finish_recording();
             0
         }
+        WM_TIMER if w == work::TIMER => {
+            work::poll(window, false);
+            0
+        }
         WM_TIMER if w == game_profiles::TIMER => {
             game_profiles::apply_pending(window);
             0
@@ -1055,9 +1060,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_COMMAND if w & 0xffff == APPLY => {
             CONTROLS.with_borrow(|stored| {
                 if let Some(controls) = stored.as_ref() {
-                    let page = active_page();
-                    if controls.save_lighting() {
-                        confirm_saved(window, page);
+                    if let Err(error) = controls.save_lighting(window) {
+                        set_text(controls.feedback, &error.to_string());
                     }
                 }
             });
@@ -1141,6 +1145,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             dpi_toast::dismiss();
             headset::stop(window);
             cooling::stop_control();
+            work::poll(window, true);
             game_profiles::restore_on_exit(window);
             panels::stop_watching_games(window);
             background::remove(window);
@@ -1155,6 +1160,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
 
 fn ram_available() -> bool {
     CONTROLS.with(|stored| stored.try_borrow().is_ok_and(|view| view.as_ref().and_then(Controls::ram).is_some()))
+}
+
+fn report_job_error(window: HWND, error: &str) {
+    unsafe { MessageBoxW(window, wide(error).as_ptr(), wide("Redline").as_ptr(), MB_OK | MB_ICONERROR) };
 }
 
 fn save_editor_profile() -> Result<()> {
@@ -1627,45 +1636,45 @@ impl Controls {
         Ok(profile)
     }
 
-    fn save_lighting(&self) -> bool {
-        color_picker::settle();
-        let result = (|| -> Result<String> {
-            let page = active_page();
-            let draft = self.editor_colors(Some(page))?;
+    fn save_lighting(&self, window: HWND) -> Result<()> {
+        let page = active_page();
+        let draft = self.editor_colors(Some(page))?;
+        let counts = self.counts;
+        let revision = save_revision();
+        work::editor(window, move || {
+            use profile_backup::Section;
+            color_picker::settle();
             let profile = merge_lighting_page(load_profile(), page, draft)?;
-            save_profile(profile, self.counts)?;
-            {
-                use profile_backup::Section;
-                profile_backup::save_section(match page {
-                    MOUSE_LIGHTING => Section::MouseLight,
-                    MOUSEPAD => Section::Mousepad,
-                    _ => Section::System,
-                })?;
-            }
+            save_profile(profile, counts)?;
+            profile_backup::save_section(match page {
+                MOUSE_LIGHTING => Section::MouseLight,
+                MOUSEPAD => Section::Mousepad,
+                _ => Section::System,
+            })?;
             let selected = std::array::from_fn(|index| if tile_visible(page, index) { profile[index] } else { None });
-            Ok(match super::apply(selected, self.counts) {
-                Ok(_) if selected.iter().any(Option::is_some) => "Lighting saved and applied.".into(),
-                Ok(_) => "Lighting saved.".into(),
+            Ok(match super::apply(selected, counts) {
+                Ok(_) if selected.iter().any(Option::is_some) => "Lighting saved and applied.",
+                Ok(_) => "Lighting saved.",
                 Err(report) => {
                     crate::settings::log("lighting-apply", &report);
-                    "Lighting saved. Some devices could not apply it. See Logs.".into()
+                    "Lighting saved. Some devices could not apply it. See Logs."
                 }
             })
-        })();
-        match result {
-            Ok(message) => {
-                set_text(self.feedback, &message);
-                true
+        }, move |window, result| {
+            if let Err(error) = &result {
+                crate::settings::log("lighting-save", &error.to_string());
             }
-            Err(error) => {
-                let detail = error.to_string();
-                crate::settings::log("lighting-save", &detail);
-                set_text(self.feedback, &detail);
-                false
-            }
-        }
+            if active_page() != page || save_revision() != revision { return; }
+            if result.is_ok() { confirm_saved(window, page); }
+            CONTROLS.with_borrow(|stored| {
+                if let Some(view) = stored {
+                    set_text(view.feedback, &result.map_or_else(|error| error.to_string(), str::to_owned));
+                }
+            });
+        })?;
+        set_text(self.feedback, "Saving lighting…");
+        Ok(())
     }
-
 }
 
 fn preview_tile(index: usize, color: crate::Color, counts: [u8; 3]) {

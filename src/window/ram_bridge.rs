@@ -512,10 +512,10 @@ fn picker_preview_and_cancel_preserve_leds_outside_the_selection() {
     assert_eq!(picker_frame(original, selected, None), original);
 }
 
-fn preview_ram(send: Option<&mpsc::Sender<preview::Frame>>, frame: &[[u8; 3]; 24], mask: u32) {
+fn preview_ram(send: Option<&preview::Sender>, frame: &[[u8; 3]; 24], mask: u32) {
     let Some(send) = send else { return };
     let slots = std::array::from_fn(|slot| mask & (0x3f << (slot * 6)) != 0);
     if slots.contains(&true) {
-        let _ = send.send(preview::Frame { slots, colors: *frame });
+        send.send(preview::Frame { slots, colors: *frame });
     }
 }
