@@ -483,7 +483,7 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             });
             0
         }
-        WM_TIMER if CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander().is_some_and(|bridge| bridge.timer_id() == w as usize))) => {
+        WM_TIMER if CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander().is_some_and(|bridge| bridge.timer_id() == w))) => {
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     if let Some(bridge) = controls.commander() {
@@ -690,7 +690,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                             }
                         } else if id == bridge.run_control_id() {
                             match controls.cooling.stop_module_plan() {
-                                Ok(()) => bridge.set_status("Firmware control restored."),
+                                Ok(message) => bridge.set_status(message),
                                 Err(error) => bridge.set_status(&error.to_string()),
                             }
                             bridge.timer(&controls.cooling);
@@ -1101,13 +1101,18 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_TIMER if w == cooling::SESSION_TIMER => {
-            cooling::observe_startup();
-            // Reap an ended worker while Cooling is hidden. An active
-            // controller session keeps running when Redline is in the tray.
-            if active_page() != COOLING {
-                let _ = cooling::reap_control();
-                cooling::reap_snapshot(false);
+            if let Some(message) = cooling::poll_session(window) {
+                CONTROLS.with_borrow(|stored| {
+                    if let Some(view) = stored {
+                        view.cooling.transition(&message);
+                        if let Some(bridge) = view.commander() {
+                            bridge.set_status(&message);
+                            bridge.timer(&view.cooling);
+                        }
+                    }
+                });
             }
+            if active_page() != COOLING { cooling::reap_snapshot(false); }
             if !cooling::controls_fans() && !cooling::snapshot_pending() {
                 unsafe { KillTimer(window, cooling::SESSION_TIMER) };
             }

@@ -305,6 +305,14 @@ pub fn start(controller: &Controller, plan: [u16; 14], pump_enabled: bool, frame
     Ok(())
 }
 
+pub(super) fn request_stop() -> Result<()> {
+    ACTIVE.with_borrow(|active| {
+        let module = active.as_ref().ok_or("Cooling control has already stopped.")?;
+        module.call(30, &[], &mut [])?;
+        Ok(())
+    })
+}
+
 pub fn stop() -> Result<()> {
     if let Some(module) = ACTIVE.with(|slot| slot.take()) {
         // The module joins the worker and restores firmware before unloading.

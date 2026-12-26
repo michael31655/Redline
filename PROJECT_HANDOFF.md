@@ -1,5 +1,9 @@
 # Redline project handoff
 
+[Astra cooling changes](docs/audits/15-astra.md#cooling-transitions) need a
+matching Commander DLL. Deferred starts require verified sensor cleanup.
+Keep the DLL loaded through stop confirmation. Hardware testing is pending.
+
 See [Astra performance changes](docs/audits/15-astra.md#performance) for the bounded RAM preview,
 device scan reuse, background profile work and pending desktop tests.
 Keep the active release intact.

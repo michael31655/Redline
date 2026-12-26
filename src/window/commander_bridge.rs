@@ -292,7 +292,7 @@ impl Bridge {
         let applied = controls.apply_module_plan(values);
         self.timer(controls);
         match applied {
-            Ok(true) => self.set_status("Cooling plan saved and applied."),
+            Ok(true) => self.set_status(cooling::plan_message()),
             Ok(false) => self.set_status("Cooling plan saved. Firmware is controlling the fans."),
             Err(error) => self.set_status(&format!("Plan saved. Apply failed: {error}")),
         }

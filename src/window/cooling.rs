@@ -56,11 +56,24 @@ const FIXED_PERCENT: u8 = 4;
 const FIXED_RPM: u8 = 5;
 type Curve = [(u8, u8); 3];
 
+// These survive closing the editor to the tray. The DLL stays pinned until
+// the worker has verified firmware return and op 5 has joined it.
+thread_local! {
+    static WAITING: RefCell<Option<(Controller, Plan)>> = const { RefCell::new(None) };
+    static RETURNING: Cell<bool> = const { Cell::new(false) };
+    static STARTING: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn waiting() -> bool {
+    WAITING.with_borrow(Option::is_some)
+}
+
 pub fn snapshot_pending() -> bool {
     sensors::snapshot_pending()
 }
 
 pub fn reap_snapshot(wait: bool) {
+    if waiting() { return; }
     if let Some(Err(error)) = sensors::collect_snapshot(wait) {
         crate::settings::log("cooling-snapshot", &error);
     }
@@ -68,19 +81,62 @@ pub fn reap_snapshot(wait: bool) {
 
 pub fn stop_control() {
     startup::cancel();
+    WAITING.take();
+    RETURNING.set(false);
+    STARTING.set(false);
     reap_snapshot(true);
     if let Err(error) = sensors::stop() {
         crate::settings::log("cooling-stop", &error.to_string());
     }
 }
 
-pub fn reap_control() -> Option<String> {
+fn after_snapshot(snapshot: sensors::AttachmentReading, start: impl FnOnce() -> crate::Result<()>) -> crate::Result<()> {
+    if snapshot?.owner != sensors::Owner::Restored {
+        return Err("Firmware return was not confirmed after the sensor read.".into());
+    }
+    start()
+}
+
+pub fn plan_message() -> &'static str {
+    if waiting() {
+        "Plan saved. Finishing sensor read…"
+    } else if STARTING.get() {
+        "Plan saved. Waiting for controller…"
+    } else {
+        "Plan saved. Update sent to the cooling worker."
+    }
+}
+
+pub fn poll_session(window: HWND) -> Option<String> {
+    if waiting() {
+        let snapshot = sensors::collect_snapshot(false)?;
+        let (controller, plan) = WAITING.take()?;
+        let result = after_snapshot(snapshot, || begin_session(window, &controller, plan));
+        return Some(match result {
+            Ok(()) => "Starting saved cooling plan…".into(),
+            Err(error) => {
+                startup::session_stopped();
+                crate::settings::log("cooling-start", &error.to_string());
+                format!("Cooling plan did not start. {error}")
+            }
+        });
+    }
+    startup::observe();
+
     if !sensors::finished() {
+        if STARTING.get() && !RETURNING.get() && sensors::latest().is_some_and(|sample| sample.is_ok()) {
+            STARTING.set(false);
+            return Some("Controller confirmed the first fan update.".into());
+        }
         return None;
     }
-    let message = sensors::stop()
-        .err()
-        .map_or_else(|| "Fan control stopped.".into(), |error| error.to_string());
+    STARTING.set(false);
+    let requested = RETURNING.replace(false);
+    let message = match sensors::stop() {
+        Ok(()) if requested => "Firmware control restored.".into(),
+        Ok(()) => "Fan control stopped.".into(),
+        Err(error) => error.to_string(),
+    };
     startup::session_stopped();
     crate::settings::log("cooling-stop", &message);
     Some(message)
@@ -116,7 +172,7 @@ pub(crate) fn check_firmware(read_curves: bool) -> crate::Result<()> {
                 println!("  Port count {ports}; first record header {:02x?}; bytes with data {}.",
                     &records[..records.len().min(10)], records.iter().filter(|&&value| value != 0).count());
                 if *ports == 7 && records.len() == 7 * 30 {
-                    let headings: Vec<_> = records.chunks_exact(30).map(|record| [record[0], record[1]]).collect();
+                    let headings: Vec<_> = records.as_chunks::<30>().0.iter().map(|record| [record[0], record[1]]).collect();
                     println!("  Fixed-stride record headers (sensor and point count): {headings:?}");
                 }
             }
@@ -133,8 +189,15 @@ pub fn controls_fans() -> bool {
 pub const LIGHTING_FILE: &str = "cooler-lighting.txt";
 
 fn begin_session(window: HWND, controller: &Controller, plan: Plan) -> crate::Result<()> {
-    if let Some(Err(error)) = sensors::collect_snapshot(true) {
-        return Err(error.into());
+    if RETURNING.get() {
+        return Err("Wait for firmware control to return before applying a plan.".into());
+    }
+    if snapshot_pending() {
+        if unsafe { SetTimer(window, SESSION_TIMER, 100, None) } == 0 {
+            return Err("Could not schedule cooling after the sensor read.".into());
+        }
+        WAITING.replace(Some((controller.clone(), plan)));
+        return Ok(());
     }
     let aio = crate::hardware::aio::manifest().ok();
     let pump_enabled = aio.is_some();
@@ -144,13 +207,12 @@ fn begin_session(window: HWND, controller: &Controller, plan: Plan) -> crate::Re
     let color = aio.filter(|manifest| manifest.model.accepts_legacy)
         .and_then(|_| saved_color())
         .map(|color| crate::dim_color(color, crate::lighting_brightness()));
+    if unsafe { SetTimer(window, SESSION_TIMER, 1_000, None) } == 0 {
+        return Err("Could not schedule cooling supervision.".into());
+    }
     sensors::start(controller, plan_values(plan), pump_enabled, &frame, color)?;
-    unsafe { SetTimer(window, SESSION_TIMER, 1_000, None) };
+    STARTING.set(true);
     Ok(())
-}
-
-pub(super) fn observe_startup() {
-    startup::observe();
 }
 
 pub fn saved_color() -> Option<crate::Color> {
@@ -601,7 +663,7 @@ impl Controls {
         self.stop_monitor();
         let index = self.source_index();
         let sources = self.sources.borrow();
-        let Some(source) = sources.get(index as usize) else {
+        let Some(source) = sources.get(index) else {
             return;
         };
         self.pump
@@ -617,7 +679,7 @@ impl Controls {
                     "Reading sensors…"
                 },
             );
-            if !active {
+            if !active && !waiting() {
                 self.monitor.replace(Some(controller.monitor()));
             }
             unsafe { SetTimer(self.window, TIMER, 400, None) };
@@ -670,9 +732,8 @@ impl Controls {
             self.detect_async();
             return;
         }
-        if let Some(error) = reap_control() {
-            self.start_monitor();
-            self.notice(&error);
+        if waiting() || RETURNING.get() || sensors::finished() {
+            // The root timer owns all transitions, including when hidden.
             return;
         }
         if let Some(snapshot) = sensors::collect_snapshot(false) {
@@ -693,6 +754,11 @@ impl Controls {
         }
         if snapshot_pending() {
             return;
+        }
+        // Discovery may complete after the passive monitor was created.
+        // Never let that stale reader hide the controller worker's live RPM.
+        if sensors::active() && self.monitor.borrow().is_some() {
+            self.pause_monitor();
         }
         if self.monitor.borrow().is_none() && !sensors::active() && self.controller().is_some() {
             self.start_monitor();
@@ -773,32 +839,46 @@ impl Controls {
         }
     }
 
-    pub fn notice(&self, message: &str) {
-        unsafe {
-            MessageBoxW(
-                self.window,
-                wide(message).as_ptr(),
-                wide("Redline Cooling").as_ptr(),
-                MB_OK | MB_ICONINFORMATION,
-            )
-        };
+    fn use_firmware(&self) -> crate::Result<&'static str> {
+        startup::prefer_firmware();
+        if WAITING.take().is_some() {
+            return Ok("Queued cooling plan cancelled. Finishing sensor read…");
+        }
+        if !self.controller().as_ref().is_some_and(sensors::matches) {
+            return Err("The selected controller has no Redline fan session.".into());
+        }
+        if !RETURNING.get() {
+            let root = unsafe { GetAncestor(self.window, GA_ROOT) };
+            if unsafe { SetTimer(root, SESSION_TIMER, 100, None) } == 0 {
+                return Err("Could not schedule firmware verification.".into());
+            }
+            // An older module may not implement the request-only operation.
+            // In that case retain the original blocking, verified stop.
+            if sensors::request_stop().is_err() {
+                STARTING.set(false);
+                sensors::stop()?;
+                self.start_monitor();
+                return Ok("Firmware control restored.");
+            }
+            RETURNING.set(true);
+        }
+        Ok("Returning control to firmware…")
     }
 
-    fn use_firmware(&self) -> crate::Result<()> {
-        startup::prefer_firmware();
-        if self.controller().as_ref().is_some_and(sensors::matches) {
-            let result = sensors::stop();
+    pub fn transition(&self, message: &str) {
+        set_text(self.message, message);
+        if super::active_page() == super::COOLING && self.has_hub.get() && !sensors::active() {
             self.start_monitor();
-            result?;
-            set_text(self.message, "Firmware control restored.");
         }
-        Ok(())
     }
 
     fn apply_plan(&self, plan: Plan) -> crate::Result<bool> {
         let Some(controller) = self.controller().filter(|controller| controller.pump) else {
             return Ok(false);
         };
+        if RETURNING.get() {
+            return Err("Wait for firmware control to return before applying a plan.".into());
+        }
         if sensors::matches(&controller) {
             sensors::update_plan(&controller, plan_values(plan))?;
         } else {
@@ -815,8 +895,9 @@ impl Controls {
         let id = command & 0xffff;
         match id {
             RUN => {
-                if let Err(error) = self.use_firmware() {
-                    self.notice(&error.to_string());
+                match self.use_firmware() {
+                    Ok(message) => set_text(self.message, message),
+                    Err(error) => set_text(self.message, &error.to_string()),
                 }
             }
             SAVE => {
@@ -836,7 +917,7 @@ impl Controls {
                     }
                 };
                 match self.apply_plan(plan) {
-                    Ok(true) => set_text(self.message, "Cooling plan saved and applied."),
+                    Ok(true) => set_text(self.message, plan_message()),
                     Ok(false) => set_text(self.message, "Cooling plan saved. Firmware is controlling the fans."),
                     Err(error) => set_text(self.message, &format!("Plan saved. Apply failed: {error}")),
                 }
@@ -1131,7 +1212,7 @@ impl Controls {
         (pump, active, self.history.borrow().back().copied())
     }
 
-    pub fn stop_module_plan(&self) -> crate::Result<()> {
+    pub fn stop_module_plan(&self) -> crate::Result<&'static str> {
         self.use_firmware()
     }
 
@@ -1625,6 +1706,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn deferred_plan_only_starts_after_verified_firmware_return() {
+        let reply = |owner| Ok(sensors::AttachmentSnapshot { owner, sample: None });
+        for invalid in [Err("disconnected".into()), reply(sensors::Owner::Software), reply(sensors::Owner::Firmware)] {
+            assert!(after_snapshot(invalid, || panic!("must not start control")).is_err());
+        }
+        let started = Cell::new(false);
+        after_snapshot(reply(sensors::Owner::Restored), || {
+            started.set(true);
+            Ok(())
+        }).unwrap();
+        assert!(started.get());
+    }
+
+    #[test]
+    fn stop_cancels_a_deferred_plan_without_opening_a_device() {
+        let controller = Controller { pump: true, path: std::ffi::CString::new("test").unwrap() };
+        WAITING.replace(Some((controller, Plan::default())));
+        assert!(waiting());
+        stop_control();
+        assert!(!waiting());
+        assert!(!controls_fans());
+    }
+
+    #[test]
     fn cooling_preview_rejects_unordered_curves() {
         assert!(valid_curve(Plan::default().custom));
         assert!(!valid_curve([(25, 45), (25, 65), (45, 100)]));
@@ -1633,9 +1738,7 @@ mod tests {
 
     #[test]
     fn fixed_targets_render_as_flat_lines_in_their_own_units() {
-        let mut plan = Plan::default();
-        plan.fixed_percent = 40;
-        plan.fixed_rpm = 2500;
+        let mut plan = Plan { fixed_percent: 40, fixed_rpm: 2500, ..Plan::default() };
         plan.presets[0] = FIXED_PERCENT;
         plan.presets[1] = FIXED_RPM;
         assert_eq!(plan.preview(0), ([(15, 40), (40, 40), (65, 40)], 100));

@@ -61,7 +61,7 @@ impl Plan {
     // 14 little-endian u16 values in plan-file order: six presets, six curve
     // values (temperature, speed pairs), then the fixed-percent/fixed-RPM pair.
     // Round-trips with `from_bytes` for any valid plan.
-    pub fn to_bytes(&self) -> Vec<u8> {
+    pub fn to_bytes(self) -> Vec<u8> {
         let mut values: Vec<u16> = Vec::with_capacity(14);
         values.extend(self.presets.iter().map(|&preset| u16::from(preset)));
         for &(temperature, speed) in &self.custom {
@@ -75,7 +75,7 @@ impl Plan {
 
     // 12 or 14 little-endian u16 values, same order as the plan file.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
-        if bytes.len() % 2 != 0 || !matches!(bytes.len(), 24 | 28) {
+        if !matches!(bytes.len(), 24 | 28) {
             return Err("Invalid fan-curve plan length.");
         }
         let values: Vec<u16> = bytes
@@ -108,7 +108,7 @@ impl Plan {
         if !plan
             .presets
             .iter()
-            .all(|&preset| u8::from(preset) < 8)
+            .all(|&preset| preset < 8)
             || !(1..=6000).contains(&plan.fixed_rpm)
             || !valid_curve(custom)
         {
@@ -169,8 +169,7 @@ mod tests {
 
     #[test]
     fn duty_responds_to_coolant_and_sensor_failure() {
-        let mut plan = Plan::default();
-        plan.presets = [1, FIXED_RPM, FIXED_PERCENT, 6, 3, 2];
+        let plan = Plan { presets: [1, FIXED_RPM, FIXED_PERCENT, 6, 3, 2], ..Plan::default() };
         let mut sample = [Some(800); 8];
         sample[7] = Some(300);
         assert_eq!(
@@ -215,11 +214,12 @@ mod tests {
 
     #[test]
     fn to_bytes_round_trips_through_from_bytes() {
-        let mut plan = Plan::default();
-        plan.presets = [0, 5, 3, 4, 6, 7];
-        plan.custom = [(15, 30), (40, 60), (65, 100)];
-        plan.fixed_percent = 55;
-        plan.fixed_rpm = 4321;
+        let plan = Plan {
+            presets: [0, 5, 3, 4, 6, 7],
+            custom: [(15, 30), (40, 60), (65, 100)],
+            fixed_percent: 55,
+            fixed_rpm: 4321,
+        };
         assert_eq!(Plan::from_bytes(&plan.to_bytes()).unwrap().presets, plan.presets);
         assert_eq!(Plan::from_bytes(&plan.to_bytes()).unwrap().custom, plan.custom);
         // The 14-value form carries the fixed pair; the default plan round-trips.

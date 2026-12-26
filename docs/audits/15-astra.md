@@ -102,3 +102,24 @@ or rejected command can require a power cycle. Never silently unmute on exit.
   and Exit while a switch is in progress. Confirm desktop settings return.
 - [ ] Compare CPU, working set and UI latency with the prior release. No
   live performance numbers or hardware validation in this audit.
+
+## Cooling transitions
+
+The root timer owns pending starts and stops even in the tray. Saving a
+plan during a sensor snapshot defers startup until the read confirms
+firmware return. A failed or unverified read cancels that start. A live
+session takes precedence over a stale passive monitor. The first sample
+confirms the first fan write. A later plan change is reported as queued,
+without claiming the hardware acknowledged it.
+
+Use firmware signals Commander op 30. The DLL stays loaded until op 11
+reports completion and op 5 joins the worker. A different owner during
+cleanup is an error. Older modules fall back to the blocking stop. Exit,
+suspend and Windows session end still join synchronously for safe cleanup.
+No fan duty algorithm or firmware storage changes.
+
+- [ ] With a matching isolated build, check a delayed sensor read, rapidly
+  save two plans, switch pages and verify the last plan and first RPM.
+- [ ] Verify Use firmware during startup, a second click, a slow disconnect,
+  reopening from tray and pump edits during the handoff. An unconfirmed
+  return must show an error. Check live RPM after desktop sign-in.

@@ -49,7 +49,7 @@ pub fn active() -> bool {
 }
 
 /// Whether the live session's controller is a pump cooler (8 channels: 6 fans
-/// + pump + coolant) rather than a fan-only hub (6 channels). Read by the ui
+/// plus pump and coolant) or a fan-only hub (6 channels). Read by the UI
 /// timer feed so the module page draws the right card count.
 pub fn pump() -> bool {
     slot().is_ok_and(|session| session.as_ref().is_some_and(|s| s.controller.pump))
@@ -98,6 +98,9 @@ pub fn set_pump_frame(frame: Vec<[u8; 3]>) -> Result<u32, &'static str> {
     let session = sessions
         .as_ref()
         .ok_or("Start Redline cooling control to send pump lighting.")?;
+    if session.stop.load(Ordering::Acquire) {
+        return Err("The controller is returning to firmware.");
+    }
     if !session.pump_rgb_enabled {
         return Err("AIO RGB was unavailable when this cooling session started.");
     }
@@ -126,6 +129,15 @@ pub fn set_color(color: Option<[u8; 3]>) {
 
 pub fn finished() -> bool {
     slot().is_ok_and(|session| session.as_ref().is_some_and(|s| s.task.is_finished()))
+}
+
+// Signal only. The host must still join through op 5 before unloading.
+pub fn request_stop() -> Result<(), &'static str> {
+    if let Some(session) = slot()?.as_ref() {
+        session.stop.store(true, Ordering::Release);
+        let _ = session.notify.try_send(());
+    }
+    Ok(())
 }
 
 pub fn stop() -> Result<(), &'static str> {
@@ -195,6 +207,9 @@ pub fn update_plan(path: &CString, plan: Plan) -> Result<(), &'static str> {
         .as_ref()
         .filter(|session| session.controller.path == *path)
         .ok_or(BUSY)?;
+    if session.stop.load(Ordering::Acquire) || session.task.is_finished() {
+        return Err("Cooling control is stopping.");
+    }
     *session.plan.lock().map_err(|_| BUSY)? = plan;
     Ok(())
 }
@@ -307,11 +322,12 @@ fn run(
         }
     }));
     // Never change the operating mode after another owner has taken over.
-    if !wire::icue_running() {
-        wire::query(&device, &[1, 3, 0, 1], None).map_err(|_| STOP_FAILED)?;
-        if wire::mode(&device) != Ok(1) {
-            return Err(STOP_FAILED);
-        }
+    if wire::icue_running() {
+        return Err(OCCUPIED);
+    }
+    wire::query(&device, &[1, 3, 0, 1], None).map_err(|_| STOP_FAILED)?;
+    if wire::mode(&device) != Ok(1) {
+        return Err(STOP_FAILED);
     }
     result.unwrap_or(Err("Commander control ended unexpectedly."))
 }

@@ -1,5 +1,9 @@
 # Modular Redline — Progress
 
+[Astra cooling changes](../audits/15-astra.md#cooling-transitions) need a
+matching Commander DLL. Deferred starts require verified sensor cleanup.
+Keep the DLL loaded through stop confirmation. Hardware testing is pending.
+
 Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 > Current state / next steps / rules / gotchas: `docs/modular/START.md`.
 

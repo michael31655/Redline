@@ -24,10 +24,10 @@ impl Reading {
         };
         let mut bytes = [0; REPLY_LEN];
         bytes[0] = kind;
-        for (field, value) in bytes[1..17].chunks_exact_mut(2).zip(sample) {
+        for (field, value) in bytes[1..17].as_chunks_mut::<2>().0.iter_mut().zip(sample) {
             field.copy_from_slice(&value.unwrap_or(u16::MAX).to_le_bytes());
         }
-        for (index, field) in bytes[17..].chunks_exact_mut(2).enumerate() {
+        for (index, field) in bytes[17..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
             // The transport exposes counts. It does not infer attachment models.
             let count = rgb.map_or(RGB_UNKNOWN, |rgb| rgb.ports[index] as u16);
             field.copy_from_slice(&count.to_le_bytes());

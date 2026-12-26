@@ -53,7 +53,7 @@ fn matching_plan(
 }
 
 pub(in crate::window) fn request(window: HWND) {
-    if !ENABLED_FOR_RUN.get() || sensors::active() || !Device::Cooling.enabled()
+    if !ENABLED_FOR_RUN.get() || sensors::active() || super::waiting() || !Device::Cooling.enabled()
         || PENDING.with_borrow(Option::is_some)
     {
         return;
@@ -98,7 +98,7 @@ pub(in crate::window) fn complete(window: HWND) {
         slot.take();
         Some(result)
     });
-    if !ENABLED_FOR_RUN.get() || sensors::active() {
+    if !ENABLED_FOR_RUN.get() || sensors::active() || super::waiting() {
         return;
     }
     match result {

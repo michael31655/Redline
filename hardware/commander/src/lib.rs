@@ -67,7 +67,7 @@ fn ui_error(code: i32) -> &'static str {
     }
 }
 
-fn take<'a>(bytes: &'a [u8], len: usize) -> Result<(&'a [u8], &'a [u8]), &'static str> {
+fn take(bytes: &[u8], len: usize) -> Result<(&[u8], &[u8]), &'static str> {
     if len > bytes.len() {
         return Err(TRUNCATED);
     }
@@ -78,7 +78,7 @@ fn take<'a>(bytes: &'a [u8], len: usize) -> Result<(&'a [u8], &'a [u8]), &'stati
 // what op 1 hands the host, so paths round-trip without loss.
 fn nul_path(bytes: &[u8]) -> Result<(CString, &[u8]), &'static str> {
     let (len, rest) = read_u32(bytes)?;
-    if len == 0 || len as usize > rest.len() {
+    if len < 2 || len as usize > rest.len() {
         return Err(TRUNCATED);
     }
     let (path, rest) = take(rest, len as usize)?;
@@ -94,20 +94,20 @@ fn nul_path(bytes: &[u8]) -> Result<(CString, &[u8]), &'static str> {
 fn controller_input(input: &[u8]) -> Result<(Controller, &[u8]), &'static str> {
     let (path, rest) = nul_path(input)?;
     let (pump, rest) = match rest {
-        [pump, rest @ ..] => (*pump != 0, rest),
+        [pump @ 0..=1, rest @ ..] => (*pump != 0, rest),
         _ => return Err(TRUNCATED),
     };
     Ok((Controller { path, pump }, rest))
 }
 
 fn rgb(bytes: &[u8]) -> Result<Vec<[u8; 3]>, &'static str> {
-    if bytes.len() % 3 != 0 {
+    // Bound the allocation even for a malformed host frame. Physical
+    // topology is separately verified before any RGB transfer.
+    let (pixels, trailing) = bytes.as_chunks::<3>();
+    if !trailing.is_empty() || pixels.len() > 128 {
         return Err(INVALID);
     }
-    Ok(bytes
-        .chunks_exact(3)
-        .map(|pixel| [pixel[0], pixel[1], pixel[2]])
-        .collect())
+    Ok(pixels.to_vec())
 }
 
 fn sample_bytes(sample: wire::Sample) -> [u8; 16] {
@@ -196,7 +196,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
         4 => {
             let (controller, rest) = controller_input(input)?;
             let (pump_module, rest) = match rest {
-                [flag, rest @ ..] => (*flag != 0, rest),
+                [flag @ 0..=1, rest @ ..] => (*flag != 0, rest),
                 _ => return Err(TRUNCATED),
             };
             let (plan_len, rest) = read_u32(rest)?;
@@ -206,7 +206,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             let (frame, rest) = take(rest, frame_len as usize)?;
             let frame = rgb(frame)?;
             let (has_color, rest) = match rest {
-                [flag, rest @ ..] => (*flag != 0, rest),
+                [flag @ 0..=1, rest @ ..] => (*flag != 0, rest),
                 _ => return Err(TRUNCATED),
             };
             let color = if has_color {
@@ -219,6 +219,10 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
                 return Err(INVALID);
             }
             session::start(controller, plan, pump_module, frame, color.0)?;
+            Ok(0)
+        }
+        30 if input.is_empty() && output.is_empty() => {
+            session::request_stop()?;
             Ok(0)
         }
         5 if input.is_empty() && output.is_empty() => {
@@ -268,7 +272,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
         }
         10 => {
             let (has_color, rest) = match input {
-                [flag, rest @ ..] => (*flag != 0, rest),
+                [flag @ 0..=1, rest @ ..] => (*flag != 0, rest),
                 _ => return Err(TRUNCATED),
             };
             let color = if has_color {
@@ -578,6 +582,15 @@ mod tests {
     }
 
     #[test]
+    fn reject_ambiguous_flags_and_oversized_frames_before_io() {
+        assert!(controller_input(&[2, 0, 0, 0, b'a', 0, 2]).is_err());
+        assert!(nul_path(&[1, 0, 0, 0, 0]).is_err());
+        assert!(dispatch(10, &[2, 1, 2, 3], &mut []).is_err());
+        assert!(rgb(&[1; 129 * 3]).is_err());
+        assert_eq!(rgb(&[1; 29 * 3]).unwrap(), [[1; 3]; 29]);
+    }
+
+    #[test]
     fn valid_start_frame_for_non_pump_controller_stops_before_device_access() {
         let plan = Plan::default().to_bytes();
         let mut input = vec![2, 0, 0, 0, b'a', 0, 0, 1];
@@ -634,6 +647,9 @@ mod tests {
         assert_eq!(dispatch(13, &[], &mut output), Ok(1));
         assert_eq!(output[0], 0);
         // Stopping without a session is a no-op; setting a color is ignored.
+        assert_eq!(dispatch(30, &[], &mut []), Ok(0));
+        assert!(dispatch(30, &[1], &mut []).is_err());
+        assert!(dispatch(30, &[], &mut [0]).is_err());
         assert_eq!(dispatch(5, &[], &mut []), Ok(0));
         assert_eq!(dispatch(10, &[0], &mut []), Ok(0));
     }
