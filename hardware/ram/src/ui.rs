@@ -88,6 +88,10 @@ fn dimm_state(index: usize) -> [i32; 4] {
     [304 + index as i32 * 97, 515, 76, 23]
 }
 
+fn led_caption(index: usize) -> String {
+    format!("DIMM {} LED {}", index / 6 + 1, index % 6 + 1)
+}
+
 fn led_btn(index: usize) -> [i32; 4] {
     [
         319 + (index / 6) as i32 * 97,
@@ -638,7 +642,8 @@ pub unsafe fn create(
         // The 24 LED buttons: owner-drawn, subclassed to forward the pointer.
         for index in 0..24 {
             let widget = create_control(
-                hwnd, wide("BUTTON").as_ptr(), std::ptr::null(),
+                hwnd, wide("BUTTON").as_ptr(),
+                wide(&led_caption(index)).as_ptr(),
                 LED + index as u32, WS_TABSTOP | WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                 led_btn(index),
             );
@@ -960,8 +965,11 @@ pub unsafe fn paint_item(
             page.editor.colors[index]
         };
         block(dc, bounds, PUMP_SURFACE);
-        let outline = if selected || item_state & 0x10 != 0 { ACCENT } else { LED_OUTLINE };
+        let outline = if selected { ACCENT } else { LED_OUTLINE };
         rounded(dc, rect(bounds), PUMP_SURFACE, Some(outline), width);
+        if item_state & 0x10 != 0 {
+            rounded(dc, rect([2, 2, width - 4, height - 4]), PUMP_SURFACE, Some(TEXT), width);
+        }
         rounded(dc, rect([4, 4, width - 8, height - 8]), rgb(r as u32, g as u32, b as u32), None, width);
     } else {
         // Choose-color chip: mirrors appearance::color_button's stacked
@@ -986,10 +994,13 @@ pub unsafe fn paint_item(
         let line = size.cy.max(1);
         let margin = (height / 12).clamp(3, 8);
         let caption_y = height - line - margin;
+        let [r,g,b] = page.editor.preview.or_else(||
+            page.editor.selected.iter().position(|&selected| selected).map(|i| page.editor.colors[i])
+        ).unwrap_or(DEFAULT_CHIP);
         rounded(
             dc,
             rect([margin, margin, width - 2 * margin, caption_y - margin - 2]),
-            rgb(DEFAULT_CHIP[0] as u32, DEFAULT_CHIP[1] as u32, DEFAULT_CHIP[2] as u32),
+            rgb(r as u32, g as u32, b as u32),
             Some(CHIP_EDGE),
             9,
         );
@@ -1241,6 +1252,13 @@ mod tests {
             DeleteDC(dc);
             ReleaseDC(std::ptr::null_mut(), screen);
         }
+    }
+
+    #[test]
+    fn each_dimm_has_six_distinct_accessible_names() {
+        let names: std::collections::HashSet<_> = (0..24).map(led_caption).collect();
+        assert_eq!(names.len(), 24);
+        assert!(names.contains("DIMM 1 LED 1") && names.contains("DIMM 4 LED 6"));
     }
 
     #[test]

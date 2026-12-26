@@ -8,7 +8,7 @@
 //! `panels::scale::paint`, so op 21 is called with `percent == 100` /
 //! `origin == 0`; the module draws in logical coordinates under the active
 //! transform. The module never self-arms timers — the 180 ms apply poll is
-//! the host's own `led_pages::TIMER`.
+//! the host's own `TIMER`.
 
 use super::{color_picker, led_pages::{self, ram_hardware::{self, preview}}, profile_backup};
 use crate::{
@@ -16,9 +16,10 @@ use crate::{
     Color, Result,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ptr::{null, null_mut},
-    sync::{mpsc, Arc},
+    rc::Rc,
+    sync::mpsc,
 };
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
@@ -31,6 +32,7 @@ use windows_sys::Win32::{
 
 /// The hidden swatch EDIT the color picker anchors to (host-owned, mirrors
 /// led_pages' private SWATCH_VALUE).
+pub const TIMER: usize = 952;
 const SWATCH: usize = 1302;
 const RAM_FILE: &str = "ram-leds.txt";
 
@@ -44,6 +46,7 @@ pub struct Bridge {
     page_id: u32,
     dashboard: HWND,
     swatch: HWND,
+    dirty: Rc<Cell<bool>>,
     ram_apply: RefCell<Option<mpsc::Receiver<std::result::Result<usize, String>>>>,
     ram_preview: RefCell<Option<std::thread::JoinHandle<()>>>,
 }
@@ -86,6 +89,7 @@ impl Bridge {
             page_id,
             dashboard,
             swatch: unsafe { GetDlgItem(dashboard, SWATCH as i32) },
+            dirty: Rc::default(),
             ram_apply: RefCell::new(None),
             ram_preview: RefCell::new(None),
         };
@@ -146,7 +150,7 @@ impl Bridge {
         input.push(u8::from(visible));
         let _ = self.call(16, &input, &mut []);
         if visible && self.ram_apply.borrow().is_some() {
-            unsafe { SetTimer(self.dashboard, led_pages::TIMER, 180, None) };
+            unsafe { SetTimer(self.dashboard, TIMER, 180, None) };
         }
     }
 
@@ -207,6 +211,16 @@ impl Bridge {
         Ok(())
     }
 
+    // Never replace an unreadable or unvisited preset with the all-off fallback.
+    pub fn save_draft(&self) -> Result<()> {
+        if self.dirty.get() {
+            let (_, colors) = self.export_frame()?;
+            crate::devices::put_file(RAM_FILE, &led_pages::encode(&colors))?;
+            self.dirty.set(false);
+        }
+        Ok(())
+    }
+
     /// The SAVE_APPLY remap (led_pages::SAVE): write the preset, back it up,
     /// then run the guarded apply worker exactly like the pre-port page.
     pub fn save(&self, root: HWND) {
@@ -214,7 +228,6 @@ impl Bridge {
             self.set_text(1, "The previous RAM lighting request is still running.");
             return;
         }
-        color_picker::settle();
         let Ok((selection, colors)) = self.export_frame() else {
             self.set_text(1, "Could not read the LED editor.");
             return;
@@ -231,6 +244,7 @@ impl Bridge {
             self.set_text(1, &format!("Could not save lighting: {error}"));
             return;
         }
+        self.dirty.set(false);
         super::confirm_saved(root, led_pages::RAM);
         let preview_worker = self.ram_preview.take();
         let (send, receive) = mpsc::channel();
@@ -248,7 +262,7 @@ impl Bridge {
         if worker.is_ok() {
             self.ram_apply.replace(Some(receive));
             self.set_text(1, "RAM preset saved. Applying lighting…");
-            unsafe { SetTimer(self.dashboard, led_pages::TIMER, 180, None) };
+            unsafe { SetTimer(self.dashboard, TIMER, 180, None) };
         } else {
             self.set_text(1, "RAM preset saved. Could not start the lighting task.");
         }
@@ -257,6 +271,11 @@ impl Bridge {
     /// The picker lives in the host; its callbacks keep their own module
     /// handle so they never borrow the bridge (which outlives them anyway).
     fn open_picker(&self, root: HWND) {
+        self.tick();
+        if self.ram_apply.borrow().is_some() {
+            self.set_text(1, "Applying RAM lighting. Choose a color when it finishes.");
+            return;
+        }
         let Ok((selection, colors)) = self.export_frame() else {
             self.set_text(1, "Could not read the RAM color selection.");
             return;
@@ -268,7 +287,7 @@ impl Bridge {
         }
         let selected_color = original[selection.trailing_zeros() as usize];
         super::set_text(self.swatch, &crate::format_color(Some(selected_color)));
-        let send = if self.ram_apply.borrow().is_none() {
+        let send = {
             match preview::start(self.ram_preview.take(), self.dashboard) {
                 Ok((send, worker)) => {
                     self.ram_preview.replace(Some(worker));
@@ -280,17 +299,16 @@ impl Bridge {
                     None
                 }
             }
-        } else {
-            None
         };
+        let dirty = Rc::clone(&self.dirty);
         let live = send.clone();
         let dashboard = self.dashboard;
         let swatch = self.swatch;
         let handle = self.handle;
-        // Both callbacks need the module handle; Arc is not Copy.
+        // Both callbacks need the module handle; Rc is not Copy.
         let Ok(picker) = Device::Ram.module() else { return };
-        let preview_picker = Arc::new(picker);
-        let finish_picker = Arc::clone(&preview_picker);
+        let preview_picker = Rc::new(picker);
+        let finish_picker = Rc::clone(&preview_picker);
         color_picker::open(root, swatch, "LED color", color_picker::Callbacks {
             preview: Box::new(move |color| {
                 let _ = preview_with(&preview_picker, handle, color);
@@ -308,7 +326,9 @@ impl Bridge {
                 let frame = picker_frame(original, selection, choice);
                 if let Err(error) = import_with(&finish_picker, handle, &frame) {
                     crate::settings::log("ram", &format!("Could not commit the RAM color selection. {error}"));
+                    return;
                 }
+                if frame != original { dirty.set(true); }
                 preview_ram(send.as_ref(), &frame, selection);
                 unsafe {
                     RedrawWindow(
@@ -383,7 +403,7 @@ impl Bridge {
         };
         if let Some(result) = result {
             self.ram_apply.replace(None);
-            unsafe { KillTimer(self.dashboard, led_pages::TIMER) };
+            unsafe { KillTimer(self.dashboard, TIMER) };
             match result {
                 Ok(count) => self.set_text(1, &format!("RAM lighting applied to {count} DIMMs.")),
                 Err(error) => self.set_text(1, &format!("RAM preset saved. {error}")),
@@ -444,7 +464,7 @@ fn ram_saves_apply_changed_slots_and_can_retry_the_selection() {
 }
 
 fn reply_frame(output: &[u8]) -> (u32, Vec<Color>) {
-    let mask = u32::from_le_bytes(output[..4].try_into().unwrap());
+    let mask = u32::from_le_bytes(output[..4].try_into().unwrap()) & 0x00ff_ffff;
     let colors = output[4..]
         .chunks_exact(3)
         .map(|pixel| [pixel[0], pixel[1], pixel[2]])

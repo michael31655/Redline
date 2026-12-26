@@ -6,7 +6,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::{AddFontMemResourceEx, CreateFontW, DT_CENTER, DT_SINGLELINE, DT_VCENTER, InvalidateRect, UpdateWindow},
     System::{Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS}, LibraryLoader::GetModuleHandleW},
     UI::{
-        Input::KeyboardAndMouse::{TrackMouseEvent, TRACKMOUSEEVENT, TME_LEAVE, VK_ESCAPE},
+        Input::KeyboardAndMouse::{TrackMouseEvent, TRACKMOUSEEVENT, TME_LEAVE, VK_ESCAPE, VK_UP, VK_DOWN, VK_RETURN, VK_SPACE, SetFocus},
         Shell::{
             Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
         },
@@ -207,6 +207,7 @@ fn show_menu(owner: HWND, point: POINT) {
         SetWindowPos(window, HWND_TOP, x, y, MENU_WIDTH, height, 0);
         ShowWindow(window, SW_SHOW);
         SetForegroundWindow(window);
+        SetFocus(window);
     }
 }
 
@@ -292,6 +293,25 @@ fn menu_item_at(y: i32) -> i32 {
     }
 }
 
+fn menu_step(current: i32, up: bool) -> i32 {
+    let count = MENU_ITEMS.len() as i32;
+    if current < 0 { return if up { count - 1 } else { 0 }; }
+    (current + if up { -1 } else { 1 }).rem_euclid(count)
+}
+
+fn activate_menu(index: i32) {
+    let Some(&(_, action)) = MENU_ITEMS.get(index as usize) else { return };
+    let owner = MENU_OWNER.get();
+    hide_menu();
+    if !owner.is_null() {
+        match action {
+            OPEN => show(owner),
+            QUIT => unsafe { DestroyWindow(owner); },
+            _ => {}
+        }
+    }
+}
+
 unsafe extern "system" fn menu_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         WM_ERASEBKGND => 1,
@@ -352,20 +372,16 @@ unsafe extern "system" fn menu_procedure(window: HWND, message: u32, w: WPARAM, 
         }
         WM_LBUTTONUP => {
             let y = ((l as u32) >> 16) as i16 as i32; // HIWORD is the y coordinate
-            let index = menu_item_at(y);
-            if index >= 0 {
-                hide_menu();
-                match MENU_ITEMS[index as usize].1 {
-                    OPEN => show(MENU_OWNER.get()),
-                    QUIT => {
-                        let owner = MENU_OWNER.get();
-                        if !owner.is_null() {
-                            unsafe { DestroyWindow(owner) };
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            activate_menu(menu_item_at(y));
+            0
+        }
+        WM_KEYDOWN if matches!(w as u16, VK_UP | VK_DOWN) => {
+            MENU_HOVER.set(menu_step(MENU_HOVER.get(), w == VK_UP as usize));
+            unsafe { InvalidateRect(window, std::ptr::null(), 0) };
+            0
+        }
+        WM_KEYDOWN if matches!(w as u16, VK_RETURN | VK_SPACE) => {
+            activate_menu(MENU_HOVER.get().max(0));
             0
         }
         WM_KILLFOCUS => {
@@ -477,7 +493,15 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
 }
 #[cfg(test)]
 mod tests {
-    use super::menu_item_at;
+    use super::{menu_item_at, menu_step};
+
+    #[test]
+    fn tray_keyboard_wraps_and_starts_at_either_end() {
+        assert_eq!(menu_step(-1, false), 0);
+        assert_eq!(menu_step(-1, true), 1);
+        assert_eq!(menu_step(0, true), 1);
+        assert_eq!(menu_step(1, false), 0);
+    }
 
     // Geometry: MENU_PADDING 4, MENU_ITEM_HEIGHT 22, two items => 52 logical px.
     #[test]

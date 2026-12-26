@@ -2,7 +2,7 @@
 
 This review covers the current Windows Rust source, including the
 single-process RAM changes. The findings below describe code paths and
-verification limits. Fixes and hardware acceptance are still open.
+verification limits. This is the merged baseline. Track fixes and outstanding checks in [Astra](15-astra.md).
 
 ## Security
 

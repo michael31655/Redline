@@ -470,16 +470,11 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             });
             0
         }
-        WM_TIMER if w == led_pages::TIMER => {
-            let ram = active_page() == led_pages::RAM;
+        WM_TIMER if w == led_pages::TIMER || w == ram_bridge::TIMER => {
             CONTROLS.with_borrow(|stored| {
                 if let Some(controls) = stored.as_ref() {
-                    // The apply poll belongs to whichever page owns it: the
-                    // RAM bridge (D16) or the host pump editor.
-                    if ram {
-                        if let Some(bridge) = controls.ram() {
-                            bridge.tick();
-                        }
+                    if w == ram_bridge::TIMER {
+                        if let Some(bridge) = controls.ram() { bridge.tick(); }
                     } else {
                         controls.leds.tick();
                     }
@@ -607,6 +602,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     // page's own save command, so every page handler stays untouched.
     let w = if message == WM_COMMAND && w & 0xffff == SAVE_APPLY && w >> 16 == BN_CLICKED as usize {
         let page = active_page();
+        if page == led_pages::RAM && !ram_available() { return 0; }
         let Some(command) = save_apply_command(page) else { return 0 };
         clear_saved(window);
         if is_editor_page(page) {
@@ -1157,6 +1153,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     }
 }
 
+fn ram_available() -> bool {
+    CONTROLS.with(|stored| stored.try_borrow().is_ok_and(|view| view.as_ref().and_then(Controls::ram).is_some()))
+}
+
 fn save_editor_profile() -> Result<()> {
     CONTROLS.with(|stored| {
         let stored = stored.borrow();
@@ -1168,6 +1168,8 @@ fn save_editor_profile() -> Result<()> {
                 controls.cooling.save_plan()?;
             }
             panels::save_open_editors()?;
+            if let Some(bridge) = controls.ram() { bridge.save_draft()?; }
+            controls.leds.save_draft()?;
             save_profile(colors, controls.counts)?;
         }
         Ok(())
@@ -1518,6 +1520,9 @@ impl Controls {
                 Some(bridge)
             });
         }
+        if page == led_pages::RAM && self.ram().is_none() {
+            set_text(self.caption, "RAM module unavailable. Install the matching RedlineRam.dll and reopen the editor.");
+        }
         if page != COOLING {
             self.cooling.pause_monitor();
         }
@@ -1754,6 +1759,7 @@ fn paint_dashboard(dc: HDC) {
     let page = active_page();
     if led_pages::is_page(page) {
         if page == led_pages::RAM {
+            use windows_sys::Win32::Graphics::Gdi::{DT_LEFT, DT_VCENTER, DT_SINGLELINE};
             // The module paints the RAM page body (D16); the host transform
             // is already active, so percent/origin stay at identity.
             CONTROLS.with_borrow(|stored| {
@@ -1762,6 +1768,12 @@ fn paint_dashboard(dc: HDC) {
                         let mut client = Default::default();
                         unsafe { GetClientRect(controls.dashboard, &mut client) };
                         bridge.paint(dc as u64, [0, 0, client.right, client.bottom]);
+                    } else {
+                        appearance::card(dc, [247, 174, 711, 140]);
+                        appearance::draw_text(dc, [270, 202, 663, 32], "RAM lighting is unavailable",
+                            appearance::TEXT, appearance::font(), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                        appearance::draw_text(dc, [270, 249, 663, 27], "Check Hardware\\RedlineRam.dll or repair the RAM component in Setup.",
+                            appearance::MUTED, appearance::font(), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                     }
                 }
             });
@@ -1937,8 +1949,14 @@ fn resize_paint_smoke() {
         assert!(!root.is_null());
         let panel = panels::create_dashboard(root).unwrap();
         panels::scale::capture_children(panel);
+        panels::show(root, led_pages::RAM, [255, 0, 0]).unwrap();
+        panels::layout(root, led_pages::RAM);
+        let footer = GetDlgItem(root, SAVE_APPLY as i32);
+        assert!(!footer.is_null());
+        assert_eq!(IsWindowEnabled(footer), 0, "missing RAM bridge must disable Save");
         panels::show(root, LIGHTING, [255, 0, 0]).unwrap();
         relayout(root);
+        assert_ne!(IsWindowEnabled(footer), 0, "another page must re-enable Save");
 
         let screen = GetDC(root);
         let dc = CreateCompatibleDC(screen);

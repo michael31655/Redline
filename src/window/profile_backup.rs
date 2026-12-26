@@ -708,6 +708,27 @@ mod tests {
     }
 
     #[test]
+    fn changed_led_presets_round_trip_and_stale_review_cannot_commit() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+            .join(format!("led-restore-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut draft = vec![None; FILES.len()];
+        draft[20] = Some(super::super::led_pages::encode(&[[1,2,3];24]).into_bytes());
+        draft[21] = Some(b"aio-model capellix-xt\n1\n#123456\n".to_vec());
+        for section in [RamLighting,PumpLighting] {
+            let preset = Preset::parse(&export(section,&draft).unwrap()).unwrap();
+            let restore = prepare_import(&dir,preset).unwrap();
+            let i = section.files()[0];
+            assert_eq!(restore.after[i],draft[i]);
+            fs::write(dir.join(FILES[i]),b"edited during review").unwrap();
+            assert!(restore.commit(&dir).is_err());
+            assert_eq!(fs::read(dir.join(FILES[i])).unwrap(),b"edited during review");
+            fs::remove_file(dir.join(FILES[i])).unwrap();
+        }
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
     fn keyboard_preset_preserves_other_device_colors_and_settings() {
         let mut shared = vec![None; FILES.len()];
         let red = Some([255, 0, 0]);

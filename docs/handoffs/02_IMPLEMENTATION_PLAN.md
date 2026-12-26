@@ -1,5 +1,10 @@
 # 02_IMPLEMENTATION_PLAN.md
 
+See [Astra UI changes](../audits/15-astra.md#ui). Use a separate white
+focus ring on selected LED controls. Label every individual LED for assistive
+technology. Missing modules must explain the failure and disable their footer.
+Global profile export persists accepted drafts without applying hardware.
+
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 Status values: `Identified` → `Specified` → `Implemented` → `Validated`.

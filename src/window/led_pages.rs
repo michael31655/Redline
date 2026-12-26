@@ -121,6 +121,7 @@ struct Editor {
     colors: Vec<Color>,
     selected: Vec<bool>,
     preview: Option<Color>,
+    dirty: bool,
 }
 
 struct LedDrag {
@@ -167,6 +168,7 @@ impl Editor {
             colors,
             selected: vec![false; count],
             preview: None,
+            dirty: false,
         }
     }
 
@@ -322,6 +324,18 @@ impl Controls {
         }).collect();
         super::panels::scale::capture_new_children(self.dashboard);
         PumpMaps { model: manifest.model, layouts: maps }
+    }
+
+    pub fn save_draft(&self) -> Result<()> {
+        let mut editor = self.pump.borrow_mut();
+        if editor.dirty {
+            let maps = self.pump_maps.get().and_then(|result| result.as_ref().ok())
+                .ok_or("The AIO module is unavailable.")?;
+            crate::devices::put_file(PUMP_FILE,
+                &format!("aio-model {}\n{}", maps.model.id, encode(&editor.colors)))?;
+            editor.dirty = false;
+        }
+        Ok(())
     }
 
     fn pump_map(&self) -> Option<&PumpMap> {
@@ -569,6 +583,11 @@ impl Controls {
         drop(state);
         if count != before {
             set_text(self.selection, &format!("{count} LEDs selected"));
+        let current = self.pump.borrow();
+        if let Some(index) = current.selected.iter().position(|&v| v) {
+            set_text(self.swatch, &crate::format_color(Some(current.colors[index])));
+        }
+        drop(current);
         }
         true
     }
@@ -632,6 +651,12 @@ impl Controls {
                     set_text(self.status, "Select one or more LEDs first.");
                     return;
                 }
+                {
+                    let current = editor.borrow();
+                    if let Some(index) = current.selected.iter().position(|&v| v) {
+                        set_text(self.swatch, &crate::format_color(Some(current.colors[index])));
+                    }
+                }
                 let live = Rc::clone(editor);
                 let chosen = Rc::clone(editor);
                 let dashboard = self.dashboard;
@@ -658,7 +683,9 @@ impl Controls {
                             let mut editor = chosen.borrow_mut();
                             editor.preview = None;
                             if let Some(color) = color {
-                                editor.colors = editor.overlay(color);
+                                let frame = editor.overlay(color);
+                                editor.dirty |= editor.colors != frame;
+                                editor.colors = frame;
                             }
                             let _ = cooling::set_pump_frame(editor.colors.clone());
                             drop(editor);
@@ -687,6 +714,7 @@ impl Controls {
                     set_text(self.status, &format!("Could not save lighting: {error}"));
                     return;
                 }
+                editor.borrow_mut().dirty = false;
                 super::confirm_saved(root, page);
                 match cooling::set_pump_frame(frame) {
                     Ok(revision) => {
@@ -746,12 +774,16 @@ impl Controls {
         let width = item.rcItem.right - item.rcItem.left;
         let height = item.rcItem.bottom - item.rcItem.top;
         appearance::block(item.hDC, [0, 0, width, height], PUMP_SURFACE);
-        let outline = if selected || item.itemState & 0x10 != 0 {
+        let outline = if selected {
             appearance::ACCENT
         } else {
             appearance::rgb(101, 109, 121)
         };
         appearance::rounded(item.hDC, item.rcItem, PUMP_SURFACE, Some(outline), width);
+        if item.itemState & 0x10 != 0 {
+            appearance::rounded(item.hDC, appearance::rect([2, 2, width-4, height-4]),
+                PUMP_SURFACE, Some(appearance::TEXT), width);
+        }
         appearance::rounded(
             item.hDC,
             appearance::rect([4, 4, width - 8, height - 8]),
@@ -861,7 +893,9 @@ fn lighting_widgets_fit_the_resized_dashboard() {
         super::panels::scale::capture_children(dashboard);
         // The RAM page belongs to the module now (D16); only the pump page
         // has host-owned LED widgets left to fit.
-        for page in [PUMP] {
+        let page = PUMP;
+        for (width, height) in [(704, 510), (1008, 550), (1204, 772), (1904, 510), (704, 900)] {
+            SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
             super::panels::show(root, page, OFF).unwrap();
             super::panels::layout(root, page);
             controls.visible(page);

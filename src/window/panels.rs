@@ -534,7 +534,11 @@ fn save_apply(owner: HWND, page: usize) {
             button
         };
         let [x, y, width, height] = rect;
-        unsafe { SetWindowPos(button, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+        let enabled = page != super::led_pages::RAM || super::ram_available();
+        unsafe {
+            windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(button, i32::from(enabled));
+            SetWindowPos(button, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
     } else if !button.is_null() {
         unsafe { ShowWindow(button, SW_HIDE) };
     }
@@ -570,6 +574,7 @@ mod resize_tests {
             let viewport = client_width - sidebar_width(client_width);
             for page in [KEYBOARD, MOUSE, MACROS, super::super::LIGHTING, super::super::MOUSEPAD,
                 super::super::MOUSE_LIGHTING, super::super::COOLING,
+                super::super::led_pages::RAM, super::super::led_pages::PUMP, super::super::game_profiles::PAGE,
                 super::super::background::SETTINGS_ID, super::super::headset::DEVICE,
                 super::super::headset::AUDIO, super::super::headset::LIGHTING, super::super::headset::EQ] {
                 let (left, width, height, percent) = page_extent(page, (viewport, client_height));

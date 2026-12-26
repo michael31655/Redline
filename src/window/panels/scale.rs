@@ -185,6 +185,7 @@ pub fn invalidate_children(window: HWND) {
 }
 
 pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32; 4])]) {
+    let percent = percent.max(1);
     let Some((moves, updates)) = PAGES.with(|pages| {
         let mut pages = pages.borrow_mut();
         let page = pages.get_mut(&window)?;

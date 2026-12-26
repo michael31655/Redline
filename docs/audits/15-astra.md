@@ -61,3 +61,20 @@ or rejected command can require a power cycle. Never silently unmute on exit.
   and verify mute manually before using it. No automatic re-entry on launch.
 - [ ] Confirm the SE acknowledges each buffer command. A missing or rejected
   reply aborts and attempts firmware return. Do not relax this without evidence.
+
+## UI
+
+- Save Profile flushes confirmed RAM and Pump color edits without invoking
+  either page's Apply. Untouched defaults do not overwrite a preset.
+- Missing or incompatible RAM editor shows repair guidance and disables the
+  shared footer. Opening the picker during an apply now explains when to retry.
+  Pump and RAM no longer share a timer. Both swatches track the selection.
+- Tray arrow keys wrap. Enter or Space activates a choice. Escape dismisses.
+  RAM buttons have DIMM and LED names. White keyboard focus is distinct from
+  red selection on RAM and Pump. The scale denominator has a minimum of one.
+- 146 tests passed, six ignored. Coverage includes draft preset round-trips,
+  stale restore rejection, footer state, names, tray selection, page bounds,
+  pump marquee at five sizes and a small-window headset text check.
+- [ ] Manually review screen-reader names, focus, live picker behavior and
+  missing versus unselected module. Try Save Profile after editing both devices
+  and reload each preset independently. Test with a spare profile folder.

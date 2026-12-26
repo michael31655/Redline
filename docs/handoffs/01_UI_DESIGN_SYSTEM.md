@@ -1,5 +1,10 @@
 # 01_UI_DESIGN_SYSTEM.md
 
+See [Astra UI changes](../audits/15-astra.md#ui). Use a separate white
+focus ring on selected LED controls. Label every individual LED for assistive
+technology. Missing modules must explain the failure and disable their footer.
+Global profile export persists accepted drafts without applying hardware.
+
 This is the design baseline. RAM and Commander own some page drawing and
 mirror host tokens. Dated geometry and captures describe the builds tested.
 Verify current controls and sizes in the source and in a fresh capture.
