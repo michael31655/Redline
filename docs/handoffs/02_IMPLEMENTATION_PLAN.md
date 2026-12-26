@@ -49,6 +49,11 @@ Spec section → requirement IDs → docs:
 
 ## Implementation order (per spec)
 
+For the latest prioritized work, use [Audit 14](../audits/14-security-ui-performance-review.md).
+It records the observed trust-boundary, UI and performance issues and the
+limits of the current evidence. The single-process RAM work addresses the
+runtime architecture. PawnIO permission and physical acceptance remain open.
+
 1. Phase A: audit + baseline + docs (DONE — see 05 file for evidence)
 2. Phase B: design decisions + token module; representative page; user review
 3. Phase C: defect fixes (KB-001 first — pure geometry, test-covered)

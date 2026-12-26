@@ -4,7 +4,8 @@ This records the early design. See the [current ABI](../modular/CONTRACT.md)
 and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses
 the AIO descriptor and Commander transport. The RAM editor has no native
 fallback. Exit Redline before replacing a loaded DLL. Work on qwen-modular
-and merge to main when requested.
+and merge to main when requested. The [current review](../audits/14-security-ui-performance-review.md)
+records remaining module UI and hardware-lifecycle work.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 

@@ -117,7 +117,7 @@ fn open_driver_handle() -> io::Result<Handle> {
 fn open_driver() -> Result<Handle> {
     open_driver_handle().map_err(|error| {
         if error.kind() == io::ErrorKind::PermissionDenied {
-            "Windows denied access to the SMBus driver. Use an elevated Redline session during validation.".into()
+            "Windows denied Redline access to the installed PawnIO driver.".into()
         } else if error.kind() == io::ErrorKind::NotFound {
             "Windows could not open PawnIO. Check that Redline Setup finished and complete any requested restart.".into()
         } else {

@@ -19,6 +19,10 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked -- --test-threads=
 
 ## Modular hardware validation
 
+See [Audit 14 verification](../audits/14-security-ui-performance-review.md#verification)
+for the current Rust, UI, AIO and RAM driver check outcomes. Review findings
+still need the follow-up hardware or UI coverage described there.
+
 - **RAM:** the single-process candidate passed 137 enabled tests, with six
   ignored, and the Windows module UI check. The standard desktop diagnostic
   verified the signed module but was denied driver access before issuing SMBus

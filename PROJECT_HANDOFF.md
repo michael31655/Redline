@@ -17,6 +17,19 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 ## Current focus
 
+**Single-process RAM.** Preview and Save and apply use the direct RAM
+backend in Redline. The picker-scoped approval commands and pipe have been
+removed. PawnIO denied driver access on the normal desktop session, so
+hardware preview and apply remain blocked. The color editor and local presets
+still work. Keep RAM in one Redline process with no service or runtime
+approval prompts. [RAM evidence](docs/modular/RAM_MODULE_REPORT.md)
+
+**Code review.** The security, UI and performance reviews are complete as a
+source review. Open findings include audio-state file permissions, legacy
+preset validation, RAM and Pump draft export, tray keyboard access, and GUI
+thread hardware waits. Review findings are queued for remediation and live
+checks. [Review and priorities](docs/audits/14-security-ui-performance-review.md)
+
 **Motherboard.** Mobo Lighting edits the logo and ARGB headers while Windows is running. The user chose dark shutdown and dark boot for the motherboard module. The physically tested normal-bank Off commit kept the logo and header 3 dark through shutdown and boot, and Redline restored both at sign-in. The combined test still left the shutdown logo dark. Redline applies the default automatically once per matching controller. There is no dark-boot setting in the app. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
 
 **Cooling.** Windows Restart passed with the saved six-fan **35%** plan. Redline logged the first Commander acknowledgement about three seconds after launch, the saved plan matched the baseline, and the user confirmed prompt application. A separate full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred.
@@ -31,7 +44,8 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 - Pump Lighting defaults to the 21 visible control points in the reference photograph, arranged as a 12-point outer ring, an eight-point inner ring, and a center. Extra addresses from the controller report have a separate toggle. The reported 29-channel topology is verified read-only. Confirm LED position and frame writes visually with a supported cooling session during official testing. Frames remain restricted to pump-only RGB layouts until fan lighting can be preserved.
 - The wireless headset tray gauge uses a charge-colored fill and a red outline and terminal. Hover shows the percentage and charging status. The regular Redline build has a Rust Windows playback EQ. The private build is intended to use the upstream Equalizer APO C++ playback engine. Verify wireless output and physical mute on a connected headset. Keep all playback EQ registration away from microphone capture.
 - The regular Redline Setup can install Redline's native audio library and both of its Windows APO registrations along with the RAM driver. Setup attempts to bind a detected Virtuoso SE and preserves other vendors’ effect slots. For a headset connected later, Save and apply can request the Windows permission needed to connect its endpoint. The private installer and its C++ effect need their own setup, repair and uninstall validation. Playback EQ and microphone boost are separate effects. Keep the physical mute under firmware control.
-- Mobo Lighting has a single Windows color editor. System presets retain the running logo and ARGB colors and header counts.- Game Profiles discovers executables in the active Windows session only when the picker opens. Existing saved programs can be edited while closed. The System tabs run Mobo Lighting, Pump lighting, RAM lighting, then Cooling. Both LED maps support drag selection with Ctrl to add to the current selection.
+- Mobo Lighting has a single Windows color editor. System presets retain the running logo and ARGB colors and header counts.
+- Game Profiles discovers executables in the active Windows session only when the picker opens. Existing saved programs can be edited while closed. The System tabs run Mobo Lighting, Pump lighting, RAM lighting, then Cooling. Both LED maps support drag selection with Ctrl to add to the current selection.
 - The headset EQ imports Equalizer APO peaking and center-frequency shelf presets with Q values. It includes RTINGS parametric and fixed-band AutoEq options and a gentler variation for the Virtuoso SE. Measure real playback after installing the selected audio engine.
 - Cooling passed live Fixed % changes and firmware return. Preserve the coolant, RPM, and recovery safeguards when testing Fixed RPM and custom curves later. Motherboard fan-header control is out of scope.
 - Validate onboard mouse changes with identity, backups, readback, and recovery. Keyboard onboard writes and other firmware-level persistence need separate verification. Finish by checking resize behavior, tray icon rendering, and idle memory in a release build.
@@ -82,17 +96,16 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - [x] Remove the separate motherboard shutdown profile. Keep runtime preview and save independent from the one-time dark-boot configuration.
 ## Latest portable validation
 
-- **RAM Lighting repair.** Save and apply uses a RAM-only elevation request
-  when PawnIO denies standard-session access. Direct word and block lighting
-  transfers acknowledged writes despite visible failures. After a single-slot
-  block test, DIMM 1 again reported RGB update mode. The rebuilt backend
-  uses the documented static RGB sequence for the six-LED Vengeance RGB RS
-  DDR5 and checks CRC and the final controller identity. A scoped static
-  test visibly changed the previously blue center of DIMM 1 to red.
-  The user confirmed the regular editor applies red. The picker and brightness
-  slider now use a picker-scoped RAM preview worker with one approval when
-  needed. Physical preview and Cancel checks remain open.
-  [RAM module report](docs/modular/RAM_MODULE_REPORT.md)
+- **RAM Lighting.** GitHub main was fast-forwarded to 677cca1. Binho's
+  static RGB sequence restored DIMM 1's center lighting, and the user
+  confirmed the regular editor applied red. The previous and merged main
+  builds hit Windows access denied before sending any RAM commands.
+  Setup skips its bundled driver because PawnIO is already registered
+  by Flydigi Space Station. The single-process build passed 137 serial
+  workspace tests and the Windows module UI and AIO diagnostics. Its
+  normal-session driver check verified the signed module and failed before
+  any SMBus commands. Standard-session hardware apply and preview remain
+  blocked. [RAM module report](docs/modular/RAM_MODULE_REPORT.md)
 
 - **Fresh settings.** After the user deletes Documents/Redline, the next
   launch creates a valid empty runtime lighting profile and all 17 starter
@@ -132,7 +145,7 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - The GNU release build and 108 automated tests passed (6 ignored). The hardware-free Commander dashboard check passed. Extracted standard Setup and the portable archive and confirmed each Commander payload matched the release DLL by SHA-256. Both Setup variants built after fixing synchronous audio export. The installers were not run.
 
 - The receiver check verified an existing wireless link without a wired audio session. A controlled Virtuoso SE pairing trace and a recovery test are still needed. Keep pairing data out of the repository.
-- The portable ZIP verified the bundled module and rejected a modified copy. The existing PawnIO driver denied access from a standard Windows session. Check it from an administrator session before deciding whether the bundled setup is needed. Live DIMM RGB writes have yet to be verified.
+- The portable ZIP verified the bundled module and rejected a modified copy. Use check-ram-driver from the same standard Windows session as Redline. The installed PawnIO driver denied access, which blocks acceptance of the single-process RAM build.
 
 ## Official test checklist
 
@@ -147,7 +160,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 ### One-run setup, repair, and uninstall
 
 - [ ] **Together. Primary acceptance test.** With a supported AMD system and the wireless headset connected, run only `Redline-Setup.exe`. Complete any restart requested by setup and open Redline from Start. On a system without PawnIO, setup installs the signed driver and SMBus module. On a system with PawnIO, setup uses the existing installation. The same setup run registers playback EQ and mic boost and links them to the active headset endpoints. Compare vendor apps and startup states before and after. Press the physical mic mute button and verify silence in a recording, then unmute and verify the signal returns.
-- [ ] **Together.** From an administrator terminal run `& "$env:ProgramFiles\Redline\Redline.exe" check-ram-driver`. Verify the signed module and the open driver handle. From a normal terminal run the same executable with `check-headset-audio` and verify both effects report registered and linked. These are read-only diagnostics. Complete the RAM and headset behavior checks below before marking the one-run test passed.
+- [ ] **Together.** From a normal Windows terminal run `& "$env:ProgramFiles\Redline\Redline.exe" check-ram-driver`. Verify the signed module and driver open. If Windows denies access, record RAM hardware acceptance as blocked. Run the same executable with `check-headset-audio` and verify both effects report registered and linked. These are read-only diagnostics. Complete the RAM and headset behavior checks below before marking the one-run test passed.
 - [ ] **Together.** Repeat a fresh install on an AMD test system with no existing PawnIO entry to cover the actual driver installation path. Use a spare machine or isolated Windows test environment if the daily-use PC already has the driver. With the headset absent, setup should finish and register the effects. Connecting the headset later should let **Save and apply** connect the endpoint from within Redline.
 - [ ] **Together.** Try upgrading and repairing on a test installation. Existing profiles and startup choices remain available, the Start shortcut launches the correct build, and the newer audio library registers. Confirm uninstall removes Redline's installed app and owned audio bindings while normal headset audio, the physical mute, vendor apps, saved profiles, and the shared PawnIO driver remain available.
 - [ ] **Solo.** Extract the full portable ZIP into its own folder and open `Redline.exe`. Verify the UI and existing settings open. Confirm the setup and portable builds display the same feature set. If Windows or the driver blocks a feature, record the exact message.
@@ -164,7 +177,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 ### Keyboard, mouse, mousepad, and automation
 
 - [ ] **Solo.** On the keyboard, start a drag in the empty gutter from multiple corners. Select individual keys, drag over multiple keys, add to the selection with Ctrl, and check the Profile key and number pad stay readable at compact size. Try both uniform and per-key lighting. Save and reopen distinct local profiles.
-- [ ] **Together.** Verify **Return to hardware playback** and the keyboard's physical Profile key restore or select its existing onboard settings. Treat new keyboard onboard writes as pending until backup, readback, and recovery are verified.
+- [ ] **Together.** Verify **Use onboard lighting** and the keyboard's physical Profile key restore or select its existing onboard settings. Treat new keyboard onboard writes as pending until backup, readback, and recovery are verified.
 - [ ] **Solo.** On Mouse > DPI, try each profile count from one through five. Exactly that many rows and active choices appear. Verify hidden values return when the count increases, the active profile stays valid when the count shrinks, and previous and next wrap using only the enabled profiles. A single profile should stay put. Verify equal X and Y values.
 - [ ] **Together.** Test both ordinary software DPI hotkeys and the verified DPI-only replacement pair. Use a harmless test window to check that replaced buttons switch DPI without sending their previous action. Confirm the primary-display DPI notification shows the correct number, updates rapidly, and disappears after a short time. Shrink the profile count with the onboard pair active, then verify firmware cycling and Restore recover the original mappings and stages.
 - [ ] **Solo.** Test the physical button map, input identification, shortcut assignment, and switching among mouse profiles. Set different colors on Mouse and Mousepad, confirm each device responds independently, then unplug and reconnect one device to verify detection and recovery.

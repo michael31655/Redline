@@ -311,7 +311,7 @@ Hardware ops 0–2 keep their original shape. Additive ops (all little-endian):
 | 1 | `u8 selected` (slot mask), `u8 installed` (RGB mask), 72 frame bytes | `u8 written` | SMBus write; `written > 4` is rejected host-side |
 | 2 | Empty | Empty | driver check |
 | 3 | Empty | `u8 states[4]` | SMBIOS scan: 0 editable/unknown, 1 empty, 2 Corsair RGB, 3 other RAM; errors when Windows exposes no memory table |
-| 4 | Empty | `u8 needs_elevation` | Opens and closes the driver handle without issuing SMBus commands. 1 means access was denied. Retained for ABI compatibility; the direct-only candidate does not launch helpers. |
+| 4 | Empty | `u8 needs_elevation` | Opens and closes the driver handle without issuing SMBus commands. 1 means access was denied. Retained for ABI compatibility. The host uses direct driver access for RAM. |
 | 14 | `u32` (ignored) | 17 B: page 178, device bit 2, button `0x1040`, timer `0x4910`, version 1 | metadata |
 | 15 | parent HWND `u64`, `u32 len` + NUL-terminated UTF-8 dir (accepted, never read) | `u64` handle | ui_create |
 | 16 | handle, `u32` page, `u8` visible | Empty | ui_show; flag 1 reruns the scan, refills labels, resets status |

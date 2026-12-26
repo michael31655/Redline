@@ -75,7 +75,7 @@ Message/ownership handoffs:
 
 Windows and Redline identify all four installed Corsair RGB DIMMs. PawnIO
 denied access from a standard Windows session. The helper experiment in the merged checkpoint asked for Windows approval.
-The direct-only candidate has removed that path.
+The single-process build removes that path.
 
 With the earlier static-effect write path, the user saw red at the ends
 and an unexpected center color or dark center on DIMMs 3, 4 and then 1
@@ -115,7 +115,7 @@ from release packages.
 ## 4. Live preview
 
 The checkpoint 677cca1 included a temporary picker-scoped approval helper.
-The local single-process candidate removes the helper commands and pipe.
+The single-process build removes the helper commands and pipe.
 The RAM wheel, brightness, and typed color fields queue frames to a worker
 inside Redline. It uses the newest pending frame. Cancel queues the original
 colors, and Save and apply waits for the preview worker before writing its
@@ -163,10 +163,13 @@ PawnIO device access with non-administrator accounts.
 [Official driver default](https://github.com/namazso/PawnIO/blob/2.2.0/PawnIO/PawnIO.inf.in)
 [PawnIO release notes](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0)
 
-The local single-process candidate removes both RAM elevation commands and
+The single-process build removes both RAM elevation commands and
 the preview pipe. The color picker, brightness changes, Cancel and Save
 and apply use the guarded direct RGB backend in the Redline process.
 Windows continues to deny driver access on this setup. No service, driver
 or startup changes were made. Normal-session hardware verification needs
 a supported, appropriately scoped driver path. The single-process build
-passed 137 enabled serial workspace tests and the Windows module UI check.
+passed 137 enabled serial workspace tests, the Windows module UI check and
+check-aio-module. The read-only RAM driver check verified the signed module
+and reported access denied. See the [review](../audits/14-security-ui-performance-review.md)
+for open UI and performance findings that affect future RAM validation.

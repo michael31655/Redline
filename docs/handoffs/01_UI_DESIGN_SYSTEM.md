@@ -97,6 +97,11 @@ for chips/swatches/pills; cut corners are the primary language for buttons, card
 
 ## 4. Buttons (DS-002 / DS-005)
 
+The current UI review tracks keyboard focus on selected RAM LEDs, accessible
+names for LED controls, missing-module feedback, and a keyboard path through
+the tray menu. Use the [UI review](../audits/14-security-ui-performance-review.md#ui)
+when extending module-owned controls.
+
 - **Primary actions:** use the red primary fill, the darker pressed fill, cut corners,
   and a centered body-font label. Draw the shared footer through the shell's normal
   owner-draw button handler.

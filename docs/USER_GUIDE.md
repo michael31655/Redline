@@ -98,9 +98,9 @@ for hardware validation.
   preview and **Save and apply** use the same direct RAM backend. It needs
   an AMD SMBus controller, matched Corsair DIMMs, and access to signed
   PawnIO and its pinned module. When Windows denies driver access, colors
-  remain editable and savable locally, and hardware writes fail. The
-  experimental approval helpers in checkpoint 677cca1 are removed in
-  the single-process candidate. See the [RAM validation notes](modular/RAM_MODULE_REPORT.md)
+  remain editable and savable locally, and hardware writes fail. RAM preview
+  and apply run inside Redline and report driver errors in the page status.
+  See the [RAM validation notes](modular/RAM_MODULE_REPORT.md)
   and [PawnIO notice](../PAWNIO-NOTICE.md).
 - **Pump Lighting** has a device-specific selectable LED map, quick groups,
   drag selection, and **Show extra channels** where supported. It routes RGB

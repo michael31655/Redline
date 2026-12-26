@@ -33,8 +33,8 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
   infrastructure: color picker, apply worker thread, `ram-leds.txt` (format
   unchanged) and the SAVE_APPLY remap. `led_pages.rs` is now pump-only.
 - **No native fallback**: a missing `RedlineRam.dll` leaves the page inert.
-- The installed PawnIO driver rejects standard-session accesses. The local
-  candidate runs RAM preview and apply in one process with direct calls and
+- The installed PawnIO driver rejects standard-session accesses. The
+  current build runs RAM preview and apply in one process with direct calls and
   leaves the iCUE/Aura guard in the host. [RAM audit](../modular/RAM_MODULE_REPORT.md).
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)

@@ -6,7 +6,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 ## Ground rules
 
 - Branch `qwen-modular` only, in worktree `E:\Local AI Projects\RGB Tool - qwen modular`.
-- The user-approved GitHub main fast-forward and qwen-modular were verified at 677cca1. qwen-test is historical.
+- GitHub main reached checkpoint 677cca1 at the user’s request. The newer RAM and review updates are on qwen-modular. qwen-test is historical.
 - The active checkout publishes to `target/release`. Stage a matching EXE and modules separately under `target/` when the running binary is locked.
 - Build and test gate for code or packaging changes: `build.cmd --windows-gnu` **and**
   `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` (MSYS2
@@ -29,7 +29,7 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
 | 11 | Motherboard module | **Live isolation and shutdown retention passed** for the logo and header 3. Both power-on and Restart showed rainbow before Windows. Physical checks for headers 1 and 2 remain open. |
-| 12 | RAM Lighting page port (D16) | **Done.** Page + scan + ops 3/14–30 in `RedlineRam.dll`; host bridge, `led_pages.rs` pump-only strip and op-3 apply validation landed. Committed in 677cca1. Direct-only candidate passed 137 tests. Standard-session hardware access remains blocked. |
+| 12 | RAM Lighting page port (D16) | **Done.** Page + scan + ops 3/14–30 in `RedlineRam.dll`; host bridge, `led_pages.rs` pump-only strip and op-3 apply validation landed. Committed in 677cca1. The single-process build passed 137 tests and the module UI and AIO checks. Standard-session hardware access remains blocked. |
 
 ## Decision log
 
@@ -101,6 +101,12 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
   nothing else is in scope for now.
 
 ## Validation log
+
+- **Single-process RAM and reviews.** Signed-module verification passed
+  before Windows denied the driver open in a normal session. The build
+  passed 137 enabled workspace tests, six ignored, with a single test thread.
+  The Windows module UI and AIO manifest checks passed. Follow-up security,
+  UI and performance work is recorded in [Audit 14](../audits/14-security-ui-performance-review.md).
 
 - **Dark boot regression in the release.** The logo stayed off while shut
   down. The user saw rainbow on both restart and power-on before sign-in.

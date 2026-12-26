@@ -232,7 +232,6 @@ impl Bridge {
             return;
         }
         super::confirm_saved(root, led_pages::RAM);
-        let owner = root as usize;
         let preview_worker = self.ram_preview.take();
         let (send, receive) = mpsc::channel();
         let worker = std::thread::Builder::new()
@@ -242,13 +241,13 @@ impl Bridge {
                     let _ = worker.join();
                 }
                 let _ = send.send(
-                    ram_hardware::apply_from_editor(&frame, requested, owner as HWND)
+                    ram_hardware::apply(&frame, requested)
                         .map_err(|error| error.to_string()),
                 );
             });
         if worker.is_ok() {
             self.ram_apply.replace(Some(receive));
-            self.set_text(1, "RAM preset saved. Windows may ask to approve the RAM lighting update.");
+            self.set_text(1, "RAM preset saved. Applying lighting…");
             unsafe { SetTimer(self.dashboard, led_pages::TIMER, 180, None) };
         } else {
             self.set_text(1, "RAM preset saved. Could not start the lighting task.");
@@ -270,7 +269,7 @@ impl Bridge {
         let selected_color = original[selection.trailing_zeros() as usize];
         super::set_text(self.swatch, &crate::format_color(Some(selected_color)));
         let send = if self.ram_apply.borrow().is_none() {
-            match preview::start(self.ram_preview.take(), root, self.dashboard) {
+            match preview::start(self.ram_preview.take(), self.dashboard) {
                 Ok((send, worker)) => {
                     self.ram_preview.replace(Some(worker));
                     Some(send)
@@ -393,7 +392,7 @@ impl Bridge {
     }
 
     pub fn preview_unavailable(&self) {
-        self.set_text(1, "Live RAM preview unavailable. Reopen the picker to retry, or use Save and apply.");
+        self.set_text(1, "Live RAM preview unavailable. Check the RAM driver or see Logs.");
     }
 
     pub fn set_text(&self, slot: u8, text: &str) {

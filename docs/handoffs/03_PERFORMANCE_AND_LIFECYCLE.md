@@ -27,6 +27,10 @@ when evaluating performance changes.
 
 ## Known bottlenecks (qualitative)
 
+[Audit 14 performance findings](../audits/14-security-ui-performance-review.md#performance)
+trace the current GUI-thread work in profile switching, lighting saves and
+cooling ownership transitions. The measurements below are dated snapshots.
+
 1. `src/window.rs` (~62 KB) redraws the full page per paint; adding controls linearly
    increases paint cost.
 2. Hardware DLL loads are synchronous on first page access; a slow/missing DLL blocks the UI

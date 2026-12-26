@@ -26,12 +26,13 @@ Reading order after this file:
 
 ## Active workstream
 
-GitHub main and qwen-modular were verified at 677cca1 after the requested
-fast-forward. Use the active qwen-modular checkout for routine work and
-merge to main when requested.
+GitHub main was fast-forwarded to checkpoint 677cca1 at the user's request.
+The active qwen-modular branch now carries the single-process RAM changes
+and the [current reviews](../audits/14-security-ui-performance-review.md).
+See those findings for the next security, UI and performance work.
 
 D16 moved the RAM page and SMBIOS scan into RedlineRam.dll. The host owns
-the picker, apply worker, and settings file. The single-process candidate
+the picker, apply worker, and settings file. The single-process build
 removes the experimental approval helpers from the merged checkpoint.
 It passed 137 enabled serial workspace tests and the Windows module UI
 check. Both main builds were denied access to the installed PawnIO driver

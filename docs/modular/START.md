@@ -2,15 +2,16 @@
 
 Use the [ABI contract](CONTRACT.md), [module replacement guide](MODULE_GUIDE.md)
 and [validation history](PROGRESS.md#validation-log) together. Routine work uses
-the active qwen-modular checkout. GitHub main was fast-forwarded at the user's
-request, and both branches were verified at checkpoint `677cca1`.
+the active qwen-modular checkout. GitHub main was fast-forwarded to the
+earlier checkpoint `677cca1`. The current RAM changes and review findings
+live on qwen-modular. [Review priorities](../audits/14-security-ui-performance-review.md)
 
 ## Current state
 
 - **RAM.** D16 split the page and guarded hardware transport into the RAM DLL.
-  The single-process candidate removes the Windows approval helpers from the
-  merged checkpoint. It passed 137 enabled serial tests and the module UI
-  check. The exact old and merged main builds got Access denied opening the
+  The single-process build removes the RAM approval helpers from the
+  merged checkpoint. It passed 137 enabled serial tests, the Windows module
+  UI check and the AIO manifest check. The exact old and merged main builds got Access denied opening the
   installed PawnIO driver in a standard desktop session before SMBus traffic.
   The current Flydigi driver setup and the remaining permission blocker are in
   the [RAM report](RAM_MODULE_REPORT.md).

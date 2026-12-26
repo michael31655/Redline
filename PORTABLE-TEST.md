@@ -5,15 +5,13 @@ lighting presets work without installing a driver. Live RAM lighting on
 supported AMD hardware requires the Windows-installed PawnIO driver and the
 `Ram Driver\SmbusPIIX4.bin` file next to the executable in its subfolder.
 
-For the RAM hardware test, first run `.\Redline.exe check-ram-driver` from an
-elevated PowerShell session in the extracted folder. This verifies the module
-file and checks whether Redline can open PawnIO. It sends no SMBus
-transactions. If PawnIO is absent, run `Ram Driver\PawnIO_setup.exe` using
-the default signed setup, then repeat the check. If another app already
-installed PawnIO, leave that driver in place until it has been tested for
-compatibility. Close other RGB utilities that access the DIMM LEDs before
-applying a test color. Use **System > RAM lighting** to select the LEDs and
-save and apply the color.
+For the RAM hardware test, run `.\Redline.exe check-ram-driver` from the same
+normal Windows session you use to open Redline. It verifies the signed module
+and tries to open PawnIO without sending SMBus commands. If access is denied,
+the editor can save RAM presets locally and hardware lighting is blocked.
+If the check succeeds, use **System → RAM Lighting** to select LEDs and apply
+a test color with competing RGB writers paused. See the
+[RAM hardware status](docs/modular/RAM_MODULE_REPORT.md).
 
 To check the Virtuoso SE’s existing wireless connection, run
 `.\Redline.exe check-receiver`. It queries the headset and receiver without

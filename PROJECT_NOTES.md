@@ -102,6 +102,12 @@ Reports: docs/audits/01..11. Source edits limited to the fixes above.
 
 ## RAM Lighting page port (D16) — 2026-12-17
 
+This section records the early port and diagnostic build. The shipping branch
+checkpoint now removes the runtime approval helpers. Follow current RAM
+testing and access status in the [RAM report](docs/modular/RAM_MODULE_REPORT.md).
+The [current review](docs/audits/14-security-ui-performance-review.md) supersedes
+the earlier security and performance snapshots for the issues it covers.
+
 - Full page ported into `RedlineRam.dll` (ops 3, 14–30; `hardware/ram/src/ui.rs`),
   host bridge `src/window/ram_bridge.rs`, `led_pages.rs` now pump-only,
   `ram_hardware::apply` validates module op 3 before writing.
