@@ -165,8 +165,10 @@ enum Reply {
     Error(String),
 }
 
+type HeadsetTask = Receiver<(Reply, Option<(usize, u64)>)>;
+
 thread_local! {
-    static TASK: RefCell<Option<Receiver<(Reply, Option<(usize, u64)>)>>> = const { RefCell::new(None) };
+    static TASK: RefCell<Option<HeadsetTask>> = const { RefCell::new(None) };
     static BATTERY: Cell<Option<device::Battery>> = const { Cell::new(None) };
     static GAUGE_ENABLED: Cell<bool> = const { Cell::new(false) };
     static PROMPTS_ENABLED: Cell<bool> = const { Cell::new(false) };
@@ -289,10 +291,17 @@ fn request(root: HWND, action: Request) -> Result<()> {
 }
 
 pub fn complete(root: HWND, controls: Option<&Controls>) {
-    let Some(task) = TASK.with(|task| task.take()) else {
-        return;
+    let Some(task) = TASK.take() else { return };
+    let (reply, save_page) = match task.try_recv() {
+        Ok(reply) => reply,
+        Err(mpsc::TryRecvError::Empty) => {
+            // An old READY can arrive after a timer has collected the
+            // previous task. Keep the new receiver until it has a reply.
+            TASK.replace(Some(task));
+            return;
+        }
+        Err(mpsc::TryRecvError::Disconnected) => (Reply::Error("Headset worker ended unexpectedly.".into()), None),
     };
-    let Ok((reply, save_page)) = task.try_recv() else { return };
     if let Some((page, revision)) = save_page {
         if revision == super::save_revision() && !matches!(reply, Reply::Error(_)) {
             super::confirm_saved(root, page);
@@ -344,6 +353,16 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
         }
     }
     update_gauge(root);
+}
+
+#[test]
+fn stale_headset_notification_preserves_the_next_pending_read() {
+    let (send, receive) = mpsc::channel();
+    TASK.replace(Some(receive));
+    complete(std::ptr::null_mut(), None);
+    assert!(TASK.with_borrow(Option::is_some));
+    assert!(send.send((Reply::Error(String::new()), None)).is_ok());
+    TASK.take();
 }
 
 fn update_battery(battery: Option<device::Battery>) {
@@ -415,10 +434,16 @@ fn saved_headset_preferences_never_enable_software_mute() {
 
 pub fn confirm_mic_session(root: HWND) -> bool {
     if mic_light::active() { return true; }
-                    let yes = unsafe { MessageBoxW(root,
-                        wide("Redline will handle the wireless mute button until you turn this off or exit. The mic starts muted. Red means muted and dark means active.\n\nThis test also controls the logo and battery light. Check mute before speaking. If interrupted, power-cycle the headset.\n\nStart this session?").as_ptr(),
-                        wide("Wireless microphone test").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) };
-    yes == IDYES
+    let message = concat!(
+        "Redline will handle the wireless mute button until you turn this off or exit. ",
+        "The mic starts muted. Red means muted and dark means active.\n\n",
+        "This test also controls the logo and battery light. Check Windows mute with a test ",
+        "recording before speaking. If interrupted, power-cycle the headset.\n\nStart this session?"
+    );
+    unsafe {
+        MessageBoxW(root, wide(message).as_ptr(), wide("Wireless microphone test").as_ptr(),
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES
+    }
 }
 
 pub fn mic_update(controls: Option<&Controls>) {

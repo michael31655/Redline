@@ -14,6 +14,13 @@ to target/validation/astra. Add --offline before the test separator and
 --skip dimm_states_round_trip_through_op_3 after it to omit host inventory.
 Leave all ignored probes disabled. See [work in progress](../audits/15-astra.md#performance).
 
+The final isolated pass had 155 passing tests, six ignored and one
+inventory check filtered. The release build, all-target lint check,
+module exports, signed module hash and installer source parsing passed.
+No GUI launch, driver test, physical mute confirmation or setup run.
+The test folder's .no-startup-sync file prevents automatic startup repair
+only. It does not disable real device actions or isolate profile storage.
+
 ## Commands (canonical)
 
 ```

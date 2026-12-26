@@ -15,11 +15,16 @@ wireless capture endpoint and never starts from a saved profile. Follow
 The security pass passed 140 enabled tests and the headset changes passed
 143. Six opt-in checks stayed skipped. These are offline results.
 
-> Current checkpoint: D16 landed in 677cca1 and GitHub main was
+> Isolated Astra checkpoint. The release and six matching modules are in
+> target/validation/astra/release. Keep .no-startup-sync next to the exe.
+> 155 offline tests passed, six ignored, one inventory test filtered.
+> No hardware acceptance sign-off. See [validation](../audits/15-astra.md#isolated-build).
+
+> Historical checkpoint. D16 landed in 677cca1 and GitHub main was
 > fast-forwarded there. The user requires one Redline process and declined
 > a RAM service and runtime approval prompts. The qwen-modular build removes
 > the RAM approval commands and pipe. Standard-session driver access remains
-> open. [RAM evidence](../modular/RAM_MODULE_REPORT.md) · [Current review](../audits/14-security-ui-performance-review.md)
+> open. [RAM evidence](../modular/RAM_MODULE_REPORT.md) · [Baseline review](../audits/14-security-ui-performance-review.md)
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 

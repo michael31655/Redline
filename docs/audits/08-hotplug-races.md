@@ -52,6 +52,7 @@ test. This follow-up changed the audit only.
 
 Headset refresh uses a shorter cadence on the Device page and a slower
 background cadence when the battery gauge is active. It depends on successful
-worker completion. A worker panic can leave the headset busy, as tracked in
-Audit 13. Treat port re-enumeration and ownership recovery as live acceptance
+worker completion. [Astra](15-astra.md) catches worker panics, retains an
+unfinished request on a stale notification and checks for missed replies
+on headset timer ticks. Treat port re-enumeration and ownership recovery as live acceptance
 checks rather than assuming a fresh handle always solves a disconnect.

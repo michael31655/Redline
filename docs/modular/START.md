@@ -1,5 +1,9 @@
 # Modular workstream
 
+[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 155 offline
+tests. Keep .no-startup-sync with the candidate. The owner has not requested
+a live test. Do not open it, replace target/release or change the running copy.
+
 Use the [ABI contract](CONTRACT.md), [module replacement guide](MODULE_GUIDE.md)
 and [validation history](PROGRESS.md#validation-log) together. Use astra for
 [review follow-up](../audits/15-astra.md) from merged main 28476f4.

@@ -66,7 +66,7 @@ fn decode_manifest(data: &[u8]) -> Result<Manifest> {
         let (points, suffix) = bytes.split_at_checked(count * 5).ok_or(INVALID)?;
         rest = suffix;
         let mut layout = Vec::with_capacity(count);
-        for record in points.chunks_exact(5) {
+        for record in points.as_chunks::<5>().0 {
             let x = i32::from(u16::from_le_bytes([record[0], record[1]]));
             let y = i32::from(u16::from_le_bytes([record[2], record[3]]));
             let zone = match record[4] {

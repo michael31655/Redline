@@ -66,6 +66,9 @@ is open. Low priority either way.
 
 ## Current source cross-check
 
+[Astra](15-astra.md#isolated-build) defers automatic startup path repair
+until after the GUI creates its own window. Test copies with a neighboring
+.no-startup-sync file skip that repair entirely.
 The GUI instance guard is best-effort. Windows sign-in calls start_at_sign_in
 before the window-level single-instance check. Do not treat this guard or
 the in-process Razer report mutex as a cross-process transaction lock.

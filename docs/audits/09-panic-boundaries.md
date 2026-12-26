@@ -61,7 +61,8 @@ active bugs; no known panic trigger found in current code.
 ## Current source cross-check
 
 The discovery workers in Controls::refresh and cooling::Controls::detect_async
-now catch panics and report completion. The headset worker still has the
-separate pending-task concern in Audit 13. A backend dispatch catch does not
+now catch panics and report completion. [Astra](15-astra.md) applies
+the same rule to headset jobs and recovers missed completion messages
+on active headset timer ticks. A backend dispatch catch does not
 cover unrelated window callbacks or repair a poisoned mutex. A panic reaching
 a Rust non-unwinding extern system callback may terminate the process.

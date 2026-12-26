@@ -158,7 +158,7 @@ pub(crate) fn check_firmware(read_curves: bool) -> crate::Result<()> {
     println!("Fixed duty table by output (stored values): {duty:?}");
     if read_curves {
         let curves = controller.firmware_curve_reports()?;
-        for packet in curves.chunks_exact(216) {
+        for packet in curves.as_chunks::<216>().0 {
             let address = packet[0];
             let kind = [packet[1], packet[2]];
             if kind == [u8::MAX; 2] {

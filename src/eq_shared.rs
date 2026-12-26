@@ -216,7 +216,7 @@ impl Descriptor {
                 &mut size,
             )
         };
-        if status != 0 || size < 4 || size % 2 != 0 {
+        if status != 0 || size < 4 || !size.is_multiple_of(2) {
             return Err(unsafe_state());
         }
         let sid = String::from_utf16(&sid[..size as usize / 2 - 1]).map_err(|_| unsafe_state())?;

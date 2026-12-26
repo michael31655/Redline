@@ -254,16 +254,10 @@ pub unsafe fn create(
     profile_dir: Option<&str>,
     page_handle: *mut u64,
 ) -> i32 {
-    if hwnd == 0 || page_handle == std::ptr::null_mut() {
+    if hwnd == 0 || page_handle.is_null() {
         return 2;
     }
-    let dir = match profile_dir {
-        Some(dir) => match std::path::PathBuf::try_from(dir) {
-            Ok(dir) => Some(dir),
-            Err(_) => return 3,
-        },
-        None => None,
-    };
+    let dir = profile_dir.map(std::path::PathBuf::from);
     let id = match next() {
         Some(id) => id,
         None => return 4,
@@ -299,15 +293,15 @@ pub unsafe fn create(
     let created: Vec<Hwnd> = {
         let mut created = Vec::with_capacity(32);
         for index in 0..8 {
-            let [x, y, width, height] = fan_bounds(index);
+            let bounds = fan_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_CHILD | BS_OWNERDRAW, x, y, width, height, 0,
+                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_CHILD | BS_OWNERDRAW, bounds, 0,
             )));
         }
         for index in 0..8 {
-            let [x, y, width, height] = option_bounds(index);
+            let bounds = option_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_CHILD | BS_OWNERDRAW, x, y, width, height, WS_EX_RIGHT,
+                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_CHILD | BS_OWNERDRAW, bounds, WS_EX_RIGHT,
             )));
         }
         // Plan-editor EDITs (host POINT_FIELD), the RUN button and the
@@ -316,22 +310,22 @@ pub unsafe fn create(
         // apply_presence, and `observe` drives the status labels once a
         // session feed runs.
         for index in 0..6 {
-            let [x, y, width, height] = input_bounds(index);
+            let bounds = input_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("EDIT").as_ptr(), POINT_FIELDS + index as u32, WS_TABSTOP | WS_CHILD | ES_NUMBER as u32, x, y, width, height, 0,
+                hwnd, wide("EDIT").as_ptr(), POINT_FIELDS + index as u32, WS_TABSTOP | WS_CHILD | ES_NUMBER as u32, bounds, 0,
             )));
         }
         for index in 0..2 {
-            let [x, y, width, height] = input_bounds(6 + index);
+            let bounds = input_bounds(6 + index);
             created.push(Hwnd(create_control(
-                hwnd, wide("EDIT").as_ptr(), FIXED_FIELDS + index as u32, WS_TABSTOP | WS_CHILD | ES_NUMBER as u32, x, y, width, height, 0,
+                hwnd, wide("EDIT").as_ptr(), FIXED_FIELDS + index as u32, WS_TABSTOP | WS_CHILD | ES_NUMBER as u32, bounds, 0,
             )));
         }
-        let [x, y, width, height] = [RIGHT - 298, CHART_TOP + 266, 136, 36];
+        let bounds = [RIGHT - 298, CHART_TOP + 266, 136, 36];
         created.push(Hwnd(create_control(
-            hwnd, wide("BUTTON").as_ptr(), RUN_BUTTON, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW, x, y, width, height, 0,
+            hwnd, wide("BUTTON").as_ptr(), RUN_BUTTON, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW, bounds, 0,
         )));
-        for (id, [x, y, width, height]) in [
+        for (id, bounds) in [
             (CHART_TITLE, [FIELD_X, CHART_TOP + 10, RIGHT - 575, 26]),
             (EDIT_TITLE, [FIELD_X, CHART_TOP + 55, 166, 22]),
             (UNITS, [FIELD_X, CHART_TOP + 78, 176, 22]),
@@ -339,17 +333,17 @@ pub unsafe fn create(
             (MESSAGE, [247, CHART_TOP + 264, RIGHT - 558, 42]),
         ] {
             created.push(Hwnd(create_control(
-                hwnd, wide("STATIC").as_ptr(), id, WS_CHILD, x, y, width, height, 0,
+                hwnd, wide("STATIC").as_ptr(), id, WS_CHILD, bounds, 0,
             )));
         }
         created.push(Hwnd(create_control(
             hwnd, wide("BUTTON").as_ptr(), VIEW_COMMAND, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW,
-            RIGHT - 139, CHART_TOP + 7, 125, 32, 0,
+            [RIGHT - 139, CHART_TOP + 7, 125, 32], 0,
         )));
         set_control_text(created[VIEW_INDEX], "Preview");
         created.push(Hwnd(create_control(
             hwnd, wide("BUTTON").as_ptr(), READ_SENSORS, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW,
-            RIGHT - 158, 194, 144, 34, 0,
+            [RIGHT - 158, 194, 144, 34], 0,
         )));
         set_control_text(created[READ_INDEX], "Read sensors");
         created
@@ -441,10 +435,7 @@ fn create_control(
     class: *const u16,
     id: u32,
     style: u32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    [x, y, width, height]: [i32; 4],
     ex: u32,
 ) -> HWND {
     unsafe {
@@ -621,7 +612,7 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     }
     // PoC marker: the check-module-ui harness asserts this on the button id.
     if command_id == BUTTON_ID {
-        if let Some(dir) = page.dir.clone() {
+        if let Some(dir) = &page.dir {
             let _ = std::fs::write(dir.join(MARKER_FILE), b"clicked\n");
         }
     }
@@ -1032,15 +1023,15 @@ fn show_editor(page: &Page) {
         );
         set_control_text(page.edit_title, heading);
         set_control_text(page.units, label);
-        for index in 0..6 {
+        for point in &page.points {
             ShowWindow(
-                page.points[index].0,
+                point.0,
                 if kind == CUSTOM { SW_SHOWNA } else { SW_HIDE },
             );
         }
-        for index in 0..2 {
+        for (index, field) in page.fixed.iter().enumerate() {
             ShowWindow(
-                page.fixed[index].0,
+                field.0,
                 if kind == FIXED_PERCENT + index as u8 { SW_SHOWNA } else { SW_HIDE },
             );
         }
@@ -1115,7 +1106,7 @@ fn preview_plan(page: &Page) -> Result<Plan, ()> {
     }
     // Renderer fixtures do not create Win32 controls.
     let plan = page.state.plan;
-    if !plan.presets.iter().all(|&preset| u8::from(preset) < PRESET_NAMES.len() as u8)
+    if !plan.presets.iter().all(|&preset| usize::from(preset) < PRESET_NAMES.len())
         || plan.fixed_percent > 100
         || !(1..=6000).contains(&plan.fixed_rpm)
         || !valid_curve(plan.custom)
@@ -1633,17 +1624,17 @@ mod tests {
         assert_eq!(TIMER_ID, 0x4900);
         assert_eq!(DEVICE_BIT, 3);
         // Module control ids stay inside the CONTRACT §7 block 0x1000..=0x103F.
-        assert!(BUTTON_ID >= 0x1000);
-        assert!(FAN_CARDS >= 0x1000 && FAN_CARDS + 8 <= 0x1040);
-        assert!(OPTIONS >= 0x1000 && OPTIONS + 8 <= 0x1040);
-        assert!(FAN_CARDS > BUTTON_ID);
+        const { assert!(BUTTON_ID >= 0x1000) };
+        const { assert!(FAN_CARDS >= 0x1000 && FAN_CARDS + 8 <= 0x1040) };
+        const { assert!(OPTIONS >= 0x1000 && OPTIONS + 8 <= 0x1040) };
+        const { assert!(FAN_CARDS > BUTTON_ID) };
         // Planner widgets: 6 point EDITs, 2 fixed EDITs, RUN, 5 labels.
         assert_eq!(POINT_FIELDS, 0x1029);
-        assert!(POINT_FIELDS > OPTIONS + 8);
+        const { assert!(POINT_FIELDS > OPTIONS + 8) };
         assert_eq!(FIXED_FIELDS, POINT_FIELDS + 6);
         assert_eq!(RUN_BUTTON, FIXED_FIELDS + 2);
         assert_eq!(MESSAGE, RUN_BUTTON + 5);
-        assert!(MESSAGE <= 0x103F);
+        const { assert!(MESSAGE <= 0x103F) };
     }
 
     #[test]

@@ -54,7 +54,8 @@ Spec section → requirement IDs → docs:
 
 ## Implementation order (per spec)
 
-For the latest prioritized work, use [Audit 14](../audits/14-security-ui-performance-review.md).
+Use [Astra](../audits/15-astra.md) for remaining work.
+[Audit 14](../audits/14-security-ui-performance-review.md) is the baseline.
 It records the observed trust-boundary, UI and performance issues and the
 limits of the current evidence. The single-process RAM work addresses the
 runtime architecture. PawnIO permission and physical acceptance remain open.

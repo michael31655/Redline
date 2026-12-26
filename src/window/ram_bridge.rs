@@ -346,7 +346,7 @@ impl Bridge {
     pub fn pointer_down(&self, w: WPARAM, l: LPARAM) -> bool {
         let percent = super::panels::scale::percent(self.dashboard);
         let mut input = self.base();
-        input.extend_from_slice(&(percent as i32).to_le_bytes());
+        input.extend_from_slice(&percent.to_le_bytes());
         input.push(u8::from(w & 8 != 0)); // MK_CONTROL
         input.extend_from_slice(&(i32::from(l as i16)).to_le_bytes());
         input.extend_from_slice(&(i32::from((l >> 16) as i16)).to_le_bytes());
@@ -358,7 +358,7 @@ impl Bridge {
     pub fn pointer_move(&self, l: LPARAM, finished: bool) -> bool {
         let percent = super::panels::scale::percent(self.dashboard);
         let mut input = self.base();
-        input.extend_from_slice(&(percent as i32).to_le_bytes());
+        input.extend_from_slice(&percent.to_le_bytes());
         input.extend_from_slice(&(i32::from(l as i16)).to_le_bytes());
         input.extend_from_slice(&(i32::from((l >> 16) as i16)).to_le_bytes());
         input.push(u8::from(finished));
@@ -465,10 +465,7 @@ fn ram_saves_apply_changed_slots_and_can_retry_the_selection() {
 
 fn reply_frame(output: &[u8]) -> (u32, Vec<Color>) {
     let mask = u32::from_le_bytes(output[..4].try_into().unwrap()) & 0x00ff_ffff;
-    let colors = output[4..]
-        .chunks_exact(3)
-        .map(|pixel| [pixel[0], pixel[1], pixel[2]])
-        .collect();
+    let colors = output[4..].as_chunks::<3>().0.to_vec();
     (mask, colors)
 }
 

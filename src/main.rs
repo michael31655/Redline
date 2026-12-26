@@ -163,9 +163,7 @@ fn run() -> Result<()> {
             }
         }
         #[cfg(windows)]
-        // Self-heal the Run entry so a moved executable or a leftover legacy
-        // "RgbTool" value cannot silently break sign-in launch.
-        None => { let _ = settings::startup_sync(); window::run(false)? },
+        None => window::run(false)?,
         Some("--help" | "-h") => print_help(),
         _ => return Err("invalid arguments; run redline --help".into()),
     }

@@ -564,179 +564,6 @@ fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32, i32)
     (left, (base_width * percent + 99) / 100, (base_height * percent + 99) / 100, percent)
 }
 
-#[cfg(test)]
-mod resize_tests {
-    use super::*;
-
-    #[test]
-    fn every_page_fits_in_tall_wide_and_compact_windows() {
-        for (client_width, client_height) in [(704, 510), (1008, 550), (1204, 772), (1904, 510), (704, 900)] {
-            let viewport = client_width - sidebar_width(client_width);
-            for page in [KEYBOARD, MOUSE, MACROS, super::super::LIGHTING, super::super::MOUSEPAD,
-                super::super::MOUSE_LIGHTING, super::super::COOLING,
-                super::super::led_pages::RAM, super::super::led_pages::PUMP, super::super::game_profiles::PAGE,
-                super::super::background::SETTINGS_ID, super::super::headset::DEVICE,
-                super::super::headset::AUDIO, super::super::headset::LIGHTING, super::super::headset::EQ] {
-                let (left, width, height, percent) = page_extent(page, (viewport, client_height));
-                assert!(left + width <= viewport, "page {page} needs {width}px of {viewport}px");
-                assert!(height <= client_height, "page {page} needs {height}px of {client_height}px");
-                let (keyboard_left, _, _, keyboard_percent) = page_extent(KEYBOARD, (viewport, client_height));
-                assert_eq!((left, percent), (keyboard_left, keyboard_percent), "page {page}");
-            }
-        }
-    }
-
-    #[test]
-    fn keyboard_scaling_keeps_the_number_pad_inside_the_grid() {
-        for (width, height) in [(632, 552), (814, 760), (1250, 800)] {
-            let layout = KeyboardLayout::new(width, height);
-            let grid = layout.grid();
-            let last_key = layout.key(RECT { left: 1087, right: 1132, top: 193, bottom: 225 });
-            assert!(last_key.right <= grid.right - 28);
-            assert!(last_key.right - last_key.left >= 22);
-            assert!(last_key.bottom <= grid.bottom - 18);
-            assert!(last_key.bottom - last_key.top >= 17);
-        }
-    }
-
-    #[test]
-    fn compact_keyboard_leaves_room_for_the_profile_legend() {
-        let layout = KeyboardLayout::new(632, 552);
-        let (left, width, height) = key_bounds(0, 0, "Profile", 24);
-        let key = layout.key(RECT { left, top: 193, right: left + width, bottom: 193 + height });
-        assert!(key.right - key.left >= 50);
-    }
-
-    #[test]
-    fn keyboard_grid_paints_and_selects_native_keys_at_both_sizes() {
-        let encode_point = |x: i32, y: i32| ((y << 16) | (x & 0xffff)) as LPARAM;
-        let base = [225, 36, 49];
-        unsafe {
-            let class = windows_sys::core::w!("RedlineGridTest");
-            let instance = GetModuleHandleW(null());
-            assert_ne!(
-                RegisterClassW(&WNDCLASSW {
-                    lpszClassName: class,
-                    hInstance: instance,
-                    lpfnWndProc: Some(DefWindowProcW),
-                    ..Default::default()
-                }),
-                0
-            );
-            let root = CreateWindowExW(
-                WS_EX_COMPOSITED,
-                class,
-                null(),
-                WS_POPUP,
-                0,
-                0,
-                1280,
-                800,
-                null_mut(),
-                null_mut(),
-                instance,
-                null(),
-            );
-            assert!(!root.is_null());
-            let panel = child(
-                root,
-                "RgbToolPanel",
-                "K70 keyboard profiles",
-                KEYBOARD as i32,
-                WS_CLIPCHILDREN,
-                Some(panel_proc),
-            )
-            .unwrap();
-            let page = keyboard_page(panel, base, [base; KEY_COUNT]).unwrap();
-            PANELS.with(|panels| panels.borrow_mut().push(page));
-            let grid = GetDlgItem(panel, KEY_GRID_ID);
-            let profile = GetDlgItem(grid, (KEY_BASE + 0x7d) as i32);
-            let screen = GetDC(grid);
-            let memory = CreateCompatibleDC(screen);
-            let bitmap = CreateCompatibleBitmap(screen, 1280, 320);
-            let original = SelectObject(memory, bitmap);
-            for (width, height) in [(632, 510), (1240, 800)] {
-                let layout = KeyboardLayout::new(width, height);
-                SetWindowPos(
-                    panel,
-                    null_mut(),
-                    0,
-                    0,
-                    width,
-                    height,
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-                let mut key = RECT::default();
-                let mut third = RECT::default();
-                let mut tint = 10;
-                with_keyboard(panel, |keyboard| {
-                    keyboard.resize(layout, 100);
-                    key = keyboard.keys[0].bounds;
-                    third = keyboard.keys[2].bounds;
-                    if keyboard.selected[0x7d] {
-                        tint = 5;
-                    }
-                });
-                let local = grid_key(key, layout.grid());
-                let mut actual = RECT::default();
-                GetWindowRect(profile, &mut actual);
-                MapWindowPoints(null_mut(), grid, (&mut actual as *mut RECT).cast(), 2);
-                assert_eq!(
-                    (actual.left, actual.top, actual.right, actual.bottom),
-                    (local.left, local.top, local.right, local.bottom)
-                );
-                PatBlt(memory, 0, 0, 1280, 320, WHITENESS);
-                let dirty = CreateRectRgn(local.left, local.top, local.right, local.bottom);
-                SelectClipRgn(memory, dirty);
-                SendMessageW(
-                    grid,
-                    WM_PRINT,
-                    memory as usize,
-                    (PRF_CLIENT | PRF_CHILDREN) as isize,
-                );
-                SelectClipRgn(memory, null_mut());
-                DeleteObject(dirty);
-                let fill = appearance::rgb(
-                    22 + base[0] / tint,
-                    22 + base[1] / tint,
-                    22 + base[2] / tint,
-                );
-                assert_eq!(
-                    GetPixel(memory, local.left + 6, (local.top + local.bottom) / 2),
-                    fill
-                );
-                assert_eq!(GetPixel(memory, 0, 0), 0x00ff_ffff);
-                SendMessageW(profile, WM_LBUTTONDOWN, 1, encode_point(6, 6));
-                SendMessageW(
-                    panel,
-                    WM_LBUTTONUP,
-                    0,
-                    encode_point(key.left + 6, key.top + 6),
-                );
-                with_keyboard(panel, |keyboard| {
-                    assert_eq!(keyboard.selection_count(), 1);
-                    assert!(keyboard.selected[0x7d]);
-                });
-                let start = 16;
-                assert!(local.left >= 28 && local.top >= 18);
-                let end = encode_point((third.left + third.right) / 2, (third.top + third.bottom) / 2);
-                SendMessageW(grid, WM_LBUTTONDOWN, 1, encode_point(start, start));
-                SendMessageW(panel, WM_MOUSEMOVE, 1, end);
-                SendMessageW(panel, WM_LBUTTONUP, 0, end);
-                with_keyboard(panel, |keyboard| {
-                    assert_eq!(keyboard.selection_count(), 3);
-                });
-            }
-            SelectObject(memory, original);
-            DeleteObject(bitmap);
-            DeleteDC(memory);
-            ReleaseDC(grid, screen);
-            DestroyWindow(root);
-            appearance::release_editor_resources();
-        }
-    }
-}
-
 unsafe extern "system" fn viewport_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if message == WM_NCDESTROY {
         VIEWPORT.set(null_mut());
@@ -1641,5 +1468,178 @@ fn paint_panel(window: HWND, dc: HDC) {
         }
         "Macros" => scale::paint(window, dc, 0, || macros::paint(dc)),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::*;
+
+    #[test]
+    fn every_page_fits_in_tall_wide_and_compact_windows() {
+        for (client_width, client_height) in [(704, 510), (1008, 550), (1204, 772), (1904, 510), (704, 900)] {
+            let viewport = client_width - sidebar_width(client_width);
+            for page in [KEYBOARD, MOUSE, MACROS, super::super::LIGHTING, super::super::MOUSEPAD,
+                super::super::MOUSE_LIGHTING, super::super::COOLING,
+                super::super::led_pages::RAM, super::super::led_pages::PUMP, super::super::game_profiles::PAGE,
+                super::super::background::SETTINGS_ID, super::super::headset::DEVICE,
+                super::super::headset::AUDIO, super::super::headset::LIGHTING, super::super::headset::EQ] {
+                let (left, width, height, percent) = page_extent(page, (viewport, client_height));
+                assert!(left + width <= viewport, "page {page} needs {width}px of {viewport}px");
+                assert!(height <= client_height, "page {page} needs {height}px of {client_height}px");
+                let (keyboard_left, _, _, keyboard_percent) = page_extent(KEYBOARD, (viewport, client_height));
+                assert_eq!((left, percent), (keyboard_left, keyboard_percent), "page {page}");
+            }
+        }
+    }
+
+    #[test]
+    fn keyboard_scaling_keeps_the_number_pad_inside_the_grid() {
+        for (width, height) in [(632, 552), (814, 760), (1250, 800)] {
+            let layout = KeyboardLayout::new(width, height);
+            let grid = layout.grid();
+            let last_key = layout.key(RECT { left: 1087, right: 1132, top: 193, bottom: 225 });
+            assert!(last_key.right <= grid.right - 28);
+            assert!(last_key.right - last_key.left >= 22);
+            assert!(last_key.bottom <= grid.bottom - 18);
+            assert!(last_key.bottom - last_key.top >= 17);
+        }
+    }
+
+    #[test]
+    fn compact_keyboard_leaves_room_for_the_profile_legend() {
+        let layout = KeyboardLayout::new(632, 552);
+        let (left, width, height) = key_bounds(0, 0, "Profile", 24);
+        let key = layout.key(RECT { left, top: 193, right: left + width, bottom: 193 + height });
+        assert!(key.right - key.left >= 50);
+    }
+
+    #[test]
+    fn keyboard_grid_paints_and_selects_native_keys_at_both_sizes() {
+        let encode_point = |x: i32, y: i32| ((y << 16) | (x & 0xffff)) as LPARAM;
+        let base = [225, 36, 49];
+        unsafe {
+            let class = windows_sys::core::w!("RedlineGridTest");
+            let instance = GetModuleHandleW(null());
+            assert_ne!(
+                RegisterClassW(&WNDCLASSW {
+                    lpszClassName: class,
+                    hInstance: instance,
+                    lpfnWndProc: Some(DefWindowProcW),
+                    ..Default::default()
+                }),
+                0
+            );
+            let root = CreateWindowExW(
+                WS_EX_COMPOSITED,
+                class,
+                null(),
+                WS_POPUP,
+                0,
+                0,
+                1280,
+                800,
+                null_mut(),
+                null_mut(),
+                instance,
+                null(),
+            );
+            assert!(!root.is_null());
+            let panel = child(
+                root,
+                "RgbToolPanel",
+                "K70 keyboard profiles",
+                KEYBOARD as i32,
+                WS_CLIPCHILDREN,
+                Some(panel_proc),
+            )
+            .unwrap();
+            let page = keyboard_page(panel, base, [base; KEY_COUNT]).unwrap();
+            PANELS.with(|panels| panels.borrow_mut().push(page));
+            let grid = GetDlgItem(panel, KEY_GRID_ID);
+            let profile = GetDlgItem(grid, (KEY_BASE + 0x7d) as i32);
+            let screen = GetDC(grid);
+            let memory = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, 1280, 320);
+            let original = SelectObject(memory, bitmap);
+            for (width, height) in [(632, 510), (1240, 800)] {
+                let layout = KeyboardLayout::new(width, height);
+                SetWindowPos(
+                    panel,
+                    null_mut(),
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                let mut key = RECT::default();
+                let mut third = RECT::default();
+                let mut tint = 10;
+                with_keyboard(panel, |keyboard| {
+                    keyboard.resize(layout, 100);
+                    key = keyboard.keys[0].bounds;
+                    third = keyboard.keys[2].bounds;
+                    if keyboard.selected[0x7d] {
+                        tint = 5;
+                    }
+                });
+                let local = grid_key(key, layout.grid());
+                let mut actual = RECT::default();
+                GetWindowRect(profile, &mut actual);
+                MapWindowPoints(null_mut(), grid, (&mut actual as *mut RECT).cast(), 2);
+                assert_eq!(
+                    (actual.left, actual.top, actual.right, actual.bottom),
+                    (local.left, local.top, local.right, local.bottom)
+                );
+                PatBlt(memory, 0, 0, 1280, 320, WHITENESS);
+                let dirty = CreateRectRgn(local.left, local.top, local.right, local.bottom);
+                SelectClipRgn(memory, dirty);
+                SendMessageW(
+                    grid,
+                    WM_PRINT,
+                    memory as usize,
+                    (PRF_CLIENT | PRF_CHILDREN) as isize,
+                );
+                SelectClipRgn(memory, null_mut());
+                DeleteObject(dirty);
+                let fill = appearance::rgb(
+                    22 + base[0] / tint,
+                    22 + base[1] / tint,
+                    22 + base[2] / tint,
+                );
+                assert_eq!(
+                    GetPixel(memory, local.left + 6, (local.top + local.bottom) / 2),
+                    fill
+                );
+                assert_eq!(GetPixel(memory, 0, 0), 0x00ff_ffff);
+                SendMessageW(profile, WM_LBUTTONDOWN, 1, encode_point(6, 6));
+                SendMessageW(
+                    panel,
+                    WM_LBUTTONUP,
+                    0,
+                    encode_point(key.left + 6, key.top + 6),
+                );
+                with_keyboard(panel, |keyboard| {
+                    assert_eq!(keyboard.selection_count(), 1);
+                    assert!(keyboard.selected[0x7d]);
+                });
+                let start = 16;
+                assert!(local.left >= 28 && local.top >= 18);
+                let end = encode_point((third.left + third.right) / 2, (third.top + third.bottom) / 2);
+                SendMessageW(grid, WM_LBUTTONDOWN, 1, encode_point(start, start));
+                SendMessageW(panel, WM_MOUSEMOVE, 1, end);
+                SendMessageW(panel, WM_LBUTTONUP, 0, end);
+                with_keyboard(panel, |keyboard| {
+                    assert_eq!(keyboard.selection_count(), 3);
+                });
+            }
+            SelectObject(memory, original);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(grid, screen);
+            DestroyWindow(root);
+            appearance::release_editor_resources();
+        }
     }
 }

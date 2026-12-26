@@ -1,5 +1,9 @@
 # Redline project handoff
 
+[Isolated Astra build](docs/audits/15-astra.md#isolated-build) passed 155 offline
+tests. Keep .no-startup-sync with the candidate. The owner has not requested
+a live test. Do not open it, replace target/release or change the running copy.
+
 [Astra cooling changes](docs/audits/15-astra.md#cooling-transitions) need a
 matching Commander DLL. Deferred starts require verified sensor cleanup.
 Keep the DLL loaded through stop confirmation. Hardware testing is pending.

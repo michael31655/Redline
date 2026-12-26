@@ -154,9 +154,10 @@ already on the next-actions list in 00_MASTER.
 
 This was a static review before the D16 checkpoint 677cca1. The temporary
 per-click RAM diagnostics cited in H1 were removed. The RAM worker join is
-off the GUI thread, while the shared picker settle can still block a caller.
-Starting a fresh cooling session may join an in-flight snapshot; updating an
-existing session takes a different path. The shared SMBus mutex can contend
+off the GUI thread. [Astra](15-astra.md) moves shared preview settling
+off the editor save path, checks call lengths and defers cooling startup
+until an in-flight snapshot confirms return. Exit and suspend still join
+for safe cleanup. The shared SMBus mutex can contend
 with processes that can open it. Module validation deliberately fails closed
 when a higher-priority copy fails its hash check.
 

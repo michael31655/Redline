@@ -568,19 +568,12 @@ fn static_style(height: i32) -> u32 {
 /// `hwnd` must be a live parent window; `page_handle` must be writable.
 pub unsafe fn create(
     hwnd: u64,
-    profile_dir: Option<&str>,
+    _profile_dir: Option<&str>, // Host seeds presets via op 24.
     page_handle: *mut u64,
 ) -> i32 {
-    if hwnd == 0 || page_handle == std::ptr::null_mut() {
+    if hwnd == 0 || page_handle.is_null() {
         return 2;
     }
-    let dir = match profile_dir {
-        Some(dir) => match std::path::PathBuf::try_from(dir) {
-            Ok(dir) => Some(dir),
-            Err(_) => return 3,
-        },
-        None => None,
-    };
     let id = match next() {
         Some(id) => id,
         None => return 4,
@@ -720,7 +713,6 @@ pub unsafe fn create(
             return 4;
         }
     }
-    let _ = dir; // The host seeds presets via op 24; the page never reads files.
     *page_handle = id;
     0
 }
@@ -1272,7 +1264,7 @@ mod tests {
         assert_eq!(PICK + 1, ALL);
         assert_eq!(ALL + 1, GROUP);
         assert_eq!(GROUP + 4, 0x105E);
-        assert!(GROUP + 4 <= 0x1060);
+        const { assert!(GROUP + 4 <= 0x1060) };
     }
 
     #[test]

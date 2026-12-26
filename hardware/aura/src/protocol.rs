@@ -404,7 +404,7 @@ mod tests {
         let topology = AuraTopology { headers: 3, onboard: 2, connected: [false; 3] };
         let packets = dark_boot_packets(b"AULA3-AR32-0309", &topology).unwrap();
         assert_eq!(packets.len(), 9);
-        for (channel, (reports, mask)) in packets[..8].chunks_exact(2).zip([3, 4, 8, 16]).enumerate() {
+        for (channel, (reports, mask)) in packets[..8].as_chunks::<2>().0.iter().zip([3, 4, 8, 16]).enumerate() {
             assert_eq!(&reports[0][..6], &[0xec, 0x35, channel as u8, 0, 0, 0]);
             assert_eq!(&reports[1][..5], &[0xec, 0x36, 0, mask, 0]);
             assert!(reports[1][5..].iter().all(|byte| *byte == 0));

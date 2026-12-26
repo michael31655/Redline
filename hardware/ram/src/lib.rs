@@ -65,7 +65,7 @@ fn ui_error(code: i32) -> &'static str {
     }
 }
 
-fn take<'a>(bytes: &'a [u8], len: usize) -> Result<(&'a [u8], &'a [u8])> {
+fn take(bytes: &[u8], len: usize) -> Result<(&[u8], &[u8])> {
     if len > bytes.len() {
         return Err(TRUNCATED.into());
     }

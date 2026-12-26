@@ -355,10 +355,10 @@ mod startup {
         let status = unsafe {
             RegGetValueW(HKEY_CURRENT_USER, KEY, name, RRF_RT_REG_SZ, null_mut(), null_mut(), &mut size)
         };
-        if status != ERROR_SUCCESS || size < 2 {
+        if status != ERROR_SUCCESS || !(2..=65_536).contains(&size) || !size.is_multiple_of(2) {
             return None;
         }
-        let mut buffer = vec![0; (size as usize + 1) / 2];
+        let mut buffer = vec![0; size as usize / 2];
         let status = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -390,12 +390,20 @@ mod startup {
         legacy || current != Some(expected)
     }
 
+    // A side-by-side test build can opt out of automatic Run-entry repair.
+    // The explicit Settings checkbox is still a user action.
+    pub(super) fn sync_allowed(exe: &Path) -> io::Result<bool> {
+        Ok(!exe.with_file_name(".no-startup-sync").try_exists()?)
+    }
+
     /// Refresh the Run entry at normal startup so a moved executable or a
     /// leftover legacy entry cannot silently break sign-in launch.
     pub fn sync() -> io::Result<()> {
+        let exe = env::current_exe()?;
+        if !sync_allowed(&exe)? { return Ok(()); }
         let legacy = read_wide(LEGACY).is_some();
         let current = read_wide(NAME).as_deref().map(text);
-        let expected = text(&startup_command(&env::current_exe()?));
+        let expected = text(&startup_command(&exe));
         if rewrite_needed(legacy, current.as_deref(), &expected) {
             update(true)
         } else {
@@ -458,6 +466,19 @@ mod startup_tests {
             r#""C:\Apps\Redline.exe" --startup"#
         );
         assert_eq!(command.last(), Some(&0));
+    }
+
+    #[test]
+    fn isolated_release_skips_automatic_run_entry_repair() {
+        let folder = std::env::temp_dir().join(format!("redline-sync-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let exe = folder.join("Redline.exe");
+        let flag = folder.join(".no-startup-sync");
+        assert!(sync_allowed(&exe).unwrap());
+        std::fs::write(&flag, []).unwrap();
+        assert!(!sync_allowed(&exe).unwrap());
+        std::fs::remove_file(flag).unwrap();
+        std::fs::remove_dir(folder).unwrap();
     }
 
     #[test]

@@ -416,6 +416,11 @@ pub fn run(hidden: bool) -> Result<()> {
         if window.is_null() {
             return Err(io::Error::last_os_error().into());
         }
+        // Never rewrite the startup path when this copy only reopened
+        // another Redline instance, or failed to create its own window.
+        if !STARTUP_RETRY.get() {
+            let _ = crate::settings::startup_sync();
+        }
         SendMessageW(window, WM_SETICON, ICON_BIG as usize, app_icon as isize);
         let small_icon = load_app_icon(instance, GetSystemMetrics(SM_CXSMICON));
         SendMessageW(window, WM_SETICON, ICON_SMALL as usize, small_icon as isize);
@@ -812,6 +817,13 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_TIMER if w == headset::TIMER => {
+            // Recover a reply even if Windows dropped the worker notification.
+            CONTROLS.with_borrow(|stored| {
+                headset::complete(window, stored.as_ref().map(|view| &view.headset));
+                if headset::mic_light::finished() {
+                    headset::mic_update(stored.as_ref().map(|view| &view.headset));
+                }
+            });
             headset::poll(window);
             0
         }

@@ -5,6 +5,34 @@ Keep the existing running release intact. Use target/validation/astra for
 offline builds and an isolated LOCALAPPDATA marker. No live probes, device
 writes, setup, registration, startup changes or restarts during this pass.
 
+## Isolated build
+
+The candidate is in target/validation/astra/release. It is a local build,
+not a GitHub binary release. Keep .no-startup-sync beside redline.exe.
+It suppresses automatic Run-entry repair. The explicit startup checkbox
+still works. A second copy now checks for an existing window before any
+automatic repair. This is not a hardware sandbox. A normal launch can
+use real settings, contact devices and apply the saved cooling profile.
+Do not open it alongside the owner's running build.
+
+- 155 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+  inventory test was explicitly filtered. This replaces the interim totals
+  below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
+  test settings. Use one test thread.
+- All-target Rust lint check passed without warnings using the matching
+  MSVC Clippy driver and the explicit Windows GNU target. The compiler and
+  optimized build used Windows GNU. No packages were downloaded.
+- Static export and file-copy checks passed for AIO, Aura, Commander, Firefly,
+  Keyboard and RAM. The staged SMBus module matched the pinned size and SHA-256.
+  No installer or driver was executed. The packaging PowerShell and six XML
+  files parsed. MSI actions, real deployment and hardware are unverified.
+- RAM is still one process. Normal-session access to PawnIO previously failed
+  before bus traffic. No elevation, new service or permission change was added.
+- Future acceptance needs a planned switch from the working build, a settings
+  backup and explicit approval for live testing. Check the mic with a recording
+  outside any call. Keep a matching Commander DLL, and verify firmware return
+  on exit. Test automatic startup path repair separately from this candidate.
+
 ## Security
 
 - The legacy backup reader bounds the open handle and validates lighting and

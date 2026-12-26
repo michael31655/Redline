@@ -363,7 +363,7 @@ fn static_packets(colors: &[Color; 6]) -> ([u8; 20], [u8; 24]) {
     effect[11] = 0xff;
 
     let mut pixels = [0xff; 24];
-    for (pixel, color) in pixels.chunks_exact_mut(4).zip(colors) {
+    for (pixel, color) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(colors) {
         pixel[..3].copy_from_slice(color);
     }
     (effect, pixels)

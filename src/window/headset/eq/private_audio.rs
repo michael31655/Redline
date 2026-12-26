@@ -42,7 +42,7 @@ impl Engine {
         }
         let engine_key = Key::open(r"SOFTWARE\EqualizerAPO", KEY_QUERY_VALUE)?
             .ok_or("The private EQ configuration is missing. Repair Redline Setup.")?;
-        if PathBuf::from(engine_key.text("ConfigPath")?.unwrap_or_default()) != config_dir
+        if Path::new(&engine_key.text("ConfigPath")?.unwrap_or_default()) != config_dir
             || equalizer_apo::Installation::find()?.is_none()
         {
             return Err("The private EQ registration has changed. Repair Redline Setup.".into());
@@ -126,7 +126,7 @@ fn request_elevation(root: &std::path::Path, guid: &str, profile: Profile, owner
 }
 
 fn decode_profile(encoded: &str) -> Result<Profile> {
-    if encoded.len() > MAX_ENCODED_PROFILE || encoded.len() % 2 != 0 || !encoded.bytes().all(|ch| ch.is_ascii_hexdigit()) {
+    if encoded.len() > MAX_ENCODED_PROFILE || !encoded.len().is_multiple_of(2) || !encoded.bytes().all(|ch| ch.is_ascii_hexdigit()) {
         return Err("Invalid private EQ profile encoding.".into());
     }
     let bytes = (0..encoded.len()).step_by(2)

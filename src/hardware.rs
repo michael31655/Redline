@@ -82,7 +82,7 @@ pub struct Module(loader::Library);
 impl Module {
     pub fn call(&self, operation: u32, input: &[u8], output: &mut [u8]) -> crate::Result<usize> {
         type Dispatch = unsafe extern "C" fn(u32, *const u8, u32, *mut u8, u32, *mut u8, u32) -> i32;
-        let call = unsafe { std::mem::transmute::<_, Dispatch>(self.0.entry(c"redline_backend_v1")?) };
+        let call = unsafe { std::mem::transmute::<loader::Entry, Dispatch>(self.0.entry(c"redline_backend_v1")?) };
         let mut error = [0; 256];
         let result = unsafe {
             call(
@@ -150,6 +150,7 @@ pub fn print_inventory() {
 
 #[cfg(windows)]
 mod loader {
+    pub(super) type Entry = unsafe extern "system" fn() -> isize;
     use super::{module_directory, SELECTION, Selection};
     use crate::Result;
     use std::{ffi::CStr, os::windows::ffi::OsStrExt, ptr::null_mut};
@@ -181,7 +182,7 @@ mod loader {
             }
             Ok(Some(Self(library)))
         }
-        pub(super) fn entry(&self, name: &CStr) -> Result<unsafe extern "system" fn() -> isize> {
+        pub(super) fn entry(&self, name: &CStr) -> Result<Entry> {
             unsafe { GetProcAddress(self.0, name.as_ptr().cast()) }
                 .ok_or_else(|| format!("The module has no compatible {} entry point.", name.to_string_lossy()).into())
         }
@@ -206,7 +207,7 @@ pub mod firefly {
         let Some(library) = Library::load("RedlineFirefly.dll", true)? else {
             return Ok(None);
         };
-        let call = unsafe { std::mem::transmute::<_, Backend>(library.entry(c"redline_firefly_v1")?) };
+        let call = unsafe { std::mem::transmute::<loader::Entry, Backend>(library.entry(c"redline_firefly_v1")?) };
         let rgb = u32::from_le_bytes(color.map_or([0; 4], |[red, green, blue]| [red, green, blue, 0]));
         let mut message = [0; 256];
         let status = unsafe { call(u32::from(color.is_some()), rgb, message.as_mut_ptr(), message.len() as u32) };
@@ -231,7 +232,7 @@ pub mod keyboard {
         type Backend = unsafe extern "C" fn(u32, *const u8, u32, *mut u8, u32) -> u32;
         let library = Library::load("RedlineKeyboard.dll", false)?
             .ok_or("The keyboard module is missing.")?;
-        let call = unsafe { std::mem::transmute::<_, Backend>(library.entry(c"redline_keyboard_v1")?) };
+        let call = unsafe { std::mem::transmute::<loader::Entry, Backend>(library.entry(c"redline_keyboard_v1")?) };
         let mut message = [0; 256];
         let status = unsafe { call(operation, bytes.as_ptr(), bytes.len() as u32, message.as_mut_ptr(), message.len() as u32) };
         loader::result(status, &message)
