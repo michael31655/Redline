@@ -219,15 +219,8 @@ pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
     }
     let guid = audio::endpoint_guid(false).map_err(|error| format!("EQ saved. {error}"))?;
     let linked = linked(Effect::Playback, &guid)?;
-    if profile.parametric.is_some() && linked {
-        let directory = install_directory()?.join("Redline");
-        if check_registration(Effect::Playback, &directory, Some(DLL)).is_err() {
-            if directory.join("Components").join("RedlineAudio.dll").try_exists()? {
-                return Err("EQ saved. Install the matching Redline Setup build to use parametric presets.".into());
-            }
-            request_binding(owner, Effect::Playback)?;
-            return Ok("EQ saved. Approve Windows access to update the headset effect.");
-        }
+    if linked {
+        check_registration(Effect::Playback, &install_directory()?.join("Redline"), Some(DLL))?;
     }
     if !linked {
         request_binding(owner, Effect::Playback).map_err(|error| format!("EQ saved. {error}"))?;
@@ -258,12 +251,16 @@ pub fn apply_boost(value: u8, owner: HWND) -> Result<&'static str> {
     super::super::profile_backup::save_section(
         super::super::profile_backup::Section::HeadsetBoost,
     )?;
+    if value == 0 && Key::open(r"SOFTWARE\Redline\Audio", KEY_QUERY_VALUE)?.is_none() {
+        return Ok("Audio settings saved. Native mic boost is not installed.");
+    }
     SharedCurve::publish(Effect::Capture, u64::from(value))?;
     if value == 0 {
         return Ok("Audio settings saved. Mic boost is off.");
     }
     let guid = audio::endpoint_guid(true).map_err(|error| format!("Mic boost saved. {error}"))?;
     if linked(Effect::Capture, &guid)? {
+        check_registration(Effect::Capture, &install_directory()?.join("Redline"), Some(DLL))?;
         Ok("Audio settings saved. Mic boost sent to the capture effect.")
     } else {
         request_binding(owner, Effect::Capture).map_err(|error| format!("Mic boost saved. {error}"))?;
@@ -276,7 +273,7 @@ fn request_binding(root: HWND, effect: Effect) -> Result<()> {
         Effect::Playback => windows_sys::core::w!("--install-headset-eq"),
         Effect::Capture => windows_sys::core::w!("--install-headset-boost"),
     };
-    let exe: Vec<_> = std::env::current_exe()?
+    let exe: Vec<_> = installed_helper(effect)?
         .as_os_str()
         .encode_wide()
         .chain([0])
@@ -401,62 +398,45 @@ pub(crate) fn check_headset_audio() -> Result<()> {
     }
 }
 
-fn install(effect: Effect) -> Result<()> {
-    // Resolve the target again after elevation. No arbitrary DLL path, endpoint
-    // GUID, profile value, or registry key is accepted on the command line.
-    let capture = matches!(effect, Effect::Capture);
-    let guid = audio::endpoint_guid(capture)?;
-    let path = endpoint_key(effect, &guid);
-    if let Some(key) = Key::open(&path, KEY_QUERY_VALUE)? {
-        choose_slot(&key, effect)?;
+fn verified_executable(folder: &Path) -> Result<PathBuf> {
+    use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
+    let exe = folder.join("Redline.exe");
+    check_install_path(folder)?;
+    check_install_path(&exe)?;
+    let expected = Key::open(r"SOFTWARE\Redline\Audio", KEY_QUERY_VALUE)?
+        .ok_or("Install Redline's headset component first.")?.text("HelperHash")?
+        .ok_or("Repair Redline's headset component first.")?;
+    let mut bytes = Vec::new();
+    const LIMIT: usize = 32 * 1024 * 1024;
+    fs::File::open(&exe)?.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    let mut digest = [0u8; 32];
+    if bytes.len() > LIMIT || unsafe {
+        BCryptHash(BCRYPT_SHA256_ALG_HANDLE, null(), 0, bytes.as_ptr(),
+            bytes.len() as u32, digest.as_mut_ptr(), 32)
+    } != 0 || !expected.eq_ignore_ascii_case(&digest.iter().map(|b| format!("{b:02X}")).collect::<String>()) {
+        return Err("Installed audio helper does not match Setup. Repair Redline first.".into());
     }
+    Ok(exe)
+}
+
+fn installed_helper(effect: Effect) -> Result<PathBuf> {
     let folder = install_directory()?.join("Redline");
-    let installed = folder.join("Components").join("RedlineAudio.dll");
-    if installed.try_exists()? {
-        check_install_path(&folder)?;
-        check_install_path(&folder.join("Components"))?;
-        check_install_path(&installed)?;
-        check_registration(effect, &folder, None)
-            .map_err(|error| format!("{error} Repair Redline from Windows Installed apps."))?;
-        return bind_endpoint(effect, &path);
-    }
-    fs::create_dir_all(&folder)?;
-    check_install_path(&folder)?;
-    let dll = folder.join(portable_library(effect));
-    if dll.try_exists()? {
-        check_install_path(&dll)?;
-        if fs::read(&dll)? != DLL {
-            crate::settings::atomic_write(&dll, DLL).map_err(|error| format!(
-                "Windows could not update the Redline audio effect. Close playback applications and retry. {error}"
-            ))?;
-        }
-    } else {
-        crate::settings::atomic_write(&dll, DLL)?;
-    }
+    let components = folder.join("Components");
+    let exe = verified_executable(&folder)?;
+    check_install_path(&components)?;
+    check_install_path(&components.join("RedlineAudio.dll"))?;
+    check_registration(effect, &folder, Some(DLL))?;
+    Ok(exe)
+}
 
-    let com = Key::create(&com_key(effect))?;
-    com.set_text("", &dll.to_string_lossy())?;
-    com.set_text("ThreadingModel", "Both")?;
-
-    let engine = Key::create(&engine_key(effect))?;
-    engine.set_text("FriendlyName", effect.name())?;
-    engine.set_text("Copyright", "Redline")?;
-    engine.set_text("APOInterface0", APO_INTERFACE)?;
-    for (key, value) in [
-        ("MajorVersion", 1),
-        ("MinorVersion", 0),
-        ("Flags", 15),
-        ("MinInputConnections", 1),
-        ("MaxInputConnections", 1),
-        ("MinOutputConnections", 1),
-        ("MaxOutputConnections", 1),
-        ("MaxInstances", u32::MAX),
-        ("NumAPOInterfaces", 1),
-    ] {
-        engine.set(key, REG_DWORD, &value.to_le_bytes())?;
+fn install(effect: Effect) -> Result<()> {
+    if !std::env::current_exe()?.to_string_lossy().eq_ignore_ascii_case(
+        &installed_helper(effect)?.to_string_lossy())
+    {
+        return Err("Only the installed Redline application may connect audio effects.".into());
     }
-
-    bind_endpoint(effect, &path)
+    let guid = audio::endpoint_guid(matches!(effect, Effect::Capture))?;
+    bind_endpoint(effect, &endpoint_key(effect, &guid))
 }
 
 fn bind_endpoint(effect: Effect, path: &str) -> Result<()> {
@@ -495,6 +475,7 @@ pub(crate) fn attach_installed_audio() -> Result<()> {
         return Ok(());
     }
     let directory = install_directory()?.join("Redline");
+    crate::eq_shared::provision()?;
     let mut first_error = None;
     for effect in [Effect::Playback, Effect::Capture] {
         let result = if matches!(effect, Effect::Playback) {

@@ -7,7 +7,7 @@
 **Workspace ownership:** Codex is the only agent allowed to touch the ChatGPT/OneDrive
 tree (`c:\Users\micha\OneDrive\Documents\ChatGPT\RGB Tool`). qwen4/qwen-model LLM
 sessions work only in `E:\Local AI Projects\RGB Tool - qwen modular` (branch
-`qwen-modular`); if the IDE shell starts in the ChatGPT folder, that is Codex's tree —
+`astra`); if the IDE shell starts in the ChatGPT folder, that is Codex's tree —
 never write there, keep scratch in `%TEMP%`.
 
 Reading order after this file:
@@ -21,15 +21,14 @@ Reading order after this file:
 7. Root `PROJECT_HANDOFF.md` — product milestones, official hardware checklist, agent session log
 8. `07_MODULE_SPLIT_STRATEGY.md` — hardware module ABI contract, dependency rules, and per-device
    split plan for drop-in replaceable modules (Codex task brief). Superseded in §3 by
-   `docs/modular/CONTRACT.md` (modular workstream, branch `qwen-modular`).
-   For modular (`qwen-modular`) work, start at `docs/modular/START.md` instead.
+   `docs/modular/CONTRACT.md` (modular workstream, branch `astra`).
+   For modular (`astra`) work, start at `docs/modular/START.md` instead.
 
 ## Active workstream
 
-GitHub main was fast-forwarded to checkpoint 677cca1 at the user's request.
-The active qwen-modular branch now carries the single-process RAM changes
-and the [current reviews](../audits/14-security-ui-performance-review.md).
-See those findings for the next security, UI and performance work.
+Main includes the retired modular branch at 28476f4. Use astra for the
+[current fixes and acceptance tests](../audits/15-astra.md).
+Avoid build.cmd, deployment and hardware probes during the isolated audit.
 
 D16 moved the RAM page and SMBIOS scan into RedlineRam.dll. The host owns
 the picker, apply worker, and settings file. The single-process build
@@ -212,7 +211,7 @@ returned on power-on and Restart before Windows. See the
   past x≈707 clip; that constraint plus the tab-row collision killed two placement attempts
   before the removal decision.
 - Profiles and machine details stay out of Git (`%USERPROFILE%\Documents\Redline`).
-- Keep routine work on qwen-modular. Merge to main on explicit user request.
+- Keep routine work on astra. Merge to main on explicit user request.
 - Do not move the project back into OneDrive.
 
 ## Entry points & next safe action

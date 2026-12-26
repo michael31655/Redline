@@ -2,7 +2,7 @@
 
 Start with [current status](START.md), the [ABI contract](CONTRACT.md), and the
 [official test checklist](../../PROJECT_HANDOFF.md). Work in the active
-`qwen-modular` checkout. Read `git status --short --branch` before editing.
+`astra` checkout. Read `git status --short --branch` before editing.
 Preserve user changes and keep generated packages, profiles, and device captures out of Git.
 
 ## Worked example: replace the AIO RGB module

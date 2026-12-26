@@ -3,7 +3,7 @@
 This records the early design. See the [current ABI](../modular/CONTRACT.md)
 and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses
 the AIO descriptor and Commander transport. The RAM editor has no native
-fallback. Exit Redline before replacing a loaded DLL. Work on qwen-modular
+fallback. Exit Redline before replacing a loaded DLL. Work on astra
 and merge to main when requested. The [current review](../audits/14-security-ui-performance-review.md)
 records remaining module UI and hardware-lifecycle work.
 
@@ -152,7 +152,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 ## Migration order (Codex task breakdown)
 
 Each task = crate + host wrapper + `build.cmd`/installer/packaging wiring + tests + changelog
-entry; commit on branch `qwen-modular` (worktree) per `docs/modular/CONTRACT.md` §1; `main` untouched.
+entry; commit on branch `astra` (worktree) per `docs/modular/CONTRACT.md` §1; `main` untouched.
 
 1. Review the Aura module boundary and Mobo Lighting behavior. Commander and AIO are the existing replacement examples.
 2. Naga crate + razer vendoring + `#[path]` removal from `src/devices.rs`.

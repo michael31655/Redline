@@ -160,10 +160,21 @@ fn legacy(dir: &Path) -> Result<Snapshot> {
         )
         .into());
     }
-    if fs::metadata(&path)?.len() > (LEGACY_V8_FILE_COUNT * (MAX_FILE + 4) + MAGIC.len()) as u64 {
+    use std::io::Read;
+    let limit = LEGACY_V8_FILE_COUNT * (MAX_FILE + 4) + MAGIC.len();
+    let mut bytes = Vec::new();
+    fs::File::open(path)?.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
         return Err("Backup is too large".into());
     }
-    decode(&fs::read(&path)?)
+    let snapshot = decode(&bytes)?;
+    lighting(&snapshot)?;
+    for (index, field) in snapshot.iter().enumerate().skip(1) {
+        if let Some(data) = field {
+            validate_setting(index, std::str::from_utf8(data)?)?;
+        }
+    }
+    Ok(snapshot)
 }
 
 const PRESET_MAGIC: &[u8] = b"REDLINE-PRESET\x01";
@@ -474,7 +485,74 @@ fn restore(dir: &Path, before: &Snapshot, after: &Snapshot) -> Result<()> {
     update_files(dir, FILES, before, after)
 }
 
-fn load_sections(dir: &Path) -> Result<()> {
+// Confirm the exact bytes reviewed. Never reopen an import after consent.
+pub(super) struct Restore {
+    before: Snapshot,
+    after: Snapshot,
+}
+
+impl Restore {
+    fn commit(self, dir: &Path) -> Result<()> {
+        if capture(dir)? != self.before {
+            return Err("Settings changed during review. Please try again.".into());
+        }
+        restore(dir, &self.before, &self.after)
+    }
+
+    pub(super) fn confirm(&self, window: super::HWND, question: &str) -> Result<bool> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let changes = automation_changes(&self.before, &self.after)?;
+        let text = format!("{question}\n\nThis discards unsaved editor changes.{changes}");
+        Ok(unsafe {
+            MessageBoxW(window, super::wide(&text).as_ptr(), super::wide("Review settings").as_ptr(),
+                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2)
+        } == IDYES)
+    }
+}
+
+fn automation_changes(before: &Snapshot, after: &Snapshot) -> Result<String> {
+    use std::fmt::Write;
+    let mut result = String::new();
+    let mut shown = 0;
+    let mut total = 0;
+    for (i, label) in [(7, "Mouse hot keys"), (8, "Macros"), (9, "Legacy macros"), (15, "Game profiles")] {
+        let Some(field) = after.get(i) else { continue };
+        if before[i] == *field { continue; }
+        if result.is_empty() {
+            result.push_str("\n\nThese changes can send input when triggered. Only load trusted settings.");
+        }
+        write!(result, "\n{label} will be replaced.")?;
+        let data = std::str::from_utf8(field.as_deref().unwrap_or_default())?;
+        for (n, line) in data.lines().enumerate() {
+            if line.is_empty() { continue; }
+            total += 1;
+            if shown >= 10 { continue; }
+            let fields: Vec<_> = line.split('\t').take(5).collect();
+            let detail = match (i, fields.as_slice()) {
+                (7, ["active", slot]) => format!("Active profile {}", slot.parse::<usize>()? + 1),
+                (7, [slot, button, action]) => format!("Profile {}, button {button} → {action}", slot.parse::<usize>()? + 1),
+                (7, [button, action]) => format!("Button {button} → {action}"),
+                (8, [name, key, ..]) => {
+                    let game = if fields.len() >= 4 { fields[2] } else { "" };
+                    let trigger = if key.is_empty() { "Mouse assignment" } else { key };
+                    let repeat = if fields.get(4) == Some(&"repeat") { " (repeat)" } else { "" };
+                    format!("{trigger} → {name}{repeat} {game}")
+                }
+                (9, _) => format!("Ctrl+Alt+{} → legacy macro", n + 1),
+                (15, [name, dpi, color, mouse]) => format!("{name} → DPI {dpi}, color {color}, mouse {mouse}"),
+                _ => return Err("Invalid automation entry.".into()),
+            };
+            let safe: String = detail.chars().filter(|ch| !ch.is_control()
+                && !matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(96).collect();
+            write!(result, "\n  {safe}")?;
+            shown += 1;
+        }
+    }
+    if total > shown { write!(result, "\n… and {} more entries.", total - shown)?; }
+    Ok(result)
+}
+
+fn prepare_load(dir: &Path) -> Result<Restore> {
     let before = capture(dir)?;
     let mut after = before.clone();
     let mut found = false;
@@ -494,18 +572,29 @@ fn load_sections(dir: &Path) -> Result<()> {
     if !found {
         after = legacy(dir)?;
     }
-    restore(dir, &before, &after)
+    Ok(Restore { before, after })
 }
 
-pub fn load() -> Result<()> {
-    load_sections(directory()?)
+#[cfg(test)]
+fn load_sections(dir: &Path) -> Result<()> {
+    prepare_load(dir)?.commit(dir)
 }
 
-fn import_file(dir: &Path, preset: Preset) -> Result<()> {
+pub(super) fn load(window: super::HWND) -> Result<bool> {
+    let dir = directory()?;
+    let plan = prepare_load(dir)?;
+    if !plan.confirm(window, "Load the saved preset files and replace the matching settings?")? {
+        return Ok(false);
+    }
+    plan.commit(dir)?;
+    Ok(true)
+}
+
+fn prepare_import(dir: &Path, preset: Preset) -> Result<Restore> {
     let before = capture(dir)?;
     let mut after = before.clone();
     preset.merge(&mut after)?;
-    restore(dir, &before, &after)
+    Ok(Restore { before, after })
 }
 
 pub fn import(window: super::HWND) -> Result<Option<Section>> {
@@ -553,31 +642,51 @@ pub fn import(window: super::HWND) -> Result<Option<Section>> {
     let path = PathBuf::from(OsString::from_wide(&path[..length]));
     let preset = Preset::parse(&read_preset(&path)?)?;
     let section = preset.section;
-    let prompt = super::wide(&format!(
-        "Replace your {} settings with the preset from {}?\n\nThis discards any unsaved editor changes.",
-        section.name(), path.file_name().unwrap_or_default().to_string_lossy()
-    ));
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        MessageBoxW, IDYES, MB_ICONQUESTION, MB_YESNO,
-    };
-    if unsafe {
-        MessageBoxW(
-            window,
-            prompt.as_ptr(),
-            title.as_ptr(),
-            MB_YESNO | MB_ICONQUESTION,
-        )
-    } != IDYES
-    {
+    let plan = prepare_import(dir, preset)?;
+    let prompt = format!("Replace your {} settings with the preset from {}?",
+        section.name(), path.file_name().unwrap_or_default().to_string_lossy());
+    if !plan.confirm(window, &prompt)? {
         return Ok(None);
     }
-    import_file(dir, preset)?;
+    plan.commit(dir)?;
     Ok(Some(section))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_legacy_data_cannot_seed_or_restore() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+            .join(format!("invalid-legacy-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(FILES[11]), b"1").unwrap();
+        for index in [0, 7, 8, 11, 13, 20, 21] {
+            let mut snapshot = vec![None; FILES.len()];
+            snapshot[index] = Some(b"invalid".to_vec());
+            fs::write(dir.join(SAVED), encode(&snapshot)).unwrap();
+            assert!(ensure_presets(&dir).is_err(), "{index}");
+            assert!(prepare_load(&dir).is_err(), "{index}");
+            assert!(!dir.join(PRESET_FOLDER).exists());
+            assert!(!dir.join("before-restore.rgbtool").exists());
+            assert_eq!(fs::read(dir.join(FILES[11])).unwrap(), b"1");
+        }
+        for name in [FILES[11], SAVED] { fs::remove_file(dir.join(name)).unwrap(); }
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn review_displays_triggers_and_excludes_macro_payload() {
+        let before = vec![None; FILES.len()];
+        let mut after = before.clone();
+        after[8] = Some(b"Test\tCtrl+A\tgame.exe\ttext private".to_vec());
+        after[7] = Some(b"0\t4\tmacro:Test".to_vec());
+        let text = automation_changes(&before, &after).unwrap();
+        assert!(text.contains("Ctrl+A") && text.contains("game.exe") && text.contains("button 4"));
+        assert!(!text.contains("private"));
+        assert_eq!(automation_changes(&after, &after).unwrap(), "");
+    }
 
     #[test]
     fn current_profile_round_trips_all_settings() {
@@ -743,7 +852,7 @@ mod tests {
         assert_eq!(fs::read_dir(&folder).unwrap().count(), SECTIONS.len());
         atomic_write(&dir.join(FILES[0]), updated.as_bytes()).unwrap();
         let mouse = Preset::parse(&fs::read(folder.join(MouseLight.filename())).unwrap()).unwrap();
-        import_file(&dir, mouse).unwrap();
+        prepare_import(&dir, mouse).unwrap().commit(&dir).unwrap();
         let partial = capture(&dir).unwrap();
         let (colors, counts) = lighting(&partial).unwrap();
         assert_eq!(colors, [blue, blue, red, blue, blue, blue, blue]);

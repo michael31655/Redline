@@ -66,8 +66,10 @@ impl Installation {
         }
         // Bypass Redline's previous Windows playback effect if an earlier build
         // attached it. The capture effect has a separate control channel.
-        SharedCurve::publish(Effect::Playback, 0)?;
-        SharedParametric::publish(None)?;
+        if Key::open(r"SOFTWARE\Redline\Audio", KEY_QUERY_VALUE)?.is_some() {
+            SharedCurve::publish(Effect::Playback, 0)?;
+            SharedParametric::publish(None)?;
+        }
         Ok(if guid.is_some() {
             "EQ saved and sent to Equalizer APO for Virtuoso SE playback."
         } else {

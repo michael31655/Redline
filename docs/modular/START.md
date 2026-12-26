@@ -1,10 +1,9 @@
 # Modular workstream
 
 Use the [ABI contract](CONTRACT.md), [module replacement guide](MODULE_GUIDE.md)
-and [validation history](PROGRESS.md#validation-log) together. Routine work uses
-the active qwen-modular checkout. GitHub main was fast-forwarded to the
-earlier checkpoint `677cca1`. The current RAM changes and review findings
-live on qwen-modular. [Review priorities](../audits/14-security-ui-performance-review.md)
+and [validation history](PROGRESS.md#validation-log) together. Use astra for
+[review follow-up](../audits/15-astra.md) from merged main 28476f4.
+Do not publish over the working release.
 
 ## Current state
 

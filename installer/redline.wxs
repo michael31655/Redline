@@ -18,7 +18,14 @@
         </Component>
         <Directory Id="ComponentsFolder" Name="Components">
           <Component Id="AudioLibraryComponent">
-            <File Id="AudioLibrary" Source="$(RedlineAudio)" Name="RedlineAudio.dll" />
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Redline\Audio" Name="WriterSid"
+                           Type="string" Value="[UserSID]" />
+            <RegistryValue Root="HKLM" Key="SOFTWARE\Redline\Audio" Name="HelperHash"
+                           Type="string" Value="$(HelperHash)" />
+            <RemoveFile Id="PlaybackState" Name="playback-eq.bin" On="uninstall" />
+            <RemoveFile Id="CaptureState" Name="capture-boost.bin" On="uninstall" />
+            <RemoveFile Id="FilterState" Name="playback-parametric-v1.bin" On="uninstall" />
+            <File Id="AudioLibrary" KeyPath="yes" Source="$(RedlineAudio)" Name="RedlineAudio.dll" />
           </Component>
           <Component Id="SmbusModule">
             <File Source="$(SmbusModule)" />

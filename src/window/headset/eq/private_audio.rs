@@ -92,8 +92,7 @@ fn lock(root: &Path) -> Result<fs::File> {
 }
 
 fn request_elevation(root: &std::path::Path, guid: &str, profile: Profile, owner: HWND) -> Result<()> {
-    let exe = root.join("Redline.exe");
-    check_install_path(&exe)?;
+    let exe = super::verified_executable(root)?;
     let mut hex = String::new();
     for byte in profile.encode().bytes() {
         write!(hex, "{byte:02x}")?;

@@ -250,7 +250,9 @@ fn request(root: HWND, action: Request) -> Result<()> {
         std::thread::Builder::new()
             .name("redline-headset".into())
             .spawn(move || {
-                let reply = run(action, owner as HWND).unwrap_or_else(|error| Reply::Error(error.to_string()));
+                let reply = std::panic::catch_unwind(|| run(action, owner as HWND))
+                    .unwrap_or_else(|_| Err("Headset operation interrupted. Try again.".into()))
+                    .unwrap_or_else(|error| Reply::Error(error.to_string()));
                 if send.send((reply, save_page)).is_ok() {
                     unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
                 }

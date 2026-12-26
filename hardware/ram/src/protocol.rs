@@ -221,6 +221,9 @@ impl Bus {
     }
 
     fn call<const N: usize>(&self, operation: &[u8], input: &[u64]) -> Result<[u64; N]> {
+        if operation.len() > 32 || input.len() > 5 {
+            return Err("Invalid SMBus operation or argument count.".into());
+        }
         let mut request = [0; 72];
         request[..operation.len()].copy_from_slice(operation);
         for (word, value) in request[32..].as_chunks_mut::<8>().0.iter_mut().zip(input) {

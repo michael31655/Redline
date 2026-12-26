@@ -125,12 +125,13 @@ try {
     if (-not (Test-Path -LiteralPath $audio -PathType Leaf) -or (Get-Item -LiteralPath $audio).Length -eq 0) {
         throw 'Redline did not produce an audio component.'
     }
+    $helperHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $release).Hash
     Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
         @privateArgs `
         @backendArgs `
         -i (Join-Path $PSScriptRoot 'installer') `
         -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" `
-        -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "RedlineAudio=$audio" `
+        -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "HelperHash=$helperHash" -d "RedlineAudio=$audio" `
         -d "SmbusModule=$($pawnIo.Module)" -d "SmbusSource=$($pawnIo.Source)" `
         -d ("PawnIoNotice=" + (Join-Path $PSScriptRoot 'PAWNIO-NOTICE.md')) `
         -out $msi (Join-Path $PSScriptRoot 'installer/redline.wxs')

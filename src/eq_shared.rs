@@ -3,7 +3,7 @@ use std::{
     ffi::c_void,
     fs::{self, OpenOptions},
     io,
-    os::windows::{ffi::OsStringExt, io::AsRawHandle},
+    os::windows::{ffi::OsStringExt, fs::{MetadataExt, OpenOptionsExt}, io::AsRawHandle},
     path::PathBuf,
     ptr::{null, null_mut, NonNull},
     sync::atomic::{AtomicU64, Ordering},
@@ -89,16 +89,15 @@ extern "system" {
 }
 
 fn control_path(file: &str) -> io::Result<PathBuf> {
-    // FOLDERID_PublicDocuments resolves to the same directory for Redline
-    // and the Windows audio engine, which normally runs as Local Service.
-    const PUBLIC_DOCUMENTS: [u32; 4] = [0xed4824af, 0x45a8_dce4, 0x79fc_e281, 0x3436_0865];
+    // FOLDERID_ProgramFiles. Only Setup can create the control files.
+    const PROGRAM_FILES: [u32; 4] = [0x905e63b6, 0x494e_c1bf, 0xb765_9cb2, 0x1ad2_d332];
     let mut pointer = null_mut();
-    if unsafe { SHGetKnownFolderPath(&PUBLIC_DOCUMENTS, 0, null_mut(), &mut pointer) } < 0
+    if unsafe { SHGetKnownFolderPath(&PROGRAM_FILES, 0, null_mut(), &mut pointer) } < 0
         || pointer.is_null()
     {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "Windows could not locate Public Documents.",
+            "Windows could not locate Program Files.",
         ));
     }
     let folder = unsafe {
@@ -117,7 +116,152 @@ fn control_path(file: &str) -> io::Result<PathBuf> {
             "Windows returned an invalid audio settings directory.",
         ));
     }
-    Ok(folder.join("Redline").join(file))
+    let app = folder.join("Redline");
+    let components = app.join("Components");
+    for parent in [&app, &components] {
+        let metadata = parent.symlink_metadata()?;
+        if !metadata.is_dir() || metadata.file_attributes() & 0x400 != 0 {
+            return Err(unsafe_state());
+        }
+    }
+    Ok(components.join(file))
+}
+
+fn unsafe_state() -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied,
+        "Missing or unsafe Redline audio controls. Repair the headset component in Setup.")
+}
+
+// This module also builds inside the standalone APO, without windows-sys.
+// Verify the open file (not a second path lookup) before mapping either side.
+#[link(name = "advapi32")]
+extern "system" {
+    fn RegGetValueW(key: Handle, sub: *const u16, name: *const u16, flags: u32,
+        kind: *mut u32, data: Handle, size: *mut u32) -> i32;
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(text: *const u16, rev: u32,
+        descriptor: *mut Handle, len: *mut u32) -> i32;
+    fn GetSecurityInfo(object: Handle, kind: u32, fields: u32, owner: *mut Handle,
+        group: *mut Handle, dacl: *mut Handle, sacl: *mut Handle, descriptor: *mut Handle) -> u32;
+    fn GetSecurityDescriptorDacl(descriptor: Handle, present: *mut i32, acl: *mut Handle,
+        defaulted: *mut i32) -> i32;
+    fn IsWellKnownSid(sid: Handle, kind: i32) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn LocalFree(memory: Handle) -> Handle;
+    fn CreateFileW(path: *const u16, access: u32, sharing: u32, attributes: Handle,
+        creation: u32, flags: u32, template: Handle) -> Handle;
+}
+
+struct Descriptor(Handle);
+impl Drop for Descriptor {
+    fn drop(&mut self) { unsafe { LocalFree(self.0); } }
+}
+
+impl Descriptor {
+    fn installed() -> io::Result<Self> {
+        let key: Vec<_> = "SOFTWARE\\Redline\\Audio\0".encode_utf16().collect();
+        let name: Vec<_> = "WriterSid\0".encode_utf16().collect();
+        let mut sid = [0u16; 192];
+        let mut size = std::mem::size_of_val(&sid) as u32;
+        let status = unsafe {
+            RegGetValueW(-2147483646isize as Handle, key.as_ptr(), name.as_ptr(), 0x10002,
+                null_mut(), sid.as_mut_ptr().cast(), &mut size)
+        };
+        if status != 0 || size < 4 || size % 2 != 0 { return Err(unsafe_state()); }
+        let sid = String::from_utf16(&sid[..size as usize / 2 - 1]).map_err(|_| unsafe_state())?;
+        Self::for_writer(&sid)
+    }
+
+    fn for_writer(sid: &str) -> io::Result<Self> {
+        if !(sid.starts_with("S-1-5-21-") || sid.starts_with("S-1-12-1-"))
+            || !sid[2..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+        {
+            return Err(unsafe_state());
+        }
+        // SYSTEM and administrators own maintenance, Local Service reads.
+        // The installing account has data access, never directory or ACL rights.
+        let text: Vec<_> = format!("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;LS)(A;;FRFW;;;{sid})\0")
+            .encode_utf16().collect();
+        let mut raw = null_mut();
+        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(text.as_ptr(), 1,
+            &mut raw, null_mut()) } == 0 { return Err(io::Error::last_os_error()); }
+        Ok(Self(raw))
+    }
+
+    fn acl(&self) -> io::Result<&[u8]> {
+        let (mut present, mut defaulted, mut acl) = (0, 0, null_mut());
+        if unsafe { GetSecurityDescriptorDacl(self.0, &mut present, &mut acl, &mut defaulted) } == 0
+            || present == 0 || acl.is_null() { return Err(unsafe_state()); }
+        // Both descriptors come from Windows. ACL.AclSize is the second WORD.
+        unsafe {
+            let size = acl.cast::<u16>().add(1).read_unaligned() as usize;
+            Ok(std::slice::from_raw_parts(acl.cast(), size))
+        }
+    }
+
+    fn verify(&self, file: &fs::File) -> io::Result<()> {
+        let (mut owner, mut descriptor) = (null_mut(), null_mut());
+        if unsafe { GetSecurityInfo(file.as_raw_handle(), 1, 5, &mut owner, null_mut(),
+            null_mut(), null_mut(), &mut descriptor) } != 0 { return Err(unsafe_state()); }
+        let actual = Descriptor(descriptor);
+        if owner.is_null() || unsafe { IsWellKnownSid(owner, 22) == 0 && IsWellKnownSid(owner, 26) == 0 }
+            || self.acl()? != actual.acl()? { return Err(unsafe_state()); }
+        Ok(())
+    }
+}
+
+// Called only by the installed Setup action. Never change permissions on
+// a pre-existing file. Repair and upgrade must not adopt another writer.
+#[allow(dead_code)]
+pub fn provision() -> io::Result<()> {
+    #[repr(C)]
+    struct Attributes { length: u32, descriptor: Handle, inherit: i32 }
+    let security = Descriptor::installed()?;
+    let mut attributes = Attributes { length: std::mem::size_of::<Attributes>() as u32,
+        descriptor: security.0, inherit: 0 };
+    for (name, size) in [(Effect::Playback.state_file(), 8), (Effect::Capture.state_file(), 8),
+        (SharedParametric::FILE, Mapping::<22>::BYTES)] {
+        let path = control_path(name)?;
+        use std::os::windows::{ffi::OsStrExt, io::FromRawHandle};
+        let name_wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+        // GENERIC_READ | GENERIC_WRITE, exclusive, CREATE_NEW.
+        let raw = unsafe { CreateFileW(name_wide.as_ptr(), 0xc0000000, 0,
+            (&mut attributes as *mut Attributes).cast(), 1, 0x80, null_mut()) };
+        if raw == -1isize as Handle {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::AlreadyExists { return Err(error); }
+            open_control(name, false, size)?;
+        } else {
+            let file = unsafe { fs::File::from_raw_handle(raw) };
+            security.verify(&file)?;
+            file.set_len(size as u64)?;
+        }
+    }
+    Ok(())
+}
+
+fn open_control(name: &str, write: bool, size: usize) -> io::Result<fs::File> {
+    let security = Descriptor::installed()?;
+    let file = OpenOptions::new().read(true).write(write)
+        .custom_flags(0x00200000) // FILE_FLAG_OPEN_REPARSE_POINT
+        .open(control_path(name)?)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.file_attributes() & 0x400 != 0 || metadata.len() != size as u64 {
+        return Err(unsafe_state());
+    }
+    security.verify(&file)?;
+    Ok(file)
+}
+
+#[test]
+fn audio_policy_binds_one_account_and_rejects_injected_permissions() {
+    let first = Descriptor::for_writer("S-1-5-21-1-2-3-1001").unwrap();
+    let second = Descriptor::for_writer("S-1-5-21-1-2-3-1002").unwrap();
+    assert_ne!(first.acl().unwrap(), second.acl().unwrap());
+    assert!(Descriptor::for_writer("S-1-5-21-1-2-3-1001)(A;;FA;;;WD").is_err());
+    assert!(Descriptor::for_writer("S-1-1-0").is_err());
 }
 
 struct Mapping<const N: usize>(NonNull<[AtomicU64; N]>);
@@ -126,23 +270,7 @@ impl<const N: usize> Mapping<N> {
     const BYTES: usize = N * 8;
 
     fn file(name: &str, write: bool) -> io::Result<fs::File> {
-        let path = control_path(name)?;
-        if write {
-            fs::create_dir_all(path.parent().expect("control file has a parent"))?;
-            match OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(file) => file.set_len(Self::BYTES as u64)?,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-                Err(error) => return Err(error),
-            }
-        }
-        let file = OpenOptions::new().read(true).write(write).open(path)?;
-        if file.metadata()?.len() != Self::BYTES as u64 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "The shared Redline EQ file has an invalid size.",
-            ));
-        }
-        Ok(file)
+        open_control(name, write, Self::BYTES)
     }
 
     fn map(file: &fs::File, write: bool) -> io::Result<Self> {

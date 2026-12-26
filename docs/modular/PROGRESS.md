@@ -5,12 +5,10 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 ## Ground rules
 
-- Branch `qwen-modular` only, in worktree `E:\Local AI Projects\RGB Tool - qwen modular`.
-- GitHub main reached checkpoint 677cca1 at the user’s request. The newer RAM and review updates are on qwen-modular. qwen-test is historical.
-- The active checkout publishes to `target/release`. Stage a matching EXE and modules separately under `target/` when the running binary is locked.
-- Build and test gate for code or packaging changes: `build.cmd --windows-gnu` **and**
-  `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` (MSYS2
-  `C:\msys64\mingw64\bin` on PATH) — both green, from the worktree.
+- Use astra in E:\Local AI Projects\RGB Tool - qwen modular.
+- Main includes qwen-modular at 28476f4. That branch was retired.
+- During this pass use [isolated validation](../audits/15-astra.md).
+  Do not publish over target/release or touch live devices.
 
 ## Task board
 

@@ -7,7 +7,7 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 - Workspace ownership: Codex is the only agent allowed to touch the ChatGPT/OneDrive
   folder (`c:\Users\micha\OneDrive\Documents\ChatGPT\RGB Tool`); qwen4/qwen-model
   sessions work only in `E:\Local AI Projects\RGB Tool - qwen modular`
-  (branch `qwen-modular`). If the shell starts in the ChatGPT folder, never write
+  (branch `astra`). If the shell starts in the ChatGPT folder, never write
   there — scratch files (capture scripts, PNGs) go to `%TEMP%`.
 
 - Check the current branch, commit, and working tree. A local build may include work that has yet to reach GitHub. Update this file when a milestone ships or a hardware test changes what we know.
@@ -24,11 +24,9 @@ hardware preview and apply remain blocked. The color editor and local presets
 still work. Keep RAM in one Redline process with no service or runtime
 approval prompts. [RAM evidence](docs/modular/RAM_MODULE_REPORT.md)
 
-**Code review.** The security, UI and performance reviews are complete as a
-source review. Open findings include audio-state file permissions, legacy
-preset validation, RAM and Pump draft export, tray keyboard access, and GUI
-thread hardware waits. Review findings are queued for remediation and live
-checks. [Review and priorities](docs/audits/14-security-ui-performance-review.md)
+**Astra.** Main includes the retired qwen-modular branch at 28476f4.
+Work on astra only. Keep the working release and hardware untouched until
+the owner requests testing. [Current fixes and checks](docs/audits/15-astra.md)
 
 **Motherboard.** Mobo Lighting edits the logo and ARGB headers while Windows is running. The user chose dark shutdown and dark boot for the motherboard module. The physically tested normal-bank Off commit kept the logo and header 3 dark through shutdown and boot, and Redline restored both at sign-in. The combined test still left the shutdown logo dark. Redline applies the default automatically once per matching controller. There is no dark-boot setting in the app. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
 

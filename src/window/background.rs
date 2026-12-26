@@ -448,20 +448,9 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
             result
         }
         LOAD_PROFILE => {
-            let answer = unsafe {
-                MessageBoxW(
-                    window,
-                    wide("Load the saved preset files and replace the matching settings?\n\nThis discards unsaved editor changes.")
-                        .as_ptr(),
-                    wide("Load Profile").as_ptr(),
-                    MB_YESNO | MB_ICONQUESTION,
-                )
-            };
-            if answer != IDYES {
-                return None;
-            }
-            match super::profile_backup::load() {
-                Ok(()) => {
+            match super::profile_backup::load(window) {
+                Ok(false) => return None,
+                Ok(true) => {
                     SESSION_MODE.set(None);
                     super::reload_editor(window);
                     Ok("Profile loaded.".into())

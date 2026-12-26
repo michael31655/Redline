@@ -8,12 +8,9 @@ re-verified against the module implementation during the task 6 host-bridge reco
 
 ## 1. Branch and repo rules
 
-- Use qwen-modular for routine work. GitHub main was fast-forwarded to 677cca1 at the user's request.
-- `qwen-test` is frozen at `8c20ec2`; no new commits.
-- All modular work happens on `qwen-modular`, in the worktree
-  `E:\Local AI Projects\RGB Tool - qwen modular`, pushed to `origin/qwen-modular`.
-- Build and stage artifacts in the active modular checkout. Keep the original
-  checkout's release artifacts separate.
+- Use astra in E:\Local AI Projects\RGB Tool - qwen modular.
+- Main includes checkpoint 28476f4. Do not recreate qwen-modular.
+- Stage validation under target/validation/astra, never over the live release.
 
 ## 2. Physical layout and loading (verified: `src/hardware.rs`)
 
