@@ -1,4 +1,7 @@
 use crate::Result;
+use std::cell::Cell;
+#[path = "mic_light.rs"]
+pub(crate) mod mic_light;
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::time::{Duration, Instant};
 
@@ -98,7 +101,7 @@ pub(super) fn receiver_status(check_link: bool) -> Result<ReceiverStatus> {
         let Ok(hid) = info.open_device(&api) else {
             return (PairingEndpoint::Unverified, false);
         };
-        let device = Device { hid, wireless, level: 0 };
+        let device = Device { hid, wireless, level: 0, button: Cell::default() };
         if device.get(RECEIVER, DEVICE_VENDOR).ok() != Some(u32::from(CORSAIR))
             || device.get(RECEIVER, DEVICE_PRODUCT).ok() != Some(u32::from(pid))
             || !device.get(RECEIVER, FIRMWARE).is_ok_and(|version| version != 0)
@@ -123,6 +126,7 @@ pub(super) struct Device {
     hid: HidDevice,
     wireless: bool,
     level: u32,
+    button: Cell<mic_light::Button>,
 }
 
 impl Device {
@@ -163,6 +167,7 @@ impl Device {
                     hid: info.open_device(&api)?,
                     wireless: index == 1,
                     level: 0,
+                    button: Cell::default(),
                 };
                 device.level = device.get_headset(BATTERY)?;
                 valid_battery(device.level)
@@ -215,6 +220,10 @@ impl Device {
     }
 
     pub fn apply(&self, brightness: Option<u32>, sleep: Option<(bool, u32)>) -> Result<()> {
+        self.apply_in_mode(brightness, sleep, 1)
+    }
+
+    fn apply_in_mode(&self, brightness: Option<u32>, sleep: Option<(bool, u32)>, mode: u32) -> Result<()> {
         if brightness.is_some_and(|value| value > 100)
             || sleep.is_some_and(|(_, minutes)| !(1..=MAX_SLEEP_MINUTES).contains(&minutes))
         {
@@ -244,7 +253,7 @@ impl Device {
         if changes.is_empty() {
             return Ok(());
         }
-        if self.get_headset(MODE)? != 1 {
+        if self.get_headset(MODE)? != mode {
             return Err("Headset firmware control is unavailable. Close any app controlling the headset and retry.".into());
         }
         for (index, &(property, _, value)) in changes.iter().enumerate() {
@@ -284,9 +293,9 @@ impl Device {
     fn exchange(&self, target: u8, command: u8, property: u8, value: Option<u32>) -> Result<u32> {
         let mut reply = [0; 128];
         for _ in 0..16 {
-            if self.hid.read_timeout(&mut reply, 0)? == 0 {
-                break;
-            }
+            let length = self.hid.read_timeout(&mut reply, 0)?;
+            if length == 0 { break; }
+            self.record_button(&reply[..length]);
         }
         let report = packet(target, command, property, value);
         if self.hid.write(&report)? < report.len() {
@@ -297,6 +306,7 @@ impl Device {
             let length = self
                 .hid
                 .read_timeout(&mut reply, left.as_millis().max(1) as i32)?;
+            self.record_button(&reply[..length]);
             if let Some(value) = decode(&reply[..length], target, command)? {
                 return Ok(value);
             }
@@ -330,13 +340,15 @@ fn packet(target: u8, command: u8, property: u8, value: Option<u32>) -> [u8; 64]
 }
 
 fn decode(bytes: &[u8], target: u8, command: u8) -> Result<Option<u32>> {
-    if bytes.len() < 8 || bytes[..3] != [1, target & 1, command] {
+    if bytes.len() < 4 || bytes[..3] != [1, target & 1, command] {
         return Ok(None);
     }
     if bytes[3] != 0 {
         return Err(format!("Headset command was rejected ({:#04x}).", bytes[3]).into());
     }
-    Ok(Some(u32::from_le_bytes(bytes[4..8].try_into().unwrap())))
+    if command == SET { return Ok(Some(0)); }
+    let value = bytes.get(4..8).ok_or("Incomplete headset property reply.")?;
+    Ok(Some(u32::from_le_bytes(value.try_into().unwrap())))
 }
 
 #[cfg(test)]

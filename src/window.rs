@@ -806,6 +806,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
+        headset::mic_light::UPDATE => {
+            CONTROLS.with_borrow(|stored| headset::mic_update(stored.as_ref().map(|view| &view.headset)));
+            0
+        }
         headset::READY => {
             CONTROLS.with(|stored| headset::complete(window, stored.borrow().as_ref().map(|view| &view.headset)));
             0
@@ -848,6 +852,11 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         WM_COMMAND if headset::is_page(active_page()) && w >> 16 == BN_CLICKED as usize
             && headset::owns_command(w & 0xffff) => {
+            // The confirmation runs a nested message loop. Hold no UI borrow across it.
+            if w & 0xffff == headset::MIC_LIGHT && !headset::confirm_mic_session(window) {
+                CONTROLS.with_borrow(|stored| headset::mic_update(stored.as_ref().map(|view| &view.headset)));
+                return 0;
+            }
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.headset.command(window, w & 0xffff);
@@ -867,7 +876,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         WM_POWERBROADCAST if w == PBT_APMSUSPEND as usize => {
             dpi_toast::stop_monitor();
             dpi_toast::dismiss();
-            stop_cooling_session();
+            stop_hardware_sessions();
             1
         }
         WM_POWERBROADCAST if w == 0x12 => {
@@ -1001,6 +1010,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 });
             } else if item.CtlID as usize == appearance::LABEL_STATUS {
                 appearance::status(item);
+            } else if item.CtlID as usize == headset::LOGO {
+                let field = unsafe { GetDlgItem(GetParent(item.hwndItem), headset::LOGO_FIELD as i32) };
+                appearance::color_button(item, parse_color(&text(field)).ok());
             } else if (PICK_COLOR..PICK_COLOR + 7).contains(&(item.CtlID as usize)) {
                 let index = item.CtlID as usize - PICK_COLOR;
                 let field = unsafe { GetDlgItem(GetParent(item.hwndItem), (HEX_CONTROL + index) as i32) };
@@ -1125,7 +1137,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_ENDSESSION if w != 0 => {
-            stop_cooling_session();
+            stop_hardware_sessions();
             0
         }
         WM_DESTROY => {
@@ -1163,9 +1175,10 @@ fn save_editor_profile() -> Result<()> {
 }
 
 /// Stops the shared controller session on sleep or session end.
-fn stop_cooling_session() {
+fn stop_hardware_sessions() {
+    let _ = headset::mic_light::stop();
+    CONTROLS.with_borrow(|stored| headset::mic_update(stored.as_ref().map(|view| &view.headset)));
     cooling::stop_control();
-
 }
 
 fn reload_editor(window: HWND) {

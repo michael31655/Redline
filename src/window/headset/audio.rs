@@ -213,6 +213,10 @@ fn transport_name(name: &str) -> Option<bool> {
 }
 
 fn endpoint(capture: bool) -> Result<Option<Com>> {
+    select_endpoint(capture, None)
+}
+
+fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Option<Com>> {
     let manager = Com::create(|out| unsafe {
         CoCreateInstance(
             &MMDeviceEnumerator,
@@ -238,6 +242,12 @@ fn endpoint(capture: bool) -> Result<Option<Com>> {
             }
         }
     }
+    if let Some(wireless) = required_wireless {
+        found.retain(|(_, transport)| *transport == Some(wireless));
+        if found.len() > 1 {
+            return Err("Multiple wireless headset microphones are connected.".into());
+        }
+    }
     if found.len() <= 1 {
         return Ok(found.pop().map(|(endpoint, _)| endpoint));
     }
@@ -254,6 +264,36 @@ fn endpoint(capture: bool) -> Result<Option<Com>> {
         );
     }
     Ok(Some(result))
+}
+
+// Hold the exact wireless capture interface for this session. Never fall
+// back to the default microphone or retarget a button press after a hotplug.
+pub(super) struct WirelessMic {
+    volume: Com,
+    _apartment: Apartment,
+}
+
+impl WirelessMic {
+    pub fn open() -> Result<Self> {
+        let apartment = Apartment::enter()?;
+        let entry = select_endpoint(true, Some(true))?
+            .ok_or("Connect the Virtuoso SE wireless microphone first.")?;
+        Ok(Self { volume: activate(&entry)?, _apartment: apartment })
+    }
+
+    pub fn muted(&self) -> Result<bool> {
+        let mut value = 0;
+        check(unsafe { (self.volume.table::<Volume>().mute)(self.volume.0, &mut value) })?;
+        Ok(value != 0)
+    }
+
+    pub fn set(&self, muted: bool) -> Result<()> {
+        check(unsafe { (self.volume.table::<Volume>().set_mute)(self.volume.0, i32::from(muted), null()) })?;
+        if self.muted()? != muted {
+            return Err("Windows did not confirm the microphone mute state.".into());
+        }
+        Ok(())
+    }
 }
 
 fn activate(entry: &Com) -> Result<Com> {

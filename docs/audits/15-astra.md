@@ -33,3 +33,31 @@ writes, setup, registration, startup changes or restarts during this pass.
   Setup currently treats automatic audio attachment as best effort.
 - [ ] Review imported hot keys and a full restore, decline both, then accept a
   harmless preset. Verify no activation before consent and no partial writes.
+
+## Wireless microphone
+
+Headset → Device → Hide active mic LED is an experimental, wireless-only
+session. The owner explicitly approved optional software ownership. The
+choice is never persisted. Logo RGB is the optional third field of headset
+preferences. Existing one- and two-field files are accepted. The color is
+used only during software sessions. Battery and logo share the LED packet.
+Sleep and brightness changes are routed through the same worker while active.
+
+The [Virtuoso SE implementation](https://github.com/jurkovic-nikola/OpenLinkHub/blob/main/src/devices/virtuosoSEW/virtuosoSEW.go)
+and [protocol reference](https://github.com/AlejandroSocas/VirtuosoControl/blob/main/virtuoso_control.py)
+use software mode and planar logo, battery and mic data. This Rust candidate
+targets the wireless capture endpoint and receiver only. It starts muted
+and uses Windows endpoint mute, not a hardware privacy guarantee. The LED
+is a requested display, not independent confirmation of silence. There is
+no receiver re-pairing, firmware flashing or service. A crash, lost link
+or rejected command can require a power cycle. Never silently unmute on exit.
+
+- [ ] Outside calls, check the firmware button before opt-in. Decline once.
+- [ ] Confirm opt-in starts muted. Check a local test recording and Windows
+  input meter. Press once for active/dark and again for muted/red. Check a
+  held button, external mute, reconnect, Cancel on logo edit and battery status.
+- [ ] Turn the option off and verify firmware mode, then repeat with Exit.
+  Verify Windows mute separately. If control fails, power-cycle the headset
+  and verify mute manually before using it. No automatic re-entry on launch.
+- [ ] Confirm the SE acknowledges each buffer command. A missing or rejected
+  reply aborts and attempts firmware return. Do not relax this without evidence.

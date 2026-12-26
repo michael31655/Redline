@@ -68,6 +68,14 @@ for hardware validation.
 
 ## Headset (Virtuoso SE)
 
+On the astra test branch, **Device → Hide active mic LED** is optional
+for wireless use. Redline takes over the physical button while enabled.
+The microphone starts muted. Red indicates Windows mute and dark means
+active. Confirm this with a recording before relying on it. Uncheck to
+return the button to firmware. This choice resets on exit. Recheck Windows
+mute after switching back. If interrupted, power-cycle the headset.
+Logo color applies only during this test mode.
+
 - **Device** reports connection mode, battery and charging state, and
   polling rate where available. It exposes logo brightness and a **Sleep
   mode** switch that preserves the headset's current timeout. **Voice
@@ -75,7 +83,7 @@ for hardware validation.
   battery gauge shows the percentage on hover when available.
 - **Audio** sets playback and mic volume and mute on the Windows endpoints.
   You can enable up to +18 dB of mic boost. The capture effect preserves
-  silence, and the physical mute button stays under firmware control.
+  silence, and the physical mute button defaults to firmware control.
   **Windows Sonic** depends on the Windows build and selected endpoint.
 - **EQ** has ten adjustable bands, a response graph, and bypass. Its AutoEq
   choices include RTINGS parametric, fixed bands, and gentle correction.

@@ -1,5 +1,12 @@
 # 04_FEATURE_BEHAVIOR.md
 
+Astra adds an explicitly opt-in wireless mic LED test. Firmware owns the
+button by default. Software control starts muted, uses only the matching
+wireless capture endpoint and never starts from a saved profile. Follow
+[the acceptance checklist](../audits/15-astra.md#wireless-microphone).
+The security pass passed 140 enabled tests and the headset changes passed
+143. Six opt-in checks stayed skipped. These are offline results.
+
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen-modular`. The remaining file and line references come from the earlier `qwen-test` design sweep.

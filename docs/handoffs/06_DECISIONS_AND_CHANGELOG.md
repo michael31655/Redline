@@ -1,5 +1,12 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+Astra adds an explicitly opt-in wireless mic LED test. Firmware owns the
+button by default. Software control starts muted, uses only the matching
+wireless capture endpoint and never starts from a saved profile. Follow
+[the acceptance checklist](../audits/15-astra.md#wireless-microphone).
+The security pass passed 140 enabled tests and the headset changes passed
+143. Six opt-in checks stayed skipped. These are offline results.
+
 > Current checkpoint: D16 landed in 677cca1 and GitHub main was
 > fast-forwarded there. The user requires one Redline process and declined
 > a RAM service and runtime approval prompts. The qwen-modular build removes

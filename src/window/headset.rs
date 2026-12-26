@@ -9,6 +9,11 @@ pub(crate) use eq::{
 use super::{appearance, control, set_text, text, wide, HWND};
 use crate::Result;
 use device::PairingEndpoint;
+pub(super) use device::mic_light;
+pub const LOGO: usize = 597;
+pub const LOGO_FIELD: usize = 598;
+pub const MIC_LIGHT: usize = 595;
+const DEFAULT_LOGO: crate::Color = [225, 36, 49];
 use std::{
     cell::{Cell, RefCell},
     ptr::{null, null_mut},
@@ -109,7 +114,7 @@ pub fn save_command(page: usize) -> Option<usize> {
 pub fn owns_command(id: usize) -> bool {
     matches!(
         id,
-        SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | WINDOWS_SONIC | APPLY_EQ | EQ_ON
+        MIC_LIGHT | LOGO | SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | WINDOWS_SONIC | APPLY_EQ | EQ_ON
     ) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
@@ -173,11 +178,17 @@ thread_local! {
 
 fn collect() -> Report {
     let mut report = Report::default();
-    match device::Device::open() {
-        Ok(device) => report.device = device.status(),
-        Err(error) => report.note = error.to_string(),
+    if let Some(status) = mic_light::snapshot() {
+        report.device = status;
+        report.receiver.receiver = PairingEndpoint::Verified;
+        report.receiver.wireless_link = true;
+    } else {
+        match device::Device::open() {
+            Ok(device) => report.device = device.status(),
+            Err(error) => report.note = error.to_string(),
+        }
+        report.receiver = device::receiver_status(false).unwrap_or_default();
     }
-    report.receiver = device::receiver_status(false).unwrap_or_default();
     for (index, level) in report.levels.iter_mut().enumerate() {
         match audio::access(index == 1, None) {
             Ok(value) => *level = value,
@@ -193,13 +204,19 @@ fn run(request: Request, owner: HWND) -> Result<Reply> {
     match request {
         Request::Read => Ok(Reply::State(collect())),
         Request::Battery { audio_page } => Ok(Reply::Battery(
-            device::Device::open().ok().map(|device| device.battery()),
+            match mic_light::snapshot() {
+                Some(status) => status.battery,
+                None => device::Device::open().ok().map(|device| device.battery()),
+            },
             audio_page,
             if audio_page { audio::spatial::state().ok() } else { None },
         )),
         Request::Device { brightness, sleep } => {
-            let device = device::Device::open()?;
-            device.apply(brightness, sleep)?;
+            if mic_light::snapshot().is_some() {
+                mic_light::configure(brightness, sleep)?;
+            } else {
+                device::Device::open()?.apply(brightness, sleep)?;
+            }
             let mut report = collect();
             if report.device.connected {
                 report.note = "Headset settings saved and applied.".into();
@@ -345,11 +362,11 @@ fn update_battery(battery: Option<device::Battery>) {
 }
 
 pub fn initialize(root: HWND) {
-    let (gauge, prompts) = crate::profile_path()
+    let (gauge, prompts, _) = crate::profile_path()
         .ok()
         .and_then(|path| std::fs::read_to_string(path.with_file_name(PREFS)).ok())
         .and_then(|value| parse_preferences(&value).ok())
-        .unwrap_or((true, false));
+        .unwrap_or((true, false, DEFAULT_LOGO));
     GAUGE_ENABLED.set(gauge);
     PROMPTS_ENABLED.set(prompts);
     update_timer(root);
@@ -364,7 +381,7 @@ pub fn validate(value: &str) -> Result<()> {
     parse_preferences(value).map(|_| ())
 }
 
-fn parse_preferences(value: &str) -> Result<(bool, bool)> {
+fn parse_preferences(value: &str) -> Result<(bool, bool, crate::Color)> {
     let mut fields = value.split_whitespace();
     let flag = |value: Option<&str>| match value {
         Some("0") => Ok(false),
@@ -373,10 +390,46 @@ fn parse_preferences(value: &str) -> Result<(bool, bool)> {
     };
     let gauge = flag(fields.next())?;
     let prompts = flag(fields.next().or(Some("0")))?;
+    let logo = fields.next().map(crate::parse_color).transpose()?.unwrap_or(DEFAULT_LOGO);
     if fields.next().is_some() {
         return Err("Invalid headset preferences.".into());
     }
-    Ok((gauge, prompts))
+    Ok((gauge, prompts, logo))
+}
+
+#[test]
+fn saved_headset_preferences_never_enable_software_mute() {
+    assert_eq!(parse_preferences("1").unwrap(), (true, false, DEFAULT_LOGO));
+    assert_eq!(parse_preferences("0 1 #123456").unwrap(), (false, true, [18,52,86]));
+    assert!(parse_preferences("1 0 #123456 1").is_err());
+}
+
+pub fn confirm_mic_session(root: HWND) -> bool {
+    if mic_light::active() { return true; }
+                    let yes = unsafe { MessageBoxW(root,
+                        wide("Redline will handle the wireless mute button until you turn this off or exit. The mic starts muted. Red means muted and dark means active.\n\nThis test also controls the logo and battery light. Check mute before speaking. If interrupted, power-cycle the headset.\n\nStart this session?").as_ptr(),
+                        wide("Wireless microphone test").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) };
+    yes == IDYES
+}
+
+pub fn mic_update(controls: Option<&Controls>) {
+    if mic_light::finished() {
+        let result = mic_light::stop();
+        if let Some(controls) = controls {
+            controls.feedback(&result.err().map(|e| e.to_string()).unwrap_or_else(|| "Firmware control restored.".into()));
+        }
+    }
+    if let Some(controls) = controls {
+        controls.update_mic();
+        if let Some(muted) = mic_light::muted() {
+            let mut levels = controls.audio_levels.get();
+            if let Some(level) = &mut levels[1] {
+                level.muted = muted;
+                set_checked(controls.mute[1], muted);
+                controls.audio_levels.set(levels);
+            }
+        }
+    }
 }
 
 pub fn poll(root: HWND) {
@@ -408,6 +461,7 @@ pub fn refresh_if_active(root: HWND) {
 }
 
 pub fn stop(root: HWND) {
+    let _ = mic_light::stop();
     unsafe { KillTimer(root, TIMER) };
     remove_gauge(root);
 }
@@ -454,7 +508,8 @@ fn update_gauge(root: HWND) {
         ..Default::default()
     };
     let label = wide(&label);
-    data.szTip[..label.len()].copy_from_slice(&label);
+    let n = label.len().min(data.szTip.len() - 1);
+    data.szTip[..n].copy_from_slice(&label[..n]);
     let icon = battery_icon(battery);
     data.hIcon = icon;
     unsafe {
@@ -599,6 +654,10 @@ pub struct Controls {
     brightness: [HWND; 2],
     brightness_value: [HWND; 2],
     sleep: HWND,
+    mic: HWND,
+    mic_status: HWND,
+    logo_field: HWND,
+    logo: HWND,
     gauge: HWND,
     prompts: HWND,
     sliders: [HWND; 2],
@@ -735,6 +794,12 @@ impl Controls {
             [640, 318, 176, 27],
             SLEEP,
         );
+        let mic = add(DEVICE, "BUTTON", "Hide active mic LED", check, [640, 358, 293, 27], MIC_LIGHT);
+        let mic_status = label(&mut add, DEVICE, "Firmware controls mute", [640, 393, 295, 24]);
+        label(&mut add, DEVICE, "Wireless test • starts muted", [640, 421, 295, 23]);
+        let logo = add(DEVICE, "BUTTON", "Choose logo color", WS_TABSTOP, [640, 465, 140, 63], LOGO);
+        label(&mut add, DEVICE, "Logo color", [793, 470, 145, 24]);
+        label(&mut add, DEVICE, "Software mode", [793, 500, 145, 24]);
         let mut sliders = [null_mut(); 2];
         let mut volumes = [null_mut(); 2];
         let mut mute = [null_mut(); 2];
@@ -887,7 +952,14 @@ impl Controls {
             unsafe { SendMessageW(handle, TBM_SETRANGEMAX, 0, 100) };
         }
 
+        let color = crate::profile_path().ok()
+            .and_then(|path| std::fs::read_to_string(path.with_file_name(PREFS)).ok())
+            .and_then(|value| parse_preferences(&value).ok())
+            .map_or(DEFAULT_LOGO, |(_,_,logo)| logo);
+        let logo_field = control(window, "EDIT", &crate::format_color(Some(color)), 0, [0;4], LOGO_FIELD);
+        unsafe { ShowWindow(logo_field, SW_HIDE) };
         let controls = Self {
+            mic, mic_status, logo, logo_field,
             window,
             children,
             status,
@@ -1017,6 +1089,22 @@ impl Controls {
             self.level(index, level);
         }
         self.update_spatial(state.spatial);
+        self.update_mic();
+    }
+
+    fn update_mic(&self) {
+        let active = mic_light::active();
+        let state = self.present.get();
+        set_checked(self.mic, active);
+        enabled(self.mic, active || (state.connected && state.wireless));
+        enabled(self.sleep, state.sleep.is_some());
+        for slider in self.brightness { enabled(slider, state.brightness.is_some()); }
+        set_text(self.mic_status, match (active, mic_light::muted()) {
+            (false, _) => "Firmware controls mute",
+            (true, None) => "Connecting…",
+            (true, Some(true)) => "Redline • muted (red)",
+            (true, Some(false)) => "Redline • active (LED off)",
+        });
     }
 
     fn update_spatial(&self, state: Option<audio::spatial::State>) {
@@ -1191,6 +1279,33 @@ impl Controls {
 
     fn perform(&self, root: HWND, id: usize) -> Result<()> {
         let action = match id {
+            MIC_LIGHT if super::active_page() == DEVICE => {
+                let result = if mic_light::active() {
+                    mic_light::stop().map(|_| "Firmware control restored. Check your microphone mute state.")
+                } else {
+                    if TASK.with_borrow(Option::is_some) {
+                        Err("Reading the headset. Try again in a moment.".into())
+                    } else {
+                        mic_light::start(root, self.present.get(), crate::parse_color(&text(self.logo_field))?)
+                            .map(|_| "Starting wireless mic control…")
+                    }
+                };
+                self.update_mic();
+                self.feedback(result?);
+                return Ok(());
+            }
+            LOGO if super::active_page() == DEVICE => {
+                let original = crate::parse_color(&text(self.logo_field))?;
+                let button = self.logo;
+                super::color_picker::open(root, self.logo_field, "Headset logo", super::color_picker::Callbacks {
+                    preview: Box::new(mic_light::logo),
+                    finish: Box::new(move |choice| {
+                        mic_light::logo(choice.unwrap_or(original));
+                        unsafe { InvalidateRect(button, null(), 0) };
+                    }),
+                });
+                return Ok(());
+            }
             APPLY_EQ => {
                 if self.eq_parametric.get().is_some()
                     && crate::eq_parametric::parse_preamp(&text(self.eq_preamp)).is_none()
@@ -1229,7 +1344,7 @@ impl Controls {
                     let prompts = checked(self.prompts);
                     crate::devices::put_file(
                         PREFS,
-                        &format!("{} {}", u8::from(gauge), u8::from(prompts)),
+                        &format!("{} {} {}", u8::from(gauge), u8::from(prompts), text(self.logo_field)),
                     )?;
                     super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
                     GAUGE_ENABLED.set(gauge);
@@ -1507,7 +1622,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 let mut size = Default::default();
                 GetTextExtentPoint32W(dc, value.as_ptr(), (value.len() - 1) as i32, &mut size);
                 SelectObject(dc, old);
-                let inset = if widget == controls.gauge { 24 } else { 4 };
+                let inset = if widget == controls.gauge || widget == controls.mic { 24 } else { 4 };
                 assert!(
                     size.cx + inset <= rect.right - rect.left,
                     "text clips in {}: needs {} px, has {} px",
