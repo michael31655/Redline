@@ -12,6 +12,14 @@ controller software. That observation says nothing about a dependency on the
 game controller. Installing a second copy would not grant a standard account
 driver access. Leave existing drivers, services, ACLs and startup settings alone.
 
+## Dedicated driver milestone
+
+The [Rust RGB core](../../drivers/redline-rgb/README.md) has six passing
+simulation tests. Only the tests implement the endpoint adapter. Nothing
+is installed or linked to a physical driver. The next gate is proof of an
+OS-assigned, lighting-only connection or a documented equivalent. Do not
+claim the motherboard SMBus controller to make the tests pass.
+
 ## Restoring physical output
 
 1. Keep the editor and device logic in hardware/ram. Retain the catalog opt-out.

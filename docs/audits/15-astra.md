@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 153 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 159 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -43,6 +43,10 @@ Do not open it alongside the owner's running build.
   backup and explicit approval for live testing. Check the mic with a recording
   outside any call. Keep a matching Commander DLL, and verify firmware return
   on exit. Test automatic startup path repair separately from this candidate.
+
+## Dedicated RAM RGB core
+
+Six simulated tests cover frame shape, all slot masks, binding changes, controller checks, timeouts, partial results, and packet order. See the [driver scope](../../drivers/redline-rgb/README.md). No Windows adapter or hardware writes exist.
 
 ## Security
 
