@@ -4,8 +4,7 @@
 matching Commander DLL. Deferred starts require verified sensor cleanup.
 Keep the DLL loaded through stop confirmation. Hardware testing is pending.
 
-See [Astra performance changes](../audits/15-astra.md#performance) for the bounded RAM preview,
-device scan reuse, background profile work and pending desktop tests.
+See [Astra performance changes](../audits/15-astra.md#performance) for device scan reuse, background profile work and pending desktop tests.
 Keep the active release intact.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
@@ -24,8 +23,8 @@ when evaluating performance changes.
   Closing the window hides it when Close to Tray is enabled and tray icon
   registration succeeds. The custom popup menu's Exit action ends the
   background session.
-  Exit destroys the owner window, stops cooling control and quits the
-  process. The menu window (class `RedlineTrayMenu`) is created lazily on first
+  During shutdown, keep Commander loaded until the stop result has been
+  checked. Verify actual firmware handoff separately during live testing. The menu window (class `RedlineTrayMenu`) is created lazily on first
   right-click and hidden (not destroyed) on dismiss; `show()` hides it first. All geometry
   constants are logical pixels (app is DPI-unaware; DWM scales the finished window).
   Any new lifecycle behavior must preserve the two-item menu (TRAY-002).
@@ -33,7 +32,7 @@ when evaluating performance changes.
   falls back to Local AppData. Both use Redline/Presets inside the active folder.
   Startup can create missing preset files, and the editor explicitly saves changes.
 
-## Known bottlenecks (qualitative)
+## Historical performance hypotheses to remeasure
 
 [Audit 14 performance findings](../audits/14-security-ui-performance-review.md#performance)
 trace the pre-Astra GUI-thread work in profile switching, lighting saves and
@@ -46,12 +45,17 @@ cooling ownership transitions. The measurements below are dated snapshots.
 3. Sensor polling (cooling, `cooling/sensors`) runs on a timer; poll interval is hardcoded —
    current intervals recorded below (measured 2026-12-14); re-record before changing.
 
-## Measurement protocol (to record results)
+## Measurement protocol for an approved desktop session
 
 - Tool: `query performance counter` style manual timing or `Measure-Command` around paint
   loops; record on this machine (GNU toolchain build, release EXE).
-- Baseline to beat: release build from `build.cmd --windows-gnu`; release EXE
-  `target/release/Redline.exe`.
+- Use the isolated candidate built by build-astra.ps1. Record the revision,
+  display scale, hardware selection and active background features. Never
+  open the candidate alongside the daily release.
+- Repeat cold and warm measurements separately. Track private bytes,
+  working set, CPU time, handle and GDI object counts before and after
+  repeated tray cycles. Investigate sustained growth after the UI closes.
+  Compare identical workloads and retain raw results outside the repository.
 - Record: cold start → first paint ms; page switch ms (per page); first device-page open ms
   (includes DLL load); tray hide/restore ms.
 

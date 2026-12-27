@@ -2,52 +2,61 @@
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
-Regression checklist with actual recorded results. Every code change to the spec must re-run
-this and update the results table below.
+## Offline validation
 
-## Isolated review
+Use [Astra evidence](../audits/15-astra.md) for current test totals and known
+limitations. Run these commands from the Astra repository root in a dedicated
+PowerShell session. The redirected fixture folder keeps tests away from personal
+profiles. The guard rejects an existing unmarked fixture location. Leave ignored
+hardware probes disabled and filter out the host memory inventory test.
 
-Use [Astra validation](../audits/15-astra.md) instead of publishing into
-target/release while the owner is using it. No live hardware tests.
-Use an isolated LOCALAPPDATA with Redline/.local-storage and set CARGO_TARGET_DIR
-to target/validation/astra. Add --offline before the test separator and
---skip dimm_states_round_trip_through_op_3 after it to omit host inventory.
-Leave all ignored probes disabled. See [work in progress](../audits/15-astra.md#performance).
-
-The final isolated pass had 155 passing tests, six ignored and one
-inventory check filtered. The release build, all-target lint check,
-module exports, signed module hash and installer source parsing passed.
-No GUI launch, driver test, physical mute confirmation or setup run.
-The test folder's .no-startup-sync file prevents automatic startup repair
-only. It does not disable real device actions or isolate profile storage.
-
-## Commands (canonical)
-
+```powershell
+$ErrorActionPreference = 'Stop'
+if ((git branch --show-current) -ne 'astra') { throw 'Expected astra' }
+$gnu = Join-Path $env:USERPROFILE '.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/self-contained'
+$env:PATH = "C:\msys64\mingw64\bin;$gnu;$env:PATH"
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = Join-Path $gnu 'x86_64-w64-mingw32-gcc.exe'
+$env:CARGO_TARGET_DIR = Join-Path $PWD 'target/validation/astra'
+$env:LOCALAPPDATA = Join-Path $env:CARGO_TARGET_DIR 'fixtures'
+$store = Join-Path $env:LOCALAPPDATA 'Redline'
+$marker = Join-Path $store '.local-storage'
+if (!(Test-Path -LiteralPath $store)) {
+    $null = New-Item -ItemType Directory -Path $store
+    $null = New-Item -ItemType File -Path $marker
+}
+if (!(Test-Path -LiteralPath $marker -PathType Leaf)) { throw 'Check fixture isolation' }
+cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline -- --test-threads=1 --skip dimm_states_round_trip_through_op_3
+if ($LASTEXITCODE) { throw 'Offline tests failed' }
+git diff --check
+if ($LASTEXITCODE) { throw 'Review whitespace changes' }
+.\build-astra.ps1
 ```
-build.cmd --windows-gnu
-cargo +stable-x86_64-pc-windows-gnu test --workspace --locked -- --test-threads=1
-```
 
-- Only `stable-x86_64-pc-windows-gnu` works on this machine (no MSVC linker).
-- Tests need `C:\msys64\mingw64\bin` on PATH for `windres.exe`.
-- Tests named `read_connected_*` are opt-in read-only hardware probes; ignored by default.
-  Never run them as part of automated validation without user consent.
+Keep `target/validation/astra` for scratch work. The candidate is under
+`target/astra/release`. Never publish over target/release. The .no-startup-sync
+marker does not isolate hardware or storage. Do not launch the editor.
 
-## Modular hardware validation
+### Packaging and release checks
 
-See [Audit 14 verification](../audits/14-security-ui-performance-review.md#verification)
-for the current Rust, UI, AIO and RAM driver check outcomes. Review findings
-still need the follow-up hardware or UI coverage described there.
+- Use `package-portable-test.ps1 -Astra` and `package-installer.ps1 -Astra`
+  with verified local tools. Inspect payloads without launching Setup. The
+  installer still targets the ordinary installation path. Its audio actions
+  require separate installation tests.
+- Compare ZIP binary hashes with the staged EXE and five DLLs. Require the
+  Astra marker, Read Me and no additional payloads. Inspect the MSI feature
+  map and action list. The RAM feature controls a built-in page and must
+  ship no RAM DLL, shared driver, helper process or driver installer.
+- For profile changes, exercise a fresh store, missing preset, corrupt input,
+  cancelled import, stale confirmation and full recovery in fixtures. Preserve
+  unrelated preset bytes. For input changes, inspect emitted event plans only.
+- For RAM, run [core simulations](../../drivers/redline-rgb/README.md) in
+  the workspace suite. Never infer hardware support from passing fixtures.
 
-- **RAM:** the single-process candidate passed 137 enabled tests, with six
-  ignored, and the Windows module UI check. The standard desktop diagnostic
-  verified the signed module but was denied driver access before issuing SMBus
-  commands. Live output remains blocked in that session. [RAM evidence](../modular/RAM_MODULE_REPORT.md).
+## Deferred desktop and hardware acceptance
 
-- **Audit follow-up:** GNU release, 114 workspace tests (6 ignored), and both
-  module diagnostics passed. Coverage includes unreadable lighting saves and
-  forced Preview commands for Pump and Coolant. Cooling reconnect to a new
-  HID path remains open.
+Everything below involving a GUI, device, audio endpoint or installer requires
+an approved session. Confirm the target executable before interacting with
+any window. Prior test evidence belongs to the revision named.
 
 - **Cooling:** `0dc6803` passed 111 enabled workspace tests (6 ignored) and
   `Redline.exe check-module-ui`. Live history, Fixed % response, the shared pump
@@ -69,7 +78,7 @@ still need the follow-up hardware or UI coverage described there.
   A valid save shows **Saved!** for two seconds. A validation or storage error
   leaves the default caption visible and puts the error in the page status.
 - Switch tabs during the two-second **Saved!** caption and while a headset save is pending.
-  The new page or subpage starts with **Save and apply**. A successful local preset
+  The new page starts with its own caption. RAM uses **Save preset**. A successful local preset
   save can show **Saved!** while the existing status reports the hardware result.
 - On Cooling, mouse-click and keyboard-tab into **Fixed %**. The native caret and
   accent outline show focus. Replace the value with Ctrl+A and type digits, then
@@ -115,7 +124,7 @@ Gotchas that cost real debugging time (2026-12-14):
 - At 125% scaling the app is DPI-unaware: `GetCursorPos` / `SetWindowPos` are virtualized
   logical pixels; compare physical capture sizes against logical constants × 1.25.
 
-## Recorded results
+## Historical results from earlier builds
 - See the [modular validation log](../modular/PROGRESS.md#validation-log).
   Run Redline.exe check-module-ui next to the matching Hardware DLLs in the
   staged release. This checks the Commander and host UI without live writes.
@@ -194,14 +203,15 @@ these historical entries record compilation only. Release staging needs its own 
 
 ## Per-change checklist
 
-1. `build.cmd --windows-gnu` → exit 0.
-2. Workspace tests → counts ≥ baseline, 0 failures.
-3. Visual changes: launch `target/release/Redline.exe`, exercise the touched page, check
-   resize behavior (controls reflow, no overlap).
-4. Behavior changes: verify against `04_FEATURE_BEHAVIOR.md` contract; record decision in 06.
-5. Commit routine work on astra. Merge to main when requested.
+1. Run the [offline recipe](#offline-validation). Record the revision, scope,
+   passed, failed, skipped and ignored tests in the Astra audit. Explain any
+   coverage change. Record build and package outcomes independently.
+2. Check the behavior contract in 04. Link the decision and evidence in 06.
+3. Leave UI review, hardware operation and installation explicitly pending
+   until the owner requests testing. Include failure and recovery scenarios.
+4. Keep changes on astra. Merge to main only when requested.
 
-## Environment validation notes (2026-12-14)
+## Historical environment notes (2026-12-14)
 
 - Shell integration for AI-agent command observation was broken by `ExecutionPolicy =
   Restricted`; fixed via `RemoteSigned` (CurrentUser). If "completion could not be observed"

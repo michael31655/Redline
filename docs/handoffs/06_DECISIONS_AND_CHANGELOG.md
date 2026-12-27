@@ -1,24 +1,23 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
-[Astra cooling changes](../audits/15-astra.md#cooling-transitions) need a
-matching Commander DLL. Deferred starts require verified sensor cleanup.
-Keep the DLL loaded through stop confirmation. Hardware testing is pending.
+## Current Astra milestones
 
-See [Astra performance changes](../audits/15-astra.md#performance) for the bounded RAM preview,
-device scan reuse, background profile work and pending desktop tests.
-Keep the active release intact.
+For current results and deferred testing see the [Astra audit](../audits/15-astra.md).
+Keep the previous checkpoints below as historical evidence. Use
+[offline validation](05_TEST_AND_VALIDATION.md#offline-validation) for new work.
 
-Astra adds an explicitly opt-in wireless mic LED test. Firmware owns the
-button by default. Software control starts muted, uses only the matching
-wireless capture endpoint and never starts from a saved profile. Follow
-[the acceptance checklist](../audits/15-astra.md#wireless-microphone).
-The security pass passed 140 enabled tests and the headset changes passed
-143. Six opt-in checks stayed skipped. These are offline results.
-
-> Isolated Astra checkpoint. The release and six matching modules are in
-> target/validation/astra/release. Keep .no-startup-sync next to the exe.
-> 155 offline tests passed, six ignored, one inventory test filtered.
-> No hardware acceptance sign-off. See [validation](../audits/15-astra.md#isolated-build).
+- `acbbe60` and `725679f` improve macro input handling, duplicate validation,
+  focus checks, and retention of unsaved mouse assignments.
+- `8dd934f` separates branch builds and packaging under target/astra.
+  Keep the release marker and matching five DLLs. Never replace target/release.
+- `702c2de` protects saved presets and permits complete lighting recovery.
+- `a81ac7d` introduces the simulated RGB-only core. No Windows driver adapter,
+  service or approved hardware test exists. Keep Flydigi untouched.
+- `6c7f862` and `f18b7a9` retire shared RAM driver access and packaging.
+  The RAM editor is built in and saves local presets only.
+- Commander handoff still needs live verification. Firmware owns headset mute
+  by default. The optional software test starts muted and requires explicit
+  activation on the matching wireless capture endpoint.
 
 > Historical checkpoint. D16 landed in 677cca1 and GitHub main was
 > fast-forwarded there. The user requires one Redline process and declined
@@ -28,7 +27,7 @@ The security pass passed 140 enabled tests and the headset changes passed
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
-Every user decision and every code change, newest first. Append; do not rewrite history.
+Preserve the earlier dated decisions and changelog. Append new decisions with a revision and evidence link.
 
 ## Decisions
 

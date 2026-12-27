@@ -8,8 +8,9 @@ Do not launch the editor or install the package until testing is approved.
 simulations. The driver has no Windows transport. No physical access or
 deployment is authorized. Verify a dedicated OS resource before proceeding.
 
-[Isolated Astra build](docs/audits/15-astra.md#isolated-build) passed 167 offline
-tests. Keep .no-startup-sync with the candidate. The owner has not requested
+[Current Astra results and pending checks](docs/audits/15-astra.md#isolated-build)
+
+Keep .no-startup-sync with the candidate. The owner has not requested
 a live test. Do not open it, replace target/release or change the running copy.
 
 [Astra cooling changes](docs/audits/15-astra.md#cooling-transitions) need a

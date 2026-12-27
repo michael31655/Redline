@@ -4,12 +4,25 @@ Astra adds an explicitly opt-in wireless mic LED test. Firmware owns the
 button by default. Software control starts muted, uses only the matching
 wireless capture endpoint and never starts from a saved profile. Follow
 [the acceptance checklist](../audits/15-astra.md#wireless-microphone).
-The security pass passed 140 enabled tests and the headset changes passed
-143. Six opt-in checks stayed skipped. These are offline results.
+Use the [Astra audit](../audits/15-astra.md) for current verification and deferred tests.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
-Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen-modular`. The remaining file and line references come from the earlier `qwen-test` design sweep.
+Current Astra behavior is described below. Prior observations and layout coordinates are historical baselines. Recheck them before marking desktop acceptance complete.
+
+## Profiles and automation
+
+- A full save validates included runtime settings before replacing presets.
+  Recover a corrupt active lighting file only from a complete set of lighting
+  presets. A partial import must preserve unrelated colors or stop.
+- Import review covers changed triggers. Declining the review or detecting
+  changed local settings before commit must leave active settings intact.
+- Preserve literal macro text and distinguish key chords. Reject duplicate
+  names or shortcuts in the same game and reserved stop shortcuts. Long
+  sequences yield to the editor and recheck focus.
+- Passive mouse discovery preserves unsaved assignments. Identify needs
+  foreground focus. Reject duplicate assignments and unsupported buttons.
+  [Input evidence](../audits/15-astra.md#automation-consistency)
 
 ## Cooling
 
@@ -18,7 +31,7 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
   plans and can fall back to native controls. **Save and apply** starts or updates
   control in one click. **Use firmware** cancels automatic takeover for the current run.
 - The saved, matching plan applies on launch without opening the editor. The 35%
-  plan passed Windows Restart. The page refreshes telemetry while visible.
+  plan passed Windows Restart in an earlier build. Astra transitions still need live verification. The page refreshes telemetry while visible.
 - The AIO DLL supplies model and LED layout. The shared Commander session sends
   pump frames for the current cooler. A missing module must keep its hardware path
   inactive. [Current evidence](../modular/PROGRESS.md#validation-log)
@@ -38,7 +51,7 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
   slot groups, the color preview and the SMBIOS inventory.
 - The bridge owns the shared picker and the unchanged ram-leds.txt format.
   **Save preset** confirms both local writes. No hardware output, approval
-  helper or physical preview. [RAM report](../modular/RAM_MODULE_REPORT.md)
+  helper or physical preview. The RGB core runs in offline tests only. [RAM report](../modular/RAM_MODULE_REPORT.md)
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 
@@ -103,6 +116,7 @@ Feature behavior reference. The Cooling and Mobo Lighting sections reflect `qwen
 
 ## Hardware backends (`hardware/`)
 
-- `hardware/{aio,aura,commander,firefly,keyboard,ram}` + `hardware/backend.rs`. Loaded
-  on demand by absolute path; missing DLL must degrade the page gracefully, never crash
-  (RAM is the exception by design: D16 leaves its page inert).
+- AIO, Aura, Commander, Firefly and Keyboard use five DLLs. Keep missing
+  hardware paths inactive, surface actionable failures, and preserve unrelated
+  modules. The RAM editor links directly into the EXE. Mouse and headset
+  logic remain host-side.

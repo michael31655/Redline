@@ -1,9 +1,18 @@
 # 02_IMPLEMENTATION_PLAN.md
 
-See [Astra UI changes](../audits/15-astra.md#ui). Use a separate white
-focus ring on selected LED controls. Label every individual LED for assistive
-technology. Missing modules must explain the failure and disable their footer.
-Global profile export persists accepted drafts without applying hardware.
+## Current Astra priorities
+
+1. Preserve the working build and the owner's settings. Reproduce defects
+   against isolated fixtures before changing product behavior.
+2. Protect recoverable settings. Validate each included field before save,
+   keep unrelated settings intact and reject stale restore approvals.
+3. Exercise missing modules, unsupported devices, focus loss and cancellation
+   using simulated inputs. Keep physical RAM testing blocked until the
+   [RGB-only boundary](../../drivers/redline-rgb/README.md) is established.
+4. Run [offline validation](05_TEST_AND_VALIDATION.md#offline-validation).
+   Keep release packaging, Windows UI behavior, live hardware and installation
+   as separate acceptance steps. Track current evidence in the
+   [Astra audit](../audits/15-astra.md).
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
@@ -51,7 +60,7 @@ Spec section → requirement IDs → docs:
 - Memory management: MEM-001, TRAY-003 → 03
 - Handoff docs: this file set → all
 
-## Implementation order (per spec)
+## Earlier phase plan and current review references
 
 Use [Astra](../audits/15-astra.md) for remaining work.
 [Audit 14](../audits/14-security-ui-performance-review.md) is the baseline.
@@ -68,10 +77,8 @@ runtime architecture. A signed RGB-only interface and physical acceptance remain
 
 ## Rules
 
-- One requirement per change; run `cargo test --workspace --locked` after each (GNU shell:
-  set PATH + `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER` exactly as `build.cmd --windows-gnu`
-  does, then `cargo +stable-x86_64-pc-windows-gnu test --workspace` — plain `cargo test`
-  fails with "link.exe not found" outside that env).
+- Group related changes with a regression test and the relevant handoff.
+  Use build-astra.ps1 and the isolated GNU test environment in 05.
 - Never mark `Validated` on package inspection alone (PROJECT_HANDOFF rule).
 - DEC-001 resolved 2026-12-14; COOL-001 implemented. Any future control removal (selector
   or otherwise) requires a recorded user decision first (precedent: DEC-001, APP-001).

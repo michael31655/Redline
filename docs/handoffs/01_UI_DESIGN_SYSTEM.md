@@ -7,7 +7,7 @@ Global profile export persists accepted drafts without applying hardware.
 
 This is the design baseline. RAM and Commander own some page drawing and
 mirror host tokens. Dated geometry and captures describe the builds tested.
-Verify current controls and sizes in the source and in a fresh capture.
+Verify current controls and sizes in the source. Defer visual capture until the owner approves desktop testing.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
@@ -119,11 +119,15 @@ when extending module-owned controls.
   Windows lighting editor. Use the shared **Save and apply** button. Use
   **Unknown** for headers without reliable occupancy data.
 - **Save feedback:** change the caption to **Saved!** for two seconds after the page
-  successfully saves. Restore **Save and apply** when the timer expires, a new save is
+  successfully saves. Restore the page caption when the timer expires, a new save is
   attempted, or navigation changes the page or subpage. A validation or save error uses
   the existing status text. Pages that save a preset locally and apply it to hardware
   separately can show **Saved!** and report the hardware result in their status text.
   Confirm an asynchronous headset save only after completion on the originating page.
+- **RAM exception** uses **Save preset** in the same footer position. Show
+  **Saved!** only after the local settings and preset writes succeed. Retain
+  the visible message that physical output is unavailable. Reset to the
+  correct caption on timeout and navigation, including RAM as the first tab.
 - **Secondary:** fill `ACTION_SECONDARY`, pressed `ACTION_SECONDARY_PRESSED`, edge
   `OUTLINE` (or `ACCENT` when focused).
 - **Selected toggle/tab:** fill `ACTION_SELECTED_FILL`, edge `ACTION_SELECTED_EDGE`, text
@@ -183,7 +187,7 @@ when extending module-owned controls.
 ## 7. Choose Color buttons (DS-003 / KB-001)
 
 The host uses `appearance::color_button` for its **Choose color** controls.
-The RAM DLL mirrors the **140×46** size and visual states in its own painter.
+The built-in RAM crate mirrors the **140×46** size and visual states in its own painter.
 The old startup/firmware color picker has been removed.
 
 Layout contract (values shared by both states; geometry never differs between
@@ -266,14 +270,12 @@ not justified unless the HELP-002 migration proves this insufficient.
    bottom actions 37; compact 30; toolbar siblings top-flush at the picker's y;
    input fields 24 high. Cut corners are the primary language for buttons/cards
    (roles in §3); rounded corners only for chips/swatches/pills.
-4. After any UI change run, in order: `.\build.cmd --windows-gnu`, then
-   `cargo +stable-x86_64-pc-windows-gnu test -p redline --locked --target-dir
-   target\build-cache` (expect 66 passed / 0 failed / 5 ignored at `8c20ec2` — PROGRESS.md baseline), then capture
-   with `scripts\capture_window.ps1 -NavId <id> -Out $env:TEMP\x.png`
-   (`-NavId 0` = current page; save to `$env:TEMP` — repo-relative paths fail
-   GDI+ Save; nav/tab controls live in a child container so `GetDlgItem`
-   returns null for tabs — walk `GW_CHILD`/`GW_HWNDNEXT` recursively) and
-   compare the result against §1–§10 visually before committing.
+4. Run the [offline checks](05_TEST_AND_VALIDATION.md#offline-validation).
+   Test layout bounds, focus visibility, keyboard access, selected and disabled
+   states, save errors and stale callbacks. During approved desktop testing,
+   compare the same page at minimum, normal and maximized sizes, including
+   Windows scaling and font fallback. Check for clipping and flicker while
+   resizing. Leave visual sign-off pending until observed.
 5. Record every UI decision in `06_DECISIONS_AND_CHANGELOG.md` and update this
    file in the same commit; `file:line` refs drift, symbol names are the
    source of truth.

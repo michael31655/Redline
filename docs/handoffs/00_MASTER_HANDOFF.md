@@ -1,16 +1,23 @@
 # 00_MASTER_HANDOFF.md
 
-**Astra release** lives in target/astra/release/Redline.exe. Build with
-build-astra.ps1 and package with -Astra. Keep target/release intact.
-Do not launch the editor or install the package until testing is approved.
+## Current scope on astra
 
-[RAM driver core](../../drivers/redline-rgb/README.md) has six passing
-simulations. The driver has no Windows transport. No physical access or
-deployment is authorized. Verify a dedicated OS resource before proceeding.
+Use the [Astra audit](../audits/15-astra.md) for the latest results, open
+checks and package evidence. Use [offline validation](05_TEST_AND_VALIDATION.md#offline-validation)
+for the reproducible test recipe. Record the exact revision tested.
 
-[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 167 offline
-tests. Keep .no-startup-sync with the candidate. The owner has not requested
-a live test. Do not open it, replace target/release or change the running copy.
+- Build with `build-astra.ps1` and use `-Astra` on both packaging scripts.
+  The candidate lives at `target/astra/release/Redline.exe`. Keep the five
+  matching DLLs under Hardware and the .no-startup-sync marker beside the EXE.
+- Keep target/release, the running program, Flydigi, other vendor software,
+  drivers, user settings and startup entries untouched. The marker only
+  suppresses automatic startup repair. A normal launch can still apply real
+  settings. Wait for the owner's go-ahead before opening any UI, probing a
+  device, deploying software or trying a hardware change.
+- The [RGB core](../../drivers/redline-rgb/README.md) is an offline Rust
+  library. It has no Windows adapter. A candidate adapter must prove exclusive
+  access to the selected RAM RGB resources before any transaction. Unknown
+  ownership, unsupported hardware or ambiguous mapping must leave LEDs alone.
 
 [Astra cooling changes](../audits/15-astra.md#cooling-transitions) need a
 matching Commander DLL. Deferred starts require verified sensor cleanup.
@@ -36,7 +43,7 @@ Reading order after this file:
 3. `03_PERFORMANCE_AND_LIFECYCLE.md` — measurements, bottlenecks, lifecycle policy
 4. `04_FEATURE_BEHAVIOR.md` — cooling, keyboard, macros, audio, tray behavior
 5. `05_TEST_AND_VALIDATION.md` — regression checklist with actual recorded results
-6. `06_DECISIONS_AND_CHANGELOG.md` — every user decision and code change
+6. `06_DECISIONS_AND_CHANGELOG.md` — decision records and milestone history
 7. Root `PROJECT_HANDOFF.md` — product milestones, official hardware checklist, agent session log
 8. `07_MODULE_SPLIT_STRATEGY.md` — hardware module ABI contract, dependency rules, and per-device
    split plan for drop-in replaceable modules (Codex task brief). Superseded in §3 by
@@ -88,7 +95,7 @@ returned on power-on and Restart before Windows. See the
 - Pending user input: MAC-001 feature list; DEC-002 question restatement (06 register).
 - The active modular branch uses [modular START](../modular/START.md) for current status, [PROGRESS](../modular/PROGRESS.md) for evidence, and [CONTRACT](../modular/CONTRACT.md) for the DLL ABI. The entries above describe the frozen qwen-test baseline.
 
-## Application summary
+## Application overview
 
 - Redline v0.1.4: native Windows RGB/peripheral utility in Rust. Replaces vendor controllers
   for lighting, keyboard profiles, mouse DPI/remaps, macros, cooling, headset settings.
@@ -97,21 +104,29 @@ returned on power-on and Restart before Windows. See the
   plus `COOLING` and `headset::AUDIO/LIGHTING/EQ` sub-pages).
   No stylesheets/templates exist; every visual is drawn in code, so the design system must
   be introduced as tokens + shared GDI drawing helpers, not a component library.
-- Workspace layout: root crate (`src/`, UI in `src/window.rs` ~62 KB plus `src/window/*`
+- Workspace layout: root crate (`src/`, UI in `src/window.rs` plus `src/window/*`
   modules: `panels`, `led_pages`, `cooling` (and `cooling/sensors` and `cooling/startup`),
   `headset` (+`audio`, `spatial`, `eq`), `color_picker`, `appearance`, `background`
   (tray via `Shell_NotifyIconW`), `game_profiles`, `profile_backup`, `dpi_toast`,
   `fields`, module bridges `ram_bridge` + `commander_bridge`) and hardware DLLs in
-  `hardware/{aio,aura,commander,firefly,keyboard,ram}` loaded on demand by absolute path.
-- Persistence: profiles under `%USERPROFILE%\Documents\Redline`, shareable presets under
-  `Presets`; storage logic in `src/settings.rs`. Keep profiles and machine details out of Git.
+  `hardware/{aio,aura,commander,firefly,keyboard}` loaded on demand by absolute path.
+  The RAM editor links into the host. Mouse and headset logic remain host-side.
+- Storage uses the Windows Documents known folder or a marked Local AppData
+  fallback. Both keep shareable files in Redline/Presets. Never commit personal
+  settings or machine details. See src/settings.rs and src/window/profile_backup.rs.
 - Tray: `src/window/background.rs` — `Shell_NotifyIconW` icon (left/double-click shows the
   window). Right-click opens a **custom owner-drawn popup menu window** (class `RedlineTrayMenu`,
   `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`), NOT the system context menu: 129×52 logical
-  logical px (pad 4, two 22px items `OPEN "Open Redline"` / `QUIT "Exit Redline"`,
+  px (pad 4, two 22px items `OPEN "Open Redline"` / `QUIT "Exit Redline"`,
   TRAY-001/002), embedded Oxanium with a Bahnschrift fallback, hover band, ESC/kill-focus dismiss, work-area
   edge flipping. Geometry contract: 04; capture recipe: 05.
-- **Build / test / visual-verify on this machine — the ONLY working recipe (memorize this):**
+## Archived development environment
+
+The following build, capture and user-session instructions document older
+checkpoints. They can overwrite the daily release or interact with real
+hardware. Do not run them for Astra. Use the current offline recipe above.
+
+- **Previous build and capture recipe**
   the default MSVC toolchain has **no linker installed** on this machine (`cl.exe`/`link.exe`
   absent, nothing in `C:\msys64` either), so plain `cargo build`/`cargo check` fails with
   `linker 'link.exe' not found`. Always use the GNU toolchain:
@@ -219,7 +234,7 @@ returned on power-on and Restart before Windows. See the
 ## Do-not-change list
 
 - Command-ID values (tab/handler wiring, e.g. `PICK_KEY_COLOR` 412,
-  `KEYBOARD_LIGHTING` 174, `WINDOWS_SONIC` 594) must not change without updating every
+  retired `KEYBOARD_LIGHTING` 174, `WINDOWS_SONIC` 594) must not change without updating every
   reference.
 - The cooling `SELECT` combobox (510) was removed per DEC-001 (single-cooler system);
   do not re-add it without a new user decision.
@@ -235,6 +250,8 @@ returned on power-on and Restart before Windows. See the
 
 - Entry points: `src/main.rs` → `src/window.rs`; pages in `src/window/panels.rs`,
   `src/window/led_pages/`, `cooling.rs`, `headset.rs`; hardware DLL backends in `hardware/`.
-- Resume RAM hardware tests when a supported standard-session driver path
-  is available. Keep physical observations separate from unit and UI tests.
+- Reproduce defects with fixtures first. Check partial profile recovery,
+  malformed input, stale asynchronous completion and disabled modules.
+  Keep RAM hardware tests blocked pending an approved, verified RGB-only
+  interface. Record simulated, desktop and physical test outcomes separately.
 - For other devices, use the [official test checklist](../../PROJECT_HANDOFF.md#official-test-checklist).

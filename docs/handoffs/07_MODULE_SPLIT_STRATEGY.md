@@ -3,8 +3,8 @@
 This records the early design. See the [current ABI](../modular/CONTRACT.md)
 and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses
 the AIO descriptor and Commander transport. The RAM editor is linked
-into the executable. Exit Redline before replacing a loaded DLL. Work on astra
-and merge to main when requested. The [current review](../audits/14-security-ui-performance-review.md)
+into the executable. Never replace the active release or a loaded DLL during offline development. Work on astra
+and merge to main when requested. The [current review](../audits/15-astra.md)
 records remaining module UI and hardware-lifecycle work.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
@@ -13,9 +13,9 @@ records remaining module UI and hardware-lifecycle work.
 loadable module so any module can be dropped, replaced, or swapped for new hardware without
 breaking other systems. Written as an executable brief: exact paths, line references, no
 ambiguity. Related: `PROJECT_HANDOFF.md` §Hardware modules and installer; `hardware/backend.rs`.
-> **Status 2026-12-15:** superseded in part by `docs/modular/CONTRACT.md` (that file wins on
-> conflicts) and the modular workstream runs on branch `qwen-modular` in the worktree
-> `RGB Tool - qwen modular`. See [modular START](../modular/START.md) for current verification and open issues. The RAM Lighting page port (D16, 2026-12-17) is the active module review; Mobo Lighting feedback, Cooling and AIO follow-ups are deferred.
+> Historical proposal. The predecessor branch has been merged. Use astra in
+> the RGB Tool - qwen modular folder. Consult [modular START](../modular/START.md)
+> for current implementation status and remaining work.
 
 ## Goal
 
@@ -144,14 +144,19 @@ modules, profiles, and installer features must need no changes. Concretely:
   (the keyboard test is the model).
 - Host tests: marker gating, missing-DLL error messages, no hotkeys registered for a disabled
   module, and cross-module isolation (one module failing must not interrupt another).
-- Read-only probes (`read_connected_*` convention) before approving active writes.
-- Build gate: `build.cmd --windows-gnu` (all DLLs + exe) and
-  `cargo +stable-x86_64-pc-windows-gnu test --workspace --locked` (add `C:\msys64\mingw64\bin` to
-  PATH; the default MSVC toolchain lacks `link.exe`).
+- Use the [isolated test recipe](05_TEST_AND_VALIDATION.md#offline-validation).
+  Check catalog omissions, mismatched module responses, malformed frames,
+  cleanup and a failed operation followed by a valid one. Never probe devices
+  or exercise a physical write before the owner approves testing.
+- Build with build-astra.ps1. Both packaging scripts require -Astra for this
+  workstream. Verify marker selection and the five-DLL delivery set.
+  RAM uses the built-in editor and the separate
+  [offline core](../../drivers/redline-rgb/README.md). Do not ship a driver
+  or expose raw bus operations.
 
-## Migration order (Codex task breakdown)
+## Proposed migration order after current reliability work
 
-Each task = crate + host wrapper + `build.cmd`/installer/packaging wiring + tests + changelog
+Each task = crate + host wrapper + Astra build and packaging wiring + tests + changelog
 entry; commit on branch `astra` (worktree) per `docs/modular/CONTRACT.md` §1; `main` untouched.
 
 1. Review the Aura module boundary and Mobo Lighting behavior. Commander and AIO are the existing replacement examples.
