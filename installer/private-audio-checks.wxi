@@ -1,6 +1,5 @@
 <Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Property Id="PRIVATE_AUDIO_CONSENT" Secure="yes" />
-  <Property Id="MODULE_HEADSET" Secure="yes" />
   <Property Id="EXISTING_EQUALIZER_PATH">
     <RegistrySearch Id="EXISTING_EQUALIZER_PATH" Root="HKLM" Bitness="always64"
                     Key="SOFTWARE\EqualizerAPO" Name="InstallPath" Type="raw" />

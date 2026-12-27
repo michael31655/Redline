@@ -42,6 +42,13 @@ marker does not isolate hardware or storage. Do not launch the editor.
   with verified local tools. Inspect payloads without launching Setup. The
   installer still targets the ordinary installation path. Its audio actions
   require separate installation tests.
+- Run `./verify-astra.ps1` after packaging the regular Astra installer and
+  ZIP. It opens the MSI read-only, inspects its WiX build manifest and
+  compares all ZIP entries. Archive the reported hashes with test results.
+- In a clean VM, install without the headset and check that no audio helper
+  runs. Upgrade with the headset checked, then uncheck it for the next
+  upgrade. Verify endpoint cleanup, repair and a forced rollback. Confirm
+  all eight current choices survive elevation. Check private audio separately.
 - Compare ZIP binary hashes with the staged EXE and five DLLs. Require the
   Astra marker, Read Me and no additional payloads. Inspect the MSI feature
   map and action list. The RAM feature controls a built-in page and must

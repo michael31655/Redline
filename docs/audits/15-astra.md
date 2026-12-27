@@ -55,6 +55,21 @@ built and inspected without running it. Installing it still targets the
 standard installation path and audio registration. It is not a side-by-side
 install. Never install it over the daily driver during offline work.
 
+## Installer choices and upgrade safety
+
+The regular package passed verify-astra.ps1 for all eight hardware choices,
+16 MSI files, the helper hash, both audio actions, feature mapping, WiX
+manifest, upgrade ordering and all eight ZIP entries. The script reads
+local build outputs and does not run Setup or check the final EXE signature.
+The MSI passes module choices through SecureCustomProperties. Audio actions
+use the headset feature state. Existing products are removed immediately
+after InstallInitialize so Windows Installer can roll back removal. Migration
+of old MSI feature states is disabled to respect current setup choices.
+
+Installation, upgrade, repair, rollback and private audio remain untested.
+Do not assume MSI rollback restores custom audio bindings. Older uninstallers
+may leave bindings on upgrade. Recheck them on a disposable test machine.
+
 ## Dedicated RAM RGB core
 
 Six simulated tests cover frame shape, all slot masks, binding changes, controller checks, timeouts, partial results, and packet order. See the [driver scope](../../drivers/redline-rgb/README.md). No Windows adapter or hardware writes exist.

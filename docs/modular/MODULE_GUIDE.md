@@ -5,6 +5,10 @@ Start with [current status](START.md), the [ABI contract](CONTRACT.md), and the
 `astra` checkout. Read `git status --short --branch` before editing.
 Preserve user changes and keep generated packages, profiles, and device captures out of Git.
 
+When changing the module catalog, update the expected feature mapping in
+`verify-astra.ps1`. Run it against the regular Astra MSI and portable ZIP.
+Check an upgrade with that module added and removed in a test VM before release.
+
 ## Worked example: replace the AIO RGB module
 
 The current Capellix XT AIO is a separate optional `RedlineAio.dll`. The AIO

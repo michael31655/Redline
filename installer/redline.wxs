@@ -2,8 +2,9 @@
   <Package Name="Redline" Manufacturer="Redline" Version="$(RedlineVersion)"
            Scope="perMachine" UpgradeCode="B871C0A5-F1D8-4B2F-AC5B-B68B39BFF46F">
     <MajorUpgrade DowngradeErrorMessage="A newer version of Redline is already installed."
-                  AllowSameVersionUpgrades="yes" />
+                  AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize" MigrateFeatures="no" />
     <MediaTemplate EmbedCab="yes" />
+    <?include $(DeviceSecureProperties) ?>
     <?ifdef PrivateAudioRuntime ?>
       <?include private-audio-checks.wxi ?>
     <?endif ?>
@@ -63,17 +64,17 @@
     <CustomAction Id="DetachAudio" FileRef="RedlineExe" ExeCommand="--detach-installed-audio"
                   Execute="deferred" Impersonate="no" Return="check" />
     <InstallExecuteSequence>
-      <Custom Action="AttachAudio" Before="InstallFinalize" Condition="NOT Installed OR REINSTALL" />
+      <Custom Action="AttachAudio" Before="InstallFinalize" Condition="&amp;Device_headset = 3" />
       <Custom Action="DetachAudio" Before="RemoveRegistryValues"
-              Condition='(REMOVE ~= "ALL") AND NOT UPGRADINGPRODUCTCODE' />
+              Condition='(!Device_headset = 3) AND (&amp;Device_headset = 2)' />
     </InstallExecuteSequence>
     <?ifdef PrivateAudioRuntime ?>
       <CustomAction Id="DetachPrivateAudio" FileRef="RedlineExe" ExeCommand="--detach-private-audio"
                     Execute="deferred" Impersonate="no" Return="check" />
       <InstallExecuteSequence>
-        <Custom Action="DetachPrivateAudio" Before="RemoveRegistryValues" Condition='REMOVE ~= "ALL"' />
+        <Custom Action="DetachPrivateAudio" Before="RemoveRegistryValues" Condition='(!Device_headset = 3) AND (&amp;Device_headset = 2)' />
         <ScheduleReboot After="InstallFinalize"
-                        Condition='NOT Installed AND MODULE_HEADSET &lt;&gt; "0" AND NOT UNSIGNED_AUDIO_SETTING AND PRIVATE_AUDIO_CONSENT = "1"' />
+                        Condition='NOT Installed AND (&amp;Device_headset = 3) AND NOT UNSIGNED_AUDIO_SETTING AND PRIVATE_AUDIO_CONSENT = "1"' />
       </InstallExecuteSequence>
     <?endif ?>
   </Package>

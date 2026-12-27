@@ -33,11 +33,12 @@ New-Item -ItemType Directory -Path $moduleFolder -Force | Out-Null
 $catalog = Join-Path $moduleFolder 'catalog-v1'
 Set-Content -LiteralPath $catalog -Value '1' -Encoding ascii
 $features = @()
+$secureProperties = @()
 $variables = @()
 $properties = @()
 $checkboxes = @()
 $row = 0
-foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt'))) {
+foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt'))) {
     if ($entry -notmatch '^([a-z]+)\|([^|]+)$') { throw "Invalid hardware catalog entry $entry" }
     $id = $Matches[1]
     $name = [Security.SecurityElement]::Escape($Matches[2])
@@ -57,6 +58,7 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/
         'keyboard' { '<ComponentRef Id="KeyboardBackend" />' }
         default { '' }
     }
+    $secureProperties += '<Property Id="' + $property + '" Secure="yes" />'
     $features += @"
 <Feature Id="Device_$id" Title="$name">
   <Level Value="0" Condition='$property = "0"' />
@@ -77,6 +79,8 @@ if ($PrivateAudio) {
     $checkboxes += '<Label X="18" Y="326" Width="447" Height="36" FontId="0">Required for this playback engine. It may affect protected audio.</Label>'
 }
 $includeNamespace = 'http://wixtoolset.org/schemas/v4/wxs'
+$securePath = Join-Path $moduleFolder 'secure.wxi'
+Set-Content -LiteralPath $securePath -Value "<Include xmlns=`"$includeNamespace`">$secureProperties</Include>" -Encoding UTF8
 $featurePath = Join-Path $moduleFolder 'features.wxi'
 $variablePath = Join-Path $moduleFolder 'variables.wxi'
 $propertiesPath = Join-Path $moduleFolder 'properties.wxi'
@@ -84,7 +88,7 @@ Set-Content -LiteralPath $featurePath -Value "<Include xmlns=`"$includeNamespace
 Set-Content -LiteralPath $variablePath -Value "<Include xmlns=`"$includeNamespace`" xmlns:bal=`"$includeNamespace/bal`">$variables</Include>" -Encoding UTF8
 Set-Content -LiteralPath $propertiesPath -Value "<Include xmlns=`"$includeNamespace`">$properties</Include>" -Encoding UTF8
 $themePath = Join-Path $moduleFolder 'theme.xml'
-$theme = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'installer/device-theme.xml')
+$theme = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'installer/device-theme.xml')
 if ($PrivateAudio) {
     $theme = $theme.Replace('Height="375"', 'Height="425"').Replace('Caption="Redline Setup"', 'Caption="Redline Private Audio Setup"')
 }
@@ -132,7 +136,7 @@ try {
         @privateArgs `
         @backendArgs `
         -i (Join-Path $PSScriptRoot 'installer') `
-        -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" `
+        -d "DeviceSecureProperties=$securePath" -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" `
         -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "HelperHash=$helperHash" -d "RedlineAudio=$audio" `
         -out $msi (Join-Path $PSScriptRoot 'installer/redline.wxs')
 } finally {
