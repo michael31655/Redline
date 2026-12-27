@@ -1,13 +1,19 @@
 param(
     [string] $WixPath = 'wix',
     [string] $BootstrapperExtension = 'WixToolset.Bal.wixext',
+    [switch] $Astra,
     [switch] $PrivateAudio
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'private-audio-assets.ps1')
 
-$release = Join-Path $PSScriptRoot 'target/release/Redline.exe'
+$target = Join-Path $PSScriptRoot $(if ($Astra) { 'target/astra' } else { 'target' })
+$markerFile = Join-Path $target 'release/.no-startup-sync'
+if ($Astra -and !(Test-Path -LiteralPath $markerFile -PathType Leaf)) {
+    throw 'Build the isolated Astra release with build-astra.ps1 first.'
+}
+$release = Join-Path $target 'release/Redline.exe'
 if (-not (Test-Path -LiteralPath $release -PathType Leaf)) {
     throw 'Build Redline with build.cmd before packaging.'
 }
@@ -18,7 +24,7 @@ if ($version.Matches.Count -ne 1) {
     throw 'Cargo.toml must contain a three-part Redline release version.'
 }
 $version = $version.Matches[0].Groups[1].Value
-$output = Join-Path $PSScriptRoot $(if ($PrivateAudio) { 'target/private-audio/setup' } else { 'target/setup' })
+$output = Join-Path $target $(if ($PrivateAudio) { 'private-audio/setup' } else { 'setup' })
 $build = Join-Path $output 'build'
 New-Item -ItemType Directory -Path $build -Force | Out-Null
 
@@ -85,7 +91,7 @@ if ($PrivateAudio) {
 Set-Content -LiteralPath $themePath -Value $theme.Replace('<!-- devices -->', ($checkboxes -join "`r`n")) -Encoding UTF8
 $backendArgs = @()
 foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard')) {
-    $library = Join-Path $PSScriptRoot "target/release/Hardware/Redline$backend.dll"
+    $library = Join-Path $target "release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."
     }

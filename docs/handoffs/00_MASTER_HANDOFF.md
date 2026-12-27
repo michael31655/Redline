@@ -1,5 +1,9 @@
 # 00_MASTER_HANDOFF.md
 
+**Astra release** lives in target/astra/release/Redline.exe. Build with
+build-astra.ps1 and package with -Astra. Keep target/release intact.
+Do not launch the editor or install the package until testing is approved.
+
 [RAM driver core](../../drivers/redline-rgb/README.md) has six passing
 simulations. The driver has no Windows transport. No physical access or
 deployment is authorized. Verify a dedicated OS resource before proceeding.

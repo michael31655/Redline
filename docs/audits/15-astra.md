@@ -7,7 +7,7 @@ writes, setup, registration, startup changes or restarts during this pass.
 
 ## Isolated build
 
-The candidate is in target/validation/astra/release. It is a local build,
+The launchable candidate is in target/astra/release. The validation tree is for scratch tests only. It is a local build,
 not a GitHub binary release. Keep .no-startup-sync beside redline.exe.
 It suppresses automatic Run-entry repair. The explicit startup checkbox
 still works. A second copy now checks for an existing window before any
@@ -43,6 +43,17 @@ Do not open it alongside the owner's running build.
   backup and explicit approval for live testing. Check the mic with a recording
   outside any call. Keep a matching Commander DLL, and verify firmware return
   on exit. Test automatic startup path repair separately from this candidate.
+
+## Astra release layout
+
+Run build-astra.ps1 to build the GNU release offline. The script verifies all
+binary copies before switching directories. Both packaging scripts take
+-Astra to select target/astra as their input and output root. The Astra ZIP
+includes .no-startup-sync in addition to the seven normal entries. The EXE
+and the five DLLs were checked against the ZIP. The regular installer was
+built and inspected without running it. Installing it still targets the
+standard installation path and audio registration. It is not a side-by-side
+install. Never install it over the daily driver during offline work.
 
 ## Dedicated RAM RGB core
 

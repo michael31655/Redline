@@ -1,18 +1,24 @@
+param([switch] $Astra)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$release = Join-Path $PSScriptRoot 'target/release/Redline.exe'
+$target = Join-Path $PSScriptRoot $(if ($Astra) { 'target/astra' } else { 'target' })
+$markerFile = Join-Path $target 'release/.no-startup-sync'
+if ($Astra -and !(Test-Path -LiteralPath $markerFile -PathType Leaf)) {
+    throw 'Build the isolated Astra release with build-astra.ps1 first.'
+}
+$release = Join-Path $target 'release/Redline.exe'
 if (-not (Test-Path -LiteralPath $release -PathType Leaf)) {
     throw 'Build Redline with build.cmd before packaging.'
 }
 $backends = foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard')) {
-    $library = Join-Path $PSScriptRoot "target/release/Hardware/Redline$backend.dll"
+    $library = Join-Path $target "release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."
     }
     Get-Item -LiteralPath $library
 }
-$output = Join-Path $PSScriptRoot 'target/portable-test'
+$output = Join-Path $target 'portable-test'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 
 $zip = Join-Path $output 'Redline-portable-test.zip'
@@ -24,6 +30,7 @@ try {
             [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($package, $File, $Entry) | Out-Null
         }
         Add-BundleFile $release 'Redline.exe'
+        if ($Astra) { Add-BundleFile $markerFile '.no-startup-sync' }
         foreach ($backend in $backends) {
             Add-BundleFile $backend.FullName "Hardware/$($backend.Name)"
         }

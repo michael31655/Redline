@@ -32,6 +32,12 @@ Page-by-page behavior: [User guide](docs/USER_GUIDE.md).
 
 ## Build
 
+Use `./build-astra.ps1` for a separate Windows GNU test release in
+`target/astra/release`. Pass `-Astra` to either packaging script to keep
+its output there under `target/astra/setup` or `target/astra/portable-test`.
+The portable marker prevents automatic startup path repair. The app still
+uses real profiles and hardware. Setup installs to the usual system path.
+
 - `.\build.cmd --windows-gnu` (Rust GNU toolchain + MSYS2 MinGW binutils) or
   `.\build.cmd` (MSVC) → fixed path `target\release\Redline.exe`, which keeps
   sign-in startup entries valid. Close the running editor before rebuilding.
