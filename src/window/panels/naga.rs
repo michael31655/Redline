@@ -343,7 +343,7 @@ fn start_input(root: HWND) -> Result<()> {
     Ok(())
 }
 
-fn is_naga(handle: HANDLE) -> bool {
+fn is_naga(handle: HANDLE, identity: &str) -> bool {
     let mut size = 0;
     unsafe {
         if GetRawInputDeviceInfoW(handle, RIDI_DEVICENAME, null_mut(), &mut size) == u32::MAX
@@ -361,11 +361,19 @@ fn is_naga(handle: HANDLE) -> bool {
         read != u32::MAX
             && String::from_utf16_lossy(&buffer)
                 .to_ascii_uppercase()
-                .contains("VID_1532&PID_0067")
+                .contains(identity)
     }
 }
 
 pub fn refresh_devices() {
+    let Ok(identity) = devices::naga_raw_id() else {
+        INPUT_STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            state.pressed.clear();
+            state.devices.clear();
+        });
+        return;
+    };
     let mut size = 0;
     let entry_size = size_of::<RAWINPUTDEVICELIST>() as u32;
     unsafe {
@@ -383,7 +391,7 @@ pub fn refresh_devices() {
             state.devices.clear();
             for entry in entries.iter().take(read as usize) {
                 if !matches!(entry.dwType, RIM_TYPEMOUSE | RIM_TYPEKEYBOARD)
-                    || !is_naga(entry.hDevice)
+                    || !is_naga(entry.hDevice, &identity)
                 {
                     continue;
                 }

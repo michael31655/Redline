@@ -250,7 +250,7 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
                 (Some(info), None) => info
                     .open_device(api)
                     .map_err(Into::into)
-                    .and_then(|device| apply_razer(&device, pid, scaled[index].expect("selected Razer device has a color"))),
+                    .and_then(|device| apply_firefly_legacy(&device, scaled[index].expect("selected Razer device has a color"))),
                 (None, _) => Err("lighting interface unavailable".into()),
                 _ => Err("multiple lighting interfaces matched".into()),
             }
@@ -260,9 +260,10 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
             0x19af => aura::open().and_then(|board| board.apply(scaled, counts)),
             #[cfg(not(windows))]
             0x19af => aura::identify().and_then(|(device, _)| aura::apply_aura(&device, scaled, counts)),
+            0x0067 => devices::light_naga(scaled[index].expect("selected Naga has a color")),
             0x0c04 => apply_firefly(scaled[index].expect("selected Firefly has a color"), legacy),
             0x1b49 => devices::write_keys(&[color.expect("selected keyboard has a color"); devices::KEY_COUNT]),
-            _ => legacy(),
+            _ => Err("Unknown lighting device".into()),
         };
         match result {
             Ok(()) => messages.push(format!("{name}: sent")),
@@ -294,7 +295,6 @@ fn lighting_interface(pid: u16, info: &DeviceInfo) -> bool {
     let interface = info.interface_number();
     let usage = (info.usage_page(), info.usage());
     match pid {
-        0x0067 => interface == 0 && usage == (1, 2),
         0x0c04 => interface == 0 && usage == (1, 2),
         _ => false,
     }
@@ -302,40 +302,16 @@ fn lighting_interface(pid: u16, info: &DeviceInfo) -> bool {
 
 static RAZER_REPORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn razer_exchange(
-    device: &HidDevice,
-    transaction: u8,
-    class: u8,
-    command: u8,
-    args: &[u8],
-) -> Result<[u8; 91]> {
-    let _report = lock_razer_reports()?;
-    razer::exchange(device, transaction, class, command, args)
-}
-
 fn lock_razer_reports() -> Result<std::sync::MutexGuard<'static, ()>> {
     RAZER_REPORT_LOCK.lock().map_err(|_| "Razer report access was interrupted.".into())
 }
 
 
 
-fn apply_razer(device: &HidDevice, pid: u16, color: Color) -> Result<()> {
+fn apply_firefly_legacy(device: &HidDevice, [r,g,b]: Color) -> Result<()> {
     let _reports = lock_razer_reports()?;
-    let send = |transaction, command, args: &[u8]| {
-        razer::exchange(device, transaction, 0x0f, command, args).map(|_| ())
-    };
-    if pid == 0x0067 {
-        send(0x1f, 2, &[0, 0, 8, 0, 0, 0])?;
-        let mut args = [0; 14];
-        args[4] = 2;
-        for led in args[5..].as_chunks_mut::<3>().0 {
-            led.copy_from_slice(&color);
-        }
-        send(0x1f, 3, &args)
-    } else {
-        let [r, g, b] = color;
-        send(0x3f, 2, &[1, 0, 1, 0, 0, 1, r, g, b])
-    }
+    razer::exchange(device, 0x3f, 0x0f, 2, &[1, 0, 1, 0, 0, 1, r, g, b])?;
+    Ok(())
 }
 
 fn profile_path() -> Result<std::path::PathBuf> {

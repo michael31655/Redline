@@ -1,10 +1,100 @@
-use super::{device, put_file};
-use crate::{profile_path, razer, razer_exchange, Result};
-use hidapi::{HidApi, HidDevice};
+use super::put_file;
+use crate::{profile_path, Result};
 use std::{fs, io};
+#[path = "naga/src/wire.rs"]
+mod wire;
+use wire::*;
+pub use wire::{MAX_DPI, MIN_DPI};
+#[cfg(not(windows))]
+#[path = "naga/src/protocol.rs"]
+mod protocol;
 
-pub const MIN_DPI: u16 = 100;
-pub const MAX_DPI: u16 = 16_000;
+struct Backend {
+    #[cfg(windows)]
+    module: crate::hardware::Module,
+}
+
+impl Backend {
+    fn load() -> Result<Self> {
+        let backend = Self {
+            #[cfg(windows)]
+            module: crate::hardware::Device::Mouse.module()?,
+        };
+        let mut magic = [0; 8];
+        if backend.call(IDENTIFY, &[], &mut magic)? != magic.len() || &magic != MAGIC {
+            return Err("Incompatible Naga module".into());
+        }
+        Ok(backend)
+    }
+
+    fn call(&self, op: u32, data: &[u8], output: &mut [u8]) -> Result<usize> {
+        #[cfg(windows)]
+        return self.module.call(op, data, output);
+        #[cfg(not(windows))]
+        protocol::dispatch(op, data, output)
+    }
+}
+
+// Keep the module loaded until the last call releases the device handle.
+pub struct Mouse {
+    backend: Backend,
+    token: [u8; 8],
+}
+
+impl Mouse {
+    fn open() -> Result<Self> {
+        let backend = Backend::load()?;
+        let mut token = [0; 8];
+        if backend.call(OPEN, &[], &mut token)? != token.len() || token == [0; 8] {
+            return Err("Invalid mouse session".into());
+        }
+        Ok(Self { backend, token })
+    }
+
+    fn request<const N: usize>(&self, op: u32, payload: &[u8]) -> Result<[u8; N]> {
+        if payload.len() > MAX_BATCH {
+            return Err("Too many mouse assignments".into());
+        }
+        let mut input = [0; 8 + MAX_BATCH];
+        let end = 8 + payload.len();
+        input[..8].copy_from_slice(&self.token);
+        input[8..end].copy_from_slice(payload);
+        let mut reply = [0; N];
+        if self.backend.call(op, &input[..end], &mut reply)? != N {
+            return Err("Invalid mouse reply".into());
+        }
+        Ok(reply)
+    }
+}
+
+impl Drop for Mouse {
+    fn drop(&mut self) {
+        let _ = self.backend.call(CLOSE, &self.token, &mut []);
+    }
+}
+
+#[cfg(windows)]
+pub fn naga_raw_id() -> Result<String> {
+    let mut data = [0; 4];
+    if Backend::load()?.call(RAW_ID, &[], &mut data)? != data.len() {
+        return Err("Invalid mouse identity".into());
+    }
+    let [a, b, c, d] = data;
+    let (vid, pid) = (u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d]));
+    Ok(format!("VID_{vid:04X}&PID_{pid:04X}"))
+}
+
+#[cfg(windows)]
+pub fn detect_naga() -> Result<()> {
+    Mouse::open().map(drop)
+}
+
+pub fn light_naga(color: [u8; 3]) -> Result<()> {
+    let mouse = Mouse::open()?;
+    let _report = crate::lock_razer_reports()?;
+    mouse.request::<0>(RGB, &color)?;
+    Ok(())
+}
 
 pub fn parse_dpi(text: &str) -> Result<u16> {
     let value: u16 = text
@@ -18,24 +108,18 @@ pub fn parse_dpi(text: &str) -> Result<u16> {
 }
 
 pub fn read_dpi() -> Result<[u16; 2]> {
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
+    let mouse = Mouse::open()?;
     let _report = crate::lock_razer_reports()?;
     read_dpi_locked(&mouse)
 }
 
-fn read_dpi_locked(mouse: &HidDevice) -> Result<[u16; 2]> {
-    let report = razer::exchange(mouse, 0xff, 4, 0x85, &[0; 7])?;
-    let x = u16::from_be_bytes([report[10], report[11]]);
-    let y = u16::from_be_bytes([report[12], report[13]]);
-    if !(100..=16_000).contains(&x) || !(100..=16_000).contains(&y) {
-        return Err("Mouse returned an invalid DPI".into());
-    }
-    Ok([x, y])
+fn read_dpi_locked(mouse: &Mouse) -> Result<[u16; 2]> {
+    let [a,b,c,d] = mouse.request(DPI, &[])?;
+    Ok([u16::from_le_bytes([a,b]), u16::from_le_bytes([c,d])])
 }
 
 #[cfg(windows)]
-pub fn try_read_dpi(mouse: &HidDevice) -> Result<Option<[u16; 2]>> {
+pub fn try_read_dpi(mouse: &Mouse) -> Result<Option<[u16; 2]>> {
     match crate::RAZER_REPORT_LOCK.try_lock() {
         Ok(_report) => read_dpi_locked(mouse).map(Some),
         Err(std::sync::TryLockError::WouldBlock) => Ok(None),
@@ -56,19 +140,14 @@ pub fn apply_dpi_if([x, y]: [u16; 2], current: impl Fn() -> bool) -> Result<bool
     if ![x,y].into_iter().all(|dpi| (MIN_DPI..=MAX_DPI).contains(&dpi)) {
         return Err("DPI must be between 100 and 16000".into());
     }
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
-    let [xh, xl] = x.to_be_bytes();
-    let [yh, yl] = y.to_be_bytes();
-    // Runtime changes, including hotkeys and sign-in, use volatile storage.
+    let mouse = Mouse::open()?;
     let _report = crate::lock_razer_reports()?;
     if !current() {
         return Ok(false);
     }
-    razer::exchange(&mouse, 0xff, 4, 5, &[0, xh, xl, yh, yl, 0, 0])?;
-    if read_dpi_locked(&mouse)? != [x, y] {
-        return Err("DPI did not match on readback".into());
-    }
+    let [a, b] = x.to_le_bytes();
+    let [c, d] = y.to_le_bytes();
+    mouse.request::<0>(SET_DPI, &[a, b, c, d])?;
     Ok(true)
 }
 
@@ -237,16 +316,10 @@ mod tests {
 }
 
 pub fn probe_naga_onboard() -> Result<()> {
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
-    let mut args = [0; 10];
-    args[..2].copy_from_slice(&[1, 0x0b]);
-    let button = razer_exchange(&mouse, 0x1f, 2, 0x8c, &args)?;
-    println!("DPI up mapping: {:02x?}", &button[9..17]);
-    let mut args = [0; 38];
-    args[0] = 1;
-    let stages = razer_exchange(&mouse, 0x1f, 4, 0x86, &args)?;
-    println!("Stored DPI stages: {:02x?}", &stages[9..47]);
+    let mouse = Mouse::open()?;
+    let _report = crate::lock_razer_reports()?;
+    println!("DPI up mapping: {:02x?}", &naga_binding(&mouse, 1, 0x0b)?[..8]);
+    println!("Stored DPI stages: {:02x?}", naga_stages(&mouse)?);
     Ok(())
 }
 
@@ -256,82 +329,32 @@ pub struct NagaOnboard {
     bindings: [[u8; 10]; 4],
 }
 
-fn naga_stages(mouse: &HidDevice) -> Result<[u8; 38]> {
-    let mut args = [0; 38];
-    args[0] = 1;
-    let response = razer_exchange(mouse, 0x1f, 4, 0x86, &args)?;
-    let mut stages = [0; 38];
-    stages.copy_from_slice(&response[9..47]);
-    if !(1..=5).contains(&stages[2]) || !(1..=stages[2]).contains(&stages[1]) {
-        return Err("Unrecognized Naga DPI stage response".into());
-    }
-    Ok(stages)
+fn naga_stages(mouse: &Mouse) -> Result<[u8; 38]> {
+    mouse.request(STAGES, &[])
 }
 
-fn naga_binding(mouse: &HidDevice, slot: u8, source: u8) -> Result<[u8; 10]> {
-    let mut query = [0; 10];
-    query[..2].copy_from_slice(&[slot, source]);
-    let response = razer_exchange(mouse, 0x1f, 2, 0x8c, &query)?;
-    let mut data: [u8; 10] = response[9..19].try_into()?;
-    if data[..2] != query[..2] || data[4] > 5 {
-        return Err("Unrecognized Naga button mapping response".into());
-    }
-    // The read report echoes a layer marker here. Set reports use zero.
-    data[2] = 0;
-    Ok(data)
+fn naga_binding(mouse: &Mouse, slot: u8, source: u8) -> Result<[u8; 10]> {
+    mouse.request(BINDING, &[slot, source])
 }
 
-fn naga_set(mouse: &HidDevice, transaction: u8, class: u8, command: u8, args: &[u8]) -> Result<()> {
-    let _report = crate::lock_razer_reports()?;
-    mouse.send_feature_report(&razer::razer_report(transaction, class, command, args))?;
-    std::thread::sleep(std::time::Duration::from_millis(30));
-    Ok(())
-}
-
-fn naga_write(mouse: &HidDevice, config: &NagaOnboard) -> Result<()> {
+fn naga_write(mouse: &Mouse, config: &NagaOnboard) -> Result<()> {
     config.validate()?;
     write_naga_stages(mouse, &config.stages)?;
     write_naga_bindings(mouse, &config.bindings)
 }
 
-fn write_naga_stages(mouse: &HidDevice, stages: &[u8; 38]) -> Result<()> {
-    let count = usize::from(stages[2]);
-    let end = 3 + count * 7;
-    if naga_stages(mouse)?[1..end] != stages[1..end] {
-        naga_set(mouse, 0x3f, 4, 6, &stages[..end - 1])?;
-        if naga_stages(mouse)?[1..end] != stages[1..end] {
-            return Err("Naga did not verify the written DPI stages".into());
-        }
-    }
+fn write_naga_stages(mouse: &Mouse, stages: &[u8; 38]) -> Result<()> {
+    mouse.request::<0>(SET_STAGES, stages)?;
     Ok(())
 }
 
-fn write_naga_bindings(mouse: &HidDevice, bindings: &[[u8; 10]]) -> Result<()> {
-    for entry in bindings {
-        let end = 5 + usize::from(entry[4]);
-        if naga_binding(mouse, entry[0], entry[1])?[..end] == entry[..end] {
-            continue;
-        }
-        let mut result = Err("Naga did not verify a button mapping".into());
-        for _ in 0..3 {
-            result = naga_set(mouse, 0x1f, 2, 0x0c, entry).and_then(|_| {
-                let actual = naga_binding(mouse, entry[0], entry[1])?;
-                if actual[..end] != entry[..end] {
-                    return Err("Naga did not verify a button mapping".into());
-                }
-                Ok(())
-            });
-            if result.is_ok() {
-                break;
-            }
-        }
-        result?;
-    }
+fn write_naga_bindings(mouse: &Mouse, bindings: &[[u8; 10]]) -> Result<()> {
+    mouse.request::<0>(SET_BINDINGS, bindings.as_flattened())?;
     Ok(())
 }
 
 impl NagaOnboard {
-    fn snapshot(mouse: &HidDevice, previous: u8, next: u8) -> Result<Self> {
+    fn snapshot(mouse: &Mouse, previous: u8, next: u8) -> Result<Self> {
         let snapshot = Self {
             stages: naga_stages(mouse)?,
             bindings: [
@@ -401,10 +424,6 @@ impl NagaOnboard {
     }
 }
 
-fn naga_assignable(source: u8) -> bool {
-    matches!(source, 3..=5 | 0x0b..=0x0c | 0x34..=0x35 | 0x40..=0x4b | 0x50..=0x56)
-}
-
 #[cfg(windows)]
 const NAGA_REPLACEMENTS: &str = "naga-replacements.txt";
 
@@ -462,25 +481,28 @@ fn replacement_file() -> Result<Option<(String, Vec<Replacement>)>> {
 #[cfg(windows)]
 pub fn active_replacements() -> Result<Vec<Replacement>> {
     let Some((serial, entries)) = replacement_file()? else { return Ok(Vec::new()) };
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
+    let mouse = Mouse::open()?;
     if naga_serial(&mouse)? != serial { return Err("Mouse replacement belongs to a different Naga".into()); }
     Ok(entries)
 }
 
 #[cfg(windows)]
 pub fn replace_naga_button(source: u8, key: u8, original_code: u32) -> Result<()> {
+    let _transaction = crate::lock_razer_reports()?;
     if !naga_assignable(source) || key >= 12 || original_code == 0 {
         return Err("Choose a supported mouse button.".into());
     }
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
+    let mouse = Mouse::open()?;
     let serial = naga_serial(&mouse)?;
-    if let Ok(backup) = fs::read_to_string(profile_path()?.with_file_name(NAGA_BACKUP)) {
-        let saved = read_naga_backup(&backup, &serial)?;
-        if saved.bindings.iter().any(|entry| entry[1] == source) {
-            return Err("Restore the onboard DPI pair before replacing this button.".into());
+    match fs::read_to_string(profile_path()?.with_file_name(NAGA_BACKUP)) {
+        Ok(backup) => {
+            let saved = read_naga_backup(&backup, &serial)?;
+            if saved.bindings.iter().any(|entry| entry[1] == source) {
+                return Err("Restore the onboard DPI pair before replacing this button.".into());
+            }
         }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
     let old = [naga_binding(&mouse, 2, source)?, naga_binding(&mouse, 1, source)?];
     let prior = replacement_file()?;
@@ -550,9 +572,9 @@ fn save_replacements(serial: &str, entries: &[Replacement]) -> Result<()> {
 
 #[cfg(windows)]
 pub fn restore_naga_replacements() -> Result<bool> {
+    let _transaction = crate::lock_razer_reports()?;
     let Some((serial, entries)) = replacement_file()? else { return Ok(false) };
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
+    let mouse = Mouse::open()?;
     if naga_serial(&mouse)? != serial { return Err("The replacement recovery file belongs to another mouse.".into()); }
     let mut current = Vec::new();
     for entry in &entries {
@@ -577,10 +599,9 @@ pub fn has_onboard_dpi_backup() -> bool {
 }
 
 #[cfg(windows)]
-pub fn onboard_dpi_device() -> Result<Option<HidDevice>> {
+pub fn onboard_dpi_device() -> Result<Option<Mouse>> {
     let saved = fs::read_to_string(profile_path()?.with_file_name(NAGA_BACKUP))?;
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
+    let mouse = Mouse::open()?;
     let backup = read_naga_backup(&saved, &naga_serial(&mouse)?)?;
     let previous = naga_binding(&mouse, 1, backup.bindings[0][1])?;
     let next = naga_binding(&mouse, 1, backup.bindings[1][1])?;
@@ -591,10 +612,14 @@ pub fn onboard_dpi_device() -> Result<Option<HidDevice>> {
     }
 }
 
-fn naga_serial(mouse: &HidDevice) -> Result<String> {
-    mouse.get_serial_number_string()?
-        .filter(|serial| !serial.trim().is_empty() && !serial.contains(['\r', '\n']))
-        .ok_or_else(|| "Windows did not report a stable mouse serial. Onboard writes are unavailable for this connection.".into())
+fn naga_serial(mouse: &Mouse) -> Result<String> {
+    let mut serial = [0; SERIAL_BYTES];
+    let count = mouse.backend.call(SERIAL, &mouse.token, &mut serial)?;
+    let value = std::str::from_utf8(&serial[..count])?;
+    if value.trim().is_empty() || value.contains(['\r', '\n']) {
+        return Err("Invalid mouse serial".into());
+    }
+    Ok(value.to_owned())
 }
 
 fn read_naga_backup(text: &str, serial: &str) -> Result<NagaOnboard> {
@@ -607,6 +632,7 @@ fn read_naga_backup(text: &str, serial: &str) -> Result<NagaOnboard> {
 }
 
 pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Result<()> {
+    let _transaction = crate::lock_razer_reports()?;
     if previous == next || !naga_assignable(previous) || !naga_assignable(next) {
         return Err("Choose two different physical buttons".into());
     }
@@ -618,8 +644,7 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
     if profiles.enabled_slots().iter().flatten().count() < 2 {
         return Err("Save at least two DPI profiles first".into());
     }
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
+    let mouse = Mouse::open()?;
     let serial = naga_serial(&mouse)?;
     let old = NagaOnboard::snapshot(&mouse, previous, next)?;
     let path = profile_path()?.with_file_name(NAGA_BACKUP);
@@ -673,6 +698,7 @@ fn naga_dpi_stages(profiles: DpiProfiles) -> Result<[u8; 38]> {
 
 #[cfg(windows)]
 pub fn update_naga_dpi_stages(profiles: DpiProfiles) -> Result<()> {
+    let _transaction = crate::lock_razer_reports()?;
     let Some(mouse) = onboard_dpi_device()? else {
         return Err("The onboard DPI buttons changed. Reapply the DPI-only pair to update them.".into());
     };
@@ -688,9 +714,9 @@ pub fn update_naga_dpi_stages(profiles: DpiProfiles) -> Result<()> {
 }
 
 pub fn restore_naga_buttons() -> Result<()> {
+    let _transaction = crate::lock_razer_reports()?;
     let path = profile_path()?.with_file_name(NAGA_BACKUP);
-    let api = HidApi::new()?;
-    let mouse = device(&api, 0x1532, 0x0067)?;
+    let mouse = Mouse::open()?;
     let original = read_naga_backup(&fs::read_to_string(&path)?, &naga_serial(&mouse)?)?;
     let current = NagaOnboard::snapshot(&mouse, original.bindings[0][1], original.bindings[1][1])?;
     if let Err(error) = naga_write(&mouse, &original) {
@@ -701,4 +727,17 @@ pub fn restore_naga_buttons() -> Result<()> {
     }
     fs::remove_file(path)?;
     Ok(())
+}
+
+#[test]
+fn onboard_recovery_requires_same_serial_and_a_valid_snapshot() {
+    let stages = naga_dpi_stages(DpiProfiles::defaults(800, true)).unwrap();
+    let bindings = [(2, 3), (2, 4), (1, 3), (1, 4)]
+        .map(|(slot, key)| [slot, key, 0, 6, 1, 1, 0, 0, 0, 0]);
+    let snapshot = NagaOnboard { stages, bindings };
+    let file = format!("NAGA2\nsample\n{}", snapshot.serialize());
+    let recovered = read_naga_backup(&file, "sample").unwrap();
+    assert_eq!(recovered.serialize(), snapshot.serialize());
+    assert!(read_naga_backup(&file, "other").is_err());
+    assert!(read_naga_backup(&file[..file.len() - 2], "sample").is_err());
 }

@@ -7,7 +7,7 @@ checks and package evidence. Use [offline validation](05_TEST_AND_VALIDATION.md#
 for the reproducible test recipe. Record the exact revision tested.
 
 - Build with `build-astra.ps1` and use `-Astra` on both packaging scripts.
-  The candidate lives at `target/astra/release/Redline.exe`. Keep the five
+  The candidate lives at `target/astra/release/Redline.exe`. Keep the six
   matching DLLs under Hardware and the .no-startup-sync marker beside the EXE.
 - Keep target/release, the running program, Flydigi, other vendor software,
   drivers, user settings and startup entries untouched. The marker only
@@ -109,8 +109,8 @@ returned on power-on and Restart before Windows. See the
   `headset` (+`audio`, `spatial`, `eq`), `color_picker`, `appearance`, `background`
   (tray via `Shell_NotifyIconW`), `game_profiles`, `profile_backup`, `dpi_toast`,
   `fields`, module bridges `ram_bridge` + `commander_bridge`) and hardware DLLs in
-  `hardware/{aio,aura,commander,firefly,keyboard}` loaded on demand by absolute path.
-  The RAM editor links into the host. Mouse and headset logic remain host-side.
+  `hardware/{aio,aura,commander,firefly,keyboard,naga}` loaded on demand by absolute path.
+  The RAM editor links into the host. Naga owns mouse HID. The host owns backups, input routing and headset logic.
 - Storage uses the Windows Documents known folder or a marked Local AppData
   fallback. Both keep shareable files in Redline/Presets. Never commit personal
   settings or machine details. See src/settings.rs and src/window/profile_backup.rs.

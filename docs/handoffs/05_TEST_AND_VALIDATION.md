@@ -49,7 +49,7 @@ marker does not isolate hardware or storage. Do not launch the editor.
   runs. Upgrade with the headset checked, then uncheck it for the next
   upgrade. Verify endpoint cleanup, repair and a forced rollback. Confirm
   all eight current choices survive elevation. Check private audio separately.
-- Compare ZIP binary hashes with the staged EXE and five DLLs. Require the
+- Compare ZIP binary hashes with the staged EXE and six DLLs. Require the
   Astra marker, Read Me and no additional payloads. Inspect the MSI feature
   map and action list. The RAM feature controls a built-in page and must
   ship no RAM DLL, shared driver, helper process or driver installer.

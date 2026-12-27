@@ -34,7 +34,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 | Aura           | `RedlineAura.dll`       | `redline_backend_v1`    | v1     |
 | Ram            | built-in Rust crate     | redline_ram::call       | UI v1  |
 | Headset        | `RedlineHeadset.dll`    | planned                 | reserved name, still host-side |
-| Mouse (Naga)   | `RedlineNaga.dll`       | planned                 | reserved name, still host-side |
+| Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1 (§12) |
 | AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
 | Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (exists since 2026-12-15 — ops in §10) |
 | Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1`   | legacy |
@@ -331,3 +331,22 @@ arrive as `WM_APP+0x100` on the dashboard. RAM has no active timer.
 - New module crates join `[workspace] members` in the root `Cargo.toml` and follow
   the `hardware/<name>/src/lib.rs` + `#[path = "../../backend.rs"]` pattern
   (`hardware/aura/src/lib.rs`).
+## 12. Naga
+
+On Windows the mouse feature loads Hardware/RedlineNaga.dll. There is no HID
+fallback. The host bridge in hardware/naga.rs owns profile storage, serial
+matching, backups and rollback. It holds a report lock across onboard edits.
+The DLL owns interface selection, packets, retries and readback. Keep it
+loaded for the entire session, including the DPI monitor. No OS handle crosses
+the boundary. See hardware/naga/src/wire.rs and protocol.rs.
+
+- Offline ops 0 and 11 return RLNAGA01 and the raw-input VID/PID as two LE u16s.
+- Op 1 opens one matching interface and returns an opaque eight-byte session.
+  Prefix all subsequent requests with that token. Op 2 releases it.
+- Op 3 returns a UTF-8 serial into a 512-byte buffer. Read the serial before
+  onboard writes. Ops 4/5 read/set volatile X and Y as two LE u16s. Op 6 sets RGB.
+- Ops 7/9 read/write a 38-byte onboard stage snapshot in device order.
+  Op 8 reads a ten-byte binding by slot and source. Op 10 writes up to 24
+  unique ten-byte bindings. Check the whole batch before sending any report.
+- Test without hardware first. Only after approval verify DPI hotkeys and
+  recovery with a known serial. Do not import another mouse's backups.

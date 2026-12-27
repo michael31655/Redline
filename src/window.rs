@@ -1331,6 +1331,7 @@ fn scan_devices() -> ScanOutcome {
                 detected = topology.connected;
                 Some(())
             }),
+            0x0067 => crate::devices::detect_naga().map(Some),
             0x0c04 => hardware::firefly::dispatch(None),
             0x1b49 => hardware::keyboard::dispatch(0, &[]).map(Some),
             _ => Ok(None),

@@ -20,7 +20,7 @@ function Assert-Contents($Label, $Expected, $Found) {
     $difference = Compare-Object -CaseSensitive -ReferenceObject @($Expected) -DifferenceObject @($Found)
     if ($difference) { throw "$Label mismatch: $($difference | Out-String)" }
 }
-$modules = 'Aio','Aura','Commander','Firefly','Keyboard'
+$modules = 'Aio','Aura','Commander','Firefly','Keyboard','Naga'
 $devices = Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt') |
     ForEach-Object { $_.Split('|')[0] }
 $payload = @('RedlineApp=Redline.exe', 'AudioLibraryComponent=RedlineAudio.dll', 'DeviceCatalog=catalog-v1') +
@@ -31,6 +31,7 @@ Assert-Contents 'MSI files' $payload ($files | ForEach-Object { $_ -replace '=[^
 $features = @(
     'Redline=DeviceCatalog','Redline=RedlineApp','Device_aura=AuraBackend',
     'Device_pump=AioBackend','Device_pump=CommanderBackend','Device_cooling=CommanderBackend',
+    'Device_mouse=NagaBackend',
     'Device_firefly=FireflyBackend','Device_keyboard=KeyboardBackend',
     'Device_headset=AudioLibraryComponent','Device_headset=AudioRegistrationCapture',
     'Device_headset=AudioRegistrationPlayback'

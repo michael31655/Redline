@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 179 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 184 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -35,34 +35,40 @@ Do not open it alongside the owner's running build.
   old driver and RAM DLL. Existing installations remain untouched.
 - Built a separate regular Setup and portable ZIP from isolated release files.
   The manifest contains a single Redline MSI whose SHA-512 matched the file.
-  Read-only MSI inspection found five hardware DLLs, the RAM feature marker,
+  Read-only MSI inspection found six hardware DLLs, the RAM feature marker,
   no RAM driver files, and just the existing audio attach and detach actions.
-  All seven ZIP entries matched the expected list and its binaries matched the
+  All nine ZIP entries matched the expected list and its binaries matched the
   isolated build. No installer launch or private audio package test.
 - Future acceptance needs a planned switch from the working build, a settings
   backup and explicit approval for live testing. Check the mic with a recording
   outside any call. Keep a matching Commander DLL, and verify firmware return
   on exit. Test automatic startup path repair separately from this candidate.
 
+### Naga extraction
+
+The staged DLL passed identity, raw-input ID, short output rejection and unknown
+operation checks without opening a device. MSI maps NagaBackend to Device_mouse.
+Its recovery workflow, telemetry and RGB still need live testing.
+
 ### Local candidate fingerprints
 
-The isolated optimized build following the tray and headset fixes produced
+The isolated optimized build following the Naga split produced
 these SHA-256 hashes. They identify this local candidate only. Rebuilds can
 change them. No executable or personal configuration was published to Git.
 
 | File beneath target/astra | SHA-256 |
 | --- | --- |
-| release/Redline.exe | `790C93DE4A2D594D9BA3C18537CD39E7DEDE6097FBA73755E449947DC394C83F` |
-| portable-test/Redline-portable-test.zip | `A9F61AC1CD57AC452697270A3FF59DCA9FC52D599BAC7DECFA2F8ABF7CD9861C` |
-| setup/Redline-Setup.exe | `49E3FDAEDEDC114B06BE0B73B1AC3860C3B15A7F0096C6FDDB665F3261831601` |
+| release/Redline.exe | `C80C9917161EE2C817B3F5D5C96439E5D53BD57CF2A9D05B313B202A0AD0A884` |
+| portable-test/Redline-portable-test.zip | `E51FB2D46F1432A9DA5AEB94E72F743ACB3545F2E896A834EDE95212D8F80D18` |
+| setup/Redline-Setup.exe | `49DFFF4D90081D383F50955B4EA43CA510FD70E35500AE9220B3F69B38473C52` |
 
 ## Astra release layout
 
 Run build-astra.ps1 to build the GNU release offline. The script verifies all
 binary copies before switching directories. Both packaging scripts take
 -Astra to select target/astra as their input and output root. The Astra ZIP
-includes .no-startup-sync in addition to the seven normal entries. The EXE
-and the five DLLs were checked against the ZIP. The regular installer was
+includes .no-startup-sync in addition to the eight normal entries. The EXE
+and the six DLLs were checked against the ZIP. The regular installer was
 built and inspected without running it. Installing it still targets the
 standard installation path and audio registration. It is not a side-by-side
 install. Never install it over the daily driver during offline work.

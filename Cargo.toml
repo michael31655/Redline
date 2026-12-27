@@ -4,7 +4,7 @@ version = "0.1.4"
 edition = "2021"
 
 [workspace]
-members = ["hardware/aio", "hardware/aura", "hardware/commander", "hardware/firefly", "hardware/keyboard", "hardware/ram", "drivers/redline-rgb"]
+members = ["hardware/aio", "hardware/aura", "hardware/commander", "hardware/firefly", "hardware/keyboard", "hardware/naga", "hardware/ram", "drivers/redline-rgb"]
 resolver = "2"
 
 [dependencies]

@@ -40,9 +40,12 @@ Do not publish over the working release.
   checks. Windows Restart reapplied the existing 35% plan. A full shutdown
   and power-on check, individual pump LED mapping, and other cooling modes
   still need physical verification.
-- **Packaging.** Astra packages five hardware DLLs. The RAM marker controls
+- **Packaging.** Astra packages six hardware DLLs. The RAM marker controls
   the built-in page. Setup and the ZIP omit PawnIO and the RAM DLL. Clean installation and hardware acceptance
   remain in the [official checklist](../../PROJECT_HANDOFF.md#official-test-checklist).
+
+Naga HID is separate. Keep hardware/naga.rs for host profile recovery and
+Windows input in the editor. See [Naga operations](CONTRACT.md#12-naga).
 
 ## Startup requirement
 
@@ -64,5 +67,5 @@ lighting. RAM and pump per-LED presets do not have a general startup replay.
    alongside changes. Keep build caches and capture files out of Git.
 4. For RAM, maintain a single process and avoid an elevation helper or
    service. Live tests require a supported standard-session driver path.
-   Naga and headset module extraction, installer acceptance, and headset
+   Headset module extraction, installer acceptance, and headset
    hardware/audio and spatial verification are tracked separately.

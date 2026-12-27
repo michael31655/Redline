@@ -132,7 +132,7 @@ Current Astra behavior is described below. Prior observations and layout coordin
 
 ## Hardware backends (`hardware/`)
 
-- AIO, Aura, Commander, Firefly and Keyboard use five DLLs. Keep missing
+- AIO, Aura, Commander, Firefly, Naga and Keyboard use six DLLs. Keep missing
   hardware paths inactive, surface actionable failures, and preserve unrelated
-  modules. The RAM editor links directly into the EXE. Mouse and headset
-  logic remain host-side.
+  modules. The RAM editor links directly into the EXE. Mouse profile recovery, raw input and
+  headset logic remain host-side. Naga needs its DLL even in portable mode.

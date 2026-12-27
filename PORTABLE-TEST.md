@@ -1,6 +1,7 @@
 # Redline portable test build
 
 Keep the Hardware folder next to Redline.exe for other devices.
+Mouse lighting, DPI and onboard controls require Hardware\RedlineNaga.dll.
 The RAM page is built into the executable. Use **Save preset** to store the
 24 colors locally. The wheel and brightness preview only on screen. The
 check-ram-driver command returns a preset-only error without opening hardware.

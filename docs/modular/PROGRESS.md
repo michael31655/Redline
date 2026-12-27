@@ -7,6 +7,12 @@ Keep the DLL loaded through stop confirmation. Hardware testing is pending.
 Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 > Current state / next steps / rules / gotchas: `docs/modular/START.md`.
 
+## Astra mouse checkpoint
+
+Naga is selectable in Setup and included in the portable ZIP. The DLL owns
+HID and the host owns Windows input and the recovery workflow. Verify actual
+colors, DPI readback, remaps and restore only after permission.
+
 ## Ground rules
 
 - Use astra in E:\Local AI Projects\RGB Tool - qwen modular.

@@ -6,10 +6,12 @@ For current results and deferred testing see the [Astra audit](../audits/15-astr
 Keep the previous checkpoints below as historical evidence. Use
 [offline validation](05_TEST_AND_VALIDATION.md#offline-validation) for new work.
 
+- Naga HID moved to its own selectable DLL. Keep serial-bound recovery, full
+  batch validation and verified rollback. Live mouse validation is pending.
 - `acbbe60` and `725679f` improve macro input handling, duplicate validation,
   focus checks, and retention of unsaved mouse assignments.
 - `8dd934f` separates branch builds and packaging under target/astra.
-  Keep the release marker and matching five DLLs. Never replace target/release.
+  Keep the release marker and matching six DLLs. Never replace target/release.
 - `702c2de` protects saved presets and permits complete lighting recovery.
 - `a81ac7d` introduces the simulated RGB-only core. No Windows driver adapter,
   service or approved hardware test exists. Keep Flydigi untouched.

@@ -1,5 +1,7 @@
 # 07_MODULE_SPLIT_STRATEGY.md
 
+Astra now separates Naga HID in `hardware/naga/` from the host bridge and recovery in `hardware/naga.rs`.
+
 This records the early design. See the [current ABI](../modular/CONTRACT.md)
 and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses
 the AIO descriptor and Commander transport. The RAM editor is linked
@@ -29,7 +31,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 - Swapping a DLL file at runtime must not require a rebuild; contract changes must be
   detectable through entry-point versioning.
 
-## Current-state inventory
+## Original inventory before the Astra splits
 
 | Catalog key | Device | Implementation today | ABI | DLL | Notes |
 |---|---|---|---|---|---|
