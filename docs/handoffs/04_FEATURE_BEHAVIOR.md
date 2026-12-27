@@ -12,7 +12,11 @@ Current Astra behavior is described below. Prior observations and layout coordin
 
 ## Profiles and automation
 
-- A full save validates included runtime settings before replacing presets.
+- A full save checks runtime settings before writing editor drafts and
+  checks them again before replacing presets. Repeating an unchanged restore
+  preserves the recovery copy. Lighting saves reject stale same-page drafts.
+  Cooling refuses to discard malformed neighbor entries. Deleting a macro
+  updates the saved preset as well as the active definition.
   Recover a corrupt active lighting file only from a complete set of lighting
   presets. A partial import must preserve unrelated colors or stop.
 - Import review covers changed triggers. Declining the review or detecting

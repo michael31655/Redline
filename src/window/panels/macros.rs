@@ -1113,6 +1113,10 @@ impl MacroPage {
                 entries.remove(index);
                 persist(root, entries)?;
                 self.refresh(None);
+                use super::super::profile_backup::{save_section, Section};
+                save_section(Section::Macros).map_err(|error| {
+                    format!("Macro deleted, but the saved preset could not be updated. {error}")
+                })?;
                 set_text(self.status, "Macro deleted.");
             }
             PICK_STEP => self.load_step(),

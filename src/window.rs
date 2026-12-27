@@ -220,7 +220,8 @@ struct Controls {
     settings_feedback: HWND,
     summary: HWND,
     feedback: HWND,
-    counts: [u8; 3],
+    counts: Cell<[u8; 3]>,
+    opened_colors: Cell<Option<Profile>>,
     groups: Vec<(HWND, Group)>,
     title: HWND,
     caption: HWND,
@@ -263,18 +264,27 @@ fn tile_visible(page: usize, index: usize) -> bool {
     matches!((page, index), (LIGHTING, 0 | 4..=6) | (MOUSE_LIGHTING, 2) | (MOUSEPAD, 3))
 }
 
-fn merge_lighting_page(saved: Result<(Profile, [u8; 3])>, page: usize, draft: Profile) -> Result<Profile> {
-    let mut profile = match saved {
-        Ok((profile, _)) => profile,
-        Err(error) if error.downcast_ref::<io::Error>().is_some_and(|error| error.kind() == io::ErrorKind::NotFound) => [None; 7],
+fn merge_lighting_page(
+    saved: Result<(Profile, [u8; 3])>, opened: Option<Profile>, page: usize, draft: Profile,
+) -> Result<(Profile, [u8; 3])> {
+    let opened = opened.ok_or("Lighting was unreadable when the editor opened. Reload it before saving.")?;
+    let (mut profile, counts) = match saved {
+        Ok(pair) => pair,
+        Err(error) if opened == [None; 7] && error.downcast_ref::<io::Error>()
+            .is_some_and(|error| error.kind() == io::ErrorKind::NotFound) =>
+            ([None; 7], crate::settings::DEFAULT_HEADER_COUNTS),
         Err(error) => return Err(format!("Could not read the existing lighting profile. It was kept. {error}").into()),
     };
     for (index, color) in profile.iter_mut().enumerate() {
         if tile_visible(page, index) {
+            // Permit a retry if the runtime file was saved but preset export failed.
+            if *color != opened[index] && *color != draft[index] {
+                return Err("These lighting settings changed outside the editor. Reopen it before saving.".into());
+            }
             *color = draft[index];
         }
     }
-    Ok(profile)
+    Ok((profile, counts))
 }
 
 #[cfg(test)]
@@ -283,18 +293,32 @@ fn lighting_page_save_preserves_existing_profile_on_read_errors() {
     let mut draft = [None; 7];
     draft[3] = Some([20, 30, 40]);
     let missing = io::Error::from(io::ErrorKind::NotFound);
-    let first = merge_lighting_page(Err(missing.into()), MOUSEPAD, draft).unwrap();
-    assert_eq!(first, draft);
+    let first = merge_lighting_page(Err(missing.into()), Some([None; 7]), MOUSEPAD, draft).unwrap();
+    assert_eq!(first, (draft, crate::settings::DEFAULT_HEADER_COUNTS));
 
     let mut existing = [Some([1, 2, 3]); 7];
-    let updated = merge_lighting_page(Ok((existing, [120; 3])), MOUSEPAD, draft).unwrap();
+    let mut opened = existing;
+    opened[0] = None;
+    let updated = merge_lighting_page(Ok((existing, [12, 34, 56])), Some(opened), MOUSEPAD, draft).unwrap();
     existing[3] = draft[3];
-    assert_eq!(updated, existing);
+    assert_eq!(updated, (existing, [12, 34, 56]));
+    assert_eq!(merge_lighting_page(Ok(updated), Some(opened), MOUSEPAD, draft).unwrap(), updated);
 
     let invalid = super::decode_lighting("#FF0000\nbad color");
-    assert!(merge_lighting_page(invalid, MOUSEPAD, draft).is_err());
+    assert!(merge_lighting_page(invalid, Some(opened), MOUSEPAD, draft).is_err());
     let denied = io::Error::from(io::ErrorKind::PermissionDenied);
-    assert!(merge_lighting_page(Err(denied.into()), MOUSEPAD, draft).is_err());
+    assert!(merge_lighting_page(Err(denied.into()), Some(opened), MOUSEPAD, draft).is_err());
+}
+
+#[test]
+fn stale_lighting_drafts_cannot_replace_repaired_deleted_or_changed_files() {
+    let opened = Some([Some([10; 3]); 7]);
+    let changed = ([Some([20; 3]); 7], [12, 34, 56]);
+    let draft = [Some([30; 3]); 7];
+    let missing = io::Error::from(io::ErrorKind::NotFound);
+    assert!(merge_lighting_page(Err(missing.into()), opened, MOUSEPAD, draft).is_err());
+    assert!(merge_lighting_page(Ok(changed), opened, MOUSEPAD, draft).is_err());
+    assert!(merge_lighting_page(Ok(changed), None, MOUSEPAD, draft).is_err());
 }
 
 fn is_editor_page(page: usize) -> bool {
@@ -1079,7 +1103,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 return 0;
             }
             let field = unsafe { GetDlgItem(GetParent(swatch), (HEX_CONTROL + index) as i32) };
-            let counts = CONTROLS.with_borrow(|stored| stored.as_ref().map(|view| view.counts));
+            let counts = CONTROLS.with_borrow(|stored| stored.as_ref().map(|view| view.counts.get()));
             if let Some(counts) = counts {
                 let original = parse_color(&text(field)).ok();
                 color_picker::open(window, field, NAMES[index], color_picker::Callbacks {
@@ -1212,6 +1236,9 @@ fn save_editor_profile() -> Result<()> {
     CONTROLS.with(|stored| {
         let stored = stored.borrow();
         if let Some(controls) = stored.as_ref() {
+            let counts = profile_backup::check_editor_inputs(
+                crate::settings::directory()?, controls.opened_colors.get(),
+            )?;
             let colors = controls.editor_colors(None)?;
             if let Some(bridge) = controls.commander() {
                 bridge.save(&controls.cooling)?;
@@ -1221,7 +1248,9 @@ fn save_editor_profile() -> Result<()> {
             panels::save_open_editors()?;
             if let Some(bridge) = controls.ram() { bridge.save_draft()?; }
             controls.leds.save_draft()?;
-            save_profile(colors, controls.counts)?;
+            save_profile(colors, counts)?;
+            controls.opened_colors.set(Some(colors));
+            controls.counts.set(counts);
         }
         Ok(())
     })
@@ -1484,10 +1513,12 @@ impl Controls {
             appearance::LABEL_MUTED,
         );
         groups.push((feedback, Group::Lighting));
+        let mut opened_colors = Some(profile);
         if let Err(error) = saved {
             if error.downcast_ref::<io::Error>().map(io::Error::kind)
                 != Some(io::ErrorKind::NotFound)
             {
+                opened_colors = None;
                 crate::settings::log("lighting-load", &error.to_string());
                 set_text(feedback, "Could not open saved lighting. See Logs for details.");
             }
@@ -1506,7 +1537,8 @@ impl Controls {
             settings_feedback,
             summary,
             feedback,
-            counts,
+            counts: Cell::new(counts),
+            opened_colors: Cell::new(opened_colors),
             groups,
             title,
             caption,
@@ -1681,12 +1713,12 @@ impl Controls {
     fn save_lighting(&self, window: HWND) -> Result<()> {
         let page = active_page();
         let draft = self.editor_colors(Some(page))?;
-        let counts = self.counts;
+        let opened = self.opened_colors.get();
         let revision = save_revision();
         work::editor(window, move || {
             use profile_backup::Section;
             color_picker::settle();
-            let profile = merge_lighting_page(load_profile(), page, draft)?;
+            let (profile, counts) = merge_lighting_page(load_profile(), opened, page, draft)?;
             save_profile(profile, counts)?;
             profile_backup::save_section(match page {
                 MOUSE_LIGHTING => Section::MouseLight,
@@ -1694,15 +1726,30 @@ impl Controls {
                 _ => Section::System,
             })?;
             let selected = std::array::from_fn(|index| if tile_visible(page, index) { profile[index] } else { None });
-            Ok(match super::apply(selected, counts) {
+            let note = match super::apply(selected, counts) {
                 Ok(_) if selected.iter().any(Option::is_some) => "Lighting saved and applied.",
                 Ok(_) => "Lighting saved.",
                 Err(report) => {
                     crate::settings::log("lighting-apply", &report);
                     "Lighting saved. Some devices could not apply it. See Logs."
                 }
-            })
+            };
+            Ok((note, counts))
         }, move |window, result| {
+            let result = result.map(|(note, counts)| {
+                CONTROLS.with_borrow(|stored| {
+                    if let Some(view) = stored {
+                        view.counts.set(counts);
+                        if let Some(mut opened) = view.opened_colors.get() {
+                            for (i, value) in opened.iter_mut().enumerate() {
+                                if tile_visible(page, i) { *value = draft[i]; }
+                            }
+                            view.opened_colors.set(Some(opened));
+                        }
+                    }
+                });
+                note
+            });
             if let Err(error) = &result {
                 crate::settings::log("lighting-save", &error.to_string());
             }

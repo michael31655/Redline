@@ -322,6 +322,16 @@ fn validate_setting(index: usize, file: &str) -> Result<()> {
     Ok(())
 }
 
+fn validate_field(section: Section, index: usize, current: &Snapshot) -> Result<()> {
+    if let Some(bytes) = &current[index] {
+        let valid = std::str::from_utf8(bytes)
+            .map_err(|_| "Invalid text encoding".into())
+            .and_then(|text| validate_setting(index, text));
+        valid.map_err(|error| format!("Cannot save {}. {} is invalid. {error}", section.name(), FILES[index]))?;
+    }
+    Ok(())
+}
+
 fn export(section: Section, current: &Snapshot) -> Result<Vec<u8>> {
     let mut fields = Vec::new();
     if !section.colors().is_empty() {
@@ -337,12 +347,7 @@ fn export(section: Section, current: &Snapshot) -> Result<Vec<u8>> {
         }
     }
     for &index in section.files() {
-        if let Some(bytes) = &current[index] {
-            let valid = std::str::from_utf8(bytes)
-                .map_err(|_| "Invalid text encoding".into())
-                .and_then(|text| validate_setting(index, text));
-            valid.map_err(|error| format!("Cannot save {}. {} is invalid. {error}", section.name(), FILES[index]))?;
-        }
+        validate_field(section, index, current)?;
         fields.push(current[index].clone());
     }
     let mut bytes = PRESET_MAGIC.to_vec();
@@ -484,6 +489,22 @@ fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
     Ok(folder)
 }
 
+// The editor can display fallback values after a failed read. Check the
+// original files before any open panel can replace them with its draft.
+pub(super) fn check_editor_inputs(dir: &Path, opened: Option<crate::Profile>) -> Result<[u8; 3]> {
+    let current = capture(dir)?;
+    let (colors, counts) = lighting(&current)?;
+    if opened != Some(colors) {
+        return Err("Lighting changed or was unavailable when the editor opened. Reopen the editor or load a saved profile before saving.".into());
+    }
+    for section in SECTIONS {
+        for &index in section.files() {
+            validate_field(section, index, &current)?;
+        }
+    }
+    Ok(counts)
+}
+
 pub fn save() -> Result<PathBuf> {
     save_sections(directory()?, &SECTIONS)
 }
@@ -493,6 +514,11 @@ pub fn save_section(section: Section) -> Result<()> {
 }
 
 fn restore(dir: &Path, before: &Snapshot, after: &Snapshot) -> Result<()> {
+    // A repeated restore (including a shorter legacy set) must not discard
+    // the last useful recovery copy.
+    if before.iter().zip(after).all(|(previous, next)| previous == next) {
+        return Ok(());
+    }
     atomic_write(&dir.join("before-restore.rgbtool"), &encode(before))?;
     update_files(dir, FILES, before, after)
 }
@@ -676,6 +702,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn full_editor_save_checks_original_files_before_drafts_are_written() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+            .join(format!("redline-save-preflight-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let blank = [None; 7];
+        assert_eq!(check_editor_inputs(&dir, Some(blank)).unwrap(), crate::settings::DEFAULT_HEADER_COUNTS);
+        let colors = [Some([8, 0, 0]); 7];
+        let file = dir.join(FILES[0]);
+        let dpi = dir.join(FILES[6]);
+        fs::write(&file, crate::encode_lighting(colors, [12, 34, 56])).unwrap();
+        assert!(check_editor_inputs(&dir, Some(blank)).is_err());
+        assert!(check_editor_inputs(&dir, None).is_err());
+        assert_eq!(check_editor_inputs(&dir, Some(colors)).unwrap(), [12, 34, 56]);
+        fs::write(&dpi, b"invalid dpi").unwrap();
+        assert!(check_editor_inputs(&dir, Some(colors)).is_err());
+        assert_eq!(fs::read(&dpi).unwrap(), b"invalid dpi");
+        fs::remove_file(dpi).unwrap();
+        fs::write(&file, b"broken").unwrap();
+        assert!(check_editor_inputs(&dir, Some(colors)).is_err());
+        assert_eq!(fs::read(&file).unwrap(), b"broken");
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
     fn corrupt_settings_never_publish_starters_or_replace_good_presets() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
             .join(format!("redline-validated-presets-{}", std::process::id()));
@@ -731,6 +782,7 @@ mod tests {
         }
         load_sections(&dir).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), good);
+        load_sections(&dir).unwrap();
         assert_eq!(decode(&fs::read(&backup).unwrap()).unwrap()[0].as_deref(), Some(&b"truncated"[..]));
         for section in sections {
             fs::remove_file(folder.join(section.filename())).unwrap();

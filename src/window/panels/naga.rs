@@ -954,6 +954,7 @@ impl ButtonView {
 
 pub struct MousePage {
     window: HWND,
+    dpi_loaded: bool,
     dpi_controls: Vec<HWND>,
     button_controls: Vec<HWND>,
     assignment_controls: Vec<HWND>,
@@ -1083,6 +1084,7 @@ impl MousePage {
             [28, 531, 638, 53],
             appearance::LABEL_MUTED,
         );
+        let dpi_loaded = config.is_ok();
         if let Err(error) = config {
             crate::settings::log("dpi-load", &error.to_string());
             set_text(status, "Could not open saved DPI profiles. See Logs for details.");
@@ -1228,6 +1230,7 @@ impl MousePage {
         BUTTON_VIEW.with(|view| view.replace(Some(buttons.clone())));
         let mut page = Self {
             window,
+            dpi_loaded,
             dpi_controls,
             button_controls,
             assignment_controls,
@@ -1503,9 +1506,19 @@ impl MousePage {
     }
 
     fn draft_profiles(&self) -> Result<DpiProfiles> {
+        if !self.dpi_loaded {
+            return Err("DPI profiles were unreadable. Reload a valid preset before saving.".into());
+        }
+        let stored = profiles()?;
+        if let Some(disk) = DpiProfiles::read()? {
+            // Hotkeys can change the active slot while the editor is open.
+            if disk.slots != stored.slots || disk.count != stored.count || disk.startup != stored.startup {
+                return Err("DPI settings changed outside the editor. Reload them before saving.".into());
+            }
+        }
         let count = self.profile_count();
         let mut profiles = DpiProfiles {
-            slots: profiles().map_or([None; DPI_SLOTS], |stored| stored.slots),
+            slots: stored.slots,
             count,
             active: choose(self.active, CB_GETCURSEL).unwrap_or(0),
             startup: unsafe { SendMessageW(self.startup, BM_GETCHECK, 0, 0) } == 1,

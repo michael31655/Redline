@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 173 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 176 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -77,6 +77,18 @@ Six simulated tests cover frame shape, all slot masks, binding changes, controll
 ## Profile recovery
 
 Save Profile and starter creation validate all included files before writing. A corrupt active file cannot replace a good preset. Full sets of lighting presets can repair a corrupt runtime profile and retain the original bytes for recovery. Partial lighting restores require the remaining settings to be readable. Two new isolated filesystem tests passed.
+
+### Save and restore safeguards
+
+A full editor save checks existing runtime files before committing open panels.
+Lighting saves refuse conflicting same-page edits and retain the newest header
+counts. DPI drafts reject an unreadable original. Repeated restores leave
+the recovery copy intact. A cooling save stops on unreadable, duplicate or
+invalid controller entries. Deleting a macro refreshes the Macros preset.
+Fixture coverage includes damaged or missing files, external lighting edits,
+two controllers and repeated restore. Check actual UI sequencing and
+hotkey removal on a test desktop. Multi-editor writes are not one atomic
+transaction if a later editor fails.
 
 ## Input editor reliability
 

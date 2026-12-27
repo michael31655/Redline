@@ -326,6 +326,21 @@ fn load_plans() -> BTreeMap<String, Plan> {
     parse_plans(&file)
 }
 
+// Startup may use a valid entry from a partially readable file. A save
+// must never turn that partial view into the new file for every controller.
+fn plans_for_save(file: std::io::Result<String>) -> crate::Result<BTreeMap<String, Plan>> {
+    let text = match file {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let plans = parse_plans(&text);
+    if plans.len() != text.lines().count() {
+        return Err("The saved cooling plans contain an invalid or duplicate entry. Load a valid cooling preset before saving.".into());
+    }
+    Ok(plans)
+}
+
 fn encode_plans(plans: &BTreeMap<String, Plan>) -> String {
     plans.iter().map(|(key, plan)| {
         let values = plan_values(*plan).into_iter().map(|value| value.to_string()).collect::<Vec<_>>();
@@ -1229,7 +1244,8 @@ impl Controls {
 
     fn persist_plan(&self, plan: Plan) -> crate::Result<()> {
         let key = self.key.borrow().clone().ok_or("Select a Corsair cooling unit")?;
-        let mut plans = load_plans();
+        let path = crate::profile_path()?.with_file_name(PLAN_FILE);
+        let mut plans = plans_for_save(std::fs::read_to_string(path))?;
         plans.insert(key, plan);
         crate::devices::put_file(PLAN_FILE, &encode_plans(&plans))?;
         self.plans.replace(plans);
@@ -1746,6 +1762,19 @@ mod tests {
             plan.preview(1),
             ([(15, 2500), (40, 2500), (65, 2500)], 2500)
         );
+    }
+
+    #[test]
+    fn cooling_save_never_discards_an_unreadable_neighbor() {
+        use std::io::ErrorKind;
+        let one = "0C32-1\t0,1,2,3,4,5,22,37,33,68,48,96,53,1475";
+        let other = one.replace("0C32", "0C1C");
+        let valid = format!("{one}\n{other}");
+        assert_eq!(plans_for_save(Ok(valid)).unwrap().len(), 2);
+        assert!(plans_for_save(Ok(format!("{one}\n{one}"))).is_err());
+        assert!(plans_for_save(Ok(format!("{one}\ntruncated"))).is_err());
+        assert!(plans_for_save(Err(ErrorKind::PermissionDenied.into())).is_err());
+        assert!(plans_for_save(Err(ErrorKind::NotFound.into())).unwrap().is_empty());
     }
 
     #[test]
