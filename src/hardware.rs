@@ -137,22 +137,73 @@ impl Selection {
     }
 
     fn at(folder: Option<&std::path::Path>) -> Self {
-        let managed = folder.is_some_and(|folder| folder.join("catalog-v1").is_file());
-        let mut enabled = u8::MAX;
-        if let Some(folder) = folder.filter(|_| managed) {
-            enabled = 0;
-            for device in Device::ALL {
-                if folder.join(format!("{}.module", device.id())).is_file() {
-                    enabled |= 1 << device as u8;
-                }
-            }
-        }
+        // An incomplete installation is not a portable copy. A corrupt
+        // catalog must never silently turn on every hardware path at login.
+        let selected = folder.and_then(|dir| Self::read_selection(dir).ok()).unwrap_or((true, 0));
+        let (_managed, enabled) = selected;
         Self {
             enabled,
             #[cfg(windows)]
-            managed,
+            managed: _managed,
         }
     }
+
+    fn read_selection(dir: &std::path::Path) -> std::io::Result<(bool, u8)> {
+        use std::{fs, io::ErrorKind};
+        let catalog = dir.join("catalog-v1");
+        if !catalog.try_exists()? {
+            let entries = match fs::read_dir(dir) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok((false, u8::MAX)),
+                Err(error) => return Err(error),
+            };
+            for entry in entries {
+                let name = entry?.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.ends_with(".module") || name.starts_with("catalog-") {
+                    return Ok((true, 0));
+                }
+            }
+            return Ok((false, u8::MAX));
+        }
+        fn matches_marker(path: &std::path::Path, expected: &str) -> std::io::Result<bool> {
+            let meta = fs::symlink_metadata(path)?;
+            Ok(meta.is_file() && meta.len() <= 64 && fs::read_to_string(path)?.trim() == expected)
+        }
+        if !matches_marker(&catalog, "1")? { return Ok((true, 0)); }
+        let mut enabled = 0;
+        for device in Device::ALL {
+            let marker = dir.join(format!("{}.module", device.id()));
+            if marker.try_exists()? && matches_marker(&marker, device.id())? {
+                enabled |= 1 << device as u8;
+            }
+        }
+        Ok((true, enabled))
+    }
+}
+
+#[test]
+fn incomplete_installs_never_fall_back_to_all_devices() {
+    use std::fs;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+        .join(format!("redline-catalog-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let mask = || Selection::at(Some(&dir)).enabled;
+    let marker = dir.join("cooling.module");
+    let catalog = dir.join("catalog-v1");
+    assert_eq!(mask(), u8::MAX);
+    assert_eq!(Selection::at(None).enabled, 0);
+    fs::write(&marker, "cooling\r\n").unwrap();
+    assert_eq!(mask(), 0);
+    fs::write(&catalog, "bad").unwrap();
+    assert_eq!(mask(), 0);
+    fs::write(&catalog, "1\r\n").unwrap();
+    assert_eq!(mask(), 1 << Device::Cooling as u8);
+    fs::write(&marker, "headset").unwrap();
+    assert_eq!(mask(), 0);
+    fs::remove_file(marker).unwrap();
+    assert_eq!(mask(), 0);
+    fs::remove_file(catalog).unwrap();
+    fs::remove_dir(dir).unwrap();
 }
 
 fn module_directory() -> Option<PathBuf> {
@@ -224,6 +275,9 @@ pub mod firefly {
     use crate::{Color, Result};
 
     pub fn dispatch(color: Option<Color>) -> Result<Option<()>> {
+        if !super::Device::Firefly.enabled() {
+            return Err("The mousepad module was omitted during setup.".into());
+        }
         type Backend = unsafe extern "C" fn(u32, u32, *mut u8, u32) -> u32;
         let Some(library) = Library::load("RedlineFirefly.dll", true)? else {
             return Ok(None);

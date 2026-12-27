@@ -355,6 +355,7 @@ fn check_registration(effect: Effect, directory: &Path, source: Option<&[u8]>) -
 }
 
 pub(crate) fn check_headset_audio() -> Result<()> {
+    super::require_headset()?;
     let directory = install_directory()?.join("Redline");
     let mut passed = true;
     for effect in [Effect::Playback, Effect::Capture] {

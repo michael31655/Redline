@@ -70,15 +70,23 @@ const GAUGE_ID: u32 = 2;
 const TBM_GETPOS: u32 = WM_USER;
 pub const PREFS: &str = "headset-preferences.txt";
 
+fn require_headset() -> Result<()> {
+    if crate::hardware::Device::Headset.enabled() { Ok(()) }
+    else { Err("The headset module was omitted during setup.".into()) }
+}
+
 pub(crate) fn install_headset_eq() -> Result<()> {
+    require_headset()?;
     eq::install_dialog(crate::eq_shared::Effect::Playback)
 }
 
 pub(crate) fn install_headset_boost() -> Result<()> {
+    require_headset()?;
     eq::install_dialog(crate::eq_shared::Effect::Capture)
 }
 
 pub(crate) fn check_receiver() -> Result<()> {
+    require_headset()?;
     let status = device::receiver_status(true)?;
     println!("Virtuoso SE wireless receiver: {}", status.receiver.label());
     println!("Virtuoso SE USB headset: {}", status.wired_headset.label());

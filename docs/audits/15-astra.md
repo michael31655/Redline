@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 176 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 177 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -69,6 +69,18 @@ of old MSI feature states is disabled to respect current setup choices.
 Installation, upgrade, repair, rollback and private audio remain untested.
 Do not assume MSI rollback restores custom audio bindings. Older uninstallers
 may leave bindings on upgrade. Recheck them on a disposable test machine.
+
+## Module selection and package integrity
+
+Missing catalogs with remaining markers, invalid catalog versions and
+unreadable selections no longer enable all modules. A genuinely marker-free
+portable directory keeps its normal behavior. A missing managed directory
+with no surviving markers is indistinguishable from a portable layout.
+Headset diagnostics and explicit configuration honor the selected module.
+The package check now compares the published unsigned Setup container with
+the WiX manifest and checks helper modes, feature conditions and DLL mappings.
+Two deliberately mismatched test copies were rejected. The container check
+is not a signature check. Update it for a signed distribution.
 
 ## Dedicated RAM RGB core
 
@@ -156,6 +168,29 @@ test a microphone in a call. No audio endpoint was changed by these tests.
   Setup currently treats automatic audio attachment as best effort.
 - [ ] Review imported hot keys and a full restore, decline both, then accept a
   harmless preset. Verify no activation before consent and no partial writes.
+
+## Wireless and wired headset follow-up
+
+The owner reports EQ only works when plugged in. This is pending, with no
+live diagnosis. Device::open_with currently probes USB before wireless.
+Windows can expose two outputs. Setup binds a single detected endpoint and
+the private engine scopes its filter to a single GUID. These are candidate
+causes, not proof that a particular installation has either effect active.
+
+- [ ] Verify active Virtuoso SE identity per connection. Prefer a responding
+  wireless link, detect real USB mode and distinguish it from charging.
+  Never switch the system default or use a different model as fallback.
+- [ ] Exercise receiver alone, USB audio disabled, charging, USB mode, both
+  endpoints active, reconnects, duplicate names and occupied effect slots.
+  Test native and private playback separately. Confirm actual signal changes.
+  A successful save or matching device name alone is insufficient.
+- [ ] Use one shared profile with explicit overrides for both connections.
+  Keep mute, software LED takeover and endpoint IDs out of presets. Apply
+  overrides on confirmed transitions only. Never trigger an elevated action
+  or touch another app's configuration from automatic restore.
+- [ ] For the private engine evaluate verified GUIDs in one
+  [Device filter](https://sourceforge.net/p/equalizerapo/wiki/Configuration%20reference/).
+  The microphone must remain outside playback processing.
 
 ## Wireless microphone
 

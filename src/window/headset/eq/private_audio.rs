@@ -136,6 +136,7 @@ fn decode_profile(encoded: &str) -> Result<Profile> {
 }
 
 pub(crate) fn apply_elevated(guid: &str, encoded: &str) -> Result<()> {
+    super::super::require_headset()?;
     let profile = decode_profile(encoded)?;
     let engine = Engine::find()?.ok_or("The private Equalizer APO engine is not installed.")?;
     let _access = lock(&engine.root)?;

@@ -23,11 +23,11 @@ function Assert-Contents($Label, $Expected, $Found) {
 $modules = 'Aio','Aura','Commander','Firefly','Keyboard'
 $devices = Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt') |
     ForEach-Object { $_.Split('|')[0] }
-$payload = @('Redline.exe', 'RedlineAudio.dll', 'catalog-v1') +
-    @($modules | ForEach-Object { "Redline$_.dll" }) +
-    @($devices | ForEach-Object { "$_.module" })
+$payload = @('RedlineApp=Redline.exe', 'AudioLibraryComponent=RedlineAudio.dll', 'DeviceCatalog=catalog-v1') +
+    @($modules | ForEach-Object { "${_}Backend=Redline$_.dll" }) +
+    @($devices | ForEach-Object { "Marker_$_=$_.module" })
 $files = Read-InstallerPairs 'SELECT Component_,FileName FROM File'
-Assert-Contents 'MSI files' $payload ($files | ForEach-Object { ($_ -split '[=|]')[-1] })
+Assert-Contents 'MSI files' $payload ($files | ForEach-Object { $_ -replace '=[^|]*[|]','=' })
 $features = @(
     'Redline=DeviceCatalog','Redline=RedlineApp','Device_aura=AuraBackend',
     'Device_pump=AioBackend','Device_pump=CommanderBackend','Device_cooling=CommanderBackend',
@@ -39,6 +39,9 @@ Assert-Contents 'Feature mapping' $features (Read-InstallerPairs 'SELECT Feature
 $properties = Read-InstallerPairs 'SELECT Property,Value FROM Property'
 $secure = ($properties -clike 'SecureCustomProperties=*') -split '[=;]'
 $conditions = Read-InstallerPairs 'SELECT Feature_,Condition FROM Condition'
+Assert-Contents 'Omit levels' ($devices | ForEach-Object { "Device_$_=0" }) (Read-InstallerPairs 'SELECT Feature_,Level FROM Condition')
+Assert-Contents 'Audio helper modes' @('AttachAudio=3666','DetachAudio=3090') (Read-InstallerPairs 'SELECT Action,Type FROM CustomAction')
+Assert-Contents 'Audio helper executable' @('AttachAudio=RedlineExe','DetachAudio=RedlineExe') (Read-InstallerPairs 'SELECT Action,Source FROM CustomAction')
 $commands = Read-InstallerPairs 'SELECT Action,Target FROM CustomAction'
 Assert-Contents 'Installer helpers' @('AttachAudio=--attach-installed-audio','DetachAudio=--detach-installed-audio') $commands
 $actions = Read-InstallerPairs 'SELECT Action,Condition FROM InstallExecuteSequence'
@@ -51,10 +54,12 @@ Read-InstallerPairs 'SELECT Action,Sequence FROM InstallExecuteSequence' | ForEa
     $name, $position = $_ -split '=',2
     $order[$name] = [int]$position
 }
-if (!$order.InstallInitialize -or $order.RemoveExistingProducts -le $order.InstallInitialize -or
-    $order.RemoveExistingProducts -ge $order.InstallFinalize -or $order.MigrateFeatureStates) {
-    throw 'Unexpected upgrade rollback or feature migration ordering.'
+$last = 0
+foreach ($step in 'InstallInitialize','RemoveExistingProducts','DetachAudio','RemoveRegistryValues','InstallFiles','AttachAudio','InstallFinalize') {
+    if ($order[$step] -le $last) { throw "Missing or out-of-order installer step: $step" }
+    $last = $order[$step]
 }
+if ($order.MigrateFeatureStates) { throw 'An upgrade could override the selected features.' }
 $registry = Read-InstallerPairs 'SELECT Name,Value FROM Registry'
 $exe = (Get-FileHash -LiteralPath "$base/release/Redline.exe").Hash
 if ($registry -cnotcontains "HelperHash=$exe") { throw 'MSI identifies a different executable.' }
@@ -71,6 +76,24 @@ if ($packages.Count -ne 1 -or $packages[0].LocalName -ne 'MsiPackage' -or
     $embedded.Hash -ne (Get-FileHash -LiteralPath $msi -Algorithm SHA512).Hash) {
     throw 'The WiX bundle manifest must contain only the matching Redline MSI.'
 }
+$refs = $packages[0].SelectNodes("*[local-name()='PayloadRef']")
+if ($refs.Count -ne 1 -or $refs[0].Id -ne $embedded.Id -or
+    $properties -notcontains ("ProductCode=" + $packages[0].ProductCode)) {
+    throw 'The MSI package identity or payload reference does not match.'
+}
+# Current, unsigned WiX output ends with the attached container. A signed
+# release must account for its certificate table and verify the signature.
+$container = $manifest.SelectSingleNode("//*[local-name()='Container' and @Id='WixAttachedContainer']")
+$size = [int]$container.FileSize
+$setup = [IO.File]::ReadAllBytes("$base/setup/Redline-Setup.exe")
+if ($size -le 0 -or $size -ge $setup.Length -or $embedded.Container -ne $container.Id) {
+    throw 'Invalid attached installer container.'
+}
+$sha = [Security.Cryptography.SHA512]::Create()
+try {
+    $actual = [BitConverter]::ToString($sha.ComputeHash($setup, $setup.Length - $size, $size)).Replace('-', '')
+} finally { $sha.Dispose() }
+if ($actual -ne $container.Hash) { throw 'Published Setup payload differs from the WiX build manifest.' }
 foreach ($device in $devices) {
     $key = 'MODULE_' + $device.ToUpperInvariant()
     $entry = $packages[0].SelectSingleNode("*[local-name()='MsiProperty' and @Id='$key']")
@@ -91,5 +114,5 @@ try {
         if ($hash -ne (Get-FileHash -LiteralPath $source).Hash) { throw "Stale ZIP entry: $path" }
     }
 } finally { $archive.Dispose() }
-"Passed: $($devices.Count) choices, $($files.Count) MSI files, audio actions, upgrade ordering, WiX manifest and $($paths.Count) ZIP entries."
+"Passed: $($devices.Count) choices, $($files.Count) MSI files, audio actions, upgrade ordering, WiX manifest, published Setup payload and $($paths.Count) ZIP entries."
 Get-FileHash -LiteralPath "$base/release/Redline.exe","$base/portable-test/Redline-portable-test.zip","$base/setup/Redline-Setup.exe"

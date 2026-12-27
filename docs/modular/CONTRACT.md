@@ -18,8 +18,10 @@ re-verified against the module implementation during the task 6 host-bridge reco
 - Loading: `LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`
   against `<exe dir>\Hardware\<file>` (`hardware.rs`).
 - Managed installs drop `catalog-v1` + one `{device}.module` marker per selected
-  device (`Selection::at`); portable runs enable all devices
-  (`enabled = u8::MAX`).
+  device. The catalog contains 1 and each selected marker contains its
+  device key. Selection::at validates both. A missing catalog with leftover
+  markers or an unreadable selection disables hardware. A portable copy
+  without any markers still enables all devices.
 - Catalog keys (`hardware/catalog.txt`): `aura`, `keyboard`, `ram`, `mouse`, `pump`,
   `cooling`, `firefly`, `headset`. Device bit order in the enable mask is the
   `Device` enum declaration order (`hardware.rs`) — changing that order is a
