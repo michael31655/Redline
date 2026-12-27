@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 164 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 167 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -66,6 +66,10 @@ Save Profile and starter creation validate all included files before writing. A 
 ## Input editor reliability
 
 Macro Text always emits literal UTF-16. Explicit Key steps, legacy keys: entries and mouse shortcuts retain chord semantics. Passive mouse discovery preserves the current draft by item code. Identify requires the foreground editor. Tests inspect generated events without sending input. Verify the editor behavior on Windows during user testing.
+
+## Automation consistency
+
+Mouse bindings share one decoder for startup, validation and editing. Duplicate assignments and unsupported buttons are rejected. Macro imports also reject duplicate names or shortcuts in the same game and the dedicated stop chord. Registration reuses free IDs in a single pass. Long playback yields to the UI and rechecks focus before sending another input group. No synthesized inputs were sent during tests.
 
 ## Security
 

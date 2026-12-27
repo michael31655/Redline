@@ -2,7 +2,7 @@ use super::{appearance, button, caption, control, edit, label, set_text, text, w
 use crate::{devices::put_file, profile_path, Result};
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeSet, HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fs, io,
     mem::size_of,
     ptr::null_mut,
@@ -45,6 +45,7 @@ const STEP_KIND: usize = 440;
 const RECORD: usize = 441;
 const STOP: usize = 442;
 const FIRST_HOTKEY: i32 = 600;
+const STOP_HOTKEY: Hotkey = Hotkey { modifiers: MOD_CONTROL | MOD_SHIFT, key: VK_F12 };
 const FILE: &str = "macro-sequences.txt";
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -88,6 +89,9 @@ impl Definition {
         let hotkey = (!shortcut.is_empty())
             .then(|| parse_hotkey(shortcut))
             .transpose()?;
+        if hotkey == Some(STOP_HOTKEY) {
+            return Err("Ctrl+Shift+F12 is reserved for stopping macros".into());
+        }
         Ok(Self {
             name: name.into(),
             shortcut: shortcut.into(),
@@ -260,6 +264,13 @@ pub fn stop_playback(window: HWND) {
     unsafe { KillTimer(window, MACRO_TIMER) };
 }
 
+// Snapshot current IDs once per registration pass. Previously each new
+// chord repeatedly scanned every occupied ID from the beginning.
+fn available_ids(registered: &HashMap<Hotkey, i32>) -> impl Iterator<Item = i32> {
+    let used: HashSet<_> = registered.values().copied().collect();
+    (FIRST_HOTKEY..0xc000).filter(move |id| !used.contains(id))
+}
+
 pub fn game_changed(window: HWND) {
     let game = foreground_game();
     super::super::game_profiles::changed(window, &game);
@@ -279,13 +290,12 @@ pub fn game_changed(window: HWND) {
                 false
             }
         });
+        let mut ids = available_ids(&state.registered);
         for hotkey in desired {
             if state.registered.contains_key(&hotkey) {
                 continue;
             }
-            let id =
-                (FIRST_HOTKEY..0xc000).find(|id| !state.registered.values().any(|used| used == id));
-            if let Some(id) = id.filter(|id| register(window, *id, hotkey)) {
+            if let Some(id) = ids.next().filter(|id| register(window, *id, hotkey)) {
                 state.registered.insert(hotkey, id);
             }
         }
@@ -295,7 +305,14 @@ pub fn game_changed(window: HWND) {
 fn read_definitions() -> Result<Vec<Definition>> {
     let path = profile_path()?;
     match fs::read_to_string(path.with_file_name(FILE)) {
-        Ok(content) => content.lines().map(parse_definition).collect(),
+        Ok(content) => {
+            let mut triggers = Triggers::default();
+            content.lines().map(|line| {
+                let entry = parse_definition(line)?;
+                triggers.check(&entry)?;
+                Ok(entry)
+            }).collect()
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let old = match fs::read_to_string(path.with_file_name("macros.txt")) {
                 Ok(text) => text,
@@ -333,10 +350,31 @@ fn parse_legacy(index: usize, action: &str) -> Result<Definition> {
     Definition::parse(&format!("Macro {number}"), &format!("Ctrl+Alt+{number}"), &script, "")
 }
 
+// Run the same checks on editor saves, startup and imports. During
+// validation only the names and chords survive beyond the individual line.
+#[derive(Default)]
+struct Triggers {
+    names: HashSet<(String, String)>,
+    chords: HashSet<(Hotkey, String)>,
+}
+
+impl Triggers {
+    fn check(&mut self, entry: &Definition) -> Result<()> {
+        if !self.names.insert((entry.name.to_ascii_lowercase(), entry.game.clone())) {
+            return Err("Macro names must be unique within each game".into());
+        }
+        if entry.hotkey.is_some_and(|hotkey| !self.chords.insert((hotkey, entry.game.clone()))) {
+            return Err("A shortcut can trigger one macro per game".into());
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn validate_macros(file: &str, legacy: bool) -> Result<()> {
+    let mut triggers = Triggers::default();
     for (index, line) in file.lines().enumerate() {
         if !legacy {
-            parse_definition(line)?;
+            triggers.check(&parse_definition(line)?)?;
         } else if !line.is_empty() {
             parse_legacy(index, line)?;
         }
@@ -405,27 +443,16 @@ fn register(window: HWND, id: i32, hotkey: Hotkey) -> bool {
 fn update_stop_shortcut(window: HWND) {
     let needed = ACTIVE.with(|active| !active.borrow().definitions.is_empty());
     if needed && !STOP_REGISTERED.get() {
-        STOP_REGISTERED.set(register(window, STOP_SHORTCUT as i32, Hotkey {
-            modifiers: MOD_CONTROL | MOD_SHIFT, key: VK_F12,
-        }));
+        STOP_REGISTERED.set(register(window, STOP_SHORTCUT as i32, STOP_HOTKEY));
     } else if !needed && STOP_REGISTERED.replace(false) {
         unsafe { UnregisterHotKey(window, STOP_SHORTCUT as i32); }
     }
 }
 
 fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
-    let mut names = BTreeSet::new();
-    let mut chords = std::collections::HashSet::new();
+    let mut triggers = Triggers::default();
     for entry in &definitions {
-        if !names.insert((entry.name.to_ascii_lowercase(), &entry.game)) {
-            return Err("Macro names must be unique within each game".into());
-        }
-        if entry
-            .hotkey
-            .is_some_and(|hotkey| !chords.insert((hotkey, &entry.game)))
-        {
-            return Err("A shortcut can trigger one macro per game".into());
-        }
+        triggers.check(entry)?;
     }
     let game = foreground_game();
     let needs_hook = super::super::game_profiles::enabled() || definitions
@@ -435,8 +462,7 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
         let mut active = active.borrow_mut();
         let mut registrations = HashMap::new();
         let mut added = Vec::new();
-        let mut ids =
-            (FIRST_HOTKEY..0xc000).filter(|id| !active.registered.values().any(|used| used == id));
+        let mut ids = available_ids(&active.registered);
         let result = (|| {
             for entry in &definitions {
                 let Some(hotkey) = entry.hotkey else { continue };
@@ -625,7 +651,10 @@ fn run_steps(pending: &mut Pending) -> bool {
     if now < pending.resume {
         return true;
     }
-    while let Some(step) = pending.steps.pop_front() {
+    // Yield long zero-delay scripts to the message pump so Stop and
+    // foreground changes can take effect before another batch is sent.
+    for _ in 0..32 {
+        let Some(step) = pending.steps.pop_front() else { break };
         match step {
             Step::Delay(delay) if !delay.is_zero() => {
                 pending.resume = Instant::now() + delay;
@@ -633,6 +662,9 @@ fn run_steps(pending: &mut Pending) -> bool {
             }
             Step::Delay(_) => {}
             Step::Input(events) => {
+                if unsafe { GetForegroundWindow() } != pending.foreground {
+                    return false;
+                }
                 let sent = unsafe {
                     SendInput(
                         events.len() as u32,
@@ -649,6 +681,7 @@ fn run_steps(pending: &mut Pending) -> bool {
             }
         }
     }
+    if !pending.steps.is_empty() { return true; }
     if pending.repeat.is_some() {
         pending.release_held();
         if let Some((_, steps)) = &pending.repeat {
@@ -1300,6 +1333,23 @@ fn event(key: u16, scan: u16, flags: u32) -> INPUT {
 mod tests {
     use super::{escape, parse_hotkey, sequence, unescape, Step};
     use std::time::Duration;
+
+    #[test]
+    fn imports_reject_duplicate_triggers_per_game_and_reserved_stop() {
+        let validate = |file| super::validate_macros(file, false);
+        assert!(validate("A\tF1\t\tkey A\na\tF2\t\tkey B").is_err());
+        assert!(validate("A\tF1\tgame.exe\tkey A\nB\tf1\tGAME.exe\tkey B").is_err());
+        assert!(validate("A\tF1\t\tkey A\nA\tF1\tgame.exe\tkey B").is_ok());
+        assert!(validate("A\tShift+Ctrl+F12\t\tkey A").is_err());
+    }
+
+    #[test]
+    fn new_registrations_skip_existing_ids_and_fill_gaps() {
+        let first = super::FIRST_HOTKEY;
+        let existing = [(parse_hotkey("F1").unwrap(), first), (parse_hotkey("F3").unwrap(), first+2)].into();
+        let ids: Vec<_> = super::available_ids(&existing).take(3).collect();
+        assert_eq!(ids, [first+1, first+3, first+4]);
+    }
 
     #[test]
     fn text_never_executes_a_shortcut_prefix() {

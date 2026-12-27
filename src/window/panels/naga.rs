@@ -103,33 +103,37 @@ impl BindingProfiles {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(error) => return Err(error.into()),
         };
+        Self::parse(&content)
+    }
+
+    fn parse(content: &str) -> Result<Self> {
         let mut profiles = Self::default();
+        let mut active_seen = false;
         for line in content.lines() {
-            if let Some(index) = line.strip_prefix("active\t") {
-                profiles.active = index
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|&index| index < APP_PROFILES)
-                    .unwrap_or(0);
+            let (first, rest) = line.split_once('\t').ok_or("Invalid mouse binding")?;
+            if first == "active" {
+                if active_seen { return Err("Duplicate active mouse profile".into()); }
+                profiles.active = rest.parse()?;
+                if profiles.active >= APP_PROFILES { return Err("Unknown mouse profile".into()); }
+                active_seen = true;
                 continue;
             }
-            let Some((first, rest)) = line.split_once('\t') else {
-                continue;
-            };
             let (slot, key, action) = if let Some((key, action)) = rest.split_once('\t') {
-                let Some(slot) = first
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|&index| index < APP_PROFILES)
-                else {
-                    continue;
-                };
-                (slot, key, action)
+                (first.parse::<usize>()?, key, action)
             } else {
                 (0, first, rest)
             };
-            if let (Ok(key), Ok(Some(action))) = (key.parse(), Action::parse(action)) {
-                profiles.slots[slot].insert(key, action);
+            let bindings = profiles.slots.get_mut(slot).ok_or("Unknown mouse profile")?;
+            let key = key.parse::<u32>()?;
+            if !(1..=9).contains(&key)
+                && (key & KEY_INPUT == 0 || !(1..=254).contains(&(key & 0xff)))
+            {
+                return Err("Unknown mouse button".into());
+            }
+            if action.contains(['\t', '\r', '\0']) { return Err("Invalid mouse action".into()); }
+            let action = Action::parse(action)?.ok_or("Missing mouse action")?;
+            if bindings.insert(key, action).is_some() {
+                return Err("Duplicate mouse assignment in the same profile".into());
             }
         }
         Ok(profiles)
@@ -214,26 +218,22 @@ impl Action {
 }
 
 pub(crate) fn validate_bindings(file: &str) -> Result<()> {
-    for line in file.lines() {
-        let (first, rest) = line.split_once('\t').ok_or("Invalid mouse binding")?;
-        if first == "active" {
-            if rest.parse::<usize>()? >= APP_PROFILES {
-                return Err("Unknown mouse profile".into());
-            }
-            continue;
-        }
-        let (key, action) = if let Some(pair) = rest.split_once('\t') {
-            if first.parse::<usize>()? >= APP_PROFILES {
-                return Err("Unknown mouse profile".into());
-            }
-            pair
-        } else {
-            (first, rest)
-        };
-        key.parse::<u32>()?;
-        Action::parse(action)?.ok_or("Missing mouse action")?;
+    BindingProfiles::parse(file).map(drop)
+}
+
+#[test]
+fn reject_ambiguous_mouse_files_instead_of_dropping_assignments() {
+    for file in [
+        "active\t1\nactive\t0", "active\t99", "4\tprevious\n0\t4\tnext",
+        "0\t0\tnext", "1\t5\tmacro:test\tother", "4\tunknown", "bad",
+    ] {
+        assert!(validate_bindings(file).is_err(), "{file}");
     }
-    Ok(())
+    let file = format!("active\t1\n4\tprevious\n1\t4\tnext\n2\t{}\tmacro:Test", KEY_INPUT | 65);
+    let parsed = BindingProfiles::parse(&file).unwrap();
+    assert_eq!(parsed.active, 1);
+    assert!(matches!(parsed.slots[0].get(&4), Some(Action::Previous)));
+    assert!(matches!(parsed.slots[1].get(&4), Some(Action::Next)));
 }
 
 #[derive(Default)]
