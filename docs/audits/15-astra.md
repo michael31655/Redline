@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 177 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 179 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -43,6 +43,18 @@ Do not open it alongside the owner's running build.
   backup and explicit approval for live testing. Check the mic with a recording
   outside any call. Keep a matching Commander DLL, and verify firmware return
   on exit. Test automatic startup path repair separately from this candidate.
+
+### Local candidate fingerprints
+
+The isolated optimized build following the tray and headset fixes produced
+these SHA-256 hashes. They identify this local candidate only. Rebuilds can
+change them. No executable or personal configuration was published to Git.
+
+| File beneath target/astra | SHA-256 |
+| --- | --- |
+| release/Redline.exe | `790C93DE4A2D594D9BA3C18537CD39E7DEDE6097FBA73755E449947DC394C83F` |
+| portable-test/Redline-portable-test.zip | `A9F61AC1CD57AC452697270A3FF59DCA9FC52D599BAC7DECFA2F8ABF7CD9861C` |
+| setup/Redline-Setup.exe | `49E3FDAEDEDC114B06BE0B73B1AC3860C3B15A7F0096C6FDDB665F3261831601` |
 
 ## Astra release layout
 
@@ -126,7 +138,9 @@ installed, and verify editing a macro survives list focus changes.
 ## Tray recovery
 
 Astra handles Explorer recreation and positions its popup on the clicked
-monitor. The offline geometry test covers taskbars, negative coordinates
+monitor. A failed initial icon registration keeps the editor and any active
+session running. Test this separately from an Explorer restart after hiding.
+The offline geometry test covers taskbars, negative coordinates
 and very small work areas. On a test desktop, verify icon recovery with the
 editor visible and hidden, a battery gauge enabled and disabled, and a
 secondary display to the left. Check for duplicate icons and focus theft.
@@ -135,7 +149,10 @@ secondary display to the left. Check for duplicate icons and focus theft.
 
 Offline tests cover accepting rounded values after a save, keeping later
 changes and unrelated drafts, and resetting unavailable readings. The
-reported values stay separate from the displayed edits. Still to verify on
+reported values stay separate from the displayed edits. Changes during a
+pending save suppress stale success feedback. The latest wireless session
+mute supersedes a late endpoint reading. Gauge and voice choices initialize
+once per editor, even while device detection is pending. Still to verify on
 the desktop with the user's approval: change volume, save brightness,
 return to volume, check mute status, and repeat across a reconnect. Never
 test a microphone in a call. No audio endpoint was changed by these tests.

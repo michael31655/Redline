@@ -91,6 +91,9 @@ Current Astra behavior is described below. Prior observations and layout coordin
   sleep, volume and mute edits separately. Edited fields compare against the
   submitted value if the user changes them again before the save completes.
   Losing a reading disables the field. Changing USB/wireless mode resets drafts.
+- A pending headset save cannot confirm a later edit. Voice prompts and
+  battery gauge choices initialize with the editor. The wireless test's
+  latest mute reading takes precedence over a stale worker response.
 - Windows Sonic toggle: `WINDOWS_SONIC` = 594 (~787); state handling ~1011–1026 (AUD-001).
   The button label carries the state ("Turn on/off Windows Sonic"); the adjacent status label
   stays empty for Off/Sonic (2026-12-14 user request) and only describes edge states (other
@@ -101,6 +104,8 @@ Current Astra behavior is described below. Prior observations and layout coordin
 ## Tray (`src/window/background.rs`)
 
 - Close to Tray hides the editor only when enabled and icon registration succeeds.
+  A failed icon registration keeps the editor and active sessions running.
+  Explicit Exit remains independent of that preference.
 - Icon: `Shell_NotifyIconW` (`TRAY_CALLBACK` = `WM_APP+8` carries the mouse message). Left
   click / double click → `show()` (restore + foreground). Right click → `show_menu()` at
   `GetCursorPos`, constrained to the nearest monitor's work area when available.

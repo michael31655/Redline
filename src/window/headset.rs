@@ -119,6 +119,24 @@ pub fn save_command(page: usize) -> Option<usize> {
     })
 }
 
+pub(super) fn edit_notification(message: u32, w: usize, l: LPARAM) -> bool {
+    match message {
+        WM_HSCROLL | WM_VSCROLL => l != 0,
+        WM_COMMAND => {
+            let id = w & 0xffff;
+            let event = w >> 16;
+            match id {
+                EQ_PREAMP | LOGO_FIELD => event == EN_CHANGE as usize,
+                EQ_AUTOEQ => event == CBN_SELCHANGE as usize,
+                SLEEP | GAUGE | VOICE_PROMPTS | MUTE_PLAYBACK | MUTE_MICROPHONE
+                    | EQ_IMPORT | EQ_ON => event == BN_CLICKED as usize,
+                _ => event == BN_CLICKED as usize && (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id),
+            }
+        }
+        _ => false,
+    }
+}
+
 pub fn owns_command(id: usize) -> bool {
     matches!(
         id,
@@ -269,9 +287,10 @@ fn run(request: Request, owner: HWND) -> Result<Reply> {
                     audio::access(index == 1, Some(level))?;
                 }
             }
+            let note = eq::apply_boost(boost, owner)?;
             let mut report = collect();
             report.submitted.levels = levels;
-            report.note = eq::apply_boost(boost, owner)?.into();
+            report.note = note.into();
             Ok(Reply::State(report))
         }
         Request::Spatial(Some(on)) => {
@@ -320,6 +339,16 @@ fn request(root: HWND, action: Request) -> Result<()> {
     })
 }
 
+fn stale_feedback(saved: Option<usize>, active: usize) -> &'static str {
+    if saved == Some(active) { "Check your latest edits before saving again." } else { "" }
+}
+
+fn reconcile_mic(level: &mut Option<audio::Level>, live: Option<bool>) {
+    if let (Some(level), Some(muted)) = (level, live) {
+        level.muted = muted;
+    }
+}
+
 pub fn complete(root: HWND, controls: Option<&Controls>) {
     let Some(task) = TASK.take() else { return };
     let (reply, save_page) = match task.try_recv() {
@@ -332,13 +361,19 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
         }
         Err(mpsc::TryRecvError::Disconnected) => (Reply::Error("Headset worker ended unexpectedly.".into()), None),
     };
-    if let Some((page, revision)) = save_page {
-        if revision == super::save_revision() && !matches!(reply, Reply::Error(_)) {
-            super::confirm_saved(root, page);
-        }
+    let stale = save_page.is_some_and(|(page, revision)| {
+        page != super::active_page() || revision != super::save_revision()
+    });
+    if let Some((page, _)) = save_page.filter(|_| !stale && !matches!(reply, Reply::Error(_))) {
+        super::confirm_saved(root, page);
     }
     match reply {
-        Reply::State(state) => {
+        Reply::State(mut state) => {
+            if stale {
+                state.note = stale_feedback(save_page.map(|(page, _)| page), super::active_page()).into();
+            }
+            // A physical mute press can arrive after the worker read the audio endpoint.
+            reconcile_mic(&mut state.levels[1], mic_light::muted());
             update_battery(state.device.battery);
             if let Some(controls) = controls {
                 FILLED_WINDOW.set(controls.window);
@@ -373,7 +408,11 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
         }
         Reply::Eq(note) => {
             if let Some(controls) = controls {
-                controls.feedback(note);
+                if !stale {
+                    controls.feedback(note);
+                } else if text(controls.status) == "Working…" {
+                    controls.feedback(stale_feedback(Some(EQ), super::active_page()));
+                }
             }
         }
         Reply::Error(error) => {
@@ -419,12 +458,16 @@ fn update_battery(battery: Option<device::Battery>) {
     }
 }
 
-pub fn initialize(root: HWND) {
-    let (gauge, prompts, _) = crate::profile_path()
+fn preferences() -> (bool, bool, crate::Color) {
+    crate::profile_path()
         .ok()
         .and_then(|path| std::fs::read_to_string(path.with_file_name(PREFS)).ok())
         .and_then(|value| parse_preferences(&value).ok())
-        .unwrap_or((true, false, DEFAULT_LOGO));
+        .unwrap_or((true, false, DEFAULT_LOGO))
+}
+
+pub fn initialize(root: HWND) {
+    let (gauge, prompts, _) = preferences();
     GAUGE_ENABLED.set(gauge);
     PROMPTS_ENABLED.set(prompts);
     update_timer(root);
@@ -1019,10 +1062,9 @@ impl Controls {
             unsafe { SendMessageW(handle, TBM_SETRANGEMAX, 0, 100) };
         }
 
-        let color = crate::profile_path().ok()
-            .and_then(|path| std::fs::read_to_string(path.with_file_name(PREFS)).ok())
-            .and_then(|value| parse_preferences(&value).ok())
-            .map_or(DEFAULT_LOGO, |(_,_,logo)| logo);
+        let (show_gauge, voice_prompts, color) = preferences();
+        set_checked(gauge, show_gauge);
+        set_checked(prompts, voice_prompts);
         let logo_field = control(window, "EDIT", &crate::format_color(Some(color)), 0, [0;4], LOGO_FIELD);
         unsafe { ShowWindow(logo_field, SW_HIDE) };
         let controls = Self {
@@ -1080,8 +1122,6 @@ impl Controls {
             };
         }
         if shown && device_page(page) && FILLED_WINDOW.get() != self.window {
-            set_checked(self.gauge, GAUGE_ENABLED.get());
-            set_checked(self.prompts, PROMPTS_ENABLED.get());
             self.feedback("Reading headset…");
             let _ = request(root, Request::Read);
         }
@@ -1409,6 +1449,9 @@ impl Controls {
                     None
                 };
                 let sleep = sleep.filter(|draft| Some(*draft) != present.sleep);
+                if (brightness.is_some() || sleep.is_some()) && TASK.with_borrow(Option::is_some) {
+                    return Err("Redline is still reading the headset. Try again in a moment.".into());
+                }
                 if id == SAVE_DEVICE {
                     let gauge = checked(self.gauge);
                     let prompts = checked(self.prompts);
@@ -1586,6 +1629,31 @@ fn set_slider(slider: HWND, label: HWND, value: Option<u32>) {
         label,
         &value.map_or_else(|| "—".into(), |amount| format!("{amount}%")),
     );
+}
+
+#[test]
+fn pending_save_only_survives_non_edit_notifications() {
+    for id in [GAUGE, VOICE_PROMPTS, MUTE_MICROPHONE, EQ_ON, EQ_PRESET, SLEEP] {
+        assert!(edit_notification(WM_COMMAND, id, 1));
+        assert!(!edit_notification(WM_COMMAND, id | ((BN_SETFOCUS as usize) << 16), 1));
+    }
+    assert!(edit_notification(WM_HSCROLL, 0, 1));
+    assert!(edit_notification(WM_VSCROLL, 0, 1));
+    assert!(!edit_notification(WM_COMMAND, SAVE_DEVICE, 0));
+    assert!(!edit_notification(WM_COMMAND, SAVE_AUDIO, 0));
+    assert!(!edit_notification(WM_COMMAND, APPLY_EQ, 0));
+}
+
+#[test]
+fn a_late_audio_report_cannot_undo_a_live_mute() {
+    let mut report = Some(audio::Level { percent: 40, muted: false });
+    reconcile_mic(&mut report, Some(true));
+    let baseline = report.unwrap();
+    assert!(baseline.muted);
+    let volume = audio::Level { percent: 55, ..baseline };
+    assert!(audio::Changes::between(baseline, volume).unwrap().muted.is_none());
+    reconcile_mic(&mut report, None);
+    assert_eq!(report, Some(baseline));
 }
 
 #[test]

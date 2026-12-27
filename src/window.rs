@@ -659,6 +659,14 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     } else {
         w
     };
+    if headset::is_page(active_page()) && headset::edit_notification(message, w, l) {
+        // Invalidate a pending save, including edits made before its reply arrives.
+        if SAVED_UNTIL.get().is_some() {
+            clear_saved(window);
+        } else {
+            SAVE_REVISION.set(save_revision().wrapping_add(1));
+        }
+    }
     match message {
         WM_CREATE => {
             if !HIDDEN_START.get() {
@@ -927,7 +935,8 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 release_controls(window);
                 unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
             } else {
-                unsafe { DestroyWindow(window) };
+                // Closing to the tray must never turn into an unexpected exit.
+                report_job_error(window, "Windows could not add the Redline tray icon. Redline is still running. Try closing again, or turn off Close to Tray to exit.");
             }
             0
         }

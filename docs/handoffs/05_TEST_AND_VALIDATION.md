@@ -84,6 +84,12 @@ any window. Prior test evidence belongs to the revision named.
 - On each page that uses **Save and apply**, confirm there is one red footer button.
   A valid save shows **Saved!** for two seconds. A validation or storage error
   leaves the default caption visible and puts the error in the page status.
+- Simulate an unavailable tray on a test desktop. Closing should preserve the
+  editor and cooling session. Restore the taskbar and retry. Test both monitors.
+- During a delayed headset read, edit the gauge and voice choices and change
+  tabs. During a save, move volume again. The newer edit must remain visible
+  without stale success feedback. With opt-in mic control outside calls, verify
+  a mute press during a save wins over the earlier endpoint reading.
 - Switch tabs during the two-second **Saved!** caption and while a headset save is pending.
   The new page starts with its own caption. RAM uses **Save preset**. A successful local preset
   save can show **Saved!** while the existing status reports the hardware result.
