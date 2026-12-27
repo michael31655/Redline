@@ -180,8 +180,7 @@ impl Action {
                 Ok(Some(Self::Macro(value.to_owned())))
             }
             chord if chord.starts_with("keys:") => {
-                let events =
-                    macros::compile(chord)?.ok_or("Enter a shortcut, such as Ctrl+Shift+M")?;
+                let events = macros::compile_shortcut(&chord["keys:".len()..])?;
                 Ok(Some(Self::Shortcut {
                     text: chord.to_owned(),
                     events,
@@ -413,7 +412,7 @@ pub fn refresh_devices() {
     }
     BUTTON_VIEW.with(|view| {
         if let Some(view) = view.borrow().as_ref() {
-            view.refresh(None);
+            view.refresh_detected();
         }
     });
 }
@@ -535,7 +534,8 @@ fn input_action(root: HWND, code: u32, pressed: bool, replaced: bool) {
             return false;
         };
         let visible = unsafe { IsWindowVisible(view.map_view) } != 0;
-        if visible && pressed && view.learning.get() && (code != 1 || view.target.get().is_none()) {
+        let editing = visible && unsafe { GetForegroundWindow() } == root;
+        if accepts_identification(editing, pressed, view.learning.get(), code, view.target.get().is_some()) {
             view.learning.set(false);
             if let Some(target) = view.target.get() {
                 view.identified.borrow_mut().insert(target, code);
@@ -549,9 +549,9 @@ fn input_action(root: HWND, code: u32, pressed: bool, replaced: bool) {
                 ),
             );
         } else if visible && fresh {
-            view.refresh(None);
+            view.refresh_detected();
         }
-        visible && unsafe { GetForegroundWindow() } == root
+        editing
     });
     if configuring || super::super::background::paused() || macros::recording_active() {
         return;
@@ -768,6 +768,27 @@ struct ButtonView {
     map_view: HWND,
 }
 
+fn accepts_identification(editing: bool, pressed: bool, learning: bool, code: u32, mapped: bool) -> bool {
+    editing && pressed && learning && (code != 1 || !mapped)
+}
+
+fn preserve_button_draft(before: Option<u32>, after: Option<u32>) -> bool {
+    before.is_some() && before == after
+}
+
+#[test]
+fn discovery_keeps_the_same_buttons_draft_and_ignores_background_learning() {
+    assert!(preserve_button_draft(Some(9), Some(9)));
+    assert!(!preserve_button_draft(Some(9), Some(4)));
+    assert!(!preserve_button_draft(None, Some(9)));
+    assert!(!accepts_identification(false, true, true, 4, false));
+    assert!(!accepts_identification(true, false, true, 4, true));
+    assert!(!accepts_identification(true, true, true, 1, true));
+    assert!(accepts_identification(true, true, true, 4, true));
+    assert!(matches!(Action::parse("keys:Ctrl+C"), Ok(Some(Action::Shortcut { .. }))));
+    assert!(Action::parse("keys:").is_err());
+}
+
 impl ButtonView {
     fn replace_input(&self, window: HWND) -> Result<()> {
         let (view, index) = self.target.get().ok_or("Select the physical control on the button map first.")?;
@@ -816,16 +837,26 @@ impl ButtonView {
     }
 
     fn chosen(&self) -> Option<u32> {
+        // Device discovery can change BTreeSet ordering before the UI rebuilds.
         let index = choose(self.pick, LB_GETCURSEL)?;
-        INPUT_STATE.with(|state| state.borrow().buttons.iter().nth(index).copied())
+        let code = unsafe { SendMessageW(self.pick, LB_GETITEMDATA, index, 0) };
+        u32::try_from(code).ok().filter(|&code| code != 0)
+    }
+
+    fn refresh_detected(&self) {
+        let before = self.chosen();
+        self.rebuild_list(before);
+        if !preserve_button_draft(before, self.chosen()) {
+            self.show_binding();
+        }
     }
 
     fn refresh(&self, select: Option<u32>) {
-        let previous = select.or_else(|| {
-            let position = choose(self.pick, LB_GETCURSEL)?;
-            let key = unsafe { SendMessageW(self.pick, LB_GETITEMDATA, position, 0) };
-            u32::try_from(key).ok()
-        });
+        self.rebuild_list(select.or_else(|| self.chosen()));
+        self.show_binding();
+    }
+
+    fn rebuild_list(&self, previous: Option<u32>) {
         unsafe {
             SendMessageW(self.pick, LB_RESETCONTENT, 0, 0);
         }
@@ -849,7 +880,6 @@ impl ButtonView {
                 }
             }
         });
-        self.show_binding();
     }
 
     fn show_binding(&self) {

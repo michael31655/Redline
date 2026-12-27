@@ -672,14 +672,15 @@ fn sequence(script: &str) -> Result<Vec<Step>> {
             .unwrap_or((line.trim(), ""));
         let step = match command {
             "key" | "text" => {
-                let value = if command == "key" {
-                    format!("keys:{}", argument.trim())
+                let value = if command == "key" { argument.trim() } else { argument };
+                if value.is_empty() {
+                    return Err(format!("Line {} needs an input", index + 1).into());
+                }
+                Step::Input(if command == "key" {
+                    compile_shortcut(value)?
                 } else {
-                    argument.to_owned()
-                };
-                Step::Input(
-                    compile(&value)?.ok_or_else(|| format!("Line {} needs an input", index + 1))?,
-                )
+                    compile_text(value)?
+                })
             }
             "mouse" => Step::Input(mouse_click(argument.trim())?),
             "key-down" | "key-up" => {
@@ -1179,51 +1180,58 @@ pub fn paint(dc: HDC) {
     }
 }
 
-pub(super) fn compile(value: &str) -> Result<Option<Vec<INPUT>>> {
-    if value.is_empty() {
-        return Ok(None);
+fn validate_input(value: &str) -> Result<()> {
+    if value.is_empty() || value.contains(['\r', '\n']) || value.encode_utf16().count() > 512 {
+        return Err("Enter 1 to 512 characters on one line".into());
     }
-    if value.contains(['\r', '\n']) || value.encode_utf16().count() > 512 {
-        return Err("Use no more than 512 characters on one line".into());
+    Ok(())
+}
+
+// Only the legacy file decoder interprets a "keys:" prefix in a macro.
+// A Text step always emits literal UTF-16, including that prefix.
+fn compile_text(value: &str) -> Result<Vec<INPUT>> {
+    validate_input(value)?;
+    let mut inputs = Vec::with_capacity(value.len() * 2);
+    for unit in value.encode_utf16() {
+        inputs.push(event(0, unit, KEYEVENTF_UNICODE));
+        inputs.push(event(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
     }
+    Ok(inputs)
+}
+
+pub(super) fn compile_shortcut(sequence: &str) -> Result<Vec<INPUT>> {
+    validate_input(sequence)?;
     let mut inputs = Vec::new();
-    if let Some(sequence) = value.strip_prefix("keys:") {
-        for chord in sequence.split(',') {
-            let parts: Vec<_> = chord
-                .split('+')
-                .map(|part| part.trim().to_ascii_uppercase())
-                .collect();
-            let (key, modifiers) = parts.split_last().ok_or("Enter at least one keystroke")?;
-            let key = virtual_key(key)?;
-            let mut pressed = Vec::new();
-            for modifier in modifiers {
-                let vk = match modifier.as_str() {
-                    "CTRL" => VK_CONTROL,
-                    "ALT" => VK_MENU,
-                    "SHIFT" => VK_SHIFT,
-                    "WIN" => VK_LWIN,
-                    _ => return Err(format!("Unknown modifier {modifier}").into()),
-                };
-                if pressed.contains(&vk) {
-                    return Err("A shortcut cannot repeat the same modifier".into());
-                }
-                pressed.push(vk);
-                inputs.push(event(vk, 0, 0));
+    for chord in sequence.split(',') {
+        let parts: Vec<_> = chord
+            .split('+')
+            .map(|part| part.trim().to_ascii_uppercase())
+            .collect();
+        let (key, modifiers) = parts.split_last().ok_or("Enter at least one keystroke")?;
+        let key = virtual_key(key)?;
+        let mut pressed = Vec::new();
+        for modifier in modifiers {
+            let vk = match modifier.as_str() {
+                "CTRL" => VK_CONTROL,
+                "ALT" => VK_MENU,
+                "SHIFT" => VK_SHIFT,
+                "WIN" => VK_LWIN,
+                _ => return Err(format!("Unknown modifier {modifier}").into()),
+            };
+            if pressed.contains(&vk) {
+                return Err("A shortcut cannot repeat the same modifier".into());
             }
-            let extended = extended_key(key);
-            inputs.push(event(key, 0, extended));
-            inputs.push(event(key, 0, extended | KEYEVENTF_KEYUP));
-            for modifier in pressed.into_iter().rev() {
-                inputs.push(event(modifier, 0, KEYEVENTF_KEYUP));
-            }
+            pressed.push(vk);
+            inputs.push(event(vk, 0, 0));
         }
-    } else {
-        for unit in value.encode_utf16() {
-            inputs.push(event(0, unit, KEYEVENTF_UNICODE));
-            inputs.push(event(0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP));
+        let extended = extended_key(key);
+        inputs.push(event(key, 0, extended));
+        inputs.push(event(key, 0, extended | KEYEVENTF_KEYUP));
+        for modifier in pressed.into_iter().rev() {
+            inputs.push(event(modifier, 0, KEYEVENTF_KEYUP));
         }
     }
-    Ok(Some(inputs))
+    Ok(inputs)
 }
 
 fn virtual_key(key: &str) -> Result<u16> {
@@ -1292,6 +1300,35 @@ fn event(key: u16, scan: u16, flags: u32) -> INPUT {
 mod tests {
     use super::{escape, parse_hotkey, sequence, unescape, Step};
     use std::time::Duration;
+
+    #[test]
+    fn text_never_executes_a_shortcut_prefix() {
+        for value in ["keys:Ctrl+C", "keys:not a shortcut", "keys:  🦀  ", "  hello "] {
+            let steps = sequence(&format!("text {value}")).unwrap();
+            let [Step::Input(events)] = steps.as_slice() else { panic!("expected one text step") };
+            assert_eq!(events.len(), value.encode_utf16().count() * 2);
+            for (pair, unit) in events.as_chunks::<2>().0.iter().zip(value.encode_utf16()) {
+                for (i, event) in pair.iter().enumerate() {
+                    assert_eq!(event.r#type, super::INPUT_KEYBOARD);
+                    let key = unsafe { event.Anonymous.ki };
+                    assert_eq!((key.wVk, key.wScan), (0, unit));
+                    let up = if i == 0 { 0 } else { super::KEYEVENTF_KEYUP };
+                    assert_eq!(key.dwFlags, super::KEYEVENTF_UNICODE | up);
+                }
+            }
+        }
+        assert!(sequence(&format!("text {}", "a".repeat(513))).is_err());
+    }
+
+    #[test]
+    fn legacy_and_explicit_shortcuts_keep_their_key_events() {
+        for steps in [sequence("key Ctrl+C").unwrap(), super::parse_legacy(0, "keys:Ctrl+C").unwrap().steps] {
+            let [Step::Input(events)] = steps.as_slice() else { panic!("expected one chord") };
+            let keys: Vec<_> = events.iter().map(|e| unsafe {e.Anonymous.ki.wVk}).collect();
+            assert_eq!(keys, [super::VK_CONTROL, 67, 67, super::VK_CONTROL]);
+        }
+        assert!(super::compile_shortcut("").is_err());
+    }
 
     #[test]
     fn macro_keeps_keyboard_mouse_and_delay_steps_in_order() {

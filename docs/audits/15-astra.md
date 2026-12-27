@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 161 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 164 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -62,6 +62,10 @@ Six simulated tests cover frame shape, all slot masks, binding changes, controll
 ## Profile recovery
 
 Save Profile and starter creation validate all included files before writing. A corrupt active file cannot replace a good preset. Full sets of lighting presets can repair a corrupt runtime profile and retain the original bytes for recovery. Partial lighting restores require the remaining settings to be readable. Two new isolated filesystem tests passed.
+
+## Input editor reliability
+
+Macro Text always emits literal UTF-16. Explicit Key steps, legacy keys: entries and mouse shortcuts retain chord semantics. Passive mouse discovery preserves the current draft by item code. Identify requires the foreground editor. Tests inspect generated events without sending input. Verify the editor behavior on Windows during user testing.
 
 ## Security
 
