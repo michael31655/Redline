@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 171 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 173 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -91,6 +91,15 @@ monitor. The offline geometry test covers taskbars, negative coordinates
 and very small work areas. On a test desktop, verify icon recovery with the
 editor visible and hidden, a battery gauge enabled and disabled, and a
 secondary display to the left. Check for duplicate icons and focus theft.
+
+## Headset edits
+
+Offline tests cover accepting rounded values after a save, keeping later
+changes and unrelated drafts, and resetting unavailable readings. The
+reported values stay separate from the displayed edits. Still to verify on
+the desktop with the user's approval: change volume, save brightness,
+return to volume, check mute status, and repeat across a reconnect. Never
+test a microphone in a call. No audio endpoint was changed by these tests.
 
 ## Security
 

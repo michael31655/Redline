@@ -83,6 +83,10 @@ Current Astra behavior is described below. Prior observations and layout coordin
 
 ## Headset / audio (`src/window/headset.rs`, `headset/{audio,spatial,eq}`)
 
+- When the connection is unchanged, a status reply preserves pending brightness,
+  sleep, volume and mute edits separately. Edited fields compare against the
+  submitted value if the user changes them again before the save completes.
+  Losing a reading disables the field. Changing USB/wireless mode resets drafts.
 - Windows Sonic toggle: `WINDOWS_SONIC` = 594 (~787); state handling ~1011–1026 (AUD-001).
   The button label carries the state ("Turn on/off Windows Sonic"); the adjacent status label
   stays empty for Off/Sonic (2026-12-14 user request) and only describes edge states (other

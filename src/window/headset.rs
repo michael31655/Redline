@@ -148,8 +148,27 @@ enum Request {
     Eq(eq::Profile),
 }
 
+// The UI remains editable while the worker is saving. Remember only what was
+// sent, so a late reply cannot discard a newer draft or another tab's edits.
+#[derive(Default)]
+struct Submitted {
+    brightness: Option<u32>,
+    sleep: Option<bool>,
+    levels: [Option<audio::Changes>; 2],
+}
+
+fn displayed<T: Copy + Eq>(
+    prior: Option<T>, submitted: Option<T>, draft: T, reported: Option<T>,
+) -> Option<T> {
+    match (prior, reported) {
+        (Some(old), Some(_)) if draft != submitted.unwrap_or(old) => Some(draft),
+        _ => reported,
+    }
+}
+
 #[derive(Default)]
 struct Report {
+    submitted: Submitted,
     device: device::Status,
     receiver: device::ReceiverStatus,
     levels: [Option<audio::Level>; 2],
@@ -229,6 +248,8 @@ fn run(request: Request, owner: HWND) -> Result<Reply> {
                 device::Device::open()?.apply(brightness, sleep)?;
             }
             let mut report = collect();
+            report.submitted.brightness = brightness;
+            report.submitted.sleep = sleep.map(|value| value.0);
             if report.device.connected {
                 report.note = "Headset settings saved and applied.".into();
             }
@@ -241,6 +262,7 @@ fn run(request: Request, owner: HWND) -> Result<Reply> {
                 }
             }
             let mut report = collect();
+            report.submitted.levels = levels;
             report.note = eq::apply_boost(boost, owner)?.into();
             Ok(Reply::State(report))
         }
@@ -1070,7 +1092,9 @@ impl Controls {
     }
 
     fn update(&self, state: &Report) {
-        self.present.set(state.device);
+        let previous = self.present.replace(state.device);
+        let same_link = (previous.connected, previous.wireless)
+            == (state.device.connected, state.device.wireless);
         self.feedback(&state.note);
         self.battery(state.device.battery);
         let receiver = &state.receiver;
@@ -1109,21 +1133,35 @@ impl Controls {
                 .polling_hz
                 .map_or_else(|| "Unavailable".to_owned(), |rate| format!("{rate} Hz")),
         );
+        let brightness = displayed(
+            previous.brightness.filter(|_| same_link), state.submitted.brightness,
+            slider_value(self.brightness[0]), state.device.brightness,
+        );
         for (index, handle) in self.brightness.iter().copied().enumerate() {
-            set_slider(
-                handle,
-                self.brightness_value[index],
-                state.device.brightness,
+            set_slider(handle, self.brightness_value[index], brightness);
+        }
+        let sleep = displayed(
+            previous.sleep.filter(|_| same_link).map(|value| value.0), state.submitted.sleep,
+            checked(self.sleep), state.device.sleep.map(|value| value.0),
+        );
+        set_checked(self.sleep, sleep.unwrap_or(false));
+
+        // Save compares against the new hardware reading, never the displayed draft.
+        let old_levels = self.audio_levels.replace(state.levels);
+        for (index, reported) in state.levels.iter().copied().enumerate() {
+            let prior = old_levels[index].filter(|_| same_link);
+            let sent = state.submitted.levels[index];
+            let percent = displayed(
+                prior.map(|v| v.percent), sent.and_then(|v| v.percent),
+                slider_value(self.sliders[index]) as u8, reported.map(|v| v.percent),
             );
-        }
-        enabled(self.sleep, state.device.sleep.is_some());
-        if let Some((on, _)) = state.device.sleep {
-            set_checked(self.sleep, on);
-        } else {
-            set_checked(self.sleep, false);
-        }
-        for (index, level) in state.levels.iter().copied().enumerate() {
-            self.level(index, level);
+            let muted = displayed(
+                prior.map(|v| v.muted), sent.and_then(|v| v.muted),
+                checked(self.mute[index]), reported.map(|v| v.muted),
+            );
+            set_slider(self.sliders[index], self.volumes[index], percent.map(u32::from));
+            set_checked(self.mute[index], muted.unwrap_or(false));
+            enabled(self.mute[index], reported.is_some());
         }
         self.update_spatial(state.spatial);
         self.update_mic();
@@ -1159,19 +1197,6 @@ impl Controls {
         enabled(self.spatial_action, state.is_some());
         set_text(self.spatial_action, action);
         set_text(self.spatial_status, status);
-    }
-
-    fn level(&self, index: usize, level: Option<audio::Level>) {
-        set_slider(
-            self.sliders[index],
-            self.volumes[index],
-            level.map(|level| u32::from(level.percent)),
-        );
-        set_checked(self.mute[index], level.is_some_and(|value| value.muted));
-        enabled(self.mute[index], level.is_some());
-        let mut levels = self.audio_levels.get();
-        levels[index] = level;
-        self.audio_levels.set(levels);
     }
 
     pub fn slide(&self, slider: HWND) {
@@ -1555,6 +1580,25 @@ fn set_slider(slider: HWND, label: HWND, value: Option<u32>) {
     );
 }
 
+#[test]
+fn refresh_preserves_only_unsaved_headset_fields() {
+    // An unrelated save keeps a volume draft but accepts an external mute.
+    assert_eq!(displayed(Some(60), None, 40, Some(65)), Some(40));
+    assert_eq!(displayed(Some(false), None, false, Some(true)), Some(true));
+    assert_eq!(displayed(Some(true), None, false, Some(true)), Some(false));
+    // No stale sliders after disconnection or changing the active endpoint.
+    assert_eq!(displayed(Some(60), None, 40, None), None);
+    assert_eq!(displayed(None, None, 40, Some(85)), Some(85));
+}
+
+#[test]
+fn save_reply_accepts_rounding_but_preserves_newer_headset_edits() {
+    assert_eq!(displayed(Some(60), Some(40), 40, Some(41)), Some(41));
+    assert_eq!(displayed(Some(60), Some(40), 55, Some(41)), Some(55));
+    assert_eq!(displayed(Some(60), Some(40), 60, Some(41)), Some(60));
+    assert_eq!(displayed(Some(true), Some(false), true, Some(false)), Some(true));
+}
+
 #[cfg(test)]
 #[test]
 #[ignore = "uses the local headset, sends only read requests"]
@@ -1599,6 +1643,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
         let window = super::panels::create_dashboard(root).unwrap();
         let controls = Controls::new(window);
         controls.update(&Report {
+            submitted: Submitted::default(),
             device: device::Status {
                 connected: true,
                 wireless: true,
