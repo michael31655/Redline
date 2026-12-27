@@ -527,7 +527,7 @@ fn remove_gauge(root: HWND) {
     }
 }
 
-fn update_gauge(root: HWND) {
+pub(super) fn update_gauge(root: HWND) {
     let Some(battery) = BATTERY
         .get()
         .filter(|sample| sample.wireless && GAUGE_ENABLED.get())

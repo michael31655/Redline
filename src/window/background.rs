@@ -3,12 +3,12 @@ use crate::{devices, profile_path, Result};
 use std::{cell::Cell, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::{AddFontMemResourceEx, CreateFontW, DT_CENTER, DT_SINGLELINE, DT_VCENTER, InvalidateRect, UpdateWindow},
+    Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST, AddFontMemResourceEx, CreateFontW, DT_CENTER, DT_SINGLELINE, DT_VCENTER, InvalidateRect, UpdateWindow},
     System::{Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS}, LibraryLoader::GetModuleHandleW},
     UI::{
         Input::KeyboardAndMouse::{TrackMouseEvent, TRACKMOUSEEVENT, TME_LEAVE, VK_ESCAPE, VK_UP, VK_DOWN, VK_RETURN, VK_SPACE, SetFocus},
         Shell::{
-            Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
+            Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_MODIFY, NIM_DELETE, NOTIFYICONDATAW,
         },
         WindowsAndMessaging::*,
     },
@@ -17,6 +17,7 @@ use windows_sys::Win32::{
 pub const TRAY_CALLBACK: u32 = WM_APP + 8;
 pub const REOPEN: u32 = WM_APP + 9;
 const WM_MOUSELEAVE: u32 = 0x02A3; // missing from the windows-sys bindings
+pub const RECOVER_TIMER: usize = 0x5248;
 pub const REFRESH_TIMER: usize = 0x5247;
 pub const SETTINGS_ID: usize = 170;
 pub const CLOSE_TO_TRAY: usize = 188;
@@ -35,6 +36,8 @@ const MENU_ITEMS: [(&str, usize); 2] = [("Open Redline", OPEN), ("Exit Redline",
 const MENU_FONT_BYTES: &[u8] = include_bytes!("../../assets/Oxanium-Bold.ttf");
 
 thread_local! {
+    static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
+    static RETRIES: Cell<u8> = const { Cell::new(0) };
     static IN_TRAY: Cell<bool> = const { Cell::new(false) };
     static PAUSED: Cell<bool> = const { Cell::new(false) };
     static SESSION_MODE: Cell<Option<bool>> = const { Cell::new(None) };
@@ -47,6 +50,7 @@ thread_local! {
 }
 
 pub fn watch_devices(window: HWND) {
+    TASKBAR_CREATED.set(unsafe { RegisterWindowMessageW(windows_sys::core::w!("TaskbarCreated")) });
     let filter = DEV_BROADCAST_DEVICEINTERFACE_W {
         dbcc_size: std::mem::size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32,
         dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE,
@@ -97,27 +101,51 @@ fn save(enabled: bool) -> Result<()> {
     }
 }
 
+pub fn taskbar_created(message: u32) -> bool {
+    message >= 0xc000 && message == TASKBAR_CREATED.get()
+}
+
+fn register_icon(window: HWND) -> bool {
+    let mut data = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: window,
+        uID: 1,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+        uCallbackMessage: TRAY_CALLBACK,
+        ..Default::default()
+    };
+    unsafe {
+        data.hIcon = load_app_icon(
+            GetModuleHandleW(std::ptr::null()),
+            GetSystemMetrics(SM_CXSMICON),
+        );
+    }
+    let label = wide(crate::APP_NAME);
+    data.szTip[..label.len()].copy_from_slice(&label);
+    // Explorer can broadcast TaskbarCreated without dropping existing icons.
+    unsafe {
+        (IN_TRAY.get() && Shell_NotifyIconW(NIM_MODIFY, &data) != 0)
+            || Shell_NotifyIconW(NIM_ADD, &data) != 0
+    }
+}
+
+pub fn recover_icon(window: HWND, restart: bool) {
+    if !restart && RETRIES.get() == 0 { return; }
+    unsafe { KillTimer(window, RECOVER_TIMER) };
+    let remaining = if restart { 4 } else { RETRIES.get() - 1 };
+    RETRIES.set(0);
+    if !IN_TRAY.get() || register_icon(window) { return; }
+    // Explorer may still be starting. Never leave the app hidden without a way back.
+    if remaining > 0 && unsafe { SetTimer(window, RECOVER_TIMER, 750, None) } != 0 {
+        RETRIES.set(remaining);
+    } else {
+        show(window);
+    }
+}
+
 pub fn hide(window: HWND) -> bool {
     if !IN_TRAY.get() {
-        let mut data = NOTIFYICONDATAW {
-            cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-            hWnd: window,
-            uID: 1,
-            uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
-            uCallbackMessage: TRAY_CALLBACK,
-            ..Default::default()
-        };
-        unsafe {
-            data.hIcon = load_app_icon(
-                GetModuleHandleW(std::ptr::null()),
-                GetSystemMetrics(SM_CXSMICON),
-            );
-        }
-        let label = wide(crate::APP_NAME);
-        data.szTip[..label.len()].copy_from_slice(&label);
-        if unsafe { Shell_NotifyIconW(NIM_ADD, &data) } == 0 {
-            return false;
-        }
+        if !register_icon(window) { return false; }
         IN_TRAY.set(true);
     }
     unsafe { ShowWindow(window, SW_HIDE) };
@@ -154,6 +182,9 @@ pub fn remove(window: HWND) {
 }
 
 fn remove_icon(window: HWND) {
+    if RETRIES.replace(0) != 0 {
+        unsafe { KillTimer(window, RECOVER_TIMER) };
+    }
     if IN_TRAY.replace(false) {
         let data = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -177,6 +208,22 @@ pub fn handle_icon(window: HWND, message: u32) {
     }
 }
 
+fn menu_axis(cursor: i32, size: i32, start: i32, end: i32) -> i32 {
+    let last = end.saturating_sub(size).max(start);
+    let origin = if cursor > last { cursor.saturating_sub(size) } else { cursor };
+    origin.clamp(start, last)
+}
+
+#[test]
+fn menu_fits_the_clicked_monitor_including_negative_coordinates() {
+    assert_eq!(menu_axis(-20, 129, -1920, 0), -149);
+    assert_eq!(menu_axis(-1900, 129, -1920, 0), -1900);
+    assert_eq!(menu_axis(1079, 52, 0, 1040), 988);
+    assert_eq!(menu_axis(1900, 129, 1920, 3840), 1920);
+    assert_eq!(menu_axis(8, 129, -20, 10), -20);
+    assert!(!taskbar_created(0));
+}
+
 fn show_menu(owner: HWND, point: POINT) {
     let window = menu_window();
     if window.is_null() {
@@ -185,24 +232,18 @@ fn show_menu(owner: HWND, point: POINT) {
     MENU_OWNER.set(owner);
     MENU_HOVER.set(-1);
     let height = MENU_PADDING * 2 + MENU_ITEMS.len() as i32 * MENU_ITEM_HEIGHT;
-    let mut work = RECT::default();
-    if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut work as *mut RECT).cast(), 0) } == 0 {
-        work = RECT { left: 0, top: 0, right: i32::MAX, bottom: i32::MAX };
-    }
-    let mut x = point.x;
-    let mut y = point.y;
-    if x + MENU_WIDTH > work.right {
-        x = point.x - MENU_WIDTH;
-    }
-    if x < work.left {
-        x = work.left;
-    }
-    if y + height > work.bottom {
-        y = point.y - height;
-    }
-    if y < work.top {
-        y = work.top;
-    }
+    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    let (x, y) = if unsafe { GetMonitorInfoW(monitor, &mut info) } != 0 {
+        let work = info.rcWork;
+        (menu_axis(point.x, MENU_WIDTH, work.left, work.right),
+         menu_axis(point.y, height, work.top, work.bottom))
+    } else {
+        (point.x, point.y)
+    };
     unsafe {
         SetWindowPos(window, HWND_TOP, x, y, MENU_WIDTH, height, 0);
         ShowWindow(window, SW_SHOW);

@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 170 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 171 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -83,6 +83,14 @@ button. Cooling cards and presets now have tab stops, names and focus cues.
 Desktop checks remain pending. Tab through every visible card and preset,
 verify focus survives resizing, open the tray with only RAM or Cooling
 installed, and verify editing a macro survives list focus changes.
+
+## Tray recovery
+
+Astra handles Explorer recreation and positions its popup on the clicked
+monitor. The offline geometry test covers taskbars, negative coordinates
+and very small work areas. On a test desktop, verify icon recovery with the
+editor visible and hidden, a battery gauge enabled and disabled, and a
+secondary display to the left. Check for duplicate icons and focus theft.
 
 ## Security
 

@@ -95,7 +95,10 @@ Current Astra behavior is described below. Prior observations and layout coordin
 - Close to Tray hides the editor only when enabled and icon registration succeeds.
 - Icon: `Shell_NotifyIconW` (`TRAY_CALLBACK` = `WM_APP+8` carries the mouse message). Left
   click / double click → `show()` (restore + foreground). Right click → `show_menu()` at
-  `GetCursorPos`, flipped inside `SPI_GETWORKAREA` so the menu never leaves the work area.
+  `GetCursorPos`, constrained to the nearest monitor's work area when available.
+- On Explorer recreation, refresh the battery indicator from its cached value.
+  While hidden, retry a missing app icon up to four times at 750 ms intervals,
+  then reopen the editor if registration still fails. Reopening cancels retries.
 - The context menu is a **custom owner-drawn popup window**, not the system menu: class
   `RedlineTrayMenu`, `WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`, created lazily by
   `menu_window()` and reused; hidden on dismiss (`WM_KILLFOCUS`, `VK_ESCAPE`, item click)

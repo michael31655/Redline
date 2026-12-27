@@ -811,6 +811,17 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             });
             0
         }
+        message if background::taskbar_created(message) => {
+            background::recover_icon(window, true);
+            if page_installed(headset::DEVICE) {
+                headset::update_gauge(window);
+            }
+            0
+        }
+        WM_TIMER if w == background::RECOVER_TIMER => {
+            background::recover_icon(window, false);
+            0
+        }
         background::TRAY_CALLBACK => {
             background::handle_icon(window, l as u32);
             0
