@@ -30,11 +30,20 @@ if ($LASTEXITCODE) { throw 'Offline tests failed' }
 git diff --check
 if ($LASTEXITCODE) { throw 'Review whitespace changes' }
 .\build-astra.ps1
+# Only use the two DLLs just built from reviewed source. Never run every ignored test.
+cargo +stable-x86_64-pc-windows-gnu test --offline --locked -p redline --bin redline -- --ignored --exact hardware::isolation::astra_selection
+if ($LASTEXITCODE) { throw 'Module isolation checks failed' }
 ```
 
 Keep `target/validation/astra` for scratch work. The candidate is under
 `target/astra/release`. Never publish over target/release. The .no-startup-sync
 marker does not isolate hardware or storage. Do not launch the editor.
+
+The isolated selection test copies the Rust test harness and the two freshly
+built DLLs into temporary fixtures under target/validation/astra. It covers
+portable, both selected, mouse only, headset only, neither, missing DLLs and
+swapped DLLs. It calls only offline identity and rejection paths. Do not
+substitute externally supplied files.
 
 ### Packaging and release checks
 
@@ -49,7 +58,7 @@ marker does not isolate hardware or storage. Do not launch the editor.
   runs. Upgrade with the headset checked, then uncheck it for the next
   upgrade. Verify endpoint cleanup, repair and a forced rollback. Confirm
   all eight current choices survive elevation. Check private audio separately.
-- Compare ZIP binary hashes with the staged EXE and six DLLs. Require the
+- Compare ZIP binary hashes with the staged EXE and seven DLLs. Require the
   Astra marker, Read Me and no additional payloads. Inspect the MSI feature
   map and action list. The RAM feature controls a built-in page and must
   ship no RAM DLL, shared driver, helper process or driver installer.

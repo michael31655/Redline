@@ -144,3 +144,27 @@ constraints, and a few relevant excerpts. Verify its findings against the
 code and tests. Keep credentials, serials, raw device paths and profiles out
 of prompts and Git. Keep vendor apps installed and their startup settings
 alone. Use explicitly authorized live tests for firmware takeover or RGB writes.
+
+## Mouse and headset
+
+Use [the v1 contract](CONTRACT.md#12-naga) for the hardware boundary and
+[offline validation](../handoffs/05_TEST_AND_VALIDATION.md#offline-validation)
+for the seven selection fixtures. The host still supplies model-specific UI
+and profile formats. A new device with different capabilities may need new
+host controls and a configuration migration.
+
+- **Mouse replacement prompt.** “Inspect hardware/naga/src/protocol.rs and
+  wire.rs. Add a separate module for the new device. Limit discovery to its
+  exact interface. Expose its raw input identity. Keep its serial-bound
+  recovery files separate from Naga backups. Test every changed report with
+  fixtures, reject unsupported slots before writes, and exercise a failed
+  write and restore without touching physical devices.”
+- **Headset replacement prompt.** “Inspect hardware/headset/src/device.rs,
+  device/session.rs and wire.rs. Keep the physical button in firmware by
+  default. Model only verified transport identities and properties. Keep
+  Windows audio targeting, user consent and EQ in src/window/headset. Do
+  not import a software mute session or pairing credentials. Simulate an
+  interrupted takeover, a lost acknowledgement and a failed handback.”
+- Update workspace, catalog, loader, build, installer, portable ZIP, verifier
+  and isolation fixtures together. Keep prior device support until explicit
+  replacement is requested. Separately verify live behavior after approval.

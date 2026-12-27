@@ -234,15 +234,16 @@ fn collect() -> Report {
         report.receiver.receiver = PairingEndpoint::Verified;
         report.receiver.wireless_link = true;
     } else {
-        match hidapi::HidApi::new() {
-            Ok(api) => {
-                match device::Device::open_with(&api) {
-                    Ok(device) => report.device = device.status(),
-                    Err(error) => report.note = error.to_string(),
-                }
-                report.receiver = device::receiver_status_with(&api, false).unwrap_or_default();
+        match device::status() {
+            Ok((device, receiver)) => {
+                report.device = device;
+                report.receiver = receiver;
             }
-            Err(error) => report.note = error.to_string(),
+            Err(error) => {
+                report.note = error.to_string();
+                // A verified receiver can remain attached with the headset off.
+                report.receiver = device::receiver_status(false).unwrap_or_default();
+            }
         }
     }
     for (index, level) in report.levels.iter_mut().enumerate() {
@@ -262,7 +263,7 @@ fn run(request: Request, owner: HWND) -> Result<Reply> {
         Request::Battery { audio_page } => Ok(Reply::Battery(
             match mic_light::snapshot() {
                 Some(status) => status.battery,
-                None => device::Device::open().ok().map(|device| device.battery()),
+                None => device::battery().ok(),
             },
             audio_page,
             if audio_page { audio::spatial::state().ok() } else { None },
@@ -271,7 +272,7 @@ fn run(request: Request, owner: HWND) -> Result<Reply> {
             if mic_light::snapshot().is_some() {
                 mic_light::configure(brightness, sleep)?;
             } else {
-                device::Device::open()?.apply(brightness, sleep)?;
+                device::apply(brightness, sleep)?;
             }
             let mut report = collect();
             report.submitted.brightness = brightness;

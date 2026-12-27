@@ -1,10 +1,7 @@
 //! Optional, session-only Virtuoso SE wireless mic light. See Audit 15.
-//! The worker is the only reader of its HID handle, including during replies.
+//! The worker holds a single module session. The DLL owns the HID handle.
 use super::super::audio::WirelessMic;
-use super::{
-    valid_battery, Battery, Device, Status, BATTERY, CHARGE, CORSAIR, DEVICE_PRODUCT,
-    DEVICE_VENDOR, HEADSET, MODE, RECEIVER, VIRTUOSO,
-};
+use super::{Status, WirelessSession};
 use crate::Result;
 use std::sync::mpsc;
 use std::{
@@ -22,111 +19,6 @@ use windows_sys::Win32::{
 };
 
 pub const UPDATE: u32 = WM_APP + 52;
-
-#[derive(Default, Clone, Copy)]
-pub(super) struct Button {
-    held: bool,
-    pending: u8,
-}
-
-impl Button {
-    fn report(&mut self, bytes: &[u8]) {
-        match bytes {
-            [3, 1, 2, 1, ..] if !self.held => {
-                self.held = true;
-                self.pending = self.pending.saturating_add(1);
-            }
-            [3, 1, 2, 0, ..] => self.held = false,
-            _ => {}
-        }
-    }
-}
-
-impl Device {
-    pub(super) fn record_button(&self, bytes: &[u8]) {
-        let mut state = self.button.get();
-        state.report(bytes);
-        self.button.set(state);
-    }
-
-    fn presses(&self) -> u8 {
-        let mut state = self.button.get();
-        let count = std::mem::take(&mut state.pending);
-        self.button.set(state);
-        count
-    }
-
-    fn send_led(&self, frame: &[u8; 64]) -> Result<()> {
-        if self.hid.write(frame)? != frame.len() {
-            return Err("Incomplete headset LED report.".into());
-        }
-        // Do not discard physical presses while a buffer command is pending.
-        let deadline = Instant::now() + Duration::from_millis(150);
-        let mut reply = [0; 128];
-        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-            let count = self
-                .hid
-                .read_timeout(&mut reply, left.as_millis().max(1) as i32)?;
-            self.record_button(&reply[..count]);
-            if count >= 4 && reply[..3] == [1, 1, frame[2]] {
-                if reply[3] != 0 {
-                    return Err(
-                        format!("Headset rejected the LED command ({:#04x}).", reply[3]).into(),
-                    );
-                }
-                return Ok(());
-            }
-        }
-        Err("No confirmation from the headset LED endpoint.".into())
-    }
-}
-
-fn command(bytes: &[u8]) -> [u8; 64] {
-    let mut report = [0; 64];
-    report[..2].copy_from_slice(&[2, HEADSET]);
-    report[2..2 + bytes.len()].copy_from_slice(bytes);
-    report
-}
-
-fn lighting(muted: bool, battery: Battery, logo: [u8; 3]) -> [u8; 64] {
-    let mut frame = command(&[6, 0, 9, 0, 0, 0]);
-    let indicator = if battery.charging {
-        [0, 90, 0]
-    } else if battery.percent <= 15 {
-        [120, 0, 0]
-    } else {
-        [0; 3]
-    };
-    for i in 0..3 {
-        frame[8 + i * 3] = logo[i];
-        frame[9 + i * 3] = indicator[i];
-    }
-    frame[10] = if muted { 255 } else { 0 };
-    frame
-}
-
-struct Firmware<'a>(&'a Device, bool);
-
-impl Firmware<'_> {
-    fn restore(&mut self) -> Result<()> {
-        self.0.write_verified(MODE, 1)?;
-        self.1 = false;
-        Ok(())
-    }
-}
-
-impl Drop for Firmware<'_> {
-    fn drop(&mut self) {
-        if self.1 {
-            if let Err(error) = self.restore() {
-                crate::settings::log(
-                    "mic-light",
-                    &format!("Firmware return unconfirmed. {error}"),
-                );
-            }
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 struct Live {
@@ -263,37 +155,22 @@ pub fn finished() -> bool {
 
 fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Result<()> {
     let mic = WirelessMic::open()?;
-    let device = Device::open()?;
-    if !device.wireless()
-        || device.get(RECEIVER, DEVICE_VENDOR)? != u32::from(CORSAIR)
-        || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(VIRTUOSO[1])
-        || device.get_headset(DEVICE_VENDOR)? != u32::from(CORSAIR)
-        || device.get_headset(MODE)? != 1
-    {
-        return Err("A single wireless headset in firmware mode is required.".into());
-    }
+    let mut session = WirelessSession::prepare()?;
     if stop.load(Ordering::Acquire) {
-        return Ok(());
+        return session.restore();
     }
-    // Never expose a mic which firmware had muted before handover.
+    // Confirm Windows mute on the exact wireless endpoint on both sides of
+    // the firmware handover. Permit the light only after both confirmations.
     mic.set(true)?;
-    device.button.set(Button::default());
-    let mut guard = Firmware(&device, true);
-    let result = (|| -> Result<()> {
-        device.write_verified(MODE, 2)?;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
+        session.take()?;
         mic.set(true)?;
-        device.send_led(&command(&[5, 0]))?;
-        device.send_led(&command(&[0x0d, 0, 1]))?;
-        let mut battery = device.battery();
-        // Ignore stale packets from before we have taken ownership.
-        device.presses();
-        let mut previous = None;
+        session.initialize()?;
+        let mut first = true;
         let mut check = Instant::now();
-        let mut refresh = check;
-        let mut input = [0; 128];
         while !stop.load(Ordering::Acquire) {
             if let Ok(update) = updates.try_recv() {
-                let applied = device.apply_in_mode(update.brightness, update.sleep, 2);
+                let applied = session.configure(update.brightness, update.sleep);
                 if applied.is_ok() {
                     if let Some(live) = LIVE.lock().map_err(|_| "Session unavailable.")?.as_mut() {
                         if let Some(value) = update.brightness {
@@ -308,17 +185,11 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
                     .reply
                     .send(applied.map_err(|error| error.to_string()));
             }
-            if refresh.elapsed() >= Duration::from_secs(5) {
-                if device.get_headset(MODE)? != 2 {
-                    return Err("Headset changed modes.".into());
-                }
-                battery.percent = valid_battery(device.get_headset(BATTERY)?)
-                    .ok_or("Invalid wireless battery reading.")?;
-                battery.charging = device.get_headset(CHARGE)? == 1;
-                refresh = Instant::now();
+            let (presses, battery) = session.poll(!first)?;
+            if stop.load(Ordering::Acquire) {
+                break;
             }
-            let presses = device.presses();
-            if presses != 0 || previous.is_none() || check.elapsed() >= Duration::from_millis(250) {
+            if presses != 0 || first || check.elapsed() >= Duration::from_millis(250) {
                 let mut muted = mic.muted()?;
                 // Ambiguous bursts must never cause an accidental unmute.
                 if presses > 0 {
@@ -330,72 +201,32 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
                     .map_err(|_| "Session unavailable.")?
                     .ok_or("Session ended.")?
                     .logo;
-                let frame = lighting(muted, battery, color);
-                if previous != Some(frame) {
-                    device.send_led(&frame)?;
-                    previous = Some(frame);
-                    if let Some(live) = LIVE.lock().map_err(|_| "Session unavailable.")?.as_mut() {
-                        live.status.battery = Some(battery);
-                        if live.muted.replace(muted) != Some(muted) {
-                            notify(owner);
-                        }
-                    }
-                } else if let Some(live) = LIVE.lock().map_err(|_| "Session unavailable.")?.as_mut()
-                {
+                session.show(muted, color)?;
+                if let Some(live) = LIVE.lock().map_err(|_| "Session unavailable.")?.as_mut() {
                     live.status.battery = Some(battery);
+                    if live.muted.replace(muted) != Some(muted) {
+                        notify(owner);
+                    }
                 }
+                first = false;
                 check = Instant::now();
             }
-            let count = device.hid.read_timeout(&mut input, 100)?;
-            device.record_button(&input[..count]);
         }
         Ok(())
-    })();
+    }))
+    .unwrap_or_else(|_| Err("Microphone worker stopped unexpectedly.".into()));
     let muted = mic.muted().unwrap_or(true);
-    let restored = guard.restore();
+    if result.is_err() {
+        // Firmware recovery can take several USB timeouts. Request mute first
+        // and confirm it again after handback even if this first attempt fails.
+        let _ = mic.set(true);
+    }
+    let restored = session.restore();
     if (muted || result.is_err() || restored.is_err()) && mic.set(true).is_err() {
-        return Err("Microphone mute unconfirmed. Check Windows input and power-cycle the headset.".into());
+        return Err(
+            "Microphone mute unconfirmed. Check Windows input and power-cycle the headset.".into(),
+        );
     }
     restored.map_err(|_| "Firmware return unconfirmed. Power-cycle the headset and check mute.")?;
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn green_is_off_and_red_is_exclusive_to_mute() {
-        for charging in [false, true] {
-            let battery = Battery {
-                percent: 10,
-                charging,
-                wireless: true,
-            };
-            let active = lighting(false, battery, [1, 2, 3]);
-            let muted = lighting(true, battery, [1, 2, 3]);
-            assert_eq!(active[..8], [2, 9, 6, 0, 9, 0, 0, 0]);
-            assert_eq!([active[8], active[11], active[14]], [1, 2, 3]);
-            assert_eq!([active[10], active[13], active[16]], [0; 3]);
-            assert_eq!([muted[10], muted[13], muted[16]], [255, 0, 0]);
-        }
-    }
-
-    #[test]
-    fn down_and_release_are_one_press_even_around_other_reports() {
-        let mut b = Button::default();
-        for packet in [
-            &[3, 1, 2, 0][..],
-            &[3, 1, 2],
-            &[3, 1, 2, 1],
-            &[1, 1, 1, 0],
-            &[3, 1, 2, 1],
-            &[3, 1, 2, 0],
-        ] {
-            b.report(packet);
-        }
-        assert_eq!(b.pending, 1);
-        b.report(&[3, 1, 2, 1]);
-        assert_eq!(b.pending, 2);
-    }
 }

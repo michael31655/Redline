@@ -39,6 +39,9 @@
           <Component Id="KeyboardBackend">
             <File Source="$(KeyboardBackend)" Name="RedlineKeyboard.dll" />
           </Component>
+          <Component Id="HeadsetBackend">
+            <File Source="$(HeadsetBackend)" Name="RedlineHeadset.dll" />
+          </Component>
           <Component Id="NagaBackend">
             <File Source="$(NagaBackend)" Name="RedlineNaga.dll" />
           </Component>

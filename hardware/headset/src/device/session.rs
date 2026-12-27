@@ -1,0 +1,337 @@
+//! A single handle owns the optional software mic-light session. All other
+//! HID requests are serialized or refused so no reader can steal button events.
+use super::*;
+use crate::wire as op;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex,
+};
+
+static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+fn battery_bytes(b: Battery) -> [u8; 3] {
+    [b.percent as u8, b.charging as u8, b.wireless as u8]
+}
+
+fn receiver_bytes(r: ReceiverStatus) -> [u8; 3] {
+    [
+        r.receiver as u8,
+        r.wired_headset as u8,
+        r.wireless_link as u8,
+    ]
+}
+
+fn status_bytes(s: Status, receiver: ReceiverStatus) -> [u8; 11] {
+    let mut bytes = [0; 11];
+    bytes[..3].copy_from_slice(&battery_bytes(s.battery));
+    bytes[3..5].copy_from_slice(&(s.polling_hz.unwrap_or(0) as u16).to_le_bytes());
+    bytes[5] = s.brightness.map_or(op::OMIT, |v| v as u8);
+    bytes[6..8].copy_from_slice(
+        &s.sleep
+            .map_or([op::OMIT, 0], |(on, mins)| [on as u8, mins as u8]),
+    );
+    bytes[8..].copy_from_slice(&receiver_bytes(receiver));
+    bytes
+}
+
+struct Settings {
+    brightness: Option<u32>,
+    sleep: Option<(bool, u32)>,
+}
+
+fn settings(bytes: &[u8]) -> Result<Settings> {
+    let &[brightness, enabled, minutes] = bytes else {
+        return Err("Invalid headset settings length.".into());
+    };
+    let brightness = match brightness {
+        0..=100 => Some(u32::from(brightness)),
+        op::OMIT => None,
+        _ => return Err("Invalid headset brightness.".into()),
+    };
+    let sleep = match (enabled, u32::from(minutes)) {
+        (0 | 1, mins @ 1..=MAX_SLEEP_MINUTES) => Some((enabled != 0, mins)),
+        (op::OMIT, 0) if brightness.is_some() => None,
+        _ => return Err("Invalid or empty headset settings.".into()),
+    };
+    Ok(Settings { brightness, sleep })
+}
+
+pub(crate) fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
+    // Validate all capacities before opening devices or switching modes.
+    let size = match operation {
+        op::IDENTIFY | op::PREPARE => 8,
+        op::RECEIVER | op::BATTERY => 3,
+        op::STATUS => 11,
+        op::WIRELESS => 1,
+        op::POLL => 4,
+        op::APPLY | op::TAKE | op::INITIALIZE | op::LIGHT | op::CONFIGURE | op::RESTORE => 0,
+        _ => return Err("Unsupported headset request.".into()),
+    };
+    let reply = output
+        .get_mut(..size)
+        .ok_or("Short headset reply buffer.")?;
+    if operation == op::IDENTIFY && input.is_empty() {
+        reply.copy_from_slice(&op::ID);
+        return Ok(size);
+    }
+    // Never let a prior panic prevent firmware handback.
+    let mut current = SESSION.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(session) = current.as_mut() {
+        let payload = input
+            .strip_prefix(&session.token)
+            .ok_or("Headset session busy or expired.")?;
+        if operation == op::RESTORE && payload.is_empty() {
+            // Drop retries a failed handback before the worker unloads the DLL.
+            current.take().unwrap().restore()?;
+        } else {
+            session.request(operation, payload, reply)?;
+        }
+        return Ok(size);
+    }
+
+    match (operation, input) {
+        (op::RECEIVER, [check @ 0..=1]) => {
+            reply.copy_from_slice(&receiver_bytes(receiver_status(*check != 0)?))
+        }
+        (op::BATTERY, []) => reply.copy_from_slice(&battery_bytes(Device::open()?.battery())),
+        (op::STATUS, []) => {
+            let api = HidApi::new()?;
+            let status = Device::open_with(&api)?.status();
+            reply.copy_from_slice(&status_bytes(status, receiver_status_with(&api, false)?));
+        }
+        (op::WIRELESS, []) => reply[0] = Device::open()?.wireless() as u8,
+        (op::APPLY, bytes) => {
+            let requested = settings(bytes)?;
+            Device::open()?.apply(requested.brightness, requested.sleep)?;
+        }
+        (op::PREPARE, []) => {
+            let session = Session::prepare()?;
+            reply.copy_from_slice(&session.token);
+            *current = Some(session);
+        }
+        _ => return Err("Invalid headset request or inactive session.".into()),
+    }
+    Ok(size)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Firmware,
+    Transitioning,
+    Taken,
+    Ready,
+}
+
+impl Phase {
+    fn take(&mut self, write: impl FnOnce(u32) -> Result<()>) -> Result<()> {
+        // Even a missing acknowledgement may mean the mode changed.
+        *self = Self::Transitioning;
+        write(2)?;
+        *self = Self::Taken;
+        Ok(())
+    }
+
+    fn restore(&mut self, write: impl FnOnce(u32) -> Result<()>) -> Result<()> {
+        if *self != Self::Firmware {
+            write(1)?;
+            *self = Self::Firmware;
+        }
+        Ok(())
+    }
+}
+
+struct Session {
+    token: [u8; 8],
+    device: Device,
+    phase: Phase,
+    refresh: Instant,
+    battery: Battery,
+    previous: Option<[u8; 64]>,
+}
+
+impl Session {
+    fn prepare() -> Result<Self> {
+        let device = Device::open()?;
+        if !device.wireless()
+            || device.get(RECEIVER, DEVICE_VENDOR)? != u32::from(CORSAIR)
+            || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(VIRTUOSO[1])
+            || device.get_headset(DEVICE_VENDOR)? != u32::from(CORSAIR)
+            || device.get_headset(MODE)? != 1
+        {
+            return Err("A single wireless headset in firmware mode is required.".into());
+        }
+        Ok(Self {
+            token: NEXT.fetch_add(1, Ordering::Relaxed).to_le_bytes(),
+            battery: device.battery(),
+            device,
+            phase: Phase::Firmware,
+            refresh: Instant::now(),
+            previous: None,
+        })
+    }
+
+    fn request(&mut self, operation: u32, payload: &[u8], reply: &mut [u8]) -> Result<()> {
+        let d = &self.device;
+        match (self.phase, operation, payload) {
+            (Phase::Firmware, op::TAKE, []) => {
+                if d.get_headset(MODE)? != 1 {
+                    return Err("Headset changed modes before handover.".into());
+                }
+                self.phase.take(|mode| d.write_verified(MODE, mode))?;
+            }
+            (Phase::Taken, op::INITIALIZE, []) => {
+                d.send_led(&command(&[5, 0]))?;
+                d.send_led(&command(&[0x0d, 0, 1]))?;
+                // Discard stale pre-handover events while retaining held state.
+                d.presses();
+                self.phase = Phase::Ready;
+            }
+            (Phase::Ready, op::POLL, [wait @ 0..=1]) => {
+                if *wait == 1 {
+                    let mut input = [0; 128];
+                    let count = d.hid.read_timeout(&mut input, 100)?;
+                    d.record_button(&input[..count]);
+                }
+                if self.refresh.elapsed() >= Duration::from_secs(5) {
+                    if d.get_headset(MODE)? != 2 {
+                        return Err("Headset changed modes.".into());
+                    }
+                    self.battery.percent = battery_percent(d.get_headset(BATTERY)?)
+                        .ok_or("Invalid wireless battery reading.")?;
+                    self.battery.charging = d.get_headset(CHARGE)? == 1;
+                    self.refresh = Instant::now();
+                }
+                reply[0] = d.presses();
+                reply[1..].copy_from_slice(&battery_bytes(self.battery));
+            }
+            (Phase::Ready, op::LIGHT, [muted @ 0..=1, r, g, b]) => {
+                let frame = lighting(*muted == 1, self.battery, [*r, *g, *b]);
+                if self.previous != Some(frame) {
+                    d.send_led(&frame)?;
+                    self.previous = Some(frame);
+                }
+            }
+            (Phase::Ready, op::CONFIGURE, bytes) => {
+                let requested = settings(bytes)?;
+                d.apply_in_mode(requested.brightness, requested.sleep, 2)?;
+            }
+            _ => return Err("Invalid headset session request or handover order.".into()),
+        }
+        Ok(())
+    }
+
+    fn restore(&mut self) -> Result<()> {
+        self.phase
+            .restore(|mode| self.device.write_verified(MODE, mode))
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.restore();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_identity_and_malformed_requests_do_not_open_devices() {
+        let mut reply = [0; 11];
+        assert_eq!(dispatch(op::IDENTIFY, &[], &mut reply).unwrap(), 8);
+        assert_eq!(&reply[..8], b"RLINEHS1");
+        for (operation, input, size) in [
+            (op::PREPARE, &[][..], 7),
+            (op::PREPARE, &[1], 8),
+            (op::STATUS, &[], 10),
+            (op::BATTERY, &[0], 3),
+            (op::RECEIVER, &[2], 3),
+            (op::WIRELESS, &[], 0),
+            (op::APPLY, &[101, 1, 60], 0),
+            (op::APPLY, &[255, 255, 0], 0),
+            (op::APPLY, &[100, 1, 91], 0),
+            (op::APPLY, &[100, 2, 1], 0),
+            (op::TAKE, &[1; 8], 0),
+            (op::LIGHT, &[1; 12], 0),
+            (op::RESTORE, &[1; 8], 0),
+        ] {
+            assert!(dispatch(operation, input, &mut reply[..size]).is_err());
+        }
+    }
+
+    #[test]
+    fn failed_take_and_failed_return_both_require_cleanup() {
+        let mut phase = Phase::Firmware;
+        phase
+            .restore(|_| panic!("read-only preparation must not write"))
+            .unwrap();
+        let mut writes = Vec::new();
+        assert!(phase
+            .take(|mode| {
+                writes.push(mode);
+                Err("ack lost".into())
+            })
+            .is_err());
+        assert!(phase
+            .restore(|mode| {
+                writes.push(mode);
+                Err("unverified".into())
+            })
+            .is_err());
+        phase
+            .restore(|mode| {
+                writes.push(mode);
+                Ok(())
+            })
+            .unwrap();
+        phase.restore(|_| panic!("already restored")).unwrap();
+        assert_eq!(writes, [2, 1, 1]);
+    }
+
+    #[test]
+    fn handback_also_covers_interrupted_led_initialization() {
+        for mut phase in [Phase::Taken, Phase::Ready] {
+            phase
+                .restore(|mode| {
+                    assert_eq!(mode, 1);
+                    Ok(())
+                })
+                .unwrap();
+            assert!(phase == Phase::Firmware);
+        }
+    }
+
+    #[test]
+    fn settings_treat_omitted_properties_separately_from_off() {
+        let a = settings(&[0, 255, 0]).unwrap();
+        assert_eq!((a.brightness, a.sleep), (Some(0), None));
+        let b = settings(&[255, 0, 90]).unwrap();
+        assert_eq!((b.brightness, b.sleep), (None, Some((false, 90))));
+        assert!(settings(&[0, 255, 1]).is_err());
+    }
+
+    #[test]
+    fn status_has_stable_field_order_and_units() {
+        let status = Status {
+            battery: Battery {
+                percent: 90,
+                charging: false,
+                wireless: true,
+            },
+            polling_hz: Some(1000),
+            brightness: None,
+            sleep: Some((true, 30)),
+        };
+        let receiver = ReceiverStatus {
+            receiver: PairingEndpoint::Verified,
+            wired_headset: PairingEndpoint::Missing,
+            wireless_link: false,
+        };
+        assert_eq!(
+            status_bytes(status, receiver),
+            [90, 0, 1, 232, 3, 255, 1, 30, 3, 0, 0]
+        );
+    }
+}

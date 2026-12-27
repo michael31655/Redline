@@ -1,6 +1,7 @@
 # 07_MODULE_SPLIT_STRATEGY.md
 
-Astra now separates Naga HID in `hardware/naga/` from the host bridge and recovery in `hardware/naga.rs`.
+Astra now separates Virtuoso HID in `hardware/headset/` from Windows audio, EQ and consent.
+It also separates Naga HID in `hardware/naga/` from the host bridge and recovery in `hardware/naga.rs`.
 
 This records the early design. See the [current ABI](../modular/CONTRACT.md)
 and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses

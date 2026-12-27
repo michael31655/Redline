@@ -7,6 +7,13 @@ Keep the DLL loaded through stop confirmation. Hardware testing is pending.
 Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 > Current state / next steps / rules / gotchas: `docs/modular/START.md`.
 
+## Astra headset checkpoint
+
+The headset feature includes its own HID DLL and the existing audio payload.
+The DLL owns status, device settings and the optional wireless LED session.
+Firmware owns mute by default. The receiver probe is read-only. Keep the
+wireless EQ issue open until tested with USB disconnected.
+
 ## Astra mouse checkpoint
 
 Naga is selectable in Setup and included in the portable ZIP. The DLL owns

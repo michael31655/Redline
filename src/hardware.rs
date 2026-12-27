@@ -206,6 +206,9 @@ fn incomplete_installs_never_fall_back_to_all_devices() {
     fs::remove_dir(dir).unwrap();
 }
 
+#[cfg(all(test, windows))]
+mod isolation;
+
 fn module_directory() -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.join("Hardware"))
 }

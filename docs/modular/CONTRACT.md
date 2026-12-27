@@ -33,7 +33,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 |----------------|-------------------------|-------------------------|--------|
 | Aura           | `RedlineAura.dll`       | `redline_backend_v1`    | v1     |
 | Ram            | built-in Rust crate     | redline_ram::call       | UI v1  |
-| Headset        | `RedlineHeadset.dll`    | planned                 | reserved name, still host-side |
+| Headset        | `RedlineHeadset.dll`    | `redline_backend_v1`    | v1 (§13) |
 | Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1 (§12) |
 | AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
 | Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (exists since 2026-12-15 — ops in §10) |
@@ -350,3 +350,25 @@ the boundary. See hardware/naga/src/wire.rs and protocol.rs.
   unique ten-byte bindings. Check the whole batch before sending any report.
 - Test without hardware first. Only after approval verify DPI hotkeys and
   recovery with a known serial. Do not import another mouse's backups.
+
+## 13. Headset
+
+The headset selection includes Hardware/RedlineHeadset.dll. The host bridge
+in src/window/headset/device.rs passes bounded values only. The UI, opt-in,
+exact Windows microphone selection, playback EQ, capture boost and spatial
+sound stay with the host and audio components. No receiver pairing writes.
+
+- See hardware/headset/src/wire.rs for field sizes. Op 0 returns RLINEHS1
+  without HID access. Ops 1–3 read receiver identity, battery and combined
+  status. Op 4 applies brightness and sleep with readback and rollback.
+  Op 5 determines the transport. The current probe still tries USB first.
+- Firmware owns mute by default. Only an explicit wireless session may call
+  op 30 to verify identity and reserve a handle. Ops 31–36 require its token.
+  Confirm Windows mute before op 31 takes control and again before op 32
+  initializes the light. Op 33 polls presses and battery, 34 updates LEDs,
+  35 applies device settings and 36 returns control. During a session the DLL
+  rejects competing HID work. Keep it loaded until handback is attempted.
+- Battery input is in tenths of a percent. Convert it exactly once before
+  encoding whole percentages. Only the optional software session handles
+  the button. On failure request mute, attempt firmware return even after
+  an ambiguous takeover, and report any unconfirmed return.

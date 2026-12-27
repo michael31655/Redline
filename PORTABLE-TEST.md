@@ -2,6 +2,7 @@
 
 Keep the Hardware folder next to Redline.exe for other devices.
 Mouse lighting, DPI and onboard controls require Hardware\RedlineNaga.dll.
+Headset HID controls require Hardware\RedlineHeadset.dll. The portable ZIP does not install audio effects.
 The RAM page is built into the executable. Use **Save preset** to store the
 24 colors locally. The wheel and brightness preview only on screen. The
 check-ram-driver command returns a preset-only error without opening hardware.

@@ -31,6 +31,8 @@ copy /y "%buildDir%\release\redline_firefly.dll" "%releaseDir%\Hardware\RedlineF
 if errorlevel 1 exit /b 1
 copy /y "%buildDir%\release\redline_keyboard.dll" "%releaseDir%\Hardware\RedlineKeyboard.dll" >nul
 if errorlevel 1 exit /b 1
+copy /y "%buildDir%\release\redline_headset.dll" "%releaseDir%\Hardware\RedlineHeadset.dll" >nul
+if errorlevel 1 exit /b 1
 copy /y "%buildDir%\release\redline_naga.dll" "%releaseDir%\Hardware\RedlineNaga.dll" >nul
 if errorlevel 1 exit /b 1
 copy /y "%buildDir%\release\redline_aura.dll" "%releaseDir%\Hardware\RedlineAura.dll" >nul

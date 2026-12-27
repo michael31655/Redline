@@ -117,6 +117,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "redline-headset"
+version = "0.1.0"
+dependencies = [
+ "hidapi",
+]
+
+[[package]]
 name = "redline-keyboard"
 version = "0.1.0"
 dependencies = [

@@ -254,7 +254,7 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
     // Avoid consuming button reports on a second connection in software mode.
     let wireless = match super::mic_light::snapshot() {
         Some(status) => status.wireless,
-        None => super::device::Device::open()?.wireless(),
+        None => super::device::wireless()?,
     };
     let mut matching = found
         .into_iter()
