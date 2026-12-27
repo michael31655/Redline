@@ -38,7 +38,7 @@ pub const MOUSE_TABS: [(&str, usize, [i32; 4]); 4] = [
     ("Lighting", super::super::MOUSE_LIGHTING, [325, appearance::TAB_ROW_Y, 140, 46]),
     ("Mousepad", super::super::MOUSEPAD, [473, appearance::TAB_ROW_Y, 140, 46]),
 ];
-const BUTTON_PICK: usize = 424;
+pub(super) const BUTTON_PICK: usize = 424;
 const BUTTON_LEARN: usize = 425;
 const DPI_ONLY: usize = 427;
 const RESTORE_ONBOARD: usize = 428;

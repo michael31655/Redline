@@ -571,6 +571,40 @@ unsafe extern "system" fn viewport_proc(window: HWND, message: u32, w: WPARAM, l
     unsafe { DefWindowProcW(window, message, w, l) }
 }
 
+// Focus and double-click notifications must not reload the current draft.
+fn is_panel_action(id: usize, notification: usize) -> bool {
+    match id {
+        macros::PICK | macros::PICK_STEP | naga::BUTTON_PICK => notification == LBN_SELCHANGE as usize,
+        macros::STEP_KIND | naga::MAP_VIEW | naga::DPI_COUNT => notification == CBN_SELCHANGE as usize,
+        _ => notification == BN_CLICKED as usize && (
+            matches!(id, FILL..SAVE_KEY_SETTINGS | KEY_BASE..=1143 | naga::SAVE_HOTKEY_SETTINGS
+                | naga::REPLACE_INPUT | naga::OPEN_ASSIGNMENT | naga::CLOSE_ASSIGNMENT)
+            || naga::MOUSE_COMMANDS.contains(&id)
+            || naga::MAP_BUTTONS.contains(&id)
+            || macros::COMMANDS.contains(&id)
+        ),
+    }
+}
+
+#[test]
+fn focus_changes_cannot_reload_a_panel_draft() {
+    for id in [macros::PICK, macros::PICK_STEP, naga::BUTTON_PICK] {
+        assert!(is_panel_action(id, LBN_SELCHANGE as usize));
+        for notification in [LBN_SETFOCUS, LBN_KILLFOCUS, LBN_DBLCLK] {
+            assert!(!is_panel_action(id, notification as usize));
+        }
+    }
+    for id in [macros::STEP_KIND, naga::MAP_VIEW, naga::DPI_COUNT] {
+        assert!(is_panel_action(id, CBN_SELCHANGE as usize));
+        assert!(!is_panel_action(id, CBN_KILLFOCUS as usize));
+        assert!(!is_panel_action(id, CBN_DROPDOWN as usize));
+    }
+    for id in [macros::SAVE, macros::DELETE, naga::REPLACE_INPUT, PICK_KEY_COLOR, KEY_BASE] {
+        assert!(is_panel_action(id, BN_CLICKED as usize));
+        assert!(!is_panel_action(id, BN_SETFOCUS as usize));
+    }
+}
+
 unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN | WM_CTLCOLORLISTBOX => {
@@ -666,14 +700,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             unsafe { PostMessageW(GetAncestor(window, GA_ROOT), WM_COMMAND, w & 0xffff, 0) };
             0
         }
-        WM_COMMAND
-            if matches!(w & 0xffff, FILL..SAVE_KEY_SETTINGS | KEY_BASE..=1143 | naga::SAVE_HOTKEY_SETTINGS | naga::REPLACE_INPUT)
-                || naga::MOUSE_COMMANDS.contains(&(w & 0xffff))
-                || naga::MAP_BUTTONS.contains(&(w & 0xffff))
-                || matches!(w & 0xffff, naga::OPEN_ASSIGNMENT | naga::CLOSE_ASSIGNMENT)
-                || (matches!(w & 0xffff, naga::MAP_VIEW | naga::DPI_COUNT)
-                    && w >> 16 == CBN_SELCHANGE as usize)
-                || macros::COMMANDS.contains(&(w & 0xffff)) =>
+        WM_COMMAND if is_panel_action(w & 0xffff, w >> 16) =>
         {
             PANELS.with(|stored| {
                 let mut panels = stored.borrow_mut();
@@ -1064,7 +1091,7 @@ impl Keyboard {
                     finish: Box::new(move |choice| {
                         let panel = panel as HWND;
                         if choice.is_some() {
-                            unsafe { InvalidateRect(GetDlgItem(panel, PICK_KEY_COLOR as i32), null(), 0) };
+                            super::invalidate_control(panel, PICK_KEY_COLOR, 0);
                             if selected.contains(&true) {
                                 unsafe { PostMessageW(panel, WM_COMMAND, PAINT_SELECTION, 0) };
                             }
@@ -1356,10 +1383,6 @@ impl Keyboard {
             place(hwnd, [x, y, w, h]);
         }
         place(self.status, [27, row + 109, layout.width - 205, 39]);
-        place(
-            button(SAVE_KEY_SETTINGS),
-            [layout.width - 164, row + 109, 146, 35],
-        );
         let mut key_moves = Vec::with_capacity(self.keys.len());
         for key in &mut self.keys {
             let bounds = layout.key(key.original);

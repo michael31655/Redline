@@ -295,13 +295,13 @@ pub unsafe fn create(
         for index in 0..8 {
             let bounds = fan_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_CHILD | BS_OWNERDRAW, bounds, 0,
+                hwnd, wide("BUTTON").as_ptr(), FAN_CARDS + index as u32, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW, bounds, 0,
             )));
         }
         for index in 0..8 {
             let bounds = option_bounds(index);
             created.push(Hwnd(create_control(
-                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_CHILD | BS_OWNERDRAW, bounds, WS_EX_RIGHT,
+                hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW, bounds, WS_EX_RIGHT,
             )));
         }
         // Plan-editor EDITs (host POINT_FIELD), the RUN button and the
@@ -447,6 +447,9 @@ fn create_control(
             // Owner-draw buttons carry no hMenu; set the control id the host's
             // WM_COMMAND/WM_DRAWITEM forward reads via GetWindowLong(GWL_ID).
             SetWindowLongW(handle, GWL_ID, id as i32);
+            if let Some(name) = button_name(id) {
+                set_control_text(Hwnd(handle), &name);
+            }
         }
         handle
     }
@@ -841,6 +844,14 @@ fn sensor_color(channel: usize) -> u32 {
         rgb(255, 181, 90)
     } else {
         rgb(103, 205, 255)
+    }
+}
+
+fn button_name(id: u32) -> Option<String> {
+    if (FAN_CARDS..FAN_CARDS + 8).contains(&id) {
+        Some(channel_name((id - FAN_CARDS) as usize))
+    } else {
+        PRESET_NAMES.get(id.checked_sub(OPTIONS)? as usize).map(|name| name.to_string())
     }
 }
 
@@ -1394,6 +1405,9 @@ fn paint_item_page(
             let focused = item_state & 0x11 != 0;
             let fill = if focused || channel == page.state.selected { rgb(39, 15, 17) } else { FIELD };
             block(dc, [0, 0, width, height], fill);
+            if item_state & 0x10 != 0 {
+                block(dc, [0, 3, 3, height - 6], ACCENT);
+            }
             label(page, dc, [9, 1, width - 16, 20], &channel_name(channel), TEXT, false);
             label(page, dc, [9, 19, width - 16, 24], &measurement(channel, current), ink, true);
             if channel >= 6 {
@@ -1403,7 +1417,7 @@ fn paint_item_page(
         id => {
             let index = (id - OPTIONS) as usize;
             let selected = page.state.selected < 6 && selected_preset(page) as usize == index;
-            let fill = if selected { rgb(61, 18, 23) } else { SURFACE };
+            let fill = if item_state & 0x10 != 0 { rgb(85, 24, 31) } else if selected { rgb(61, 18, 23) } else { SURFACE };
             block(dc, [0, 0, width, height], fill);
             if item_state & 0x11 != 0 || selected {
                 block(dc, [0, 3, 3, height - 6], ACCENT);
@@ -1738,6 +1752,17 @@ mod tests {
             let [x, y, width, height] = fan_bounds(index);
             assert!(x + width <= RIGHT);
             assert!(y + height <= CHART_TOP);
+        }
+    }
+
+    #[test]
+    fn accessible_names_match_card_and_preset_order() {
+        for i in 0..8 {
+            assert_eq!(button_name(FAN_CARDS + i), Some(channel_name(i as usize)));
+            assert_eq!(button_name(OPTIONS + i).as_deref(), Some(PRESET_NAMES[i as usize]));
+        }
+        for id in [0, FAN_CARDS + 8, OPTIONS + 8, u32::MAX] {
+            assert_eq!(button_name(id), None);
         }
     }
 

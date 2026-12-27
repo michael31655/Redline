@@ -153,20 +153,21 @@ pub(crate) fn font_at(original: usize, percent: i32) -> usize {
 
 // Commit sibling moves together so Windows never paints an intermediate layout.
 pub fn place_children(moves: &[(HWND, [i32; 4])]) {
+    let valid = || moves.iter().filter(|(child, _)| !child.is_null());
     if moves.is_empty() {
         return;
     }
     let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW;
     unsafe {
         let mut batch = BeginDeferWindowPos(moves.len() as i32);
-        for &(child, [x, y, w, h]) in moves {
+        for &(child, [x, y, w, h]) in valid() {
             if batch.is_null() {
                 break;
             }
             batch = DeferWindowPos(batch, child, null_mut(), x, y, w, h, flags);
         }
         if batch.is_null() || EndDeferWindowPos(batch) == 0 {
-            for &(child, [x, y, w, h]) in moves {
+            for &(child, [x, y, w, h]) in valid() {
                 SetWindowPos(child, null_mut(), x, y, w, h, flags);
             }
         }

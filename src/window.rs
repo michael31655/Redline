@@ -329,8 +329,22 @@ fn system_pages() -> [(usize, hardware::Device); 4] {
     modules::SYSTEM_PAGES
 }
 
-fn first_system_page() -> Option<usize> {
-    system_pages().into_iter().find_map(|(page, device)| device.enabled().then_some(page))
+fn initial_page(enabled: impl Fn(hardware::Device) -> bool) -> usize {
+    system_pages().into_iter().find_map(|(page, device)| enabled(device).then_some(page))
+        .unwrap_or(background::SETTINGS_ID)
+}
+
+#[test]
+fn initial_page_honors_every_module_selection_on_open_and_reopen() {
+    for mask in 0u16..=255 {
+        let enabled = |device: hardware::Device| mask & (1 << device as u8) != 0;
+        let expected = if enabled(hardware::Device::Aura) { LIGHTING }
+            else if enabled(hardware::Device::Pump) { led_pages::PUMP }
+            else if enabled(hardware::Device::Ram) { led_pages::RAM }
+            else if enabled(hardware::Device::Cooling) { COOLING }
+            else { background::SETTINGS_ID };
+        assert_eq!(initial_page(enabled), expected);
+    }
 }
 
 fn page_installed(page: usize) -> bool {
@@ -377,7 +391,7 @@ pub fn start_at_sign_in() {
 
 pub fn run(hidden: bool) -> Result<()> {
     detach_private_console();
-    ACTIVE_PAGE.set(first_system_page().unwrap_or(background::SETTINGS_ID));
+    ACTIVE_PAGE.set(initial_page(hardware::Device::enabled));
     // All windows, controls, and message dispatch live on this thread.
     unsafe {
         use windows_sys::Win32::UI::HiDpi::{
@@ -648,7 +662,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             | SYSTEM_LIGHTING_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK
             | headset::DEVICE | headset::DEVICE_TAB | headset::AUDIO | headset::LIGHTING | headset::EQ | led_pages::RAM | led_pages::PUMP) => {
             let page = match w & 0xffff {
-                LIGHTING => first_system_page().unwrap_or(background::SETTINGS_ID),
+                LIGHTING => initial_page(hardware::Device::enabled),
                 MOUSE if !page_installed(MOUSE) && page_installed(MOUSEPAD) => MOUSEPAD,
                 SYSTEM_LIGHTING_TAB => LIGHTING,
                 game_profiles::BACK => background::SETTINGS_ID,
@@ -1229,7 +1243,7 @@ fn release_controls(window: HWND) {
     clear_saved(window);
     panels::release_view();
     CONTROLS.with(|stored| stored.replace(None));
-    ACTIVE_PAGE.set(LIGHTING);
+    ACTIVE_PAGE.set(initial_page(hardware::Device::enabled));
     headset::close_editor(window);
     unsafe {
         loop {
@@ -1899,6 +1913,15 @@ fn relayout(window: HWND) {
     panels::scale::invalidate_children(window);
 }
 
+// Windows treats a null window in InvalidateRect as a desktop-wide request.
+fn invalidate_control(parent: HWND, id: usize, erase: i32) {
+    if parent.is_null() { return; }
+    let control = unsafe { GetDlgItem(parent, id as i32) };
+    if !control.is_null() {
+        unsafe { InvalidateRect(control, null(), erase) };
+    }
+}
+
 fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
     panels::show(window, page, base)?;
     if page != active_page() {
@@ -1913,16 +1936,14 @@ fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
             }
             unsafe {
                 for id in [SYSTEM_LIGHTING_TAB, COOLING, led_pages::RAM, led_pages::PUMP, MOUSE_LIGHTING, MOUSEPAD, headset::DEVICE_TAB, headset::AUDIO, headset::LIGHTING, headset::EQ] {
-                    InvalidateRect(GetDlgItem(controls.dashboard, id as i32), null(), 1);
+                    invalidate_control(controls.dashboard, id, 1);
                 }
                 InvalidateRect(controls.dashboard, null(), 1);
             }
         }
     });
-    unsafe {
-        for id in [KEYBOARD, MOUSE, headset::DEVICE, MACROS, LIGHTING, background::SETTINGS_ID] {
-            InvalidateRect(GetDlgItem(window, id as i32), null(), 1);
-        }
+    for id in [KEYBOARD, MOUSE, headset::DEVICE, MACROS, LIGHTING, background::SETTINGS_ID] {
+        invalidate_control(window, id, 1);
     }
     relayout(window);
     Ok(())

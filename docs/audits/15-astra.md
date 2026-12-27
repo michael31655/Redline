@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 167 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 170 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -70,6 +70,19 @@ Macro Text always emits literal UTF-16. Explicit Key steps, legacy keys: entries
 ## Automation consistency
 
 Mouse bindings share one decoder for startup, validation and editing. Duplicate assignments and unsupported buttons are rejected. Macro imports also reject duplicate names or shortcuts in the same game and the dedicated stop chord. Registration reuses free IDs in a single pass. Long playback yields to the UI and rechecks focus before sending another input group. No synthesized inputs were sent during tests.
+
+## Navigation, layout and focus
+
+The initial page now honors installed devices after reopening from the tray.
+A fixture covers all 256 module masks. Macro and mouse controls react to
+selection changes and clicks only. Focus and dropdown notifications no longer
+reload drafts. Missing child windows are skipped during redraw and placement.
+The keyboard editor uses its shared save action without positioning a second
+button. Cooling cards and presets now have tab stops, names and focus cues.
+
+Desktop checks remain pending. Tab through every visible card and preset,
+verify focus survives resizing, open the tray with only RAM or Cooling
+installed, and verify editing a macro survives list focus changes.
 
 ## Security
 

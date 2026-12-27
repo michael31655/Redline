@@ -1273,7 +1273,7 @@ impl Controls {
             .then(|| eq::PRESETS.iter().position(|(_, preset)| *preset == draft.bands))
             .flatten());
         for id in EQ_PRESET..EQ_PRESET + eq::PRESETS.len() {
-            unsafe { InvalidateRect(GetDlgItem(self.window, id as i32), null(), 0) };
+            super::invalidate_control(self.window, id, 0);
         }
         let graph = super::panels::scale::rect(self.window, super::panels::SIDEBAR_WIDTH,
             appearance::rect(EQ_RESPONSE));
