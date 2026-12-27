@@ -1,6 +1,6 @@
 # 00_MASTER_HANDOFF.md
 
-[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 152 offline
+[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 153 offline
 tests. Keep .no-startup-sync with the candidate. The owner has not requested
 a live test. Do not open it, replace target/release or change the running copy.
 
@@ -44,7 +44,8 @@ Avoid build.cmd, deployment and hardware probes during the isolated audit.
 The RAM crate is now part of Redline.exe. Four editable DIMMs, read-only
 inventory and local presets remain. Physical preview and writes are deferred
 until a signed RGB-only interface supports one ordinary Redline process
-without approval prompts. Do not change any shared driver settings.
+without approval prompts. Astra Setup and ZIP omit PawnIO and the RAM DLL.
+The old notice is historical. Do not change any shared driver settings.
 [RAM evidence](../modular/RAM_MODULE_REPORT.md)
 
 Startup creates missing presets and preserves existing preset files.

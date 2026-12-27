@@ -27,15 +27,6 @@
             <RemoveFile Id="FilterState" Name="playback-parametric-v1.bin" On="uninstall" />
             <File Id="AudioLibrary" KeyPath="yes" Source="$(RedlineAudio)" Name="RedlineAudio.dll" />
           </Component>
-          <Component Id="SmbusModule">
-            <File Source="$(SmbusModule)" />
-          </Component>
-          <Component Id="SmbusSource">
-            <File Source="$(SmbusSource)" />
-          </Component>
-          <Component Id="PawnIoNotice">
-            <File Source="$(PawnIoNotice)" />
-          </Component>
         </Directory>
         <Directory Id="HardwareFolder" Name="Hardware">
           <Component Id="DeviceCatalog">
@@ -55,9 +46,6 @@
           </Component>
           <Component Id="CommanderBackend">
             <File Source="$(CommanderBackend)" Name="RedlineCommander.dll" />
-          </Component>
-          <Component Id="RamBackend">
-            <File Source="$(RamBackend)" Name="RedlineRam.dll" />
           </Component>
         </Directory>
       </Directory>

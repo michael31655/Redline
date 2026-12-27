@@ -1,6 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
-     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
   <Bundle Id="Redline.Windows" Name="Redline" Manufacturer="Redline" Version="$(RedlineVersion)"
           IconSourceFile="$(RedlineIcon)" Compressed="yes">
     <BootstrapperApplication>
@@ -11,28 +10,7 @@
     </BootstrapperApplication>
     <?include $(DeviceVariables) ?>
 
-    <util:RegistrySearch Variable="ProcessorVendor" Root="HKLM"
-                         Key="HARDWARE\DESCRIPTION\System\CentralProcessor\0"
-                         Value="VendorIdentifier" Result="value" />
-    <util:RegistrySearch Variable="PawnIoService" Root="HKLM"
-                         Key="SYSTEM\CurrentControlSet\Services\PawnIO" Result="exists" />
-    <util:RegistrySearch Variable="PawnIoRegistered64" Root="HKLM" Bitness="always64"
-                         Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO"
-                         Result="exists" />
-    <util:RegistrySearch Variable="PawnIoRegistered32" Root="HKLM" Bitness="always32"
-                         Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO"
-                         Result="exists" />
-
     <Chain>
-      <!-- PawnIO is shared with other hardware tools. Keep existing copies and
-           leave the installed driver available when Redline is removed. -->
-      <ExePackage Id="PawnIO" DisplayName="PawnIO driver for RAM lighting"
-                  SourceFile="$(PawnIoSetup)" InstallArguments="-install -silent"
-                  InstallCondition='Module_ram AND ProcessorVendor = "AuthenticAMD"'
-                  DetectCondition="PawnIoService OR PawnIoRegistered64 OR PawnIoRegistered32"
-                  PerMachine="yes" Permanent="yes">
-        <ExitCode Value="3010" Behavior="scheduleReboot" />
-      </ExePackage>
       <MsiPackage Id="RedlineApp" SourceFile="$(RedlineMsi)">
         <?include $(DeviceProperties) ?>
       </MsiPackage>

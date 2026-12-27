@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 152 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 153 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -31,8 +31,14 @@ Do not open it alongside the owner's running build.
 - Before the change a verified signed module still met access denied at
   driver open in the normal Windows session. No bus traffic was issued.
   The RAM driver is no longer accessed. No installer ran, and no device
-  policy, service or startup setting changed. The legacy packaging path
-  still includes the old payload. Hold deployment pending packaging review.
+  policy, service or startup setting changed. Astra packaging now omits the
+  old driver and RAM DLL. Existing installations remain untouched.
+- Built a separate regular Setup and portable ZIP from isolated release files.
+  The manifest contains a single Redline MSI whose SHA-512 matched the file.
+  Read-only MSI inspection found five hardware DLLs, the RAM feature marker,
+  no RAM driver files, and just the existing audio attach and detach actions.
+  All seven ZIP entries matched the expected list and its binaries matched the
+  isolated build. No installer launch or private audio package test.
 - Future acceptance needs a planned switch from the working build, a settings
   backup and explicit approval for live testing. Check the mic with a recording
   outside any call. Keep a matching Commander DLL, and verify firmware return

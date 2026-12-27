@@ -36,7 +36,7 @@ Page-by-page behavior: [User guide](docs/USER_GUIDE.md).
   `.\build.cmd` (MSVC) → fixed path `target\release\Redline.exe`, which keeps
   sign-in startup entries valid. Close the running editor before rebuilding.
 - `.\package-installer.ps1` → `target\setup\Redline-Setup.exe` (needs WiX
-  6.0.2 with Bal/Util extensions); `.\package-portable-test.ps1` →
+  6.0.2 with the Bal extension); `.\package-portable-test.ps1` →
   `target\portable-test\Redline-portable-test.zip`, see
   [PORTABLE-TEST.md](PORTABLE-TEST.md).
 - CLI: `list`, `list-modules`, `apply <color>`, `enable-startup` /
@@ -48,8 +48,8 @@ Page-by-page behavior: [User guide](docs/USER_GUIDE.md).
 
 Fonts [Oxanium](https://github.com/sevmeyer/oxanium) /
 [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (OFL, in
-`assets`). The legacy packaging scripts still include [PawnIO](PAWNIO-NOTICE.md).
-The built-in RAM editor never opens it. Headset protocol:
+`assets`). RAM editing is built in. Setup and the portable ZIP
+include no RAM driver. Headset protocol:
 [HeadsetControl PR #570](https://github.com/Sapd/HeadsetControl/pull/570).
 EQ presets: [AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT, in
 `assets`). Optional EQ engine: [Equalizer APO](https://equalizerapo.com/).

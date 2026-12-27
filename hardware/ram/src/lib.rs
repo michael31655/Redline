@@ -2,12 +2,7 @@
 //! Keep the existing page command format, without a DLL or driver lookup.
 #![cfg(windows)]
 
-#[path = "../../backend.rs"]
-mod backend;
 mod ui;
-
-// Keep the old packaging target usable without providing hardware access.
-export_backend!(dispatch);
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

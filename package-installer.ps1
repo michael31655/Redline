@@ -1,12 +1,10 @@
 param(
     [string] $WixPath = 'wix',
     [string] $BootstrapperExtension = 'WixToolset.Bal.wixext',
-    [string] $UtilExtension = 'WixToolset.Util.wixext',
     [switch] $PrivateAudio
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'pawnio-assets.ps1')
 . (Join-Path $PSScriptRoot 'private-audio-assets.ps1')
 
 $release = Join-Path $PSScriptRoot 'target/release/Redline.exe'
@@ -23,7 +21,6 @@ $version = $version.Matches[0].Groups[1].Value
 $output = Join-Path $PSScriptRoot $(if ($PrivateAudio) { 'target/private-audio/setup' } else { 'target/setup' })
 $build = Join-Path $output 'build'
 New-Item -ItemType Directory -Path $build -Force | Out-Null
-$pawnIo = Get-PawnIoAssets
 
 $moduleFolder = Join-Path $build 'hardware'
 New-Item -ItemType Directory -Path $moduleFolder -Force | Out-Null
@@ -44,7 +41,6 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'hardware/
     $file = [Security.SecurityElement]::Escape($marker)
     $extra = switch ($id) {
         'aura' { '<ComponentRef Id="AuraBackend" />' }
-        'ram' { '<ComponentRef Id="RamBackend" /><ComponentRef Id="SmbusModule" /><ComponentRef Id="SmbusSource" /><ComponentRef Id="PawnIoNotice" />' }
         'headset' {
             '<?include audio-registration.wxi ?><ComponentRef Id="AudioLibraryComponent" />'
             if ($PrivateAudio) { '<ComponentGroupRef Id="PrivatePlayback" />' }
@@ -88,7 +84,7 @@ if ($PrivateAudio) {
 }
 Set-Content -LiteralPath $themePath -Value $theme.Replace('<!-- devices -->', ($checkboxes -join "`r`n")) -Encoding UTF8
 $backendArgs = @()
-foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Ram')) {
+foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard')) {
     $library = Join-Path $PSScriptRoot "target/release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."
@@ -132,8 +128,6 @@ try {
         -i (Join-Path $PSScriptRoot 'installer') `
         -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" `
         -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "HelperHash=$helperHash" -d "RedlineAudio=$audio" `
-        -d "SmbusModule=$($pawnIo.Module)" -d "SmbusSource=$($pawnIo.Source)" `
-        -d ("PawnIoNotice=" + (Join-Path $PSScriptRoot 'PAWNIO-NOTICE.md')) `
         -out $msi (Join-Path $PSScriptRoot 'installer/redline.wxs')
 } finally {
     if (Test-Path -LiteralPath $audio -PathType Leaf) {
@@ -141,9 +135,9 @@ try {
     }
 }
 Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'bundle') `
-    -ext $BootstrapperExtension -ext $UtilExtension `
+    -ext $BootstrapperExtension `
     -d "DeviceTheme=$themePath" -d "DeviceVariables=$variablePath" -d "DeviceProperties=$propertiesPath" `
-    -d "RedlineVersion=$version" -d "PawnIoSetup=$($pawnIo.Installer)" `
+    -d "RedlineVersion=$version" `
     -d "RedlineMsi=$msi" -d ("RedlineIcon=" + (Join-Path $PSScriptRoot 'assets/app.ico')) `
     -out $stagedSetup (Join-Path $PSScriptRoot 'installer/bundle.wxs')
 Move-Item -LiteralPath $stagedSetup -Destination $setup -Force

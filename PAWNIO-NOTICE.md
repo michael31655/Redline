@@ -1,4 +1,6 @@
-# PawnIO components in Redline
+# Historical PawnIO components in older Redline packages
+
+This notice applies only to previous packages. Current Astra packages contain no PawnIO components.
 
 - The official PawnIO Setup 2.2.0 executable is redistributed unmodified.
   The official builds include a signed kernel driver. The separate source

@@ -1,6 +1,6 @@
 # Modular workstream
 
-[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 152 offline
+[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 153 offline
 tests. Keep .no-startup-sync with the candidate. The owner has not requested
 a live test. Do not open it, replace target/release or change the running copy.
 
@@ -31,8 +31,8 @@ Do not publish over the working release.
   checks. Windows Restart reapplied the existing 35% plan. A full shutdown
   and power-on check, individual pump LED mapping, and other cooling modes
   still need physical verification.
-- **Packaging.** Prior package inspection covered the six hardware DLLs
-  and selectable components. Clean installation and hardware acceptance
+- **Packaging.** Astra packages five hardware DLLs. The RAM marker controls
+  the built-in page. Setup and the ZIP omit PawnIO and the RAM DLL. Clean installation and hardware acceptance
   remain in the [official checklist](../../PROJECT_HANDOFF.md#official-test-checklist).
 
 ## Startup requirement
