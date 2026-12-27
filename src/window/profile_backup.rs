@@ -336,7 +336,15 @@ fn export(section: Section, current: &Snapshot) -> Result<Vec<u8>> {
             fields.push(Some(counts.to_vec()));
         }
     }
-    fields.extend(section.files().iter().map(|&i| current[i].clone()));
+    for &index in section.files() {
+        if let Some(bytes) = &current[index] {
+            let valid = std::str::from_utf8(bytes)
+                .map_err(|_| "Invalid text encoding".into())
+                .and_then(|text| validate_setting(index, text));
+            valid.map_err(|error| format!("Cannot save {}. {} is invalid. {error}", section.name(), FILES[index]))?;
+        }
+        fields.push(current[index].clone());
+    }
     let mut bytes = PRESET_MAGIC.to_vec();
     bytes.push(section as u8);
     append_entries(&mut bytes, &fields);
@@ -439,8 +447,12 @@ pub(crate) fn ensure_presets(dir: &Path) -> Result<()> {
             *slot = saved;
         }
     }
-    for section in missing {
-        create_settings(&folder.join(section.filename()), &export(section, &current)?)?;
+    // Validate every missing section before publishing the first starter file.
+    let pending = missing.into_iter().map(|section| {
+        Ok((section.filename(), export(section, &current)?))
+    }).collect::<Result<Vec<_>>>()?;
+    for (name, data) in pending {
+        create_settings(&folder.join(name), &data)?;
     }
     Ok(())
 }
@@ -554,8 +566,7 @@ fn automation_changes(before: &Snapshot, after: &Snapshot) -> Result<String> {
 
 fn prepare_load(dir: &Path) -> Result<Restore> {
     let before = capture(dir)?;
-    let mut after = before.clone();
-    let mut found = false;
+    let mut presets = Vec::new();
     for section in SECTIONS {
         let path = dir.join(PRESET_FOLDER).join(section.filename());
         if path.try_exists()? {
@@ -565,12 +576,22 @@ fn prepare_load(dir: &Path) -> Result<Restore> {
                     format!("{} contains a different preset category", path.display()).into(),
                 );
             }
-            preset.merge(&mut after)?;
-            found = true;
+            presets.push(preset);
         }
     }
-    if !found {
-        after = legacy(dir)?;
+    if presets.is_empty() {
+        return Ok(Restore { before, after: legacy(dir)? });
+    }
+    let mut after = before.clone();
+    // A complete lighting set supplies every color and header count. Only
+    // partial restores need to decode and preserve the existing lighting.
+    if SECTIONS.iter().filter(|section| !section.colors().is_empty())
+        .all(|section| presets.iter().any(|preset| preset.section == *section))
+    {
+        after[0] = None;
+    }
+    for preset in presets {
+        preset.merge(&mut after)?;
     }
     Ok(Restore { before, after })
 }
@@ -653,6 +674,72 @@ pub(super) fn choose_import(window: super::HWND) -> Result<Option<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrupt_settings_never_publish_starters_or_replace_good_presets() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+            .join(format!("redline-validated-presets-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let ram = dir.join(FILES[20]);
+        fs::write(&ram, [0xff]).unwrap();
+        assert!(ensure_presets(&dir).is_err());
+        assert!(!dir.join(PRESET_FOLDER).exists());
+        fs::write(&ram, super::super::led_pages::encode(&[[255, 0, 0]; 24])).unwrap();
+        let folder = save_sections(&dir, &SECTIONS).unwrap();
+        let snapshot = || SECTIONS.map(|section| fs::read(folder.join(section.filename())).unwrap());
+        let previous = snapshot();
+        fs::write(dir.join(FILES[0]), crate::encode_lighting([Some([9; 3]); 7], [30; 3])).unwrap();
+        for broken in [b"invalid".as_slice(), &[0xff]] {
+            fs::write(&ram, broken).unwrap();
+            assert!(save_sections(&dir, &SECTIONS).is_err());
+            assert!(save_sections(&dir, &[RamLighting]).is_err());
+            assert_eq!(snapshot(), previous);
+        }
+        // An unrelated, valid page remains independently savable.
+        save_sections(&dir, &[System]).unwrap();
+        assert_ne!(snapshot()[0], previous[0]);
+        for section in SECTIONS {
+            fs::remove_file(folder.join(section.filename())).unwrap();
+        }
+        fs::remove_dir(folder).unwrap();
+        fs::remove_file(ram).unwrap();
+        fs::remove_file(dir.join(FILES[0])).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn full_lighting_restore_recovers_corrupt_runtime_but_partial_restore_refuses() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+            .join(format!("redline-recover-lighting-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join(FILES[0]);
+        let colors = std::array::from_fn(|i| Some([i as u8, 10, 90]));
+        let good = crate::encode_lighting(colors, [13, 25, 70]);
+        fs::write(&file, &good).unwrap();
+        let sections = [System, Keyboard, MouseLight, Mousepad];
+        let folder = save_sections(&dir, &sections).unwrap();
+        let backup = dir.join("before-restore.rgbtool");
+        fs::write(&file, b"truncated").unwrap();
+        for section in sections {
+            let path = folder.join(section.filename());
+            let bytes = fs::read(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            assert!(prepare_load(&dir).is_err());
+            assert!(prepare_import(&dir, Preset::parse(&bytes).unwrap()).is_err());
+            assert!(!backup.exists());
+            fs::write(path, &bytes).unwrap();
+        }
+        load_sections(&dir).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), good);
+        assert_eq!(decode(&fs::read(&backup).unwrap()).unwrap()[0].as_deref(), Some(&b"truncated"[..]));
+        for section in sections {
+            fs::remove_file(folder.join(section.filename())).unwrap();
+        }
+        fs::remove_dir(folder).unwrap();
+        fs::remove_file(file).unwrap();
+        fs::remove_file(backup).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn invalid_legacy_data_cannot_seed_or_restore() {

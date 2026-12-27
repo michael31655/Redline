@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 159 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
+- 161 offline tests passed, six opt-in tests stayed ignored and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -47,6 +47,10 @@ Do not open it alongside the owner's running build.
 ## Dedicated RAM RGB core
 
 Six simulated tests cover frame shape, all slot masks, binding changes, controller checks, timeouts, partial results, and packet order. See the [driver scope](../../drivers/redline-rgb/README.md). No Windows adapter or hardware writes exist.
+
+## Profile recovery
+
+Save Profile and starter creation validate all included files before writing. A corrupt active file cannot replace a good preset. Full sets of lighting presets can repair a corrupt runtime profile and retain the original bytes for recovery. Partial lighting restores require the remaining settings to be readable. Two new isolated filesystem tests passed.
 
 ## Security
 

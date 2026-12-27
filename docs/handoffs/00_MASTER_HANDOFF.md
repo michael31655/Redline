@@ -4,7 +4,7 @@
 simulations. The driver has no Windows transport. No physical access or
 deployment is authorized. Verify a dedicated OS resource before proceeding.
 
-[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 159 offline
+[Isolated Astra build](../audits/15-astra.md#isolated-build) passed 161 offline
 tests. Keep .no-startup-sync with the candidate. The owner has not requested
 a live test. Do not open it, replace target/release or change the running copy.
 
