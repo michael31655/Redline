@@ -1,5 +1,8 @@
 mod audio;
 mod device;
+mod mic_plan;
+use mic_plan::MicPlan;
+use std::time::Instant;
 pub(super) mod eq;
 pub(crate) use eq::{
     apply_private_audio, attach_installed_audio, check_headset_audio, detach_installed_audio, detach_private_audio,
@@ -218,6 +221,7 @@ type HeadsetTask = Receiver<(Reply, Option<(usize, u64)>)>;
 thread_local! {
     static TASK: RefCell<Option<HeadsetTask>> = const { RefCell::new(None) };
     static BATTERY: Cell<Option<device::Battery>> = const { Cell::new(None) };
+    static MIC_PLAN: Cell<MicPlan> = const { Cell::new(MicPlan::new(false, DEFAULT_LOGO)) };
     static GAUGE_ENABLED: Cell<bool> = const { Cell::new(false) };
     static PROMPTS_ENABLED: Cell<bool> = const { Cell::new(false) };
     static ICON: Cell<bool> = const { Cell::new(false) };
@@ -379,14 +383,18 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     if let Some((page, _)) = save_page.filter(|_| !stale && !matches!(reply, Reply::Error(_))) {
         super::confirm_saved(root, page);
     }
-    // A click can arrive in the middle of the routine battery read. Do
-    // not open a second HID reader. Finish only that click on this page
-    // and only if the pending reply still confirms a wireless connection.
-    let mic_ready = match &reply {
-        Reply::State(state) => state.device.connected && state.device.wireless,
-        Reply::Battery(Some(reading), ..) => reading.wireless,
-        _ => false,
+    // Only an idle, completed read may start a session. Recheck current
+    // intent here so a late reply cannot undo an opt-out or suspend.
+    let link = match &reply {
+        Reply::State(state) => Some(state.device),
+        Reply::Battery(battery, ..) => Some(device::Status {
+            connected: battery.is_some(),
+            wireless: battery.is_some_and(|b| b.wireless),
+            ..Default::default()
+        }),
+        _ => None,
     };
+    let battery_only = matches!(reply, Reply::Battery(..));
     match reply {
         Reply::State(mut state) => {
             if stale {
@@ -441,17 +449,8 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
             }
         }
     }
-    if let Some(view) = controls.filter(|view| view.mic_pending.replace(false)) {
-        if super::active_page() == DEVICE && mic_ready && !mic_light::active()
-            && !TASK.with_borrow(Option::is_some)
-        {
-            view.command(root, MIC_LIGHT);
-        } else {
-            view.update_mic();
-            if text(view.status) == "Waiting for the wireless headset…" {
-                view.feedback("Mic control canceled. Check the wireless connection.");
-            }
-        }
+    if let Some(status) = link {
+        reconcile_link(root, controls, status, battery_only);
     }
     update_gauge(root);
 }
@@ -490,37 +489,52 @@ fn update_battery(battery: Option<device::Battery>) {
     }
 }
 
-fn with_logo_color(stored: Option<&str>, color: crate::Color) -> Result<String> {
-    let (gauge, prompts, _) = parse_preferences(stored.unwrap_or("1"))?;
-    Ok(format!("{} {} {}", u8::from(gauge), u8::from(prompts), crate::format_color(Some(color))))
+#[derive(Debug, PartialEq, Eq)]
+struct Preferences {
+    gauge: bool,
+    prompts: bool,
+    logo: crate::Color,
+    hide_led: bool,
 }
 
-#[test]
-fn saving_lighting_preserves_device_preferences() {
-    for stored in [None, Some("0"), Some("1 1"), Some("0 1 #445566")] {
-        let (gauge, prompts, _) = parse_preferences(stored.unwrap_or("1")).unwrap();
-        let saved = with_logo_color(stored, [10, 30, 50]).unwrap();
-        assert_eq!(parse_preferences(&saved).unwrap(), (gauge, prompts, [10, 30, 50]));
+impl Preferences {
+    fn encode(&self) -> String {
+        // Keep opt-out profiles readable by earlier releases.
+        format!("{} {} {}{}", u8::from(self.gauge), u8::from(self.prompts),
+            crate::format_color(Some(self.logo)), if self.hide_led { " 1" } else { "" })
     }
-    assert!(with_logo_color(Some("corrupt"), [0; 3]).is_err());
 }
 
-fn preferences() -> (bool, bool, crate::Color) {
+fn with_logo_color(stored: Option<&str>, color: crate::Color) -> Result<String> {
+    let mut prefs = parse_preferences(stored.unwrap_or("1"))?;
+    prefs.logo = color;
+    Ok(prefs.encode())
+}
+
+fn preferences() -> Preferences {
     crate::profile_path()
         .ok()
         .and_then(|path| std::fs::read_to_string(path.with_file_name(PREFS)).ok())
         .and_then(|value| parse_preferences(&value).ok())
-        .unwrap_or((true, false, DEFAULT_LOGO))
+        .unwrap_or(Preferences { gauge: true, prompts: false, logo: DEFAULT_LOGO, hide_led: false })
 }
 
 pub fn initialize(root: HWND) {
-    let (gauge, prompts, _) = preferences();
-    GAUGE_ENABLED.set(gauge);
-    PROMPTS_ENABLED.set(prompts);
+    let prefs = preferences();
+    GAUGE_ENABLED.set(prefs.gauge);
+    PROMPTS_ENABLED.set(prefs.prompts);
+    MIC_PLAN.set(MicPlan::new(prefs.hide_led, prefs.logo));
+    if mic_light::active() {
+        if prefs.hide_led {
+            mic_light::logo(prefs.logo);
+        } else if let Err(error) = mic_light::stop() {
+            crate::settings::log("mic-light", &error.to_string());
+        }
+    }
     update_timer(root);
     if device::recovery_pending() && !mic_light::active() {
         let _ = request(root, Request::Startup);
-    } else if gauge || prompts {
+    } else if prefs.gauge || prefs.prompts || prefs.hide_led {
         let _ = request(root, Request::Battery { audio_page: false });
     } else {
         update_gauge(root);
@@ -531,7 +545,7 @@ pub fn validate(value: &str) -> Result<()> {
     parse_preferences(value).map(|_| ())
 }
 
-fn parse_preferences(value: &str) -> Result<(bool, bool, crate::Color)> {
+fn parse_preferences(value: &str) -> Result<Preferences> {
     let mut fields = value.split_whitespace();
     let flag = |value: Option<&str>| match value {
         Some("0") => Ok(false),
@@ -541,25 +555,103 @@ fn parse_preferences(value: &str) -> Result<(bool, bool, crate::Color)> {
     let gauge = flag(fields.next())?;
     let prompts = flag(fields.next().or(Some("0")))?;
     let logo = fields.next().map(crate::parse_color).transpose()?.unwrap_or(DEFAULT_LOGO);
+    let hide_led = flag(fields.next().or(Some("0")))?;
     if fields.next().is_some() {
         return Err("Invalid headset preferences.".into());
     }
-    Ok((gauge, prompts, logo))
+    Ok(Preferences { gauge, prompts, logo, hide_led })
+}
+
+pub(super) fn wants_mic_light(value: Option<&[u8]>) -> bool {
+    value.and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| parse_preferences(text).ok()).is_some_and(|p| p.hide_led)
+}
+
+// Only the local Device page or a reviewed full profile may grant control.
+// Importing another user's headset preset keeps this machine's choice.
+pub(super) fn imported_preferences(value: &str, local: Option<&[u8]>) -> Result<String> {
+    let mut prefs = parse_preferences(value)?;
+    prefs.hide_led = wants_mic_light(local);
+    Ok(prefs.encode())
 }
 
 #[test]
-fn saved_headset_preferences_never_enable_software_mute() {
-    assert_eq!(parse_preferences("1").unwrap(), (true, false, DEFAULT_LOGO));
-    assert_eq!(parse_preferences("0 1 #123456").unwrap(), (false, true, [18,52,86]));
-    assert!(parse_preferences("1 0 #123456 1").is_err());
+fn saved_led_opt_in_is_explicit_and_lighting_preserves_it() {
+    for stored in ["1", "0 1", "0 1 #123456", "1 0 #123456 0", "0 0 #123456 1"] {
+        let mut prefs = parse_preferences(stored).unwrap();
+        assert_eq!(prefs.hide_led, stored == "0 0 #123456 1");
+        assert_eq!(parse_preferences(&prefs.encode()).unwrap(), prefs);
+        let saved = with_logo_color(Some(stored), [10, 30, 50]).unwrap();
+        prefs.logo = [10, 30, 50];
+        assert_eq!(parse_preferences(&saved).unwrap(), prefs);
+    }
+    for invalid in ["corrupt", "1 0 #123456 2", "1 1 #223344 1 0"] {
+        assert!(with_logo_color(Some(invalid), [0; 3]).is_err());
+        assert!(!wants_mic_light(Some(invalid.as_bytes())));
+    }
 }
 
-pub fn mic_update(controls: Option<&Controls>) {
+fn change_plan(edit: impl FnOnce(&mut MicPlan)) {
+    let mut plan = MIC_PLAN.get();
+    edit(&mut plan);
+    MIC_PLAN.set(plan);
+}
+
+fn reconcile_link(root: HWND, controls: Option<&Controls>, status: device::Status, battery_only: bool) {
+    use mic_plan::LinkAction;
+    let mut plan = MIC_PLAN.get();
+    if !plan.wanted || plan.suspended || mic_light::active() { return; }
+    let action = plan.on_read(status, battery_only, TASK.with_borrow(Option::is_some), Instant::now());
+    MIC_PLAN.set(plan);
+    match action {
+        LinkAction::Wait => {
+            if let Some(view) = controls { view.update_mic(); }
+            return;
+        }
+        LinkAction::ReadStatus => {
+            // Capture brightness and sleep settings before the session owns HID.
+            let _ = request(root, Request::Read);
+            return;
+        }
+        LinkAction::Start => {}
+    }
+    if let Err(error) = mic_light::start(root, status, plan.logo) {
+        change_plan(|p| p.failed(Instant::now()));
+        crate::settings::log("mic-light", &error.to_string());
+        if let Some(view) = controls { view.feedback(&error.to_string()); }
+    }
+    if let Some(view) = controls {
+        view.update_mic();
+        if mic_light::active() && super::active_page() == DEVICE && text(view.status).is_empty() {
+            view.feedback("Starting wireless mic control…");
+        }
+    }
+    update_timer(root);
+}
+
+pub fn suspend() {
+    change_plan(|p| p.suspended = true);
+    let _ = mic_light::stop();
+}
+
+pub fn resume(root: HWND) {
+    change_plan(|p| {
+        p.suspended = false;
+        p.reset();
+    });
+    update_timer(root);
+}
+
+pub fn mic_update(root: HWND, controls: Option<&Controls>) {
     if mic_light::finished() {
         let result = mic_light::stop();
+        change_plan(|p| p.failed(Instant::now()));
+        update_timer(root);
         if let Some(controls) = controls {
             controls.feedback(&result.err().map(|e| e.to_string()).unwrap_or_else(|| "Firmware control restored.".into()));
         }
+    } else if mic_light::muted().is_some() {
+        change_plan(MicPlan::reset);
     }
     if let Some(controls) = controls {
         controls.update_mic();
@@ -576,9 +668,9 @@ pub fn mic_update(controls: Option<&Controls>) {
 
 // Reconcile a missed worker notification on the existing UI timer. Never
 // poll the hardware or overwrite a pending volume or mute edit here.
-pub fn mic_tick(controls: Option<&Controls>) {
+pub fn mic_tick(root: HWND, controls: Option<&Controls>) {
     if mic_light::finished() {
-        mic_update(controls);
+        mic_update(root, controls);
     } else if super::active_page() == DEVICE && mic_light::active() {
         if let Some(view) = controls {
             view.refresh_mic_label(mic_light::muted());
@@ -587,7 +679,8 @@ pub fn mic_tick(controls: Option<&Controls>) {
 }
 
 pub fn poll(root: HWND) {
-    if device_page(super::active_page()) || GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() {
+    if MIC_PLAN.get().suspended { return; }
+    if device_page(super::active_page()) || GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted {
         let action = if device_page(super::active_page()) && FILLED_WINDOW.get().is_null() {
             Request::Read
         } else {
@@ -606,9 +699,10 @@ pub fn close_editor(root: HWND) {
 }
 
 pub fn refresh_if_active(root: HWND) {
+    if MIC_PLAN.get().suspended { return; }
     let action = if device_page(super::active_page()) {
         Request::Read
-    } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() {
+    } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted {
         Request::Battery { audio_page: false }
     } else {
         return;
@@ -624,10 +718,9 @@ pub fn stop(root: HWND) {
 
 fn update_timer(root: HWND) {
     unsafe {
-        if device_page(super::active_page()) {
-            SetTimer(root, TIMER, 4_000, None);
-        } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() {
-            SetTimer(root, TIMER, 20_000, None);
+        if let Some(ms) = MIC_PLAN.get().timer(device_page(super::active_page()),
+            GAUGE_ENABLED.get() || PROMPTS_ENABLED.get(), mic_light::active()) {
+            SetTimer(root, TIMER, ms, None);
         } else {
             KillTimer(root, TIMER);
         }
@@ -790,7 +883,6 @@ pub struct Controls {
     brightness_value: [HWND; 2],
     sleep: HWND,
     mic: HWND,
-    mic_pending: Cell<bool>,
     mic_status: HWND,
     logo_field: HWND,
     logo: [HWND; 2],
@@ -934,7 +1026,7 @@ impl Controls {
         let mic = add(DEVICE, "BUTTON", "Hide active mic LED", check, [640, 358, 293, 27], MIC_LIGHT);
         let mic_status = label(&mut add, DEVICE, "Redline mic control off", [640, 393, 295, 24]);
         label(&mut add, DEVICE, "Redline takes mute control", [640, 417, 295, 22]);
-        label(&mut add, DEVICE, "Physical button • session only", [640, 439, 295, 22]);
+        label(&mut add, DEVICE, "Physical button • wireless", [640, 439, 295, 22]);
         let logo = add(DEVICE, "BUTTON", "Choose logo color", WS_TABSTOP, appearance::color_rect(640, 472), LOGO);
         label(&mut add, DEVICE, "Logo color", [793, 470, 145, 24]);
         label(&mut add, DEVICE, "Software mode", [793, 495, 145, 24]);
@@ -1096,13 +1188,13 @@ impl Controls {
             unsafe { SendMessageW(handle, TBM_SETRANGEMAX, 0, 100) };
         }
 
-        let (show_gauge, voice_prompts, color) = preferences();
+        let Preferences { gauge: show_gauge, prompts: voice_prompts, logo: color, .. } = preferences();
         set_checked(gauge, show_gauge);
         set_checked(prompts, voice_prompts);
         let logo_field = control(window, "EDIT", &crate::format_color(Some(color)), 0, [0;4], LOGO_FIELD);
         unsafe { ShowWindow(logo_field, SW_HIDE) };
         let controls = Self {
-            mic, mic_pending: Cell::new(false), mic_status, logo, logo_field, logo_mode,
+            mic, mic_status, logo, logo_field, logo_mode,
             window,
             children,
             status,
@@ -1143,18 +1235,14 @@ impl Controls {
 
     pub fn show(&self, root: HWND, page: usize) {
         let shown = is_page(page);
-        if page != DEVICE && self.mic_pending.replace(false) {
-            self.update_mic();
-            self.feedback("");
-        }
         for &(widget, tab) in &self.children {
             let visible = shown && (tab == 0 || tab == page);
             if (unsafe { GetWindowLongW(widget, GWL_STYLE) as u32 } & WS_VISIBLE != 0) != visible {
                 unsafe { ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE }) };
             }
         }
-        if page == DEVICE && mic_light::active() {
-            self.refresh_mic_label(mic_light::muted());
+        if page == DEVICE {
+            self.update_mic();
         }
         if shown && device_page(page) && FILLED_WINDOW.get() != self.window {
             self.feedback("Reading headset…");
@@ -1250,24 +1338,26 @@ impl Controls {
         self.update_mic();
     }
 
-    fn update_mic(&self) {
+    pub(super) fn update_mic(&self) {
         let active = mic_light::active();
         let state = self.present.get();
-        let pending = self.mic_pending.get();
-        set_checked(self.mic, active || pending);
+        let plan = MIC_PLAN.get();
+        set_checked(self.mic, plan.wanted);
         set_text(self.logo_mode, if active { "Live • wireless software mode" } else { "Preset only • software mode is off" });
-        enabled(self.mic, active || (state.connected && state.wireless));
+        enabled(self.mic, !plan.suspended);
         enabled(self.sleep, state.sleep.is_some());
         for slider in self.brightness { enabled(slider, state.brightness.is_some()); }
         if active {
             self.refresh_mic_label(mic_light::muted());
         } else {
-            set_text(self.mic_status, if pending {
-                "Waiting for wireless…"
-            } else if !state.connected || !state.wireless {
-                "Wireless headset required"
-            } else {
+            set_text(self.mic_status, if !plan.wanted {
                 "Redline mic control off"
+            } else if plan.blocked() {
+                "Paused • reconnect or retry"
+            } else if !state.connected || !state.wireless {
+                "Waiting for wireless…"
+            } else {
+                "Waiting for mic control…"
             });
         }
     }
@@ -1456,18 +1546,21 @@ impl Controls {
     fn perform(&self, root: HWND, id: usize) -> Result<()> {
         let action = match id {
             MIC_LIGHT if super::active_page() == DEVICE => {
-                let result = if self.mic_pending.replace(false) {
-                    Ok("Wireless mic control canceled.")
-                } else if mic_light::active() {
-                    mic_light::stop().map(|_| "Firmware control restored. Check your microphone mute state.")
-                } else if TASK.with_borrow(Option::is_some) {
-                    self.mic_pending.set(true);
-                    Ok("Waiting for the wireless headset…")
+                if MIC_PLAN.get().suspended { return Ok(()); }
+                let wanted = !MIC_PLAN.get().wanted;
+                let logo = crate::parse_color(&text(self.logo_field))?;
+                MIC_PLAN.set(MicPlan::new(wanted, logo));
+                let result = if wanted {
+                    // Validate the current link even if the last read looked
+                    // connected. A pending read also reconciles this intent.
+                    if !TASK.with_borrow(Option::is_some) {
+                        let _ = request(root, Request::Read);
+                    }
+                    Ok("Save and apply to remember this choice.")
                 } else {
-                    crate::parse_color(&text(self.logo_field))
-                        .and_then(|logo| mic_light::start(root, self.present.get(), logo))
-                        .map(|_| "Starting wireless mic control…")
+                    mic_light::stop().map(|_| "Mic control off. Save and apply to remember.")
                 };
+                update_timer(root);
                 self.update_mic();
                 self.feedback(result?);
                 return Ok(());
@@ -1478,7 +1571,9 @@ impl Controls {
                 super::color_picker::open(root, self.logo_field, "Headset logo", super::color_picker::Callbacks {
                     preview: Box::new(mic_light::logo),
                     finish: Box::new(move |choice| {
-                        mic_light::logo(choice.unwrap_or(original));
+                        let color = choice.unwrap_or(original);
+                        change_plan(|p| p.logo = color);
+                        mic_light::logo(color);
                         for button in buttons {
                             if !button.is_null() { unsafe { InvalidateRect(button, null(), 0) }; }
                         }
@@ -1525,10 +1620,9 @@ impl Controls {
                 if id == SAVE_DEVICE {
                     let gauge = checked(self.gauge);
                     let prompts = checked(self.prompts);
-                    crate::devices::put_file(
-                        PREFS,
-                        &format!("{} {} {}", u8::from(gauge), u8::from(prompts), text(self.logo_field)),
-                    )?;
+                    let logo = crate::parse_color(&text(self.logo_field))?;
+                    let prefs = Preferences { gauge, prompts, logo, hide_led: MIC_PLAN.get().wanted };
+                    crate::devices::put_file(PREFS, &prefs.encode())?;
                     super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
                     GAUGE_ENABLED.set(gauge);
                     PROMPTS_ENABLED.set(prompts);
@@ -1845,8 +1939,16 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 assert!(!mic_light::active());
                 controls.command(root, MIC_LIGHT);
                 assert!(!checked(controls.mic));
-                assert!(!controls.mic_pending.get());
+                assert!(!MIC_PLAN.get().wanted);
                 TASK.take();
+                // The preference survives a link loss, the checkbox remains
+                // available for opt-out, and waiting never claims active mute.
+                change_plan(|p| p.wanted = true);
+                controls.update(&Report::default());
+                assert!(checked(controls.mic));
+                assert_eq!(text(controls.mic_status), "Waiting for wireless…");
+                controls.command(root, MIC_LIGHT);
+                assert!(!checked(controls.mic));
                 controls.feedback("Starting wireless mic control…");
                 controls.refresh_mic_label(None);
                 assert_eq!(text(controls.mic_status), "Starting mic control…");

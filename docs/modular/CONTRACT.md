@@ -366,7 +366,10 @@ sound stay with the host and audio components. No receiver pairing writes.
   valid headset response. Allow USB fallback on an absent or offline radio.
   Keep the USB IDs in hardware/headset/src/identity.rs and model-specific
   Windows endpoint recognition in audio_identity.rs. No ABI change.
-- Firmware owns mute by default. Only an explicit wireless session may call
+- Firmware owns mute by default. A local opt-in can persist as field four
+  of headset-preferences.txt. Missing means off. Import Preset preserves
+  local opt-in. Load Profile reports a new opt-in during review. Require
+  a fresh session at each reconnect. Only a verified wireless path may call
   op 30 to verify identity and reserve both receiver collections on interface 3.
   Commands use FF42:1. Only FF42:2 supplies physical presses (report 3).
   Reject a missing or ambiguous event stream before ownership changes.

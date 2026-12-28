@@ -921,7 +921,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         headset::mic_light::UPDATE => {
-            CONTROLS.with_borrow(|stored| headset::mic_update(stored.as_ref().map(|view| &view.headset)));
+            CONTROLS.with_borrow(|stored| headset::mic_update(window, stored.as_ref().map(|view| &view.headset)));
             0
         }
         headset::READY => {
@@ -932,7 +932,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             // Recover a reply even if Windows dropped the worker notification.
             CONTROLS.with_borrow(|stored| {
                 headset::complete(window, stored.as_ref().map(|view| &view.headset));
-                headset::mic_tick(stored.as_ref().map(|view| &view.headset));
+                headset::mic_tick(window, stored.as_ref().map(|view| &view.headset));
             });
             headset::poll(window);
             0
@@ -995,6 +995,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             1
         }
         WM_POWERBROADCAST if w == 0x12 => {
+            if page_installed(headset::DEVICE) { headset::resume(window); }
             cooling::request_startup(window);
             background::schedule_refresh(window);
             1
@@ -1326,8 +1327,10 @@ fn save_editor_profile() -> Result<()> {
 
 /// Stops the shared controller session on sleep or session end.
 fn stop_hardware_sessions() {
-    let _ = headset::mic_light::stop();
-    CONTROLS.with_borrow(|stored| headset::mic_update(stored.as_ref().map(|view| &view.headset)));
+    headset::suspend();
+    CONTROLS.with_borrow(|stored| {
+        if let Some(view) = stored.as_ref() { view.headset.update_mic(); }
+    });
     cooling::stop_control();
 }
 

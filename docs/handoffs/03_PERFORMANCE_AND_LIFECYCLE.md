@@ -6,7 +6,12 @@ The mouse preview caches its tinted bitmap with the editor. Its small static
 grip and logo masks have no worker or timer. Avoid decoding photos on page
 changes. The hardware map metadata is available without opening a DLL. The
 optional mic worker owns a single receiver session and observes Windows
-capture state. Keep firmware handback on stop and fault. Measure memory and
+capture state. Keep firmware handback on stop and fault. In the beta, the
+saved LED choice keeps the existing timer available even without the tray
+gauge or voice prompts. Check every five seconds while waiting in the tray.
+On a wireless response request a full status before takeover. During a live
+session use the cached status and the existing 20-second tray refresh.
+Never open a second button reader. Measure memory and
 latency on the real desktop separately from hidden-window checks.
 
 Start the existing background discovery worker at editor creation. The UI can

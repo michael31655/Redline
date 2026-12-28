@@ -7,9 +7,25 @@ target their controls.
 
 ## Headset regression checks
 
-The owner accepted `efd0270` for daily use. Reserve these checks for a
-future authorized regression test or a new report. Verify the
-mic row leaves “Starting mic control…” on the first confirmed state. Check
+The owner accepted the earlier session-only build for daily use. The new
+beta needs these checks outside calls. Run only one copy at a time.
+
+1. With gauge and voice prompts off, enable Hide active mic LED and use
+   Save and apply. Save a logo color separately. Exit and reopen beta.
+   Verify the checkbox and the active status, including with the mic muted
+   before launch. The saved choice must never issue an unmute.
+2. Repeat with the headset off at launch. Close to tray, power on the
+   headset and confirm automatic control. Test an off/on cycle with the
+   receiver still attached. A failed handback can leave Windows muted.
+   Confirm the physical button still toggles once per press and the red
+   light matches mute. Confirm silence and speech separately.
+3. Uncheck and save while disconnected. Reconnect and restart. Verify
+   firmware owns the button. A lighting-only save and an imported headset
+   preset must not opt in. Full profile restore must disclose a new opt-in.
+4. The daily build predates the new fourth field. Before going back to it,
+   uncheck and save in beta to write the compatible three-field form.
+
+Verify the mic row leaves “Starting mic control…” on the first confirmed state. Check
 the physical button both ways, then revisit Device. The label should recover
 within the existing four-second refresh if a UI message is missed.
 

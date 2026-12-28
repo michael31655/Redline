@@ -7,6 +7,7 @@ offline-tested. Owner review is still required. Compare actual input-to-display
 latency and tray memory before treating either target as validated.
 
 **Next acceptance gates.** The owner accepted the headset fix in `efd0270`.
+Verify the new [saved mic LED choice](05_TEST_AND_VALIDATION.md#headset-regression-checks) on beta before promotion.
 Retest [DPI entry](05_TEST_AND_VALIDATION.md#dpi-typing-regression),
 Mobo resizing, all side plates and picker consistency. Use the beta only.
 Complete the hardware module split before revisiting both headset earcup

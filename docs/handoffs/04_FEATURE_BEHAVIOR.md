@@ -176,4 +176,9 @@ the page discards the proposal.
   modules. The RAM editor links directly into the EXE. Mouse profile recovery, raw input,
   Windows audio and explicit mic consent remain host-side. Both Naga and
   Virtuoso HID require their matching DLLs even in portable mode. Firmware
-  owns mute unless the owner starts a temporary wireless mic-light session.
+  owns mute by default. Headset → Device → Hide active mic LED changes the
+  current choice immediately. Save and apply remembers it for startup and
+  wireless reconnect. A checked box represents the choice. The separate
+  status row reports whether control is active, waiting or paused.
+  A saved choice never restores a mute or unmute value. Turning it off
+  hands the button back to firmware. Save again to keep it off.

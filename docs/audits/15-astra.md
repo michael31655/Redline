@@ -8,6 +8,18 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
+### Beta with the saved wireless mic LED preference
+
+The owner requested persistence after approving the session-only release.
+The candidate EXE SHA-256 is
+`CA10B287214C56CFE542BC0A35B10472F9F43DE0F2FF5B6C2B64387B81E196F8`.
+The headset DLL matches the approved build. All changes run in the host.
+231 offline tests, warnings-as-errors checks and the separate Astra module
+selection test passed. New coverage includes opt-in and opt-out, old files,
+lighting saves, profile load, external import, USB fallback, late wireless
+reads, suspended sessions and bounded retries. No live device test or
+promotion for this change. See [beta checks](../handoffs/05_TEST_AND_VALIDATION.md#headset-regression-checks).
+
 ### Approved daily build efd0270
 
 The owner tested the headset fix, reported success and requested promotion.
@@ -398,11 +410,22 @@ causes, not proof that a particular installation has either effect active.
 
 ## Wireless microphone
 
-Headset → Device → Hide active mic LED is an experimental, wireless-only
-session. The owner explicitly approved optional software ownership. The
-choice is never persisted. Logo RGB is the optional third field of headset
-preferences. Existing one- and two-field files are accepted. The color is
-used only during software sessions. Battery and logo share the LED packet.
+Headset → Device → Hide active mic LED was session-only in the approved
+daily build. In the new beta, Save and apply records the wireless opt-in
+after gauge, prompts and logo RGB in headset-preferences.txt. One to three
+fields default to firmware. Opt-out writes three fields for rollback.
+Independent lighting saves preserve the on-disk choice. Import Preset keeps
+the local choice. Load Profile discloses a new opt-in before commit.
+
+At startup and reconnect, verify a fresh wireless status, unique capture
+endpoint, receiver and physical button stream. Check competing controllers.
+If a crash receipt exists, attempt firmware recovery before a fresh session.
+The receipt and Windows mute state stay out of profiles. After failure wait
+at least 4, 10 and 30 seconds between attempts, then pause until disconnect,
+manual retry or a new launch. No automatic unmute. Suspend stops ownership
+and blocks pending replies. Resume allows discovery again.
+
+Battery and logo share the LED packet.
 Sleep and brightness changes are routed through the same worker while active.
 
 On the earlier build the owner saw immediate reversion. Repeated
@@ -413,7 +436,7 @@ omits the pre-emptive buffer release (0x05), and allows 20 ms before open
 and 40 ms before first color. It still requires matching acknowledgments.
 Rejections and timeouts now identify open (0x0D) or write (0x06). After a
 failure check Windows mute before further use. Only one attempt is needed
-to capture the result. The new beta permits only the one RGB reopen described above. Never enable software control on startup.
+to capture the result. The new beta permits only the one RGB reopen described above. Startup requires the saved opt-in.
 
 Windows cached HID descriptors for the SE receiver on interface 3 showed
 64-byte input report 1 on FF42:1 (also accepts output) and 64-byte input
@@ -447,7 +470,7 @@ or rejected command can require a power cycle. Never silently unmute on exit.
   battery status.
 - [ ] Turn the option off and verify firmware mode, then repeat with Exit.
   Verify Windows mute separately. If control fails, power-cycle the headset
-  and verify mute manually before using it. No automatic re-entry on launch.
+  and verify mute manually before using it. With the choice saved off, verify no automatic re-entry on launch.
 - [ ] Confirm the SE acknowledges each buffer command. A missing or rejected
   reply aborts and attempts firmware return. Do not relax this without evidence.
 

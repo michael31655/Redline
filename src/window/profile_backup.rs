@@ -543,7 +543,13 @@ impl Restore {
     }
 
     pub(super) fn review_text(&self, question: &str) -> Result<String> {
-        let changes = automation_changes(&self.before, &self.after)?;
+        let mut changes = automation_changes(&self.before, &self.after)?;
+        let mic = |snapshot: &Snapshot| super::headset::wants_mic_light(
+            snapshot.get(Headset.files()[0]).and_then(Option::as_deref)
+        );
+        if !mic(&self.before) && mic(&self.after) {
+            changes.insert_str(0, "\nRedline will handle the wireless mute button and hide the active mic LED.");
+        }
         let text = format!("{question}\nUnsaved editor changes will be discarded.{changes}");
         Ok(text.replace('\n', "\r\n"))
     }
@@ -649,7 +655,16 @@ pub(super) fn commit(plan: Restore) -> Result<()> {
 fn prepare_import(dir: &Path, preset: Preset) -> Result<Restore> {
     let before = capture(dir)?;
     let mut after = before.clone();
+    let headset = preset.section == Headset;
     preset.merge(&mut after)?;
+    if headset {
+        let i = Headset.files()[0];
+        if let Some(value) = &after[i] {
+            after[i] = Some(super::headset::imported_preferences(
+                std::str::from_utf8(value)?, before[i].as_deref(),
+            )?.into_bytes());
+        }
+    }
     Ok(Restore { before, after })
 }
 
@@ -824,6 +839,34 @@ mod tests {
         assert!(text.contains("Ctrl+A") && text.contains("game.exe") && text.contains("button 4"));
         assert!(!text.contains("private"));
         assert_eq!(automation_changes(&after, &after).unwrap(), "");
+    }
+
+    #[test]
+    fn headset_profile_restores_led_choice_but_external_presets_cannot_grant_it() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+            .join(format!("headset-restore-{}", std::process::id()));
+        fs::create_dir_all(dir.join(PRESET_FOLDER)).unwrap();
+        let i = Headset.files()[0];
+        let mut saved = vec![None; FILES.len()];
+        saved[i] = Some(b"0 0 #123456 1".to_vec());
+        let preset = export(Headset, &saved).unwrap();
+        fs::write(dir.join(PRESET_FOLDER).join(Headset.filename()), &preset).unwrap();
+        let restore = prepare_load(&dir).unwrap();
+        assert_eq!(restore.after[i], saved[i]);
+        assert!(restore.review_text("Load?").unwrap().contains("wireless mute button"));
+        let import = prepare_import(&dir, Preset::parse(&preset).unwrap()).unwrap();
+        assert_eq!(import.after[i].as_deref(), Some(b"0 0 #123456".as_slice()));
+        restore.commit(&dir).unwrap();
+        assert_eq!(capture(&dir).unwrap()[i], saved[i]);
+        saved[i] = Some(b"1 0 #ABCDEF".to_vec());
+        let other = Preset::parse(&export(Headset, &saved).unwrap()).unwrap();
+        let import = prepare_import(&dir, other).unwrap();
+        assert!(super::super::headset::wants_mic_light(import.after[i].as_deref()));
+        fs::remove_file(dir.join(PRESET_FOLDER).join(Headset.filename())).unwrap();
+        fs::remove_dir(dir.join(PRESET_FOLDER)).unwrap();
+        fs::remove_file(dir.join(FILES[i])).unwrap();
+        fs::remove_file(dir.join("before-restore.rgbtool")).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Optional, session-only Virtuoso SE wireless mic light. See Audit 15.
+//! Opt-in Virtuoso SE wireless mic light. One session per connection. See Audit 15.
 //! The worker holds a single module session. The DLL owns both HID collections.
 use super::super::audio::WirelessMic;
 use super::{Status, WirelessSession};
@@ -172,7 +172,7 @@ fn competing_controller(name: &str) -> bool {
         | "headsetcontrol.exe")
 }
 
-// No automatic takeover. Only an interrupted Redline handback can resume.
+// Recovery only hands control back. Starting a new session separately requires opt-in.
 // Keep capture pinned to the same wireless endpoint and never request unmute.
 pub(in crate::window::headset) fn recover() -> Result<()> {
     if !super::recovery_pending() || snapshot().is_some() {
@@ -182,15 +182,20 @@ pub(in crate::window::headset) fn recover() -> Result<()> {
     recover_with(&mic)
 }
 
-fn recover_with(mic: &WirelessMic) -> Result<()> {
+fn require_exclusive_controller() -> Result<()> {
     let mut busy = false;
     crate::window::background::visit_processes(|pid, name| {
         busy |= competing_controller(name)
             || (pid != std::process::id() && name.eq_ignore_ascii_case("Redline.exe"));
     })?;
     if busy {
-        return Err("Another controller is running. Automatic mic recovery skipped.".into());
+        return Err("Another controller is running. Wireless mic control paused.".into());
     }
+    Ok(())
+}
+
+fn recover_with(mic: &WirelessMic) -> Result<()> {
+    require_exclusive_controller()?;
     let muted = mic.muted()?;
     let result = super::recover_interrupted();
     if muted && !mic.muted().unwrap_or(false) {
@@ -214,6 +219,11 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
     let mic = WirelessMic::open()?;
     if super::recovery_pending() {
         recover_with(&mic)?;
+    } else {
+        require_exclusive_controller()?;
+    }
+    if stop.load(Ordering::Acquire) {
+        return Ok(());
     }
     let mut session = WirelessSession::prepare()?;
     if stop.load(Ordering::Acquire) {
