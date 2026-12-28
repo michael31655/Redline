@@ -74,7 +74,7 @@ impl Stage {
                 );
             }
             ui::beveled(dc, [cx - 28, cy - 83, 56, 11], ui::FIELD, ui::OUTLINE, 4);
-            ui::slashes(dc, cx + 128, cy - 59, 3, light(rgb, 255));
+            ui::slashes(dc, cx + 128, cy - 59, 3, light(rgb, 255), ui::SURFACE);
         } else {
             self.mouse
                 .draw_lit(dc, [cx - 70, cy - 105, 140, 210], color);
@@ -87,7 +87,7 @@ impl Stage {
             ui::data_font(),
             DT_SINGLELINE | DT_VCENTER,
         );
-        ui::slashes(dc, 918, 546, 3, ui::CHIP_EDGE);
+        ui::slashes(dc, 918, 546, 3, ui::CHIP_EDGE, ui::rgb(6, 6, 7));
     }
 }
 

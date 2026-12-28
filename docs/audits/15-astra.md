@@ -42,7 +42,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 208 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
+- 209 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -132,9 +132,9 @@ change them. No executable or personal configuration was published to Git.
 
 | File beneath target/astra | SHA-256 |
 | --- | --- |
-| release/Redline.exe | `323949D4887D3FBB15B40BAB4F316772313DF4452F821AB264B175F807787CD2` |
-| portable-test/Redline-portable-test.zip | `23EEA74306FF8A1F1B844A8478784FC1D67C608EE59EBB66BC0A829F7CFC56CC` |
-| setup/Redline-Setup.exe | `1B2658C7A439968DA08D4F92713B3E82217E09EED148D0795ADDE84D2B0A4BFA` |
+| release/Redline.exe | `AD6AC09BCD39B52A6F07A20E9CA332E724A3DD88A904305B92DE46F5B102CC9F` |
+| portable-test/Redline-portable-test.zip | `526DCF5DD21A3580BF4E19C302E1A25815C2A07BA394944B3B111FEA6D4A9615` |
+| setup/Redline-Setup.exe | `B5003FB1202E987E15E05B16ACAD9E738A561F7F844CC7C9DBF74AE546131C2B` |
 
 ## Astra release layout
 

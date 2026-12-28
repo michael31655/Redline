@@ -1963,7 +1963,7 @@ fn paint_shell(window: HWND, dc: HDC) {
     appearance::block(dc, [0, 0, sidebar - 1, client.bottom], appearance::SIDEBAR);
     appearance::block(dc, [sidebar - 1, 0, 1, client.bottom], appearance::OUTLINE);
     if sidebar >= SIDEBAR_WITH_TEXT {
-        appearance::slashes(dc, sidebar - 34, 39, 3, appearance::NAV_SELECTED_FILL);
+        appearance::slashes(dc, sidebar - 34, 39, 3, appearance::NAV_SELECTED_FILL, appearance::SIDEBAR);
     }
     unsafe {
         let mark = load_app_icon(GetModuleHandleW(null()), 36);

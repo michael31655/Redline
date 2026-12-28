@@ -387,7 +387,8 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         }
         let ink = if pressed { ACCENT } else if selected { NAV_INK } else if hot { TEXT } else { MUTED };
         if selected && width >= 150 {
-            slashes(item.hDC, width - 24, (height - 10) / 2, 2, ink);
+            let ground = if pressed { ACTION_SELECTED_FILL } else { NAV_SELECTED_FILL };
+            slashes(item.hDC, width - 24, (height - 10) / 2, 2, ink, ground);
         }
         if focus && selected {
             block(item.hDC, [12, height - 4, width - 24, 2], ink);
@@ -670,26 +671,88 @@ pub fn block(dc: HDC, bounds: [i32; 4], fill: u32) {
     }
 }
 
-pub fn header_line(dc: HDC, x: i32, width: i32) {
-    if width < 150 { return; }
-    block(dc, [x, 0, width, 1], ACTION_SELECTED_EDGE);
-    // Stay clear of the title even at the most compact editor size.
-    for row in 0..6 {
-        let taper = row / 2;
-        block(dc, [x + 30, row, 68 - taper, 1], NAV_SELECTED_FILL);
-        for i in 0..3 {
-            block(dc, [x + 103 + 8 * i - taper, row, 4, 1], NAV_SELECTED_FILL);
+// Rasterize each accent in one small stack buffer. Sampling the diagonal
+// halfway down each row gives quarter-pixel coverage for a 1:2 slope.
+fn accent_strip(dc: HDC, [x, y, w, h]: [i32; 4], pixel: impl Fn(i32, i32) -> u32) {
+    let mut pixels = [0u32; 200];
+    if w <= 0 || h <= 0 || w.saturating_mul(h) > pixels.len() as i32 { return; }
+    for row in 0..h {
+        for col in 0..w {
+            // Convert COLORREF to a top-down, 32-bit BGR bitmap.
+            pixels[(row * w + col) as usize] = pixel(col, row).swap_bytes() >> 8;
         }
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    unsafe {
+        StretchDIBits(dc, x, y, w, h, 0, 0, w, h, pixels.as_ptr().cast(), &info, DIB_RGB_COLORS, SRCCOPY);
     }
 }
 
-pub fn slashes(dc: HDC, x: i32, y: i32, count: i32, color: u32) {
-    // Small diagonal tach marks share the cut angle of the navigation rail.
-    for mark in 0..count {
-        for row in 0..10 {
-            block(dc, [x + mark * 6 + (9 - row) / 2, y + row, 3, 1], color);
+fn accent_color(ink: u32, ground: u32, quarters: i32) -> u32 {
+    if quarters <= 0 { return ground; }
+    if quarters >= 4 { return ink; }
+    let mix = |shift: u32| {
+        let a = (ink >> shift) & 255;
+        let b = (ground >> shift) & 255;
+        ((a * quarters as u32 + b * (4 - quarters as u32) + 2) / 4) as u8
+    };
+    rgb(mix(0), mix(8), mix(16))
+}
+
+// Distance from the first stripe in quarter pixels. Blend only the two
+// edges of each stroke, keeping the cores and the spaces between them crisp.
+fn stripe_coverage(offset: i32, width: i32, count: i32) -> i32 {
+    let span = 4 * width;
+    if offset < -4 || offset + 4 >= 2 * span * count { return 0; }
+    let phase = (offset + 4) % (2 * span) - 4;
+    (phase + 4).min(span - phase).clamp(0, 4)
+}
+
+pub fn header_line(dc: HDC, x: i32, width: i32) {
+    if width < 150 { return; }
+    block(dc, [x, 0, width, 1], ACTION_SELECTED_EDGE);
+    block(dc, [x + 30, 0, 65, 6], NAV_SELECTED_FILL);
+    accent_strip(dc, [x + 95, 0, 29, 6], |col, row| {
+        let position = 4 * (95 + col) + 2 * row + 1;
+        let taper = 4 * 98 + 2 - position;
+        let marks = stripe_coverage(position - (4 * 103 + 2), 4, 3);
+        let ground = if row == 0 { ACTION_SELECTED_EDGE } else { BACKGROUND };
+        accent_color(NAV_SELECTED_FILL, ground, taper.max(marks))
+    });
+}
+
+pub fn slashes(dc: HDC, x: i32, y: i32, count: i32, color: u32, ground: u32) {
+    accent_strip(dc, [x, y, count * 6 + 2, 10], |col, row| {
+        let offset = 4 * (col - 5) + 2 * row + 1;
+        accent_color(color, ground, stripe_coverage(offset, 3, count))
+    });
+}
+
+#[test]
+fn diagonal_marks_keep_even_weight_and_clean_gaps() {
+    for (width, height, count) in [(3, 10, 2), (3, 10, 3), (4, 6, 3)] {
+        for row in 0..height {
+            let coverage = (-2..(2 * width * count + height))
+                .map(|col| stripe_coverage(col * 4 - 2 * row - 1, width, count))
+                .collect::<Vec<_>>();
+            assert_eq!(coverage.iter().sum::<i32>(), count * width * 4);
+            assert_eq!(coverage.iter().filter(|&&v| v == 1).count(), count as usize);
+            assert_eq!(coverage.iter().filter(|&&v| v == 3).count(), count as usize);
+            assert_eq!(coverage.iter().filter(|&&v| v == 4).count(), (count * (width - 1)) as usize);
         }
     }
+    assert_eq!(accent_color(rgb(255, 0, 0), BACKGROUND, 1), rgb(64, 0, 0));
+    assert_eq!(accent_color(BACKGROUND, rgb(255, 0, 0), 1), rgb(191, 0, 0));
 }
 
 pub fn card(dc: HDC, bounds: [i32; 4]) {

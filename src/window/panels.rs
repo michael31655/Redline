@@ -1325,7 +1325,7 @@ impl Keyboard {
                 target, [0, 0, client.right, client.bottom],
                 appearance::rgb(7, 7, 8), appearance::OUTLINE, appearance::CUT_CARD,
             );
-            appearance::slashes(target, client.right - 32, 9, 3, appearance::ACTION_SELECTED_EDGE);
+            appearance::slashes(target, client.right - 32, 9, 3, appearance::ACTION_SELECTED_EDGE, appearance::rgb(7, 7, 8));
             for key in &self.keys {
                 let bounds = grid_key(key.bounds, grid);
                 if unsafe { RectVisible(target, &bounds) } != 0 {
