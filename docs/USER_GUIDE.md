@@ -114,6 +114,12 @@ Logo color applies only during this test mode.
   Equalizer APO engine is a separate installer choice, and an existing
   Equalizer APO installation can also be used. Installing or attaching
   headset effects may require Windows approval.
+  In Astra beta, one EQ preset covers both identified headset outputs.
+  **Save and apply** reports wireless, USB or both. If it reports only USB,
+  check that the receiver is connected and available for playback in Windows.
+  If you first connect an output after installation, save EQ again with
+  that output connected. The portable EXE alone cannot install the Windows
+  audio effect. An older installed helper may need matching Setup.
 - **Lighting** controls logo brightness. Custom logo color is unavailable
   with the firmware-owned mute button. **Receiver pairing** reports the
   detected link and receiver state. The **check-receiver** diagnostic reads

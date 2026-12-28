@@ -2,6 +2,12 @@
 
 ## Current Astra milestones
 
+- [Wireless EQ beta](../audits/15-astra.md#wireless-eq-beta) is the first
+  acceptance priority. Resolve wireless and wired playback separately
+  from capture. Share one preset and verify active targets before helper
+  writes. 251 offline tests, Clippy, module selection and both package
+  inspections passed. No live audio, setup or promotion. DPI follows EQ.
+
 - [DPI save beta](../audits/15-astra.md#background-dpi-save) keeps edits
   available through disk and USB work. Verify the active DPI before
   confirming. Reuse the same verified mouse for activation and stage

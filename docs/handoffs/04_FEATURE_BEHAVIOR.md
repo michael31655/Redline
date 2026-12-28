@@ -18,7 +18,8 @@ Other failures abort. If Redline was killed, the next launch can return
 its interrupted session to firmware. It cannot enable the switch by itself.
 Recheck mute after recovery.
 The beta preserves the existing Windows mute, uses only the matching
-wireless capture endpoint and never starts from a saved profile. Follow
+wireless capture endpoint and can resume the owner's saved Device opt-in
+after a verified reconnect. Saving or importing EQ never grants that opt-in. Follow
 [the acceptance checklist](../audits/15-astra.md#wireless-microphone).
 Use the [Astra audit](../audits/15-astra.md) for current verification and deferred tests.
 
@@ -148,6 +149,15 @@ the page discards the proposal.
   stays empty for Off/Sonic (2026-12-14 user request) and only describes edge states (other
   format active, Windows Settings build, no device). AUDIO left card `[247, 187, 343, 301]`
   covers the Spatial section (was 245 — button stuck out 6px below the box).
+- In beta, playback EQ can cover one active Virtuoso SE receiver and one
+  USB output together. The receiver comes first, independent of plug order
+  or charging. Setup and explicit save target render devices only for EQ.
+  Capture boost still uses a separate path. Never change Windows defaults,
+  mute state or the physical button session when changing EQ.
+- An installed helper must identify the same active outputs again before
+  attaching the effect. A previous helper may require an installer update.
+  Private and external Equalizer APO filters use one shared curve. External
+  installations must already be linked. Keep playback IDs out of presets.
 - EQ and spatial sub-pages hang off `headset::AUDIO/LIGHTING/EQ` command IDs.
 
 ## Tray (`src/window/background.rs`)

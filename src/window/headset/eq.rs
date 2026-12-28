@@ -1,4 +1,4 @@
-use super::audio;
+use super::audio::{self, playback::Outputs};
 mod equalizer_apo;
 mod private_audio;
 pub(crate) use private_audio::{apply_elevated as apply_private_audio, detach as detach_private_audio};
@@ -209,24 +209,30 @@ pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
     if let Some(installation) = equalizer_apo::Installation::find()? {
         return installation.apply(profile);
     }
+    let outputs = if profile.enabled {
+        prepare_native_playback(owner).map_err(|error| format!("EQ saved. {error}"))?
+    } else {
+        Outputs::default()
+    };
     SharedCurve::publish(Effect::Playback, profile.signal())?;
     SharedParametric::publish(profile.parametric.map(|mut parametric| {
         parametric.enabled = profile.enabled;
         parametric
     }))?;
-    if !profile.enabled {
-        return Ok("EQ saved and bypassed.");
+    Ok(outputs.saved_message())
+}
+
+fn prepare_native_playback(owner: HWND) -> Result<Outputs> {
+    let outputs = Outputs::required()?;
+    check_registration(Effect::Playback, &install_directory()?.join("Redline"), Some(DLL))?;
+    if outputs.needs_binding(|id| linked(Effect::Playback, id))? {
+        let exe = installed_helper(Effect::Playback)?;
+        let token = outputs.token();
+        private_audio::run_helper(&exe, &format!("--install-headset-eq {token}"), owner)?;
+        Outputs::required()?.check_token(&token)?;
+        outputs.verify(|id| linked(Effect::Playback, id))?;
     }
-    let guid = audio::endpoint_guid(false).map_err(|error| format!("EQ saved. {error}"))?;
-    let linked = linked(Effect::Playback, &guid)?;
-    if linked {
-        check_registration(Effect::Playback, &install_directory()?.join("Redline"), Some(DLL))?;
-    }
-    if !linked {
-        request_binding(owner, Effect::Playback).map_err(|error| format!("EQ saved. {error}"))?;
-        return Ok("EQ saved. Approve Windows access for this headset output.");
-    }
-    Ok("EQ saved and sent to the Virtuoso SE playback effect.")
+    Ok(outputs)
 }
 
 pub fn parse_boost(text: &str) -> Result<u8> {
@@ -263,17 +269,14 @@ pub fn apply_boost(value: u8, owner: HWND) -> Result<&'static str> {
         check_registration(Effect::Capture, &install_directory()?.join("Redline"), Some(DLL))?;
         Ok("Audio settings saved. Mic boost sent to the capture effect.")
     } else {
-        request_binding(owner, Effect::Capture).map_err(|error| format!("Mic boost saved. {error}"))?;
+        request_capture_binding(owner).map_err(|error| format!("Mic boost saved. {error}"))?;
         Ok("Mic boost saved. Approve Windows access for this microphone.")
     }
 }
 
-fn request_binding(root: HWND, effect: Effect) -> Result<()> {
-    let arg = match effect {
-        Effect::Playback => windows_sys::core::w!("--install-headset-eq"),
-        Effect::Capture => windows_sys::core::w!("--install-headset-boost"),
-    };
-    let exe: Vec<_> = installed_helper(effect)?
+fn request_capture_binding(root: HWND) -> Result<()> {
+    let arg = windows_sys::core::w!("--install-headset-boost");
+    let exe: Vec<_> = installed_helper(Effect::Capture)?
         .as_os_str()
         .encode_wide()
         .chain([0])
@@ -378,7 +381,12 @@ pub(crate) fn check_headset_audio() -> Result<()> {
             }
         }
         let checked = check_registration(effect, &directory, Some(DLL)).and_then(|()| {
-            match audio::connected_endpoint_guid(matches!(effect, Effect::Capture))? {
+            if matches!(effect, Effect::Playback) {
+                let outputs = Outputs::connected()?;
+                outputs.verify(|id| linked(effect, id))?;
+                return Ok(outputs.label());
+            }
+            match audio::connected_endpoint_guid(true)? {
                 Some(guid) if linked(effect, &guid)? => Ok("Registered and linked to the active headset endpoint."),
                 Some(_) => Err("Registered, but the active headset endpoint is not linked.".into()),
                 None => Ok("Registered. No active headset endpoint detected."),
@@ -430,14 +438,40 @@ fn installed_helper(effect: Effect) -> Result<PathBuf> {
     Ok(exe)
 }
 
-fn install(effect: Effect) -> Result<()> {
+fn verify_installed_host(effect: Effect) -> Result<()> {
     if !std::env::current_exe()?.to_string_lossy().eq_ignore_ascii_case(
         &installed_helper(effect)?.to_string_lossy())
     {
         return Err("Only the installed Redline application may connect audio effects.".into());
     }
-    let guid = audio::endpoint_guid(matches!(effect, Effect::Capture))?;
+    Ok(())
+}
+
+pub(super) fn install_playback(token: Option<&str>) -> Result<()> {
+    verify_installed_host(Effect::Playback)?;
+    let active = Outputs::required()?;
+    if let Some(expected) = token { active.check_token(expected)?; }
+    attach_playback(&active)
+}
+
+fn install(effect: Effect) -> Result<()> {
+    if matches!(effect, Effect::Playback) {
+        return install_playback(None);
+    }
+    verify_installed_host(effect)?;
+    let guid = audio::endpoint_guid(true)?;
     bind_endpoint(effect, &endpoint_key(effect, &guid))
+}
+
+fn attach_playback(outputs: &Outputs) -> Result<()> {
+    outputs.attach(|guid| {
+        if linked(Effect::Playback, guid)? { return Ok(()); }
+        bind_endpoint(Effect::Playback, &endpoint_key(Effect::Playback, guid))?;
+        if !linked(Effect::Playback, guid)? {
+            return Err("Could not verify the playback effect.".into());
+        }
+        Ok(())
+    })
 }
 
 fn bind_endpoint(effect: Effect, path: &str) -> Result<()> {
@@ -496,10 +530,12 @@ pub(crate) fn attach_installed_audio() -> Result<()> {
             Ok(())
         };
         let result = result.and_then(|()| check_registration(effect, &directory, Some(DLL)))
-            .and_then(|()| audio::connected_endpoint_guid(matches!(effect, Effect::Capture)))
-            .and_then(|guid| match guid {
-                Some(guid) => bind_endpoint(effect, &endpoint_key(effect, &guid)),
-                None => Ok(()),
+            .and_then(|()| match effect {
+                Effect::Playback => attach_playback(&Outputs::connected()?),
+                Effect::Capture => match audio::connected_endpoint_guid(true)? {
+                    Some(guid) => bind_endpoint(effect, &endpoint_key(effect, &guid)),
+                    None => Ok(()),
+                },
             });
         if let Err(error) = result {
             eprintln!("{}: {error}", effect.name());
@@ -824,6 +860,44 @@ mod tests {
         let settings = Profile::parse(&format!("0\nparametric\n{}", data.config())).unwrap();
         assert!(!settings.parametric.unwrap().enabled);
         assert_eq!(crate::eq_dsp::response(settings.playback(), 48_000.0, [20.0, 1000.0, 16_000.0]), [0.0; 3]);
+    }
+
+    #[test]
+    fn playback_profile_survives_stream_recreation_and_bypass_at_both_rates() {
+        use crate::eq_dsp::{response, Processor};
+        // In-memory stereo only. Verify measured output, including the
+        // preamp, after rebuilding the stream from the same saved settings.
+        for profile in [
+            Profile { enabled: true, bands: PRESETS[1].1, parametric: None },
+            virtuoso_autoeq(0).unwrap(),
+        ] {
+            let saved = profile.encode();
+            for rate in [48_000, 96_000, 48_000] {
+                let restored = Profile::parse(&saved).unwrap();
+                let effect = restored.playback();
+                let mut dsp = Processor::new(rate as f64, 2, effect).unwrap();
+                let mut signal = Vec::with_capacity(rate);
+                for frame in 0..rate / 2 {
+                    let phase = std::f64::consts::TAU * 1000.0 * frame as f64 / rate as f64;
+                    signal.extend([phase.sin() as f32 * 0.1, 0.0]);
+                }
+                let power = |samples: &[f32]| samples[rate / 2..].iter().step_by(2)
+                    .map(|x| f64::from(*x).powi(2)).sum::<f64>();
+                let mut filtered = signal.clone();
+                for packet in filtered.chunks_mut(256) { dsp.process(packet); }
+                let measured = 10.0 * (power(&filtered) / power(&signal)).log10();
+                let [expected] = response(effect, rate as f64, [1000.0]);
+                assert!(expected.abs() > 0.5);
+                assert!((measured - expected).abs() < 0.05, "{rate}: {measured} vs {expected}");
+                assert!(filtered.iter().skip(1).step_by(2).all(|x| *x == 0.0));
+                dsp.set_curve(Profile { enabled: false, ..restored }.playback());
+                dsp.process(&mut filtered);
+                assert!(dsp.is_bypassed());
+                filtered.copy_from_slice(&signal);
+                dsp.process(&mut filtered);
+                assert_eq!(filtered, signal);
+            }
+        }
     }
 
     #[test]

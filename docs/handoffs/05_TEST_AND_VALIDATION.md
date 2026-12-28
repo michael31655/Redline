@@ -5,6 +5,30 @@ assignment drawer. Match the wheel, thumb digits and logo color before
 saving, after Cancel, and after reopening. Verify the nine callouts still
 target their controls.
 
+## Wireless EQ first
+
+Use the [beta evidence](../audits/15-astra.md#wireless-eq-beta) and keep
+the daily release untouched. Wait for explicit permission before opening
+the app, running endpoint diagnostics or installing a package. Never run
+both Redline copies together. Test outside calls.
+
+1. Start with USB unplugged and the receiver connected. Record the current
+   output and EQ. Run `check-headset-audio` on the approved test build.
+   Check its playback line independently of capture. A missing effect or
+   an older installed helper may need the matching Setup. Do not switch
+   Windows defaults or turn on a disabled endpoint.
+2. Play the same audio at a comfortable level. Compare bypass with a clear
+   midrange cut. Save and apply and check the reported connection. Compare
+   the actual sound again after reconnecting and after reopening. A success
+   caption, registration or rendered graph alone cannot prove filtering.
+3. Repeat with USB charging, then true USB playback when available. Verify
+   both active outputs, then return to wireless. If USB audio is disabled,
+   keep it disabled and record the wired-only test as pending.
+4. Check physical mute before and after, with the owner's LED preference
+   unchanged. Restore the original EQ. Test the native and private packages
+   separately in a test environment. No software installation is implied by
+   approval for playback testing.
+
 ## Headset regression checks
 
 The owner accepted `7c11489` for daily use. Keep these steps for future

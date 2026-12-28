@@ -1,3 +1,4 @@
+use super::audio::playback::Outputs;
 use super::{
     audio, check, check_install_path, endpoint_key, Effect, Key, Profile, SharedCurve, SharedParametric,
 };
@@ -45,19 +46,16 @@ impl Installation {
 
     pub(super) fn apply(self, profile: Profile) -> Result<&'static str> {
         let _lock = CONFIG_LOCK.lock().map_err(|_| "Equalizer APO configuration is busy.")?;
-        let guid = if profile.enabled {
-            let guid = audio::endpoint_guid(false)?;
-            if !post_mix_bound(&guid)? {
-                return Err("EQ saved. In Equalizer APO Device Selector, enable the Virtuoso SE output with post-mix enabled. Then choose Save and apply again.".into());
-            }
-            Some(guid)
-        } else {
-            None
-        };
+        let outputs = if profile.enabled { Outputs::required()? } else { Outputs::default() };
+        // Redline can edit its filter block, never attach an external engine.
+        outputs.verify(post_mix_bound).map_err(|error| format!(
+            "EQ saved. {error} Check the post-mix selection in Equalizer APO."
+        ))?;
+        let ids = outputs.filter_ids(post_mix_bound)?;
         check_install_path(self.0.parent().ok_or("Equalizer APO config folder is unavailable.")?)?;
         check_install_path(&self.0)?;
         let current = read_config(&self.0)?;
-        let updated = update(&current, guid.as_deref(), profile)?;
+        let updated = update(&current, &ids, profile)?;
         if current != updated {
             if read_config(&self.0)? != current {
                 return Err("Equalizer APO settings changed while Redline was saving. Try Save and apply again.".into());
@@ -70,22 +68,32 @@ impl Installation {
             SharedCurve::publish(Effect::Playback, 0)?;
             SharedParametric::publish(None)?;
         }
-        Ok(if guid.is_some() {
-            "EQ saved and sent to Equalizer APO for Virtuoso SE playback."
-        } else {
-            "EQ saved. Redline’s Equalizer APO filters are off."
-        })
+        Ok(outputs.saved_message())
     }
 
     pub(super) fn check_endpoint(&self) -> Result<&'static str> {
-        match audio::connected_endpoint_guid(false)? {
-            Some(guid) if !post_mix_bound(&guid)? => Err(
-                "The C++ engine is registered. Enable its post-mix effect on the Virtuoso SE output first.".into(),
-            ),
-            Some(_) => Ok("Registered and linked to the active Virtuoso SE output."),
-            None => Ok("Registered. No active Virtuoso SE output detected."),
+        let outputs = Outputs::connected()?;
+        outputs.verify(post_mix_bound)?;
+        if !outputs.is_empty() && Profile::read()?.enabled {
+            let config = read_config(&self.0)?;
+            outputs.verify(|id| Ok(includes_output(&config, id))).map_err(|_| {
+                format!("The Redline filter does not cover all detected outputs ({}). Save and apply EQ again.", outputs.label())
+            })?;
         }
+        Ok(outputs.label())
     }
+}
+
+// Check only the block Redline owns. A match in a comment, another app's
+// filters or a different endpoint must not hide a stale USB-only preset.
+fn includes_output(config: &str, guid: &str) -> bool {
+    let mut lines = config.lines().skip_while(|line| *line != BEGIN).skip(1);
+    let Some(ids) = lines.next().and_then(|line| line.strip_prefix("Device: ")) else {
+        return false;
+    };
+    ids.split(';').any(|id| id.trim().eq_ignore_ascii_case(guid))
+        && lines.next() == Some("Stage: post-mix")
+        && lines.any(|line| line == END)
 }
 
 fn read_config(path: &Path) -> Result<String> {
@@ -127,7 +135,7 @@ fn post_mix_bound(guid: &str) -> Result<bool> {
     Ok(false)
 }
 
-pub(super) fn update(original: &str, guid: Option<&str>, profile: Profile) -> Result<String> {
+pub(super) fn update(original: &str, ids: &[String], profile: Profile) -> Result<String> {
     let entries: Vec<_> = original.split_inclusive('\n').scan(0usize, |offset, line| {
         let start = *offset;
         *offset += line.len();
@@ -142,15 +150,17 @@ pub(super) fn update(original: &str, guid: Option<&str>, profile: Profile) -> Re
         }
         _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "Redline’s existing EQ block is damaged. Check Equalizer APO’s config.txt.").into()),
     };
-    let Some(guid) = guid else { return Ok(output) };
-    if !audio::is_guid(guid) {
+    if !profile.enabled { return Ok(output); }
+    if !(1..=2).contains(&ids.len()) || ids.iter().any(|id| !audio::is_guid(id))
+        || (ids.len() == 2 && ids[0].eq_ignore_ascii_case(&ids[1])) {
         return Err("Redline could not verify the headset output identifier.".into());
     }
     let newline = if original.contains("\r\n") { "\r\n" } else { "\n" };
     if !output.is_empty() && !output.ends_with('\n') {
         output.push_str(newline);
     }
-    let mut block = format!("{BEGIN}\nDevice: {guid}\nStage: post-mix\nChannel: all\n");
+    let devices = ids.join("; ");
+    let mut block = format!("{BEGIN}\nDevice: {devices}\nStage: post-mix\nChannel: all\n");
     if let Some(parametric) = profile.parametric {
         block.push_str(&parametric.config());
     } else {
@@ -181,12 +191,39 @@ fn updating_and_bypassing_preserves_unmanaged_equalizer_config() {
     let original = "# custom file\r\nInclude: user.txt\r\n";
     let guid = "{00000000-0123-4567-89ab-0123456789ab}";
     let profile = Profile { enabled: true, bands: [1; 10], parametric: None };
-    let config = update(original, Some(guid), profile).unwrap();
+    let config = update(original, &[guid.into()], profile).unwrap();
     assert!(config.starts_with(original));
     assert!(config.contains(&format!("Device: {guid}\r\n")));
     assert!(config.contains("Stage: post-mix\r\n"));
-    assert_eq!(update(&config, Some(guid), profile).unwrap(), config);
-    assert_eq!(update(&config, None, profile).unwrap(), original);
-    assert!(update(BEGIN, Some(guid), profile).is_err());
-    assert!(update(original, Some("all"), profile).is_err());
+    assert_eq!(update(&config, &[guid.into()], profile).unwrap(), config);
+    assert_eq!(update(&config, &[], Profile::default()).unwrap(), original);
+    assert!(update(BEGIN, &[guid.into()], profile).is_err());
+    assert!(update(original, &["all".into()], profile).is_err());
+}
+
+
+#[test]
+fn playback_filters_follow_wireless_and_usb_with_one_shared_curve() {
+    let radio = "{11111111-1111-1111-1111-111111111111}".to_string();
+    let usb = "{22222222-2222-2222-2222-222222222222}".to_string();
+    let both = [radio.clone(), usb.clone()];
+    let original = "# Local settings\nInclude: local.txt\n";
+    for profile in [Profile { enabled: true, bands: [2; 10], parametric: None },
+        super::virtuoso_autoeq(0).unwrap()] {
+        let prior = update(original, std::slice::from_ref(&usb), profile).unwrap();
+        let next = update(&prior, &both, profile).unwrap();
+        assert!(!includes_output(&prior, &radio));
+        assert!(!includes_output(&format!("# {radio}\n{prior}"), &radio));
+        assert!(includes_output(&next, &radio));
+        assert!(includes_output(&next, &usb));
+        assert_eq!(next.matches("Device: ").count(), 1);
+        assert!(next.contains(&format!("Device: {radio}; {usb}\nStage: post-mix\nChannel: all\n")));
+        assert_eq!(prior.matches(": ON ").count(), next.matches(": ON ").count());
+        assert!(next.contains(": ON "));
+        assert_eq!(update(&next, &both, profile).unwrap(), next);
+        assert_eq!(update(&next, &[], Profile::default()).unwrap(), original);
+        assert!(update(original, &[], profile).is_err());
+        assert!(update(original, &[radio.clone(),radio.clone()], profile).is_err());
+        assert!(update(original, &[radio.clone(),"all".into()], profile).is_err());
+    }
 }

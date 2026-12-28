@@ -79,9 +79,12 @@ fn require_headset() -> Result<()> {
     else { Err("The headset module was omitted during setup.".into()) }
 }
 
-pub(crate) fn install_headset_eq() -> Result<()> {
+pub(crate) fn install_headset_eq(expected: Option<&str>) -> Result<()> {
     require_headset()?;
-    eq::install_dialog(crate::eq_shared::Effect::Playback)
+    match expected {
+        Some(token) => eq::install_playback(Some(token)),
+        None => eq::install_dialog(crate::eq_shared::Effect::Playback),
+    }
 }
 
 pub(crate) fn install_headset_boost() -> Result<()> {

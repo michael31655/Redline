@@ -1,3 +1,4 @@
+use super::audio::playback::Outputs;
 use super::{
     audio, check, check_install_path, endpoint_key, equalizer_apo, install_directory, Effect,
     Key, Profile, SharedCurve, SharedParametric, Slot, DEFAULT_MODE, PLAYBACK_SLOTS,
@@ -51,27 +52,27 @@ impl Engine {
     }
 
     pub(super) fn attach_connected(&self) -> Result<()> {
-        if let Some(guid) = audio::connected_endpoint_guid(false)? {
-            let _access = lock(&self.root)?;
-            bind(&guid)?;
-        }
-        Ok(())
+        let _access = lock(&self.root)?;
+        Outputs::connected()?.attach(bind)
     }
 
     pub(super) fn apply(&self, profile: Profile, owner: HWND) -> Result<&'static str> {
-        let guid = profile.enabled.then(|| audio::endpoint_guid(false)).transpose()?;
-        let desired = equalizer_apo::update(INITIAL_CONFIG, guid.as_deref(), profile)?;
-        let linked = guid.as_deref().map_or(Ok(true), journalled_binding)?;
-        if !linked || !config_equals(&self.config, &desired)? {
-            request_elevation(&self.root, guid.as_deref().unwrap_or("-"), profile, owner)?;
+        let active = if profile.enabled { Outputs::required()? } else { Outputs::default() };
+        let ids = active.filter_ids(journalled_binding)?;
+        let desired = equalizer_apo::update(INITIAL_CONFIG, &ids, profile)?;
+        let token = if profile.enabled { active.token() } else { "-".to_string() };
+        if active.needs_binding(journalled_binding)? || !config_equals(&self.config, &desired)? {
+            request_elevation(&self.root, &token, profile, owner)?;
+            // Older installed helpers may still bind only one output.
+            if profile.enabled { Outputs::required()?.check_token(&token)?; }
+            active.verify(journalled_binding)?;
+            if !config_equals(&self.config, &desired)? {
+                return Err("EQ saved. The installed audio helper did not apply the current output selection.".into());
+            }
         }
         SharedCurve::publish(Effect::Playback, 0)?;
         SharedParametric::publish(None)?;
-        Ok(if profile.enabled {
-            "EQ saved and applied to the Virtuoso SE playback engine."
-        } else {
-            "EQ saved. Virtuoso SE playback EQ is off."
-        })
+        Ok(active.saved_message())
     }
 }
 
@@ -97,8 +98,13 @@ fn request_elevation(root: &std::path::Path, guid: &str, profile: Profile, owner
     for byte in profile.encode().bytes() {
         write!(hex, "{byte:02x}")?;
     }
+    run_helper(&exe, &format!("--apply-private-audio {guid} {hex}"), owner)
+        .map_err(|e| format!("EQ saved. {e}").into())
+}
+
+pub(super) fn run_helper(exe: &Path, arguments: &str, owner: HWND) -> Result<()> {
     let exe: Vec<_> = std::os::windows::ffi::OsStrExt::encode_wide(exe.as_os_str()).chain([0]).collect();
-    let arguments = super::super::wide(&format!("--apply-private-audio {guid} {hex}"));
+    let arguments = super::super::wide(arguments);
     let mut request = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS,
@@ -110,7 +116,7 @@ fn request_elevation(root: &std::path::Path, guid: &str, profile: Profile, owner
         ..unsafe { std::mem::zeroed() }
     };
     if unsafe { ShellExecuteExW(&mut request) } == 0 || request.hProcess.is_null() {
-        return Err("EQ saved. Windows did not approve applying it.".into());
+        return Err("Windows did not approve applying it.".into());
     }
     let mut exit = 1;
     let finished = unsafe {
@@ -120,7 +126,7 @@ fn request_elevation(root: &std::path::Path, guid: &str, profile: Profile, owner
         wait == WAIT_OBJECT_0 && code != 0 && exit == 0
     };
     if !finished {
-        return Err("EQ saved. The private playback engine could not apply it.".into());
+        return Err("The installed playback helper could not apply it. Check the installed version and reconnect the headset.".into());
     }
     Ok(())
 }
@@ -140,19 +146,21 @@ pub(crate) fn apply_elevated(guid: &str, encoded: &str) -> Result<()> {
     let profile = decode_profile(encoded)?;
     let engine = Engine::find()?.ok_or("The private Equalizer APO engine is not installed.")?;
     let _access = lock(&engine.root)?;
-    let target = if profile.enabled {
-        let active = audio::endpoint_guid(false)?;
-        if guid != active {
-            return Err("The headset playback endpoint changed. Apply EQ again.".into());
-        }
-        bind(&active)?;
-        Some(active)
+    let targets = if profile.enabled {
+        // Resolve again in this process. The caller's token never supplies
+        // a path or the list of outputs to modify.
+        let active = Outputs::required()?;
+        active.check_token(guid)?;
+        active.attach(bind)?;
+        active.verify(journalled_binding)?;
+        active
     } else if guid == "-" {
-        None
+        Outputs::default()
     } else {
         return Err("Invalid bypass request.".into());
     };
-    let output = equalizer_apo::update(INITIAL_CONFIG, target.as_deref(), profile)?;
+    let ids = targets.filter_ids(journalled_binding)?;
+    let output = equalizer_apo::update(INITIAL_CONFIG, &ids, profile)?;
     if !config_equals(&engine.config, &output)? {
         crate::settings::atomic_write(&engine.config, output.as_bytes())?;
     }

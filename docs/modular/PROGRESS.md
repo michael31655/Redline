@@ -16,6 +16,8 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 The headset feature includes its own HID DLL and the existing audio payload.
 The DLL owns status, device settings and the optional wireless LED session.
+The [wireless EQ beta](../audits/15-astra.md#wireless-eq-beta) changes
+render routing in the host. Verify sound on the receiver first.
 Firmware owns mute by default. The receiver probe is read-only. Keep the
 wireless EQ issue open until tested with USB disconnected.
 

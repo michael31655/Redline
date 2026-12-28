@@ -370,6 +370,17 @@ in src/window/headset/device.rs passes bounded values only. The UI, opt-in,
 exact Windows microphone selection, playback EQ, capture boost and spatial
 sound stay with the host and audio components. No receiver pairing writes.
 
+- The model-specific render ID matcher lives in `audio_identity.rs`.
+  `src/window/headset/audio/playback.rs` enumerates active render devices
+  independently of capture and the HID reader. Accept up to one receiver
+  and one wired output. Reject duplicate modes and conflicting hardware
+  IDs. A generic Slipstream label alone cannot authorize EQ.
+- Setup visits both active targets. A helper invoked for a save compares
+  its own fresh enumeration with the requested output set. Do not use
+  arguments as registry paths. Only already-bound, identifiable unplugged
+  outputs may remain in the shared Equalizer APO Device filter. Never bind
+  a disconnected output. No HID ABI or preset format change.
+
 - See hardware/headset/src/wire.rs for field sizes. Op 0 returns RLINEHS1
   without HID access. Ops 1–3 read receiver identity, battery and combined
   status. Op 4 applies brightness and sleep with readback and rollback.

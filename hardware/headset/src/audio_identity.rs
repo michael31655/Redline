@@ -108,3 +108,56 @@ fn headset_name_matches_only_the_target_model() {
         Some(true)
     );
 }
+
+// Only render EQ accepts interface paths and hardware-ID lists. The
+// microphone's pinned transport rules remain unchanged.
+pub(super) fn playback_transport<'a>(
+    ids: impl Iterator<Item = &'a str>,
+    name: &str,
+) -> Option<bool> {
+    let mut identified = None;
+    for raw in ids {
+        let upper = raw.to_ascii_uppercase();
+        if !upper.contains("VID_") {
+            continue;
+        }
+        let path = upper.strip_prefix(r"\\?\").unwrap_or(&upper);
+        let mode = usb_transport(&path.replace('#', r"\"))?;
+        if identified.replace(mode).is_some_and(|other| other != mode) {
+            return None;
+        }
+    }
+    identified.or_else(|| {
+        matches_endpoint(name)
+            .then(|| transport_name(name))
+            .flatten()
+    })
+}
+
+#[test]
+fn playback_matches_slipstream_audio_paths_but_rejects_conflicting_ids() {
+    let receiver = r"\\?\usb#vid_1b1c&pid_0a3e&mi_00#receiver";
+    let usb = r"USB\VID_1B1C&PID_0A3D&MI_00";
+    let generic = "Headset Earphone (CORSAIR Slipstream Multi-Device Receiver)";
+    let named = "Speakers (CORSAIR VIRTUOSO SE Wireless Gaming Headset)";
+    assert_eq!(
+        playback_transport([receiver].into_iter(), generic),
+        Some(true)
+    );
+    assert_eq!(
+        playback_transport([receiver, receiver].into_iter(), generic),
+        Some(true)
+    );
+    assert_eq!(playback_transport([usb].into_iter(), generic), Some(false));
+    assert_eq!(playback_transport([usb, receiver].into_iter(), named), None);
+    assert_eq!(
+        playback_transport([r"USB\VID_1B1C&PID_0A3F&MI_00"].into_iter(), named),
+        None
+    );
+    assert_eq!(
+        playback_transport([r"USB\VID_1B1C&PID_0A3E&MI_01"].into_iter(), named),
+        None
+    );
+    assert_eq!(playback_transport([].into_iter(), generic), None);
+    assert_eq!(playback_transport([].into_iter(), named), Some(true));
+}

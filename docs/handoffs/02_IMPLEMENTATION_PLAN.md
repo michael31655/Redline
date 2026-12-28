@@ -7,7 +7,11 @@ offline-tested. Owner review is still required. Compare actual input-to-display
 latency and tray memory before treating either target as validated.
 
 **Next acceptance gates.** The owner accepted the persistent headset fix in `7c11489`.
-Retest [DPI entry](05_TEST_AND_VALIDATION.md#dpi-typing-regression),
+Check [wireless playback EQ first](05_TEST_AND_VALIDATION.md#wireless-eq-first).
+The user reports USB-only EQ. The new routing is implemented and has passed
+offline checks. Keep the physical mute default and optional LED preference
+independent of EQ. Follow the [remaining work order](../../PROJECT_HANDOFF.md#current-work-order).
+Then retest [DPI entry](05_TEST_AND_VALIDATION.md#dpi-typing-regression),
 Mobo resizing, all side plates and picker consistency. Use the beta only.
 Complete the hardware module split before revisiting both headset earcup
 logos. The shared logo picker already exists. Independent zones are unproven.
@@ -23,9 +27,6 @@ logos. The shared logo picker already exists. Independent zones are unproven.
    Keep release packaging, Windows UI behavior, live hardware and installation
    as separate acceptance steps. Track current evidence in the
    [Astra audit](../audits/15-astra.md).
-5. The beta probes wireless first. Verify [wireless-first headset settings and EQ](../audits/15-astra.md#wireless-and-wired-headset-follow-up).
-   The owner currently hears EQ only over USB. Keep the physical mute
-   firmware default and the optional dark mic test separate.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 

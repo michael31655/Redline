@@ -70,7 +70,9 @@ fn run() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("list-modules") if args.len() == 1 => hardware::print_inventory(),
         #[cfg(windows)]
-        Some("--install-headset-eq") if args.len() == 1 => return window::install_headset_eq(),
+        Some("--install-headset-eq") if args.len() <= 2 => {
+            return window::install_headset_eq(args.get(1).map(String::as_str));
+        }
         #[cfg(windows)]
         Some("--install-headset-boost") if args.len() == 1 => return window::install_headset_boost(),
         #[cfg(windows)]

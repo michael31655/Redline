@@ -8,18 +8,22 @@ All nine files and the previous daily backup in
 [release record](docs/audits/15-astra.md#daily-astra-update). No new
 headset testing is pending unless a problem recurs.
 
-**Current beta.** [DPI save changes](docs/audits/15-astra.md#background-dpi-save)
-are staged in `target/astra/beta`. The candidate includes the earlier focus
-and headset safeguards. The editor stays available during a DPI save and
-confirms only a verified result on an unchanged draft. No live tests or
-promotion of this candidate. Preserve the daily build.
+**Current beta.** [Wireless EQ](docs/audits/15-astra.md#wireless-eq-beta)
+is staged in `target/astra/beta`. This includes the previous DPI and headset
+safeguards. Regular and private audio packages were inspected in isolation.
+No installation, live playback test or promotion. Keep `7c11489` in daily use.
 
-1. Verify DPI typing in the current beta. The editor now reserves its input
-   keys while focused. No confirmed reproduction of the original failure.
+## Current work order
+
+1. Wireless headset EQ, including USB fallback and the shared playback preset.
+2. Verify DPI typing, saving and physical switching in beta.
    See [desktop checks](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
-2. Keep all color buttons identical. Check Mobo Lighting, all Naga maps and
-   the photographic top-down lighting preview at the owner's display scale.
-   Continue the module split after review. Earcup editing is last priority.
+3. Check UI consistency, resizing, Mobo Lighting, color buttons and mouse maps.
+4. Finish the module split, including device-specific UI.
+5. Complete the dedicated RAM RGB driver.
+6. Verify cooling recovery, startup and profile persistence.
+7. Finish installer tests and resource profiling.
+8. Add headset earcup RGB controls.
 
 **Daily build.** The owner now uses target/astra/release. Verify Redline has
 exited before replacing it. Work on astra and reserve main merges for major
@@ -95,7 +99,7 @@ the owner requests testing. [Current fixes and checks](docs/audits/15-astra.md)
 - RAM Lighting edits four six-LED slots. Save preset confirms local files only. check-ram-driver exits 1 without opening a device. Astra packaging omits the shared driver, its assets and the RAM DLL. Keep older packages out of deployment.
 - Pump Lighting defaults to the 21 visible control points in the reference photograph, arranged as a 12-point outer ring, an eight-point inner ring, and a center. Extra addresses from the controller report have a separate toggle. The reported 29-channel topology is verified read-only. Confirm LED position and frame writes visually with a supported cooling session during official testing. Frames remain restricted to pump-only RGB layouts until fan lighting can be preserved.
 - The wireless headset tray gauge uses a charge-colored fill and a red outline and terminal. Hover shows the percentage and charging status. The regular Redline build has a Rust Windows playback EQ. The private build is intended to use the upstream Equalizer APO C++ playback engine. Verify wireless output and physical mute on a connected headset. Keep all playback EQ registration away from microphone capture.
-- The regular Redline Setup can install Redline's native audio library and both of its Windows APO registrations when the headset is selected. Astra installs no RAM driver. Setup attempts to bind a detected Virtuoso SE and preserves other vendors’ effect slots. For a headset connected later, Save and apply can request the Windows permission needed to connect its endpoint. The private installer and its C++ effect need their own setup, repair and uninstall validation. Playback EQ and microphone boost are separate effects. Keep firmware mute as the default.
+- The regular Redline Setup can install Redline's native audio library and both of its Windows APO registrations when the headset is selected. Astra installs no RAM driver. In beta, Setup checks both identified Virtuoso SE playback outputs, receiver first. It preserves other vendors’ effect slots. For a headset connected later, Save and apply can request the Windows permission needed to connect its endpoint. The private installer and its C++ effect need their own setup, repair and uninstall validation. Playback EQ and microphone boost are separate effects. Keep firmware mute as the default.
 - Mobo Lighting has a single Windows color editor. System presets retain the running logo and ARGB colors and header counts.
 - Game Profiles discovers executables in the active Windows session only when the picker opens. Existing saved programs can be edited while closed. The System tabs run Mobo Lighting, Pump lighting, RAM lighting, then Cooling. Both LED maps support drag selection with Ctrl to add to the current selection.
 - The headset EQ imports Equalizer APO peaking and center-frequency shelf presets with Q values. It includes RTINGS parametric and fixed-band AutoEq options and a gentler variation for the Virtuoso SE. Measure real playback after installing the selected audio engine.
@@ -142,7 +146,7 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
   left/right colors. The current protocol exposes one shared logo color.
   Preserve physical mute and leave this feature out of the current beta work.
 
-- [ ] **Wireless first.** Owner reports EQ works only with USB plugged in. Prioritize reliability fixes first. Then verify playback over the receiver with the USB audio endpoint disabled. Treat charging over USB separately from wired operation. Detect genuine USB mode, use the same saved settings, and return to wireless automatically. Never restore an unmute or enable software mute from a preset. Track both audio engines and test the connection matrix in the [Astra audit](docs/audits/15-astra.md#wireless-and-wired-headset-follow-up).
+- [ ] **Wireless first.** Owner reports EQ works only with USB plugged in. First verify playback over the receiver with the USB audio endpoint disabled. Treat charging over USB separately from wired operation. Detect genuine USB mode, use the same saved settings, and return to wireless automatically. EQ must never restore an unmute or enable software mute. Track both audio engines and test the connection matrix in the [Astra audit](docs/audits/15-astra.md#wireless-and-wired-headset-follow-up).
 
 - [x] **Headset > Device.** Remove the minutes-of-inactivity field and label. Keep the Sleep mode switch and preserve the device's existing timeout when toggling it. Account for existing saved settings when simplifying the controls. (Done: field, label, id, and parse/validation removed; save writes `(checked, existing minutes)`; sleep minutes were never persisted, so no migration was needed.)
 - [ ] **Headset > Device.** Test Choose color and Hide active mic LED per [Astra](docs/audits/15-astra.md#wireless-microphone). Firmware owns mute outside this session.

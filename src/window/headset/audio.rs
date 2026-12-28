@@ -20,6 +20,7 @@ use windows_sys::{
 };
 
 pub(super) mod spatial;
+pub(super) mod playback;
 
 const ENUMERATOR: GUID = GUID::from_u128(0xa95664d2_9614_4f35_a746_de8db63617e6);
 const VOLUME: GUID = GUID::from_u128(0x5cdf2c82_841e_4546_9722_0cf74078229a);
@@ -185,20 +186,34 @@ fn check(code: HRESULT) -> Result<()> {
 }
 
 fn property_text(properties: &Com, key: &PROPERTYKEY) -> Result<String> {
+    property_strings(properties, key, false)
+}
+
+// Only playback identity accepts hardware ID lists. Keep single-string
+// semantics for endpoint names, volume, spatial audio and mic selection.
+fn property_strings(properties: &Com, key: &PROPERTYKEY, allow_list: bool) -> Result<String> {
+    use windows_sys::Win32::System::Variant::VT_VECTOR;
     let mut value = PROPVARIANT::default();
     let result = unsafe {
-        let status =
-            (properties.table::<Properties>().get)(properties.0, key, &mut value);
-        let result = check(status).map(|_| {
+        let status = (properties.table::<Properties>().get)(properties.0, key, &mut value);
+        let result = check(status).and_then(|_| {
             let field = value.Anonymous.Anonymous;
-            if field.vt != VT_LPWSTR || field.Anonymous.pwszVal.is_null() {
-                return String::new();
+            let read = |pointer: *mut u16| -> Result<String> {
+                if pointer.is_null() { return Err("Empty audio property.".into()); }
+                let len = (0..1024).find(|i| *pointer.add(*i) == 0)
+                    .ok_or("Audio property is too long.")?;
+                Ok(String::from_utf16(std::slice::from_raw_parts(pointer, len))?)
+            };
+            if field.vt == VT_LPWSTR { return read(field.Anonymous.pwszVal); }
+            if allow_list && field.vt == (VT_VECTOR | VT_LPWSTR) {
+                let list = field.Anonymous.calpwstr;
+                if list.cElems > 64 || list.pElems.is_null() {
+                    return Err("Unexpected audio device ID list.".into());
+                }
+                let entries = std::slice::from_raw_parts(list.pElems, list.cElems as usize);
+                return Ok(entries.iter().copied().map(read).collect::<Result<Vec<_>>>()?.join("\0"));
             }
-            let pointer = field.Anonymous.pwszVal;
-            let length = (0..1024)
-                .find(|offset| *pointer.add(*offset) == 0)
-                .unwrap_or(1024);
-            String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length))
+            Ok(String::new())
         });
         PropVariantClear(&mut value);
         result
@@ -233,6 +248,20 @@ fn endpoint(capture: bool) -> Result<Option<Com>> {
 }
 
 fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Option<Com>> {
+    choose_endpoint(enumerate(capture, DEVICE_STATE_ACTIVE, identify_endpoint)?, required_wireless, || {
+        // Never probe the device again while the mic session owns it.
+        match super::mic_light::snapshot() {
+            Some(status) => Ok(status.wireless),
+            None => super::device::wireless(),
+        }
+    })
+}
+
+fn enumerate(
+    capture: bool,
+    states: u32,
+    identify: fn(&Com) -> Result<Option<Option<bool>>>,
+) -> Result<Vec<(Com, Option<bool>)>> {
     let manager = Com::create(|out| unsafe {
         CoCreateInstance(
             &MMDeviceEnumerator,
@@ -244,7 +273,7 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
     })?;
     let flow = if capture { eCapture } else { eRender };
     let list = Com::create(|out| unsafe {
-        (manager.table::<Enumerator>().enumerate)(manager.0, flow, DEVICE_STATE_ACTIVE, out)
+        (manager.table::<Enumerator>().enumerate)(manager.0, flow, states, out)
     })?;
     let mut count = 0;
     check(unsafe { (list.table::<Collection>().count)(list.0, &mut count) })?;
@@ -252,17 +281,11 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
     for index in 0..count {
         let entry =
             Com::create(|out| unsafe { (list.table::<Collection>().item)(list.0, index, out) })?;
-        if let Ok(Some(transport)) = identify_endpoint(&entry) {
+        if let Ok(Some(transport)) = identify(&entry) {
             found.push((entry, transport));
         }
     }
-    choose_endpoint(found, required_wireless, || {
-        // Never probe the device again while the mic session owns it.
-        match super::mic_light::snapshot() {
-            Some(status) => Ok(status.wireless),
-            None => super::device::wireless(),
-        }
-    })
+    Ok(found)
 }
 
 // Keep COM enumeration separate so connection changes can be exercised
@@ -377,13 +400,17 @@ pub(super) fn connected_endpoint_guid(capture: bool) -> Result<Option<String>> {
     let Some(id) = connected_endpoint_id(capture)? else {
         return Ok(None);
     };
+    Ok(Some(endpoint_guid_from_id(&id)?))
+}
+
+fn endpoint_guid_from_id(id: &str) -> Result<String> {
     let (_, guid) = id
         .rsplit_once('.')
         .ok_or("Windows returned an unknown headset endpoint ID.")?;
     if !is_guid(guid) {
         return Err("Windows returned an invalid headset endpoint GUID.".into());
     }
-    Ok(Some(guid.to_ascii_lowercase()))
+    Ok(guid.to_ascii_lowercase())
 }
 
 fn connected_endpoint_id(capture: bool) -> Result<Option<String>> {
@@ -391,6 +418,10 @@ fn connected_endpoint_id(capture: bool) -> Result<Option<String>> {
     let Some(entry) = endpoint(capture)? else {
         return Ok(None);
     };
+    Ok(Some(endpoint_id(&entry)?))
+}
+
+fn endpoint_id(entry: &Com) -> Result<String> {
     let mut id = null_mut();
     check(unsafe { (entry.table::<Endpoint>().id)(entry.0, &mut id) })?;
     if id.is_null() {
@@ -404,7 +435,7 @@ fn connected_endpoint_id(capture: bool) -> Result<Option<String>> {
         CoTaskMemFree(id.cast());
         value
     };
-    Ok(Some(id))
+    Ok(id)
 }
 
 pub(super) fn is_guid(value: &str) -> bool {

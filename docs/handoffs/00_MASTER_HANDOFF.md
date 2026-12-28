@@ -8,10 +8,11 @@ major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-updat
 
 **Owner acceptance.** The owner approved the saved wireless LED setting
 in `7c11489`. This is now the daily release. Keep future changes in beta
-until separately approved. Intermittent DPI typing is the next open issue.
-The current [beta](../audits/15-astra.md#background-dpi-save) moves
-DPI saves off the window thread and retains the earlier headset safeguards.
-Verify live save timing separately from the no-write typing check.
+until separately approved. [Wireless EQ](../audits/15-astra.md#wireless-eq-beta)
+is first. The beta targets wireless and USB playback together. Real audio
+still needs a separate check with USB unplugged. Follow the
+[work order](../../PROJECT_HANDOFF.md#current-work-order). DPI typing and
+[save timing](../audits/15-astra.md#background-dpi-save) come next.
 Recheck desktop alignment while shrinking the window. The [release record](../audits/15-astra.md#daily-astra-update)
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.

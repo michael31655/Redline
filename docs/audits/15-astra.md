@@ -8,6 +8,37 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
+### Wireless EQ beta
+
+First priority after `4493e49`. Staged in `target/astra/beta`. The owner
+reported hearing EQ only on USB. The old paths could bind one output and
+keep an Equalizer APO filter on USB alone. The actual Windows installation
+and signal path have not been inspected. Keep this issue open until the
+[wireless check](../handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first).
+
+- EXE SHA-256 `C63FF16E1E45074EF45B73FC3651DF6A23AB0A9FB50044573223AE0EBD454F5C`.
+  All nine daily files were unchanged. The headset DLL is unchanged.
+- 251 offline tests passed, excluding the live RAM round-trip. Workspace
+  Clippy passed with warnings denied and the separate module selection
+  test passed. Native in-memory tests recreate stereo streams at 48, 96
+  and 48 kHz using saved graphic and AutoEq presets. Measured 1 kHz gain
+  matched within 0.05 dB, the silent channel stayed silent and bypass
+  returned the input unchanged. No system playback or recording.
+- Isolated package root under
+  `target/validation/astra/wireless-eq-4493e49/target/astra`.
+  Used the staged beta as input in a scratch copy. The normal packaging
+  scripts still target daily. Regular Setup, portable ZIP and private Setup
+  reference this beta. Neither installer was run. Both target the normal
+  Windows installation and require separate approval.
+- Regular package inspection passed all eight choices, 18 MSI files, audio
+  actions, upgrade order, manifest and ten ZIP entries. Setup SHA-256
+  `57508C5E5B0EB825943E4D97ACD60C4E8188744902E3F4AB499862AE691C19AC`.
+- Private package inspection verified 25 MSI files, nine private components
+  under the headset feature, three audio actions, helper hash, embedded MSI
+  and attached container. Private Setup SHA-256
+  `565D74B9DCB95D52F59E9231C34EEB67C27574FA3E4EE105E4F98C15D1574E5E`.
+  Keep private binaries local. C++ runtime playback remains unverified.
+
 ### Background DPI save
 
 Staged after `2ad0bce` in `target/astra/beta`. The daily release is still
@@ -444,9 +475,15 @@ valid headset battery reply. A missing or unresponsive receiver allows USB
 fallback. An ambiguous receiver stops probing. The same decision selects
 between two active Windows audio endpoints. A pinned mic never falls back.
 Offline fixtures cover both enumeration orders and disconnect/reconnect.
-Windows can expose two outputs. Setup binds a single detected endpoint and
-the private engine scopes its filter to a single GUID. These are candidate
-causes, not proof that a particular installation has either effect active.
+The beta independently resolves active render endpoints for playback EQ.
+Setup attempts the receiver and USB separately. A busy slot on one does
+not prevent the other attempt. An explicit save verifies all the active
+outputs before confirming. Private and external engines use a single
+[Device filter](https://sourceforge.net/p/equalizerapo/wiki/Configuration%20reference/)
+with validated output IDs. A previous wired-only filter is replaced on save.
+Disconnected history is optional and must match a single already-bound
+output on the other transport. Newly seen outputs may need explicit Save
+and apply with current Setup. Never auto-elevate on reconnect.
 
 - [ ] Verify active Virtuoso SE identity per connection. Prefer a responding
   wireless link, detect real USB mode and distinguish it from charging.
@@ -455,13 +492,11 @@ causes, not proof that a particular installation has either effect active.
   endpoints active, reconnects, duplicate names and occupied effect slots.
   Test native and private playback separately. Confirm actual signal changes.
   A successful save or matching device name alone is insufficient.
-- [ ] Use one shared profile with explicit overrides for both connections.
-  Keep mute, software LED takeover and endpoint IDs out of presets. Apply
-  overrides on confirmed transitions only. Never trigger an elevated action
-  or touch another app's configuration from automatic restore.
-- [ ] For the private engine evaluate verified GUIDs in one
-  [Device filter](https://sourceforge.net/p/equalizerapo/wiki/Configuration%20reference/).
-  The microphone must remain outside playback processing.
+- [x] Use one shared playback profile across both connections. Keep mute,
+  software LED takeover and endpoint IDs out of EQ presets. No automatic
+  elevation or external configuration changes during startup or reconnect.
+- [x] Check graphic and AutoEq dual-output filters, bypass, duplicate targets
+  and stale helper requests offline. Verify acoustic results separately.
 
 ## Wireless microphone
 
