@@ -2,6 +2,9 @@
 
 ## Current Astra milestones
 
+- After 24cdfe7, physical mute was reported working. The owner saw
+  “Connecting…” despite later active status reads. Refresh the row using
+  cached session state, including on Device re-entry. No new device reads.
 - After 887da0f, the owner reported the mic switch reverting immediately.
   The log confirmed rejection 0x03 but lacked the opcode. Beta now opens
   lighting directly, keeps rejection checks and distinguishes open from

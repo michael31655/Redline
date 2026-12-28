@@ -932,9 +932,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             // Recover a reply even if Windows dropped the worker notification.
             CONTROLS.with_borrow(|stored| {
                 headset::complete(window, stored.as_ref().map(|view| &view.headset));
-                if headset::mic_light::finished() {
-                    headset::mic_update(stored.as_ref().map(|view| &view.headset));
-                }
+                headset::mic_tick(stored.as_ref().map(|view| &view.headset));
             });
             headset::poll(window);
             0

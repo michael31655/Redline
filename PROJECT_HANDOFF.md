@@ -1,5 +1,11 @@
 # Redline project handoff
 
+**Latest owner feedback.** On beta 24cdfe7 the physical mute button works.
+The owner captured “Connecting…” while subsequent Windows label reads showed
+the active state. A status-only follow-up passed offline checks in the build
+cache. Wait for the beta to exit before staging it. See
+[status follow-up](docs/audits/15-astra.md#status-follow-up-after-24cdfe7).
+
 **Current beta on astra.** Daily files matched 887da0f at last check. Keep the owner's running
 copy intact. The beta is for review only. See the [verified build and open
 checks](docs/audits/15-astra.md#daily-astra-update).

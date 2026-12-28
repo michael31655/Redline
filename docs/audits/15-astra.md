@@ -7,6 +7,24 @@ writes, setup, registration, startup changes or restarts during this pass.
 
 ## Daily Astra update
 
+### Status follow-up after 24cdfe7
+
+The owner reported that the physical mute button now works in the beta.
+The screenshot showed “Connecting…” under the enabled switch. Two later
+read-only checks of the running beta found the native label already said
+“Redline • active (LED off)” and the receiver reported paired. Timing and
+a stale paint are both possible. Do not assume the wireless link failed.
+Independent confirmation of actual speech, LED colors and firmware return
+remains open.
+
+The follow-up says “Starting mic control…” during the handoff and repaints
+the label on updates, returning to Device and the existing four-second
+Device timer. This reads cached state only. It preserves pending edits,
+errors and save feedback. The offline suite passed 224 tests with Clippy
+warnings denied. A release was compiled into the build cache while the
+owner ran 24cdfe7. Run build-astra.ps1 after a full beta exit to stage the
+follow-up. No hardware commands or mic ownership changes in this fix.
+
 ### Beta after 887da0f
 
 At the latest check the daily EXE and headset DLL matched the earlier

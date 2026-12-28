@@ -555,15 +555,24 @@ pub fn mic_update(controls: Option<&Controls>) {
     if let Some(controls) = controls {
         controls.update_mic();
         if let Some(muted) = mic_light::muted() {
-            if text(controls.status) == "Starting wireless mic control…" {
-                controls.feedback("Wireless mic control active.");
-            }
             let mut levels = controls.audio_levels.get();
             if let Some(level) = &mut levels[1] {
                 level.muted = muted;
                 set_checked(controls.mute[1], muted);
                 controls.audio_levels.set(levels);
             }
+        }
+    }
+}
+
+// Reconcile a missed worker notification on the existing UI timer. Never
+// poll the hardware or overwrite a pending volume or mute edit here.
+pub fn mic_tick(controls: Option<&Controls>) {
+    if mic_light::finished() {
+        mic_update(controls);
+    } else if super::active_page() == DEVICE && mic_light::active() {
+        if let Some(view) = controls {
+            view.refresh_mic_label(mic_light::muted());
         }
     }
 }
@@ -1135,6 +1144,9 @@ impl Controls {
                 unsafe { ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE }) };
             }
         }
+        if page == DEVICE && mic_light::active() {
+            self.refresh_mic_label(mic_light::muted());
+        }
         if shown && device_page(page) && FILLED_WINDOW.get() != self.window {
             self.feedback("Reading headset…");
             let _ = request(root, Request::Read);
@@ -1238,14 +1250,35 @@ impl Controls {
         enabled(self.mic, active || (state.connected && state.wireless));
         enabled(self.sleep, state.sleep.is_some());
         for slider in self.brightness { enabled(slider, state.brightness.is_some()); }
-        set_text(self.mic_status, match (active, mic_light::muted()) {
-            (false, _) if pending => "Waiting for wireless…",
-            (false, _) if !state.connected || !state.wireless => "Wireless headset required",
-            (false, _) => "Firmware controls mute",
-            (true, None) => "Connecting…",
-            (true, Some(true)) => "Redline • muted (red)",
-            (true, Some(false)) => "Redline • active (LED off)",
-        });
+        if active {
+            self.refresh_mic_label(mic_light::muted());
+        } else {
+            set_text(self.mic_status, if pending {
+                "Waiting for wireless…"
+            } else if !state.connected || !state.wireless {
+                "Wireless headset required"
+            } else {
+                "Firmware controls mute"
+            });
+        }
+    }
+
+    // The wireless link is already established when this session starts.
+    // Repaint only the status row, even if the static control has the right
+    // caption but the display still contains the previous frame.
+    fn refresh_mic_label(&self, muted: Option<bool>) {
+        let label = match muted {
+            None => "Starting mic control…",
+            Some(true) => "Redline • muted (red)",
+            Some(false) => "Redline • active (LED off)",
+        };
+        if text(self.mic_status) != label {
+            set_text(self.mic_status, label);
+        }
+        unsafe { InvalidateRect(self.mic_status, null(), 1) };
+        if muted.is_some() && text(self.status) == "Starting wireless mic control…" {
+            self.feedback("Wireless mic control active.");
+        }
     }
 
     fn update_spatial(&self, state: Option<audio::spatial::State>) {
@@ -1805,6 +1838,18 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 assert!(!checked(controls.mic));
                 assert!(!controls.mic_pending.get());
                 TASK.take();
+                controls.feedback("Starting wireless mic control…");
+                controls.refresh_mic_label(None);
+                assert_eq!(text(controls.mic_status), "Starting mic control…");
+                controls.refresh_mic_label(Some(false));
+                assert_eq!(text(controls.mic_status), "Redline • active (LED off)");
+                assert_eq!(text(controls.status), "Wireless mic control active.");
+                controls.feedback("Settings saved.");
+                controls.refresh_mic_label(Some(true));
+                assert_eq!(text(controls.mic_status), "Redline • muted (red)");
+                assert_eq!(text(controls.status), "Settings saved.");
+                controls.update_mic();
+                assert_eq!(text(controls.mic_status), "Firmware controls mute");
                 controls.feedback("");
             }
             for (index, button) in controls.logo.into_iter().enumerate() {

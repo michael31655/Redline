@@ -5,6 +5,11 @@ assignment drawer. Match the wheel, thumb digits and logo color before
 saving, after Cancel, and after reopening. Verify the nine callouts still
 target their controls.
 
+On 24cdfe7 physical mute was reported working. In the follow-up, verify the
+mic row leaves “Starting mic control…” on the first confirmed state. Check
+the physical button both ways, then revisit Device. The label should recover
+within the existing four-second refresh if a UI message is missed.
+
 Before other testing, check the [mic handoff](../audits/15-astra.md#wireless-microphone)
 outside calls. If the switch reverts, stop after one attempt. Record the
 `mic-light` step and status, verify Windows mute and check firmware return.
