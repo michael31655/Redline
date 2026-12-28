@@ -4,7 +4,11 @@ use std::{fs, io};
 #[path = "naga/src/wire.rs"]
 mod wire;
 use wire::*;
-pub use wire::{MAX_DPI, MIN_DPI};
+pub use wire::{DPI_SLOTS, MAX_DPI, MIN_DPI};
+#[path = "naga/src/profiles.rs"]
+mod profiles;
+pub use profiles::{parse_dpi, DpiProfiles};
+use profiles::naga_dpi_stages;
 #[path = "naga/src/button_map.rs"]
 mod button_map;
 pub use button_map::{naga_map_source, naga_physical_buttons, naga_plate_count};
@@ -108,17 +112,6 @@ pub fn light_naga(color: [u8; 3]) -> Result<()> {
     Ok(())
 }
 
-pub fn parse_dpi(text: &str) -> Result<u16> {
-    let value: u16 = text
-        .trim()
-        .parse()
-        .map_err(|_| "Enter a whole-number DPI")?;
-    if !(MIN_DPI..=MAX_DPI).contains(&value) {
-        return Err("DPI must be between 100 and 16000".into());
-    }
-    Ok(value)
-}
-
 pub fn read_dpi() -> Result<[u16; 2]> {
     let mouse = Mouse::open()?;
     let _report = crate::lock_razer_reports()?;
@@ -149,7 +142,7 @@ pub fn apply_dpi_if([x, y]: [u16; 2], current: impl Fn() -> bool) -> Result<bool
     if !current() {
         return Ok(false);
     }
-    if ![x,y].into_iter().all(|dpi| (MIN_DPI..=MAX_DPI).contains(&dpi)) {
+    if !valid_axes(x, y) {
         return Err("DPI must be between 100 and 16000".into());
     }
     let mouse = Mouse::open()?;
@@ -180,33 +173,9 @@ pub fn load_dpi() -> Result<[u16; 2]> {
     Ok([parse_dpi(x)?; 2])
 }
 
-pub const DPI_SLOTS: usize = 5;
 const DPI_PROFILE_FILE: &str = "naga-profiles.txt";
 
-#[derive(Clone, Copy)]
-pub struct DpiProfiles {
-    pub slots: [Option<u16>; DPI_SLOTS],
-    pub count: usize,
-    pub active: usize,
-    pub startup: bool,
-}
-
 impl DpiProfiles {
-    pub fn defaults(current: u16, startup: bool) -> Self {
-        let mut slots = [800, 1800, 4500, 9000, 16000].map(Some);
-        let active = slots
-            .iter()
-            .position(|&value| value == Some(current))
-            .unwrap_or(2);
-        slots[active] = Some(current);
-        Self {
-            slots,
-            count: DPI_SLOTS,
-            active,
-            startup,
-        }
-    }
-
     pub fn read() -> Result<Option<Self>> {
         let path = profile_path()?.with_file_name(DPI_PROFILE_FILE);
         let file = match fs::read_to_string(path) {
@@ -217,137 +186,9 @@ impl DpiProfiles {
         Self::parse(&file).map(Some)
     }
 
-    pub fn parse(file: &str) -> Result<Self> {
-        let mut lines = file.split('\n').map(|line| line.trim_end_matches('\r'));
-        let active: usize = lines.next().ok_or("Missing active DPI profile")?.parse()?;
-        let startup = match lines.next() {
-            Some("1") => true,
-            Some("0") => false,
-            _ => return Err("Invalid DPI sign-in setting".into()),
-        };
-        let mut slots = [None; DPI_SLOTS];
-        for slot in &mut slots {
-            let text = lines.next().ok_or("Incomplete DPI profile list")?;
-            if !text.is_empty() {
-                let dpi = text
-                    .split_once(',')
-                    .map_or(text, |(horizontal, _)| horizontal);
-                *slot = Some(parse_dpi(dpi)?);
-            }
-        }
-        let count = match lines.find_map(|line| line.strip_prefix("count=")) {
-            Some(count) => count.parse().ok().filter(|count| (1..=DPI_SLOTS).contains(count))
-                .ok_or("DPI profile count must be between 1 and 5")?,
-            None => DPI_SLOTS,
-        };
-        let profiles = Self {
-            slots,
-            count,
-            active,
-            startup,
-        };
-        profiles.current()?;
-        Ok(profiles)
-    }
-
-    pub fn current(&self) -> Result<u16> {
-        self.enabled_slots()
-            .get(self.active)
-            .copied()
-            .flatten()
-            .ok_or_else(|| "Enter a DPI value for the active profile".into())
-    }
-
     pub fn save(&self) -> Result<()> {
         self.current()?;
         put_file(DPI_PROFILE_FILE, &self.encode())
-    }
-
-    fn encode(&self) -> String {
-        let mut lines = vec![self.active.to_string(), u8::from(self.startup).to_string()];
-        lines.extend(
-            self.slots
-                .map(|slot| slot.map_or_else(String::new, |dpi| dpi.to_string())),
-        );
-        lines.push(format!("count={}", self.count));
-        lines.join("\n")
-    }
-
-    fn enabled_slots(&self) -> &[Option<u16>] {
-        self.slots.get(..self.count).unwrap_or(&[])
-    }
-
-    // Readback provides axes, not a slot index. Never guess between two
-    // identical stages or match a disabled stage retained in the preset.
-    pub fn matching_slot(&self, [x, y]: [u16; 2]) -> Option<usize> {
-        if x != y { return None; }
-        let mut matches = self.enabled_slots().iter().enumerate()
-            .filter_map(|(index, &dpi)| (dpi == Some(x)).then_some(index));
-        let first = matches.next()?;
-        matches.next().is_none().then_some(first)
-    }
-
-    pub fn shifted(mut self, forward: bool) -> Self {
-        let count = self.enabled_slots().len();
-        for distance in 1..count {
-            let step = if forward { distance } else { count - distance };
-            let candidate = (self.active + step) % count;
-            if self.slots[candidate].is_some() {
-                self.active = candidate;
-                break;
-            }
-        }
-        self
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::DpiProfiles;
-
-    #[test]
-    fn readback_identifies_only_unique_enabled_dpi_stages() {
-        let mut profiles = DpiProfiles::defaults(4500, false);
-        profiles.count = 3;
-        profiles.slots[1] = None;
-        assert_eq!(profiles.matching_slot([4500; 2]), Some(2));
-        assert_eq!(profiles.matching_slot([9000; 2]), None);
-        assert_eq!(profiles.matching_slot([800, 4500]), None);
-        profiles.slots[4] = Some(800);
-        assert_eq!(profiles.matching_slot([800; 2]), Some(0));
-        profiles.slots[1] = Some(800);
-        assert_eq!(profiles.matching_slot([800; 2]), None);
-    }
-
-    #[test]
-    fn dpi_cycle_wraps_and_skips_unconfigured_slots() {
-        let start = DpiProfiles {
-            slots: [Some(800), None, Some(1800), None, Some(4500)],
-            count: 5,
-            active: 0,
-            startup: false,
-        };
-        let next = start.shifted(true);
-        assert_eq!(next.current().unwrap(), 1800);
-        let last = next.shifted(true);
-        assert_eq!(last.current().unwrap(), 4500);
-        assert_eq!(last.shifted(true).active, start.active);
-        assert_eq!(start.shifted(false).active, last.active);
-        assert_eq!(last.shifted(false).active, next.active);
-    }
-
-    #[test]
-    fn dpi_count_round_trips_without_erasing_hidden_slots() {
-        let old = DpiProfiles::parse("0\r\n0\r\n800\r\n1800\r\n4500\r\n9000\r\n16000").unwrap();
-        assert_eq!(old.count, 5);
-        for count in 1..=5 {
-            let reduced = DpiProfiles { count, ..old };
-            let restored = DpiProfiles::parse(&reduced.encode()).unwrap();
-            assert_eq!(restored.count, count);
-            assert_eq!(restored.slots, old.slots);
-            assert_eq!(restored.shifted(false).active, count - 1);
-            assert_eq!(restored.shifted(false).shifted(true).active, 0);
-        }
     }
 }
 
@@ -433,9 +274,7 @@ impl NagaOnboard {
 
     fn validate(&self) -> Result<()> {
         let Self { stages, bindings } = self;
-        if stages[0] != 1
-            || !(1..=5).contains(&stages[2])
-            || !(1..=stages[2]).contains(&stages[1])
+        if !valid_stages(stages)
             || bindings.iter().enumerate().any(|(i, data)| {
                 data[0] != if i < 2 { 2 } else { 1 }
                     || !naga_assignable(data[1])
@@ -447,14 +286,6 @@ impl NagaOnboard {
             || bindings[0][1] == bindings[1][1]
         {
             return Err("Invalid Naga onboard backup".into());
-        }
-        for stage in stages[3..].as_chunks::<7>().0.iter().take(usize::from(stages[2])) {
-            for axis in [1,3] {
-                let dpi = u16::from_be_bytes([stage[axis], stage[axis+1]]);
-                if !(MIN_DPI..=MAX_DPI).contains(&dpi) {
-                    return Err("Mouse recovery data contains an invalid DPI".into());
-                }
-            }
         }
         Ok(())
     }
@@ -714,24 +545,6 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
     Ok(())
 }
 
-fn naga_dpi_stages(profiles: DpiProfiles) -> Result<[u8; 38]> {
-    profiles.current()?;
-    let mut stages = [0; 38];
-    stages[0] = 1;
-    for (index, dpi) in profiles.enabled_slots().iter().enumerate() {
-        let Some(dpi) = dpi else { continue };
-        let stage = stages[2] + 1;
-        stages[2] = stage;
-        if index == profiles.active {
-            stages[1] = stage;
-        }
-        let start = 3 + usize::from(stage - 1) * 7;
-        let [hi, lo] = dpi.to_be_bytes();
-        stages[start..start + 5].copy_from_slice(&[stage, hi, lo, hi, lo]);
-    }
-    Ok(stages)
-}
-
 #[cfg(windows)]
 pub fn update_naga_dpi_stages(profiles: DpiProfiles) -> Result<()> {
     let _transaction = crate::lock_razer_reports()?;
@@ -739,6 +552,11 @@ pub fn update_naga_dpi_stages(profiles: DpiProfiles) -> Result<()> {
         return Err("The onboard DPI buttons changed. Reapply the DPI-only pair to update them.".into());
     };
     let previous = naga_stages(&mouse)?;
+    // A rollback uses the same DLL write validation. Refuse to change the
+    // mouse if its existing snapshot could not be sent back on failure.
+    if !valid_stages(&previous) {
+        return Err("Cannot update DPI safely. The previous stages cannot be restored.".into());
+    }
     let requested = naga_dpi_stages(profiles)?;
     if let Err(error) = write_naga_stages(&mouse, &requested) {
         write_naga_stages(&mouse, &previous).map_err(|restore| {

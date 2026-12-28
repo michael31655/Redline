@@ -341,6 +341,11 @@ The DLL owns interface selection, packets, retries and readback. Keep it
 loaded for the entire session, including the DPI monitor. No OS handle crosses
 the boundary. See hardware/naga/src/wire.rs and protocol.rs.
 
+- The host compiles the offline profile model and stage packer from
+  `hardware/naga/src/profiles.rs`. Keep file I/O and transaction locking
+  in the host bridge. Host and DLL share the axis limits and stage validator
+  from `wire.rs`. Check that the old stage snapshot passes the same validation
+  as a restore before updating onboard DPI. No ABI change.
 - Offline ops 0 and 11 return RLNAGA01 and the raw-input VID/PID as two LE u16s.
 - Op 1 opens one matching interface and returns an opaque eight-byte session.
   Prefix all subsequent requests with that token. Op 2 releases it.

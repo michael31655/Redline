@@ -100,6 +100,10 @@ the page discards the proposal.
   saved slot, ignoring blanks. A change updates the runtime slot and selector
   without a device write or a profile save. Never change numeric drafts,
   expand the user's draft count or create an editor just to show a switch.
+- While editing a DPI value, release conflicting Redline macro shortcuts.
+  Reconcile them on focus loss. Do not reload a device profile on focus,
+  and keep non-editing shortcuts and the emergency stop available.
+  Play a queued shortcut only if both the ID and chord still match.
 - The owner reported intermittent typing failure on 2810bba. See the
   [open desktop check](05_TEST_AND_VALIDATION.md#dpi-typing-regression).
   DPI numbers should select on first click, including the painted frame. Keep all

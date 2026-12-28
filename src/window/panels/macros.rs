@@ -174,6 +174,8 @@ fn track_input(held: &mut Vec<(u32, u32, INPUT)>, input: INPUT) {
 struct State {
     definitions: Vec<Definition>,
     registered: HashMap<Hotkey, i32>,
+    editing_dpi: bool,
+    registration_pending: bool,
     pending: Option<Pending>,
 }
 
@@ -271,35 +273,85 @@ fn available_ids(registered: &HashMap<Hotkey, i32>) -> impl Iterator<Item = i32>
     (FIRST_HOTKEY..0xc000).filter(move |id| !used.contains(id))
 }
 
+// RegisterHotKey consumes these chords before the native DPI edit sees
+// them. Release only editing keys for the duration of keyboard focus.
+fn dpi_edit_key(hotkey: Hotkey) -> bool {
+    let key = hotkey.key;
+    let navigation = matches!(key, VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_BACK | VK_DELETE);
+    match hotkey.modifiers {
+        0 => navigation || (VK_0..=VK_9).contains(&key)
+            || (VK_NUMPAD0..=VK_NUMPAD9).contains(&key) || key == VK_TAB,
+        MOD_CONTROL => navigation || matches!(key, VK_A | VK_C | VK_V | VK_X | VK_Z | VK_INSERT),
+        // Some layouts use Shift for the number row.
+        MOD_SHIFT => navigation || matches!(key, VK_TAB | VK_INSERT)
+            || (VK_0..=VK_9).contains(&key),
+        mods => mods == (MOD_CONTROL | MOD_SHIFT) && navigation,
+    }
+}
+
+impl State {
+    fn desired(&self, game: &str) -> HashSet<Hotkey> {
+        self.definitions.iter()
+            .filter(|entry| entry.game.is_empty() || entry.game == game)
+            .filter_map(|entry| entry.hotkey)
+            .filter(|key| !self.editing_dpi || !dpi_edit_key(*key))
+            .collect()
+    }
+
+    fn reconcile(&mut self, game: &str, mut add: impl FnMut(i32, Hotkey) -> bool, mut remove: impl FnMut(i32)) {
+        let desired = self.desired(game);
+        self.registered.retain(|hotkey, id| {
+            if desired.contains(hotkey) { return true; }
+            remove(*id);
+            false
+        });
+        let mut ids = available_ids(&self.registered);
+        self.registration_pending = false;
+        for hotkey in desired {
+            if self.registered.contains_key(&hotkey) { continue; }
+            if let Some(id) = ids.next().filter(|id| add(*id, hotkey)) {
+                self.registered.insert(hotkey, id);
+            } else {
+                self.registration_pending = true;
+            }
+        }
+    }
+}
+
+pub(super) fn dpi_focus(window: HWND, focused: bool) {
+    let changed = ACTIVE.with_borrow_mut(|state| {
+        if state.editing_dpi == focused { return false; }
+        state.editing_dpi = focused;
+        state.definitions.iter().any(|d| d.hotkey.is_some_and(dpi_edit_key))
+    });
+    if changed {
+        // Never switch device profiles just because an edit gained focus.
+        sync_registrations(window, &foreground_game());
+    }
+}
+
 pub fn game_changed(window: HWND) {
     let game = foreground_game();
     super::super::game_profiles::changed(window, &game);
-    ACTIVE.with(|state| {
-        let mut state = state.borrow_mut();
-        let desired: std::collections::HashSet<_> = state
-            .definitions
-            .iter()
-            .filter(|entry| entry.game.is_empty() || entry.game == game)
-            .filter_map(|entry| entry.hotkey)
-            .collect();
-        state.registered.retain(|hotkey, id| {
-            if desired.contains(hotkey) {
-                true
-            } else {
-                unsafe { UnregisterHotKey(window, *id) };
-                false
-            }
-        });
-        let mut ids = available_ids(&state.registered);
-        for hotkey in desired {
-            if state.registered.contains_key(&hotkey) {
-                continue;
-            }
-            if let Some(id) = ids.next().filter(|id| register(window, *id, hotkey)) {
-                state.registered.insert(hotkey, id);
-            }
-        }
+    sync_registrations(window, &game);
+}
+
+fn sync_registrations(window: HWND, game: &str) {
+    let failed = ACTIVE.with_borrow_mut(|state| {
+        let pending = state.registration_pending;
+        state.reconcile(game, |id, key| register(window, id, key),
+            |id| unsafe { UnregisterHotKey(window, id); });
+        state.registration_pending && !pending
     });
+    if failed {
+        crate::settings::log("macro", "A keyboard shortcut is unavailable. Retrying when Redline regains focus.");
+    }
+}
+
+pub(crate) fn retry_shortcuts(window: HWND) {
+    if ACTIVE.with_borrow(|state| state.registration_pending) {
+        sync_registrations(window, &foreground_game());
+    }
 }
 
 fn read_definitions() -> Result<Vec<Definition>> {
@@ -467,6 +519,7 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
             for entry in &definitions {
                 let Some(hotkey) = entry.hotkey else { continue };
                 if (!entry.game.is_empty() && entry.game != game)
+                    || (active.editing_dpi && dpi_edit_key(hotkey))
                     || registrations.contains_key(&hotkey)
                 {
                     continue;
@@ -515,6 +568,7 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
                 unsafe { UnregisterHotKey(window, *id) };
             }
         }
+        active.registration_pending = false;
         active.registered = registrations;
         active.definitions = definitions;
         Ok(())
@@ -524,7 +578,12 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
     Ok(())
 }
 
-pub fn queue_macro(window: HWND, id: usize) {
+fn matches_chord(hotkey: Hotkey, chord: isize) -> bool {
+    let modifiers = (chord as u32 & 0xffff) & !MOD_NOREPEAT;
+    hotkey.key == (chord >> 16) as u16 && hotkey.modifiers == modifiers
+}
+
+pub fn queue_macro(window: HWND, id: usize, chord: isize) {
     if recording::active() { return; }
     ACTIVE.with(|state| {
         let mut state = state.borrow_mut();
@@ -533,6 +592,11 @@ pub fn queue_macro(window: HWND, id: usize) {
             .iter()
             .find_map(|(&hotkey, &registered)| (registered as usize == id).then_some(hotkey));
         if let Some(hotkey) = hotkey {
+            // A queued WM_HOTKEY can outlive a focus or game transition.
+            // Do not dispatch an old chord through a newly reused ID.
+            if !matches_chord(hotkey, chord) || (state.editing_dpi && dpi_edit_key(hotkey)) {
+                return;
+            }
             let game = if state
                 .definitions
                 .iter()
@@ -1331,6 +1395,59 @@ fn event(key: u16, scan: u16, flags: u32) -> INPUT {
 mod tests {
     use super::{escape, parse_hotkey, sequence, unescape, Step};
     use std::time::Duration;
+
+    #[test]
+    fn focused_dpi_editor_owns_digits_and_edit_keys_only_until_blur() {
+        let mut state = super::State::default();
+        for key in ["0", "9", "Shift+1", "VK:61", "Ctrl+A", "Ctrl+V", "Delete", "Shift+Left", "F8", "Ctrl+Alt+3"] {
+            let line = format!("{key}\t{key}\t\tkey A");
+            state.definitions.push(super::parse_definition(&line).unwrap());
+        }
+        state.definitions.push(super::parse_definition("Scoped\t7\tgame.exe\tkey B").unwrap());
+        let before = state.desired("game.exe");
+        assert_eq!(before.len(), 11);
+        state.editing_dpi = true;
+        let during = state.desired("game.exe");
+        assert_eq!(during.len(), 2);
+        assert!(during.contains(&parse_hotkey("F8").unwrap()));
+        assert!(during.contains(&parse_hotkey("Ctrl+Alt+3").unwrap()));
+        state.editing_dpi = false;
+        assert_eq!(state.desired("game.exe").len(), before.len());
+        assert!(!state.desired("another.exe").contains(&parse_hotkey("7").unwrap()));
+    }
+
+    #[test]
+    fn dpi_focus_releases_only_conflicting_chords_and_retries_a_failed_restore() {
+        let mut state = super::State::default();
+        for key in ["Ctrl+A", "F8"] {
+            state.definitions.push(super::parse_definition(&format!("{key}\t{key}\t\tkey A")).unwrap());
+        }
+        state.reconcile("", |_, _| true, |_| panic!());
+        let ctrl_a = parse_hotkey("Ctrl+A").unwrap();
+        let f8 = parse_hotkey("F8").unwrap();
+        let id = state.registered[&ctrl_a];
+        let other = state.registered[&f8];
+        state.editing_dpi = true;
+        state.reconcile("", |_, _| panic!(), |removed| assert_eq!(removed, id));
+        assert!(!state.registered.contains_key(&ctrl_a));
+        state.editing_dpi = false;
+        state.reconcile("", |_, _| false, |_| panic!());
+        assert!(state.registration_pending);
+        state.reconcile("", |_, key| key == ctrl_a, |_| panic!());
+        assert!(!state.registration_pending);
+        assert!(state.registered.contains_key(&ctrl_a));
+        assert_eq!(state.registered[&f8], other);
+    }
+
+    #[test]
+    fn stale_hotkey_message_cannot_trigger_another_binding_with_the_same_id() {
+        let key = parse_hotkey("Ctrl+A").unwrap();
+        let chord = ((key.key as isize) << 16) | key.modifiers as isize;
+        assert!(super::matches_chord(key, chord));
+        assert!(super::matches_chord(key, chord | super::MOD_NOREPEAT as isize));
+        assert!(!super::matches_chord(parse_hotkey("A").unwrap(), chord));
+        assert!(!super::matches_chord(parse_hotkey("Ctrl+B").unwrap(), chord));
+    }
 
     #[test]
     fn imports_reject_duplicate_triggers_per_game_and_reserved_stop() {

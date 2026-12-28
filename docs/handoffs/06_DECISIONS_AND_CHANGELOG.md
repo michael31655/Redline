@@ -2,6 +2,13 @@
 
 ## Current Astra milestones
 
+- Isolated the Trinity profile model and stage packing from file I/O.
+  Added shared validation and a rollback preflight. The DPI field now
+  shows focus independently of the active profile and temporarily releases
+  conflicting keyboard macro shortcuts. No physical mouse changes during tests.
+  The original input issue remains unconfirmed. Follow up on synchronous
+  onboard writes in Save and apply if the button stalls on a real device.
+
 - The owner approved and promoted `7c11489`. Astra now saves the wireless LED preference on the Device page. This
   supersedes the session-only decision. Restore software control only
   after an independent wireless check, recovery and ownership checks.

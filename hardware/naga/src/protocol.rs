@@ -37,30 +37,6 @@ fn open() -> Result<HidDevice> {
     }
 }
 
-fn valid_axes(x: u16, y: u16) -> bool {
-    [x, y]
-        .iter()
-        .all(|value| (MIN_DPI..=MAX_DPI).contains(value))
-}
-
-fn valid_stages(data: &[u8]) -> bool {
-    data.len() == 38
-        && data[0] == 1
-        && (1..=5).contains(&data[2])
-        && (1..=data[2]).contains(&data[1])
-        && data[3..]
-            .as_chunks::<7>()
-            .0
-            .iter()
-            .take(data[2] as usize)
-            .all(|s| {
-                valid_axes(
-                    u16::from_be_bytes([s[1], s[2]]),
-                    u16::from_be_bytes([s[3], s[4]]),
-                )
-            })
-}
-
 fn valid_batch(data: &[u8]) -> bool {
     let (entries, rest) = data.as_chunks::<10>();
     !entries.is_empty()
@@ -176,7 +152,7 @@ fn read_dpi_locked(mouse: &HidDevice) -> Result<[u16; 2]> {
     let report = razer::exchange(mouse, 0xff, 4, 0x85, &[0; 7])?;
     let x = u16::from_be_bytes([report[10], report[11]]);
     let y = u16::from_be_bytes([report[12], report[13]]);
-    if !(100..=16_000).contains(&x) || !(100..=16_000).contains(&y) {
+    if !valid_axes(x, y) {
         return Err("Mouse returned an invalid DPI".into());
     }
     Ok([x, y])
@@ -188,7 +164,7 @@ fn naga_stages(mouse: &HidDevice) -> Result<[u8; 38]> {
     let response = razer::exchange(mouse, 0x1f, 4, 0x86, &args)?;
     let mut stages = [0; 38];
     stages.copy_from_slice(&response[9..47]);
-    if !(1..=5).contains(&stages[2]) || !(1..=stages[2]).contains(&stages[1]) {
+    if !(1..=DPI_SLOTS as u8).contains(&stages[2]) || !(1..=stages[2]).contains(&stages[1]) {
         return Err("Unrecognized Naga DPI stage response".into());
     }
     Ok(stages)

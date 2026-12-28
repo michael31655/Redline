@@ -1842,11 +1842,14 @@ impl MousePage {
         } else {
             appearance::block(dc, [45, 229, 590, 1], appearance::OUTLINE);
             let active = highlighted_profile(self.active);
+            let focused = unsafe { GetFocus() };
             for index in 0..self.profile_count() as i32 {
                 let bounds = dpi_box(index as usize);
                 let y = bounds[1];
                 if active == Some(index as usize) {
                     appearance::block(dc, [34, y + 5, 3, 20], appearance::NAV_SELECTED_FILL);
+                }
+                if self.dpi_rows[index as usize][1] == focused {
                     appearance::beveled(dc, bounds, appearance::FIELD, appearance::ACCENT, 5);
                 } else {
                     field(bounds);
@@ -1953,6 +1956,20 @@ unsafe extern "system" fn dpi_field_proc(
     field: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize,
 ) -> LRESULT {
     unsafe {
+        if matches!(message, WM_SETFOCUS | WM_KILLFOCUS) {
+            let result = DefSubclassProc(field, message, w, l);
+            let panel = GetParent(field);
+            let sibling = w as HWND;
+            let transfer = !sibling.is_null() && GetParent(sibling) == panel
+                && DPI_FIELDS.contains(&(GetDlgCtrlID(sibling) as usize));
+            if !transfer {
+                macros::dpi_focus(GetAncestor(panel, GA_ROOT), message == WM_SETFOCUS);
+            }
+            let index = GetDlgCtrlID(field) as usize - DPI_FIELD;
+            let rect = appearance::rect(super::scale::bounds(panel, dpi_box(index)));
+            InvalidateRect(panel, &rect, 0);
+            return result;
+        }
         // Centered native edits reserve a non-client inset. Route that
         // inset to the edit too, including after a fractional rescale.
         if message == WM_NCHITTEST {
@@ -2173,6 +2190,73 @@ fn dpi_panel_tracks_onboard_switches_without_writing_or_losing_edits() {
 
 #[cfg(test)]
 #[test]
+fn dpi_all_rows_keep_focus_selection_and_text_through_refresh_and_resize() {
+    use windows_sys::Win32::{Graphics::Gdi::MapWindowPoints, UI::Controls::EM_GETSEL};
+    // Only private test windows. Do not bind raw input, write a profile or
+    // send system input when switching between the two mouse tabs.
+    INPUT_STATE.with_borrow_mut(|state| {
+        state.profiles = Some(DpiProfiles::defaults(4500, false));
+        state.listening = true;
+    });
+    unsafe {
+        let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
+            WS_POPUP, 0, 0, 1204, 772, null_mut(), null_mut(), null_mut(), null_mut());
+        assert!(!root.is_null());
+        for (width, height) in [(1204, 772), (791, 555), (704, 510), (1537, 933)] {
+            SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
+            super::show(root, super::MOUSE, [0; 3]).unwrap();
+            super::layout(root, super::MOUSE);
+            let panel = GetDlgItem(super::VIEWPORT.get(), super::MOUSE as i32);
+            let count = GetDlgItem(panel, DPI_COUNT as i32);
+            for rows in [1, 3, 2, 4, 5] {
+                SendMessageW(count, CB_SETCURSEL, rows - 1, 0);
+                SendMessageW(panel, WM_COMMAND, DPI_COUNT | ((CBN_SELCHANGE as usize) << 16), count as isize);
+                super::select_mouse_tab(root, BUTTONS_TAB);
+                super::select_mouse_tab(root, DPI_TAB);
+                super::layout(root, super::MOUSE);
+                for i in 0..rows {
+                    let field = GetDlgItem(panel, (DPI_FIELD + i) as i32);
+                    let slider = GetDlgItem(panel, (DPI_SLIDER + i) as i32);
+                    let [x, y, w, h] = super::scale::bounds(panel, dpi_box(i));
+                    let click = |mut point: POINT| {
+                        SetFocus(slider);
+                        let target = ChildWindowFromPointEx(panel, point, CWP_SKIPDISABLED | CWP_SKIPINVISIBLE);
+                        MapWindowPoints(panel, target, &mut point, 1);
+                        let pos = ((point.y << 16) | (point.x & 0xffff)) as LPARAM;
+                        SendMessageW(target, WM_LBUTTONDOWN, 1, pos);
+                        SendMessageW(target, WM_LBUTTONUP, 0, pos);
+                        assert_eq!(GetFocus(), field, "row {i} at {width}x{height}, target {}", GetDlgCtrlID(target));
+                        assert_eq!(SendMessageW(field, EM_GETSEL, 0, 0) as usize,
+                            text(field).len() << 16, "selection on row {i}");
+                    };
+                    click(POINT { x: x + 1, y: y + h / 2 });
+                    click(POINT { x: x + w / 2, y: y + h / 2 });
+                    // A partially typed value must survive physical DPI updates
+                    // and a rescale without being overwritten by the trackbar.
+                    for digit in b"12" { SendMessageW(field, WM_CHAR, *digit as usize, 1); }
+                    assert_eq!(text(field), "12");
+                    super::super::dpi_toast::observe([800; 2]);
+                    assert!(super::super::dpi_toast::observe([1800; 2]));
+                    SetWindowPos(root, null_mut(), 0, 0, 990, 649, SWP_NOACTIVATE | SWP_NOZORDER);
+                    super::layout(root, super::MOUSE);
+                    assert_eq!(GetFocus(), field);
+                    assert_eq!(text(field), "12");
+                    for digit in b"34" { SendMessageW(GetFocus(), WM_CHAR, *digit as usize, 1); }
+                    assert_eq!(text(field), "1234");
+                    assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 1234);
+                    SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
+                    super::layout(root, super::MOUSE);
+                }
+            }
+            super::release_view();
+        }
+        super::super::dpi_toast::stop_monitor();
+        DestroyWindow(root);
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn dpi_panel_click_typing_and_slider_share_one_scale() {
     use windows_sys::Win32::{Foundation::RECT, UI::Controls::{TBM_GETRANGEMAX, TBM_GETRANGEMIN, TBM_GETTHUMBRECT}};
     INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(DpiProfiles::defaults(4500, false)));
@@ -2219,7 +2303,20 @@ fn dpi_panel_click_typing_and_slider_share_one_scale() {
                     DispatchMessageW(message);
                 }
             };
-            deliver(&MSG { hwnd: field, message: WM_CHAR, wParam: 1, ..Default::default() });
+            // SetKeyboardState affects only this isolated test thread's
+            // message queue. There is no system input or global registration.
+            let mut ctrl = [0u8; 256];
+            ctrl[VK_CONTROL as usize] = 0x80;
+            SendMessageW(field, EM_SETSEL, 1, 1);
+            assert_ne!(SetKeyboardState(ctrl.as_ptr()), 0);
+            deliver(&MSG { hwnd: field, message: WM_KEYDOWN, wParam: VK_A as usize, lParam: 1, ..Default::default() });
+            assert_ne!(SetKeyboardState([0u8; 256].as_ptr()), 0);
+            let mut pending = MSG::default();
+            while PeekMessageW(&mut pending, field, WM_CHAR, WM_CHAR, PM_REMOVE) != 0 {
+                deliver(&pending);
+            }
+            assert_eq!(SendMessageW(field, windows_sys::Win32::UI::Controls::EM_GETSEL, 0, 0) as usize,
+                text(field).len() << 16);
             for &digit in b"1723" {
                 deliver(&MSG { hwnd: GetFocus(), message: WM_KEYDOWN, wParam: digit as usize, lParam: 1, ..Default::default() });
                 let mut ch = MSG::default();

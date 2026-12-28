@@ -71,8 +71,14 @@ tests. DPI entry still needs separate confirmation. See [mic checks](../audits/1
 4. Check `focus_dpi_border`, `dpi_field_proc`, `sync_dpi_editor` and
    `refresh_dpi_view` in `src/window/panels/naga.rs`. Log only focus, IDs
    and character counts. The hidden panel test now sends numeric keydown
-   through dialog translation at two sizes. It simulates Ctrl+A using a
-   character message and does not prove physical keyboard acceptance.
+   through dialog translation at two sizes. It simulates Ctrl+A using
+   thread-local Ctrl key state. A separate test clicks every visible row
+   across all counts at four sizes, changes tabs, simulates DPI reports
+   during a partial edit and resizes before completing it. No system input.
+5. On an approved desktop with a harmless shortcut, check digit and Ctrl+A
+   macros outside Redline, then confirm the focused DPI field gets those keys
+   and they resume as macros on blur. Only the policy and simulated registration
+   have been tested offline. No physical keyboard reproduction yet.
 
 ## Visual checks
 

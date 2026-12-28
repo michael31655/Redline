@@ -8,9 +8,9 @@ All nine files and the previous daily backup in
 [release record](docs/audits/15-astra.md#daily-astra-update). No new
 headset testing is pending unless a problem recurs.
 
-1. DPI typing failed again after earlier success. The daily build addresses field edges
-   and Ctrl+A. The intermittent root cause is unconfirmed. Follow the
-   [reproduction checklist](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
+1. Verify DPI typing in the next beta. The editor now reserves its input
+   keys while focused. No confirmed reproduction of the original failure.
+   See [desktop checks](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
 2. Keep all color buttons identical. Check Mobo Lighting, all Naga maps and
    the photographic top-down lighting preview at the owner's display scale.
    Continue the module split after review. Earcup editing is last priority.

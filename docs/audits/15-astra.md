@@ -8,6 +8,17 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
+### DPI follow-up after 7c11489
+
+The independent review found shortcut conflicts on shifted number layouts,
+silent hotkey restore failures and avoidable registration churn between
+fields. The new code handles those cases and checks queued hotkey chords.
+The hidden-window tests exercise Ctrl+A through dialog translation,
+all counts and four sizes. Simulated registration covers a denied restore.
+The owner’s intermittent DPI report remains open for a desktop check.
+Onboard Save can still block on device I/O. Moving that transaction off the UI
+thread requires retaining the lock, verification and rollback together.
+
 ### Approved daily build 7c11489 with the saved wireless mic LED preference
 
 The owner requested persistence after approving the session-only release.

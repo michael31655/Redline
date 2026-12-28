@@ -213,6 +213,8 @@ when extending module-owned controls.
   switches to relative adjustments of 1 DPI per pixel during a drag.
   The active DPI label uses the same clipped red fill and dark ink as the
   selected navigation item. Repaint both the old and new child labels.
+  Keep the active row marker independent of the accent outline on the
+  focused number box. A hardware switch must leave the caret in place.
   If the reported DPI is ambiguous, show the reading without guessing a row.
 - Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
   (`small` font) — e.g. Macros (panels/macros.rs:800–834).

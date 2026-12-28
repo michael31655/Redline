@@ -1058,12 +1058,16 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
+        WM_ACTIVATEAPP if w != 0 => {
+            panels::macros::retry_shortcuts(window);
+            unsafe { DefWindowProcW(window, message, w, l) }
+        }
         WM_HOTKEY => {
             if w == panels::STOP_SHORTCUT {
                 panels::finish_recording();
                 panels::stop_playback(window);
             } else if !background::paused() && !panels::naga::is_reserved_hotkey(w) {
-                panels::queue_macro(window, w);
+                panels::queue_macro(window, w, l);
             }
             0
         }
