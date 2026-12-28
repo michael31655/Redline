@@ -38,8 +38,10 @@ signing off. Use the named symbols when dated line references drift.
 
 The Naga lighting preview keeps a top-down view. The photographed thumb
 legends belong on the grip with wheel and palm logo tinted by the same draft.
-Do not add a floating keypad or flat screen-space digits. The Hot Keys maps
-remain separate. Preserve the top view. The other three maps use a common
+Do not add a floating keypad or flat screen-space digits. Hot Keys → Top
+controls uses the exact same cached bitmap, 2:3 aspect ratio and live draft
+as Lighting, including the molded right rest. Keep the button callouts in
+image coordinates. The other three maps use a common
 282×232 stage below the selector and recenter when Assignment opens.
 
 ## 1. Palette (dark-only — confirmed)

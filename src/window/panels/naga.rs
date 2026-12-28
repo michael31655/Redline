@@ -1,4 +1,4 @@
-use super::mouse_art::{self, TopView};
+use super::mouse_art;
 use super::{appearance, button, caption, control, edit, label, macros, set_text, text, wide};
 use crate::{
     devices::{self, DpiProfiles, DPI_SLOTS},
@@ -1031,7 +1031,6 @@ pub struct MousePage {
     button_controls: Vec<HWND>,
     assignment_controls: Vec<HWND>,
     assignment_open: bool,
-    mouse_art: TopView,
     dpi_rows: [[HWND; 3]; DPI_SLOTS],
     count: HWND,
     active_label: HWND,
@@ -1308,7 +1307,6 @@ impl MousePage {
             button_controls,
             assignment_controls,
             assignment_open: false,
-            mouse_art: TopView::default(),
             dpi_rows,
             count,
             active_label,
@@ -1808,7 +1806,7 @@ impl MousePage {
                 field([412, 432, 232, 33]);
             }
             if choose(self.map_view, CB_GETCURSEL) == Some(0) {
-                self.mouse_art.draw(dc, self.photo_bounds());
+                super::super::lighting_stage::draw_hotkeys_mouse(dc, self.photo_bounds());
                 let active = self
                     .buttons
                     .target
@@ -2266,6 +2264,52 @@ fn dpi_panel_click_typing_and_slider_share_one_scale() {
             click(269);
         }
         super::release_view();
+        DestroyWindow(root);
+    }
+}
+
+#[test]
+fn top_controls_show_the_lighting_draft_and_keep_all_anchors() {
+    use super::super::{Controls, CONTROLS};
+    use windows_sys::Win32::Graphics::Gdi::*;
+    unsafe {
+        let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
+            WS_POPUP, 0, 0, 1204, 772, null_mut(), null_mut(), null_mut(), null_mut());
+        let controls = Controls::new(root).unwrap();
+        let field = controls.colors[2];
+        CONTROLS.with(|slot| slot.replace(Some(controls)));
+        let window = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
+            WS_CHILD, 0, 0, 710, 725, root, null_mut(), null_mut(), null_mut());
+        let mut page = MousePage::new(window);
+        page.buttons_tab = true;
+        SendMessageW(page.map_view, CB_SETCURSEL, 0, 0);
+        let screen = GetDC(root);
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 710, 725);
+        ReleaseDC(root, screen);
+        let prior = SelectObject(dc, bitmap);
+        for open in [false, true] {
+            page.assignment_open = open;
+            let [x, y, width, height] = page.photo_bounds();
+            for i in 0..TOP.len() {
+                let a = page.anchor(i);
+                assert!(a.x > x && a.x < x + width && a.y > y && a.y < y + height);
+            }
+            for (draft, rgb) in [("#0981D4", [9, 129, 212]), ("#FB0A2F", [251, 10, 47]), ("#0981D4", [9, 129, 212])] {
+                set_text(field, draft);
+                page.paint(dc);
+                let expected = appearance::rgb(rgb[0], rgb[1], rgb[2]);
+                let cx = page.map_center();
+                assert!((cx-22..cx+22).any(|i| (y+height*2/3..y+height*7/8)
+                    .any(|j| GetPixel(dc,i,j) == expected)), "missing palm color {draft}, drawer {open}");
+            }
+        }
+        SelectObject(dc, prior);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        DestroyWindow(window);
+        clear_view();
+        super::super::release_controls(root);
         DestroyWindow(root);
     }
 }

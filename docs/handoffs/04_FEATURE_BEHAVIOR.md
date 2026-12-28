@@ -113,7 +113,7 @@ the page discards the proposal.
   five callout rows base 274 (274..488); card bottom 527.
 - The Trinity bridge owns the physical target IDs and DPI picker order in
   `hardware/naga/src/button_map.rs`. The 2-, 7- and 12-key views share a
-  centered stage in both drawer states. The top-down Lighting view shows
+  centered stage in both drawer states. Lighting and Hot Keys share
   the RGB wheel, actual grip engravings and palm logo as one preview.
 - Bindings persist to `naga-buttons.txt`; raw input (mouse usage 2 / keyboard usage 6) is
   routed only to the Naga remap path (`is_naga`, VID_1532&PID_0067), never to the keyboard

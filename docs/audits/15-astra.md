@@ -14,14 +14,14 @@ There is no approval to promote the beta. Stay on `astra`. The beta is
 `target/astra/beta/Redline.exe` with seven matching DLLs and the startup
 guard. Setup and ZIP inspection below apply to the older daily release.
 
-Offline verification for this candidate passed 217 workspace tests, Clippy
+Offline verification for this candidate passed 218 workspace tests, Clippy
 with warnings denied, and the separate Astra DLL selection check. The RAM
 hardware test was excluded. The beta contains all seven DLLs and
 `.no-startup-sync`. Hardware, sound and desktop acceptance are still open.
 
 | Beta file | SHA-256 |
 | --- | --- |
-| Redline.exe | `E24497EE4D216FF84CB3888DFA326CD270006B2A87718390C7E2BFC01F3E42D4` |
+| Redline.exe | `F7583805BE1B53F4A86A1B869278573B35A9FAD1E2330DB461A361B17497E279` |
 | Hardware/RedlineHeadset.dll | `3DC1274FDAF66DE2827E5D0501046456466FF6828A5102EE48796B67E0BC9D7B` |
 
 - [ ] Physical mic mute is a release gate. The owner saw green remain on and
@@ -33,8 +33,8 @@ hardware test was excluded. The beta contains all seven DLLs and
   Ctrl+A. Follow the [desktop test](../handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
 - [ ] Verify identical 140×46 logical pickers on all pages, the motherboard
   icon and labels while shrinking, and every side plate with Assignment
-  open and closed. Top controls should be unchanged. The lighting preview
-  uses the real key engravings on a tapered top view. Some outer markings
+  open and closed. Hot Keys → Top controls shares the Lighting preview
+  bitmap and draft color. Verify all nine callouts. Some outer markings
   are intentionally occluded. The right rest retains the original image
   pixels. Check the wheel and palm logo as well.
 - [ ] After the complete module split and higher priorities, revisit both

@@ -1,5 +1,10 @@
 # 05_TEST_AND_VALIDATION.md
 
+Check Mouse → Lighting, then Hot Keys → Top controls with and without the
+assignment drawer. Match the wheel, thumb digits and logo color before
+saving, after Cancel, and after reopening. Verify the nine callouts still
+target their controls.
+
 ## Astra UI review
 
 Use the [daily build checklist](../audits/15-astra.md#daily-astra-update).

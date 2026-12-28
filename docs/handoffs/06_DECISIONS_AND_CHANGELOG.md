@@ -2,6 +2,9 @@
 
 ## Current Astra milestones
 
+- After 8b7849a, Lighting and Hot Keys share one cached top view and draft
+  RGB. Check the wheel, side keys and palm when opening the drawer. The
+  editor owns the bitmap and releases it on close to tray.
 - Beta following 2810bba. Daily remains untouched until explicit approval.
   The owner reported persistent green and a mute lock plus intermittent
   DPI typing. Beta preserves capture state on normal handover, handles

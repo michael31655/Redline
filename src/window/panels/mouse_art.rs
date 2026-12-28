@@ -147,10 +147,6 @@ pub struct TopView {
 }
 
 impl TopView {
-    pub fn draw(&self, dc: HDC, bounds: [i32; 4]) {
-        self.draw_lit(dc, bounds, None);
-    }
-
     #[cfg(test)]
     pub fn tint(&self) -> Option<[u8; 3]> {
         self.tint.get()
@@ -158,8 +154,8 @@ impl TopView {
 
     // Rebuild from the original pixels after a color change. The cached
     // bitmap belongs to this editor and drops when the view closes.
-    pub fn draw_lit(&self, dc: HDC, [x, y, width, height]: [i32; 4], color: Option<[u8; 3]>) {
-        if self.tint.replace(color) != color {
+    pub fn draw(&self, dc: HDC, [x, y, width, height]: [i32; 4], color: [u8; 3]) {
+        if self.tint.replace(Some(color)) != Some(color) {
             let old = self.bitmap.replace(null_mut());
             if !old.is_null() {
                 unsafe { DeleteObject(old) };
@@ -189,22 +185,21 @@ impl TopView {
                 return;
             }
             unsafe { std::ptr::copy_nonoverlapping(PIXELS.as_ptr(), bits.cast(), PIXELS.len()) };
-            if let Some([r, g, b]) = color {
-                let pixels =
-                    unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), PIXELS.len()) };
-                for pixel in pixels.as_chunks_mut::<4>().0 {
-                    let base = *pixel[..3].iter().min().unwrap();
-                    let intensity = pixel[..3].iter().max().unwrap() - base;
-                    if intensity > 18 {
-                        for (value, channel) in pixel[..3].iter_mut().zip([b, g, r]) {
-                            *value = base + (u16::from(channel) * u16::from(intensity) / 255) as u8;
-                        }
+            let [r, g, b] = color;
+            let pixels =
+                unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), PIXELS.len()) };
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                let base = *pixel[..3].iter().min().unwrap();
+                let intensity = pixel[..3].iter().max().unwrap() - base;
+                if intensity > 18 {
+                    for (value, channel) in pixel[..3].iter_mut().zip([b, g, r]) {
+                        *value = base + (u16::from(channel) * u16::from(intensity) / 255) as u8;
                     }
                 }
-                illuminate_logo(pixels, [r, g, b]);
-                illuminate_keys(pixels, [r, g, b]);
-                top_down_contour(pixels);
             }
+            illuminate_logo(pixels, [r, g, b]);
+            illuminate_keys(pixels, [r, g, b]);
+            top_down_contour(pixels);
             self.bitmap.set(bitmap);
         }
         let source = unsafe { CreateCompatibleDC(dc) };

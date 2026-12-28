@@ -10,6 +10,18 @@ pub(super) struct Stage {
     mouse: TopView,
 }
 
+// Both pages borrow the editor's one cached bitmap. The current color
+// field includes unsaved changes and is restored by the picker on Cancel.
+pub(super) fn draw_hotkeys_mouse(dc: HDC, bounds: [i32; 4]) {
+    super::CONTROLS.with(|slot| {
+        let Ok(controls) = slot.try_borrow() else { return };
+        if let Some(view) = controls.as_ref() {
+            let rgb = super::parse_color(&super::text(view.colors[2])).unwrap_or_default();
+            view.stage.mouse.draw(dc, bounds, rgb);
+        }
+    });
+}
+
 fn light([r, g, b]: [u8; 3], amount: u8) -> u32 {
     let mix = |channel| (u16::from(channel) * u16::from(amount) / 255) as u8;
     ui::rgb(mix(r), mix(g), mix(b))
@@ -76,7 +88,7 @@ impl Stage {
             ui::beveled(dc, [cx - 28, cy - 83, 56, 11], ui::FIELD, ui::OUTLINE, 4);
             ui::slashes(dc, cx + 128, cy - 59, 3, light(rgb, 255), ui::SURFACE);
         } else {
-            self.mouse.draw_lit(dc, [cx - 79, cy - 115, 158, 230], Some(rgb));
+            self.mouse.draw(dc, [cx - 77, cy - 115, 154, 231], rgb);
         }
         ui::draw_text(
             dc,
