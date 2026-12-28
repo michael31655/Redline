@@ -26,6 +26,7 @@ use windows_sys::Win32::{
 };
 
 mod background;
+mod battery_art;
 mod work;
 mod color_picker;
 mod commander_bridge;
@@ -54,7 +55,7 @@ fn large_app_icon_load_does_not_change_small_frames() {
     use windows_sys::Win32::Graphics::Gdi::{DeleteObject, GetObjectW, BITMAP};
     unsafe {
         let module = GetModuleHandleW(null());
-        for size in [48, 16, 20, 24, 32, 40] {
+        for &size in ICON_SIZES.iter().rev() {
             let mut info = ICONINFO::default();
             assert_ne!(GetIconInfo(load_app_icon(module, size), &mut info), 0);
             let mut bitmap = BITMAP::default();
@@ -263,6 +264,7 @@ struct Controls {
     startup: HWND,
     close_to_tray: HWND,
     settings_feedback: HWND,
+    review: background::ProfileReview,
     summary: HWND,
     feedback: HWND,
     counts: Cell<[u8; 3]>,
@@ -471,7 +473,7 @@ pub fn run(hidden: bool) -> Result<()> {
         };
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED);
         let instance = GetModuleHandleW(null());
-        let app_icon = load_app_icon(instance, GetSystemMetrics(SM_CXICON));
+        let app_icon = load_app_icon(instance, system_icon_size(SM_CXICON));
         let class = wide("RgbToolSettings");
         let existing = FindWindowW(class.as_ptr(), null());
         if !existing.is_null() {
@@ -519,9 +521,6 @@ pub fn run(hidden: bool) -> Result<()> {
         if !STARTUP_RETRY.get() {
             let _ = crate::settings::startup_sync();
         }
-        SendMessageW(window, WM_SETICON, ICON_BIG as usize, app_icon as isize);
-        let small_icon = load_app_icon(instance, GetSystemMetrics(SM_CXSMICON));
-        SendMessageW(window, WM_SETICON, ICON_SMALL as usize, small_icon as isize);
         appearance::title_bar(window);
         if !hidden || !background::hide(window) {
             background::show(window);
@@ -718,6 +717,11 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
     }
     match message {
+        WM_GETICON if (48..=960).contains(&l) && matches!(w as u32, ICON_BIG | ICON_SMALL | ICON_SMALL2) => unsafe {
+            let metric = if w == ICON_BIG as usize { SM_CXICON } else { SM_CXSMICON };
+            let size = windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(metric, l as u32);
+            load_app_icon(GetModuleHandleW(null()), size) as isize
+        },
         WM_CREATE => {
             if !HIDDEN_START.get() {
                 ensure_controls(window);
@@ -968,11 +972,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         WM_COMMAND if headset::is_page(active_page()) && w >> 16 == BN_CLICKED as usize
             && headset::owns_command(w & 0xffff) => {
-            // The confirmation runs a nested message loop. Hold no UI borrow across it.
-            if w & 0xffff == headset::MIC_LIGHT && !headset::confirm_mic_session(window) {
-                CONTROLS.with_borrow(|stored| headset::mic_update(stored.as_ref().map(|view| &view.headset)));
-                return 0;
-            }
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.headset.command(window, w & 0xffff);
@@ -1030,7 +1029,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_COMMAND if active_page() == background::SETTINGS_ID && w >> 16 == BN_CLICKED as usize
-            && matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET) => {
+            && matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET | background::APPLY_REVIEW | background::CANCEL_REVIEW) => {
             if let Some(message) = background::settings_command(window, w & 0xffff) {
                 CONTROLS.with(|stored| {
                     if let Some(controls) = stored.borrow().as_ref() {
@@ -1592,6 +1591,7 @@ impl Controls {
                 set_text(feedback, "Could not open saved lighting. See Logs for details.");
             }
         }
+        let review = background::ProfileReview::new(window);
         let cooling = cooling::Controls::new(window);
         let commander = OnceCell::new();
         let ram = OnceCell::new();
@@ -1604,6 +1604,7 @@ impl Controls {
             startup,
             close_to_tray,
             settings_feedback,
+            review,
             summary,
             feedback,
             counts: Cell::new(counts),
@@ -1633,6 +1634,10 @@ impl Controls {
 
     fn set_page(&self, page: usize) {
         let previous = self.displayed_page.replace(Some(page));
+        if previous == Some(background::SETTINGS_ID) && page != background::SETTINGS_ID && self.review.pending() {
+            self.review.clear();
+            set_text(self.settings_feedback, "");
+        }
         // The first pass hides controls created visible. Later passes touch
         // only departing and arriving pages, including their shared tabs.
         let touches = |target| previous.is_none() || previous == Some(target) || page == target;
@@ -1960,10 +1965,9 @@ fn paint_shell(window: HWND, dc: HDC) {
     if sidebar >= SIDEBAR_WITH_TEXT {
         appearance::slashes(dc, sidebar - 34, 39, 3, appearance::NAV_SELECTED_FILL);
     }
-    appearance::beveled(dc, [logo_x, 26, 36, 36], appearance::BACKGROUND, appearance::ACTION_SELECTED_EDGE, 7);
     unsafe {
-        let mark = load_app_icon(GetModuleHandleW(null()), 32);
-        DrawIconEx(dc, logo_x + 2, 28, mark, 32, 32, 0, null_mut(), DI_NORMAL);
+        let mark = load_app_icon(GetModuleHandleW(null()), 36);
+        DrawIconEx(dc, logo_x, 26, mark, 36, 36, 0, null_mut(), DI_NORMAL);
     }
     appearance::block(dc, [16, 80, sidebar - 32, 1], appearance::OUTLINE);
     appearance::block(dc, [16, (client.bottom - 72).max(0), sidebar - 32, 1], appearance::OUTLINE);
@@ -2004,6 +2008,9 @@ fn paint_dashboard(dc: HDC) {
         appearance::card(dc, [247, 127, 713, 145]);
         appearance::block(dc, [269, 211, 668, 1], appearance::OUTLINE);
         appearance::card(dc, [247, 287, 713, 181]);
+        if CONTROLS.with_borrow(|state| state.as_ref().is_some_and(|ui| ui.review.pending())) {
+            appearance::card(dc, [247, 482, 713, 165]);
+        }
         return;
     }
     if page == game_profiles::PAGE {
@@ -2147,12 +2154,23 @@ fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
     Ok(())
 }
 
+const ICON_SIZES: &[i32] = &include!(concat!(env!("OUT_DIR"), "/icon_sizes.rs"));
+
+fn system_icon_size(metric: SYSTEM_METRICS_INDEX) -> i32 {
+    use windows_sys::Win32::UI::HiDpi::*;
+    unsafe {
+        let prior = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+        let size = GetSystemMetricsForDpi(metric, GetDpiForSystem());
+        if !prior.is_null() { SetThreadDpiAwarenessContext(prior); }
+        size
+    }
+}
+
 unsafe fn load_app_icon(
     instance: windows_sys::Win32::Foundation::HINSTANCE,
     size: i32,
 ) -> HICON {
-    let frame = [16_i32, 20, 24, 32, 40, 48, 64, 128]
-        .into_iter()
+    let frame = ICON_SIZES.iter().copied()
         .min_by_key(|&frame| ((frame - size).abs(), -frame))
         .expect("icon frames");
     unsafe { LoadImageW(instance, (200 + frame) as usize as *const u16, IMAGE_ICON, frame, frame, LR_SHARED) as HICON }

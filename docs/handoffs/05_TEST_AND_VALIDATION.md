@@ -2,6 +2,10 @@
 
 ## Astra UI review
 
+Use the [daily build checklist](../audits/15-astra.md#daily-astra-update).
+Include the isolated inline review, DPI edit, icon frame and battery tests.
+The Windows editor and headset have not been live-tested for this update.
+
 Run `warm_navigation_preserves_drafts_and_releases_stage` with isolated settings
 and `--nocapture` for diagnostic timing. This uses a hidden test host with no
 device scanner. Never run all ignored tests. The [desktop checklist](../audits/15-astra.md#editor-pass)

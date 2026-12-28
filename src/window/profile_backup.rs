@@ -530,6 +530,11 @@ pub(super) struct Restore {
 }
 
 impl Restore {
+    #[cfg(test)]
+    pub(super) fn fixture() -> Self {
+        Self { before: vec![None; FILES.len()], after: vec![None; FILES.len()] }
+    }
+
     fn commit(self, dir: &Path) -> Result<()> {
         if capture(dir)? != self.before {
             return Err("Settings changed during review. Please try again.".into());
@@ -537,14 +542,10 @@ impl Restore {
         restore(dir, &self.before, &self.after)
     }
 
-    pub(super) fn confirm(&self, window: super::HWND, question: &str) -> Result<bool> {
-        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    pub(super) fn review_text(&self, question: &str) -> Result<String> {
         let changes = automation_changes(&self.before, &self.after)?;
-        let text = format!("{question}\n\nThis discards unsaved editor changes.{changes}");
-        Ok(unsafe {
-            MessageBoxW(window, super::wide(&text).as_ptr(), super::wide("Review settings").as_ptr(),
-                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2)
-        } == IDYES)
+        let text = format!("{question}\nUnsaved editor changes will be discarded.{changes}");
+        Ok(text.replace('\n', "\r\n"))
     }
 }
 

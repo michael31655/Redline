@@ -318,10 +318,11 @@ pub fn paint(message: u32, dc: usize, control: HWND) -> isize {
             resources().field as isize
         } else {
             let (color, brush) = match id {
-                LABEL_CARD | LABEL_CARD_MUTED | LABEL_CARD_HEADING | super::game_profiles::STATUS => (SURFACE, resources().card),
+                LABEL_CARD | LABEL_CARD_MUTED | LABEL_CARD_HEADING | super::background::REVIEW_TEXT | super::game_profiles::STATUS => (SURFACE, resources().card),
                 LABEL_SIDEBAR => (SIDEBAR, resources().sidebar),
                 _ => (BACKGROUND, background()),
             };
+            SetBkMode(dc, TRANSPARENT as i32);
             SetBkColor(dc, color);
             brush as isize
         }
@@ -330,8 +331,14 @@ pub fn paint(message: u32, dc: usize, control: HWND) -> isize {
 
 pub fn title_bar(window: HWND) {
     use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    use windows_sys::Win32::{System::LibraryLoader::GetModuleHandleW, UI::WindowsAndMessaging::*};
     let enabled = 1_i32;
     unsafe {
+        let instance = GetModuleHandleW(std::ptr::null());
+        for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+            let icon = super::load_app_icon(instance, super::system_icon_size(metric));
+            SendMessageW(window, WM_SETICON, kind as usize, icon as isize);
+        }
         DwmSetWindowAttribute(
             window,
             DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
@@ -450,7 +457,8 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         || id == 425
         || (434..=436).contains(&id)
         || matches!(id as usize, super::background::SAVE_PROFILE | super::background::LOAD_PROFILE
-            | super::background::IMPORT_PRESET | super::game_profiles::PAGE)
+            | super::background::IMPORT_PRESET | super::background::APPLY_REVIEW
+            | super::background::CANCEL_REVIEW | super::game_profiles::PAGE)
         || super::headset::button_on_card(id as usize)
     {
         SURFACE
@@ -665,9 +673,13 @@ pub fn block(dc: HDC, bounds: [i32; 4], fill: u32) {
 pub fn header_line(dc: HDC, x: i32, width: i32) {
     if width < 150 { return; }
     block(dc, [x, 0, width, 1], ACTION_SELECTED_EDGE);
-    block(dc, [x + 30, 0, 68, 2], NAV_SELECTED_FILL);
-    for i in 0..3 {
-        block(dc, [x + 102 + 7 * i, 0, 4, 2], ACCENT);
+    // Stay clear of the title even at the most compact editor size.
+    for row in 0..6 {
+        let taper = row / 2;
+        block(dc, [x + 30, row, 68 - taper, 1], NAV_SELECTED_FILL);
+        for i in 0..3 {
+            block(dc, [x + 103 + 8 * i - taper, row, 4, 1], NAV_SELECTED_FILL);
+        }
     }
 }
 

@@ -30,7 +30,6 @@ pub const SAVE: usize = 1300;
 const PICK: usize = 1301;
 const ALL: usize = 1303;
 const GROUP: usize = 1304;
-const SHOW_EXTRA: usize = 1308;
 const PUMP_LED: usize = 0x2400;
 pub const TIMER: usize = 950;
 pub const POINTER_DOWN: u32 = WM_APP + 46;
@@ -46,7 +45,7 @@ pub fn is_page(page: usize) -> bool {
 }
 
 pub fn handles(id: usize) -> bool {
-    matches!(id, SAVE | PICK | ALL | SHOW_EXTRA)
+    matches!(id, SAVE | PICK | ALL)
         || (GROUP..GROUP + 4).contains(&id)
         || led_index(id).is_some()
 }
@@ -166,7 +165,7 @@ impl Editor {
         colors.resize(count, OFF);
         Self {
             colors,
-            selected: vec![false; count],
+            selected: vec![true; count],
             preview: None,
             dirty: false,
         }
@@ -185,27 +184,20 @@ impl Editor {
             .collect()
     }
 
-    fn select(&mut self, id: usize, points: Option<&[Point]>, extra: bool) {
+    fn select(&mut self, id: usize, points: &[Point]) {
         if let Some(index) = led_index(id) {
             if let Some(value) = self.selected.get_mut(index) {
                 *value = !*value;
             }
             return;
         }
-        if let Some(points) = points {
-            for (selected, point) in self.selected.iter_mut().zip(points) {
-                *selected = match id {
-                    ALL => extra || point.zone != Zone::Extra,
-                    GROUP => point.zone == Zone::Center,
-                    id if id == GROUP + 1 => point.zone == Zone::Perimeter,
-                    _ => false,
-                };
-            }
-        } else if id == ALL {
-            self.selected.fill(true);
-        } else if (GROUP..GROUP + 4).contains(&id) {
-            self.selected.fill(false);
-            self.selected[(id - GROUP) * 6..(id - GROUP + 1) * 6].fill(true);
+        for (selected, point) in self.selected.iter_mut().zip(points) {
+            *selected = match id {
+                ALL => true,
+                GROUP => point.zone == Zone::Center,
+                id if id == GROUP + 1 => point.zone == Zone::Perimeter,
+                _ => false,
+            };
         }
     }
 }
@@ -234,8 +226,6 @@ pub struct Controls {
     probe:
         RefCell<Option<mpsc::Receiver<std::result::Result<cooling::PumpLighting, String>>>>,
     pending: Cell<Option<u32>>,
-    extra: HWND,
-    extra_open: Cell<bool>,
     drag: RefCell<Option<LedDrag>>,
 }
 
@@ -273,7 +263,6 @@ impl Controls {
                 GROUP + index,
             )
         });
-        let extra = button("Show extra channels", [740, 320, 196, 30], SHOW_EXTRA);
 
         let controls = Self {
             dashboard,
@@ -288,8 +277,6 @@ impl Controls {
             pump_count: Cell::new(0),
             probe: RefCell::new(None),
             pending: Cell::new(None),
-            extra,
-            extra_open: Cell::new(false),
             drag: RefCell::new(None),
         };
         controls.visible(0);
@@ -367,14 +354,11 @@ impl Controls {
         if let Some(Ok(maps)) = self.pump_maps.get() {
             for layout in &maps.layouts {
                 let visible = page == PUMP && layout.points.len() == self.pump_count.get();
-                for (point, &widget) in layout.points.iter().zip(&layout.widgets) {
-                    show(widget, visible && (self.extra_open.get() || point.zone != Zone::Extra));
+                for &widget in &layout.widgets {
+                    show(widget, visible);
                 }
             }
         }
-        show(self.extra, page == PUMP && self.pump_map().is_some_and(|layout| {
-            layout.points.iter().any(|point| point.zone == Zone::Extra)
-        }));
     }
 
     pub fn show(&self, page: usize) {
@@ -387,7 +371,7 @@ impl Controls {
         if page == PUMP {
             let enabled = i32::from(self.pump_available());
             let all = unsafe { GetDlgItem(self.dashboard, ALL as i32) };
-            for widget in [self.pick, all, self.extra].into_iter().chain(self.groups.iter().copied()) {
+            for widget in [self.pick, all].into_iter().chain(self.groups.iter().copied()) {
                 if !widget.is_null() {
                     unsafe { EnableWindow(widget, enabled) };
                 }
@@ -456,15 +440,7 @@ impl Controls {
                 } else {
                     "Start Redline cooling control to output pump colors."
                 };
-                let extra = self.pump_map().map_or(0, |map| {
-                    map.points.iter().filter(|point| point.zone == Zone::Extra).count()
-                });
-                let detail = if extra > 0 {
-                    format!("{} visible LEDs and {extra} extra channels. {note}", count - extra)
-                } else {
-                    format!("{count} LEDs. {note}")
-                };
-                set_text(self.hardware, &detail);
+                set_text(self.hardware, &format!("{count} LED channels. {note}"));
             }
             Ok(_) => set_text(
                 self.hardware,
@@ -625,40 +601,15 @@ impl Controls {
     }
 
     pub fn command(&self, root: HWND, page: usize, id: usize) {
-        let points = if page == PUMP {
-            let Some(layout) = self.pump_map() else {
-                set_text(self.status, "No compatible AIO module is available.");
-                return;
-            };
-            Some(layout.points.as_slice())
-        } else {
-            None
+        if page != PUMP {
+            return;
+        }
+        let Some(layout) = self.pump_map() else {
+            set_text(self.status, "No compatible AIO module is available.");
+            return;
         };
         let editor = &self.pump;
         match id {
-            SHOW_EXTRA => {
-                let expanded = !self.extra_open.get();
-                self.extra_open.set(expanded);
-                if !expanded {
-                    if let Some(points) = points {
-                        for (point, selected) in points.iter().zip(&mut editor.borrow_mut().selected) {
-                            if point.zone == Zone::Extra {
-                                *selected = false;
-                            }
-                        }
-                    }
-                }
-                set_text(
-                    self.extra,
-                    if expanded {
-                        "Hide extra channels"
-                    } else {
-                        "Show extra channels"
-                    },
-                );
-                self.visible(page);
-                self.repaint(page);
-            }
             PICK => {
                 let Some(initial) = editor.borrow().swatch() else {
                     set_text(self.status, "Select one or more LEDs first.");
@@ -733,9 +684,7 @@ impl Controls {
                 }
             }
             _ => {
-                editor
-                    .borrow_mut()
-                    .select(id, points, self.extra_open.get());
+                editor.borrow_mut().select(id, &layout.points);
                 self.repaint(page);
             }
         }
@@ -826,8 +775,8 @@ pub fn paint(dc: HDC, _page: usize) {
 #[test]
 fn pump_chip_tracks_current_selection_preview_cancel_and_commit() {
     let mut editor = Editor::new(vec![[1, 2, 3], [4, 5, 6]], 2);
-    assert_eq!(editor.swatch(), None);
-    editor.selected[0] = true;
+    assert_eq!(editor.selected, [true, true]);
+    assert_eq!(editor.overlay([7, 8, 9]), [[7, 8, 9]; 2]);
     assert_eq!(editor.swatch(), Some([1, 2, 3]));
     editor.selected.copy_from_slice(&[false, true]);
     assert_eq!(editor.swatch(), Some([4, 5, 6]));
@@ -878,9 +827,10 @@ fn pump_selection_respects_the_module_zones() {
         Point { x: 100, y: 100, zone: Zone::Extra },
     ];
     let mut editor = Editor::new(Vec::new(), points.len());
-    editor.select(ALL, Some(&points), false);
+    assert_eq!(editor.selected, [true, true]);
+    editor.select(GROUP, &points);
     assert_eq!(editor.selected, [true, false]);
-    editor.select(ALL, Some(&points), true);
+    editor.select(ALL, &points);
     assert_eq!(editor.selected, [true, true]);
 }
 
@@ -942,7 +892,7 @@ fn lighting_widgets_fit_the_resized_dashboard() {
                 }
                 child = GetWindow(child, GW_HWNDNEXT);
             }
-            assert_eq!(leds, 1);
+            assert_eq!(leds, 2);
             let bounds = controls.map_bounds();
             let position = |x: i32, y: i32| ((y << 16) | (x & 0xffff)) as LPARAM;
             assert!(controls.begin_drag(page, 0, position(bounds.left + 2, bounds.top + 2)));

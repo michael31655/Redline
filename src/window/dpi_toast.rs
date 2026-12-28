@@ -23,6 +23,8 @@ use windows_sys::Win32::{
 };
 
 const CLASS: *const u16 = windows_sys::core::w!("RedlineDpiToast");
+const TOAST_RED: u32 = appearance::rgb(255, 0, 0);
+const TOAST_BLACK: u32 = appearance::rgb(0, 0, 0);
 const TIMER: usize = 1;
 const TIMEOUT: Duration = Duration::from_secs(2);
 const POLL: Duration = Duration::from_millis(350);
@@ -301,8 +303,8 @@ fn paint(window: HWND, dc: HDC, toast: Toast) {
     let edge = outline(bounds.right, bounds.bottom, toast.scale);
     if !edge.is_null() {
         unsafe {
-            let fill = CreateSolidBrush(appearance::FIELD);
-            let frame = CreateSolidBrush(appearance::ACCENT);
+            let fill = CreateSolidBrush(TOAST_BLACK);
+            let frame = CreateSolidBrush(TOAST_RED);
             FillRgn(dc, edge, fill);
             FrameRgn(dc, edge, frame, px(2), px(2));
             DeleteObject(frame);
@@ -335,7 +337,7 @@ fn paint(window: HWND, dc: HDC, toast: Toast) {
         dc,
         [px(18), px(29), px(170), px(41)],
         &value,
-        appearance::ACCENT,
+        TOAST_RED,
         super::panels::scale::font_at(appearance::title_font(), value_scale),
         flags,
     );
@@ -421,8 +423,8 @@ mod tests {
             let bitmap = CreateCompatibleBitmap(screen, 206, 78);
             let old = SelectObject(dc, bitmap);
             SendMessageW(window, WM_PRINTCLIENT, dc as WPARAM, PRF_CLIENT as LPARAM);
-            assert_eq!(GetPixel(dc, 24, 0), appearance::ACCENT);
-            assert_eq!(GetPixel(dc, 194, 24), appearance::FIELD);
+            assert_eq!(GetPixel(dc, 24, 0), TOAST_RED);
+            assert_eq!(GetPixel(dc, 194, 24), TOAST_BLACK);
             SelectObject(dc, old);
             DeleteObject(bitmap);
             DeleteDC(dc);

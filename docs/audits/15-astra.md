@@ -5,6 +5,27 @@ Keep the existing running release intact. Use target/validation/astra for
 offline builds and an isolated LOCALAPPDATA marker. No live probes, device
 writes, setup, registration, startup changes or restarts during this pass.
 
+## Daily Astra update
+
+The owner confirmed that the physical Naga DPI buttons and notification work.
+The new build preserves switching. The editor accepts typed DPI and narrows
+slider movement. Offline tests covered typing, bounds, keyboard footer layout,
+initial LED selections, inline profile review cancellation, wireless receiver
+identification, pending mic clicks, icon frame sizes and battery rendering.
+The separate offline module-selection fixture passed with the new DLLs.
+Package inspection also checked the Start menu and Installed Apps icon references.
+
+- [ ] Check a typed DPI and a fine adjustment at desktop scale. Verify both
+  wheel buttons still work with the editor open and in the tray.
+- [ ] Inspect the title bar, tray and keyboard footer at small and large sizes.
+  Verify the profile and status areas do not overlap. Check the charge gauge.
+- [ ] Open Pump and RAM with all addresses selected. Test a subset and Cancel.
+  Verify every mapped pump address is visible without a switch. RAM remains local.
+- [ ] Test the wireless mic sequence below. Windows may label the SE receiver
+  as a Slipstream Multi-Device Receiver. The generic name alone is insufficient.
+- [ ] Save a spare profile, cancel an inline import by leaving Settings and
+  check that a new review is required. No blocking confirmation boxes.
+
 ## Isolated build
 
 The launchable candidate is in target/astra/release. The validation tree is for scratch tests only. It is a local build,
@@ -15,7 +36,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 202 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
+- 205 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -105,9 +126,9 @@ change them. No executable or personal configuration was published to Git.
 
 | File beneath target/astra | SHA-256 |
 | --- | --- |
-| release/Redline.exe | `2AE1982E1A8FEED5606C299645CA77507330CAD289D6432B30A109837B153968` |
-| portable-test/Redline-portable-test.zip | `5BE25284728F8C12977595AE63D1C356B622AFFC8ABF7D692D2CBAC129048DB6` |
-| setup/Redline-Setup.exe | `628713C0EAF69124C23FC16258A10D178D9AE1BC6A5F4E4058A6058EDE681F6D` |
+| release/Redline.exe | `8E7961BEB8DE07696544EC5C0E27DE3B502056C4784149781D7FA870B2D831FE` |
+| portable-test/Redline-portable-test.zip | `271479919DF77B4DEDE2542265F99477B0AFD94C9428F64278F4A77C20760DE0` |
+| setup/Redline-Setup.exe | `7A1B6ECD0897A1D0D45D11361BB4237B97497CC70CB61A405BF9ED54A7EB3853` |
 
 ## Astra release layout
 
@@ -280,7 +301,7 @@ is a requested display, not independent confirmation of silence. There is
 no receiver re-pairing, firmware flashing or service. A crash, lost link
 or rejected command can require a power cycle. Never silently unmute on exit.
 
-- [ ] Outside calls, check the firmware button before opt-in. Decline once.
+- [ ] Outside calls, check firmware mute first. The switch itself is the opt-in. There is no confirmation dialog.
 - [ ] Confirm opt-in starts muted. Check a local test recording and Windows
   input meter. Press once for active/dark and again for muted/red. Check a
   held button, external mute, reconnect, Cancel on logo edit and battery status.
@@ -317,7 +338,7 @@ or rejected command can require a power cycle. Never silently unmute on exit.
   Logo changes no longer overwrite an unsaved mute selection.
 - A temporary worker serializes game lighting and DPI changes, page lighting
   saves including keyboard, full preset export, read and commit. Editor
-  actions temporarily disable edits. The picker, review, confirmation,
+  actions temporarily disable edits. The picker, inline review display,
   editor draft collection and mouse bindings stay on the window thread.
   A timer checks for completion only while busy. No permanent worker.
   A later manual DPI command takes priority. Saving or deleting a game

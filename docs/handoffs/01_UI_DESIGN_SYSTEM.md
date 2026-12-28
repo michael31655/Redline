@@ -166,6 +166,19 @@ when extending module-owned controls.
 
 ## 6. Page layout (DS-007)
 
+- The red header rail and three angled marks extend six pixels below the top.
+  Match control backgrounds to their containing cards, including checkbox labels.
+- Use separate Local profiles and Onboard presets cards below the keyboard.
+  Feedback and Save and apply have a dedicated row clear of the card actions.
+- Save feedback stays on the page. Review imported changes inline in Settings.
+  Do not introduce blocking confirmation boxes. Keep explicit action labels.
+- Rebuild assets/app.ico from the repository root with cargo run --offline
+  --locked --release --manifest-path scripts/icon/Cargo.toml using an isolated
+  CARGO_TARGET_DIR. The Rust generator renders 16 independent sizes from
+  16 through 256 pixels. The runtime uses the same artwork in the window,
+  picker, sidebar and tray. Setup and MSI share that file. Do not hand-edit
+  the size list in the host. build.rs generates it from the ICO directory.
+
 - The shared header starts at x 30 relative to the workspace. Title y 13,
   height 48. Caption y 64, height 21. Keyboard selection help y 86.
 - Keyboard toolbar y 117, grid y 187. Keep the 28 px horizontal and 18 px
@@ -291,4 +304,6 @@ not justified unless the HELP-002 migration proves this insufficient.
   `PICK_COLOR` tiles in `window.rs:1061`, "Choose color" buttons per page).
 - Battery gauge: charge-colored fill, red outline/terminal (`headset.rs`), unit-tested
   (`battery_icon_uses_charge_colors_and_redline_corners`).
-- Toast: `dpi_toast.rs` popup positioned against work area + display scale, tested.
+- Battery artwork lives in src/window/battery_art.rs. Render at the tray pixel
+  size. Keep the red terminal, charge-dependent fill and charging bolt.
+- DPI toast uses #FF0000 on #000000 with clipped corners. Keep the two-second timeout.

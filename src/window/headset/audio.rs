@@ -30,6 +30,18 @@ const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     pid: 14,
 };
 
+// Windows can expose the SE as a Slipstream Multi-Device Receiver. A
+// generic receiver name is insufficient, especially for microphone writes.
+// Prefer MMDevice's USB hardware ID, then its device interface path.
+const USB_HARDWARE_ID: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x80f111c3_b103_42e1_afb6_db7a6fa8be1f),
+    pid: 0,
+};
+const USB_INTERFACE: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xb3f8fa53_0004_438e_9003_51a46e139bfc),
+    pid: 2,
+};
+
 type Raw = *mut c_void;
 
 // windows-sys exposes the Core Audio functions and types but omits the COM
@@ -172,14 +184,11 @@ fn check(code: HRESULT) -> Result<()> {
     Ok(())
 }
 
-fn friendly_name(endpoint: &Com) -> Result<String> {
-    let properties = Com::create(|out| unsafe {
-        (endpoint.table::<Endpoint>().properties)(endpoint.0, STGM_READ, out)
-    })?;
+fn property_text(properties: &Com, key: &PROPERTYKEY) -> Result<String> {
     let mut value = PROPVARIANT::default();
     let result = unsafe {
         let status =
-            (properties.table::<Properties>().get)(properties.0, &FRIENDLY_NAME, &mut value);
+            (properties.table::<Properties>().get)(properties.0, key, &mut value);
         let result = check(status).map(|_| {
             let field = value.Anonymous.Anonymous;
             if field.vt != VT_LPWSTR || field.Anonymous.pwszVal.is_null() {
@@ -212,6 +221,40 @@ fn transport_name(name: &str) -> Option<bool> {
     }
 }
 
+fn usb_transport(id: &str) -> Option<bool> {
+    let normal = id.to_ascii_uppercase();
+    let usb = normal.strip_prefix("{1}.").unwrap_or(&normal).strip_prefix("USB\\")?;
+    let interface = usb.split('\\').next()?;
+    let mut fields = interface.split('&');
+    if fields.next()? != "VID_1B1C" {
+        return None;
+    }
+    let wireless = match fields.next()? {
+        "PID_0A3D" => false,
+        "PID_0A3E" => true,
+        _ => return None,
+    };
+    fields.any(|field| field == "MI_00").then_some(wireless)
+}
+
+fn identify_endpoint(endpoint: &Com) -> Result<Option<Option<bool>>> {
+    let properties = Com::create(|out| unsafe {
+        (endpoint.table::<Endpoint>().properties)(endpoint.0, STGM_READ, out)
+    })?;
+    for key in [&USB_HARDWARE_ID, &USB_INTERFACE] {
+        let id = property_text(&properties, key).unwrap_or_default();
+        if let Some(wireless) = usb_transport(&id) {
+            return Ok(Some(Some(wireless)));
+        }
+        if id.to_ascii_uppercase().contains("VID_") {
+            // A conflicting hardware identity overrides a matching display name.
+            return Ok(None);
+        }
+    }
+    let name = property_text(&properties, &FRIENDLY_NAME)?;
+    Ok(matches_endpoint(&name).then(|| transport_name(&name)))
+}
+
 fn endpoint(capture: bool) -> Result<Option<Com>> {
     select_endpoint(capture, None)
 }
@@ -236,10 +279,8 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
     for index in 0..count {
         let entry =
             Com::create(|out| unsafe { (list.table::<Collection>().item)(list.0, index, out) })?;
-        if let Ok(name) = friendly_name(&entry) {
-            if matches_endpoint(&name) {
-                found.push((entry, transport_name(&name)));
-            }
+        if let Ok(Some(transport)) = identify_endpoint(&entry) {
+            found.push((entry, transport));
         }
     }
     if let Some(wireless) = required_wireless {
@@ -408,6 +449,29 @@ pub(super) fn access(capture: bool, new: Option<Changes>) -> Result<Option<Level
         percent: (scalar.clamp(0.0, 1.0) * 100.0).round() as u8,
         muted: muted != 0,
     }))
+}
+
+#[test]
+fn slipstream_mic_matches_the_exact_se_receiver_and_audio_interface() {
+    assert_eq!(
+        usb_transport(r"USB\VID_1B1C&PID_0A3E&REV_0000&MI_00"),
+        Some(true)
+    );
+    assert_eq!(
+        usb_transport(r"{1}.usb\vid_1b1c&pid_0a3e&mi_00\instance"),
+        Some(true)
+    );
+    assert_eq!(usb_transport(r"USB\VID_1B1C&PID_0A3D&MI_00"), Some(false));
+    for id in [
+        r"USB\VID_1B1C&PID_0A3E0&MI_00",
+        r"USB\VID_1B1C&PID_0A3E&MI_01",
+        r"USB\VID_1B1C&PID_0A3F&MI_00",
+        r"USB\VID_0000&PID_0A3E&MI_00",
+        r"HID\VID_1B1C&PID_0A3E&MI_00",
+        "CORSAIR Slipstream Multi-Device Receiver",
+    ] {
+        assert_eq!(usb_transport(id), None);
+    }
 }
 
 #[cfg(test)]

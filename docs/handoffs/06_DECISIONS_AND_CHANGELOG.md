@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- After 463af05 the owner adopted Astra as the daily release. Updated the
+  tachometer and tray battery, DPI editing and notification colors, inline
+  saves and profile review, keyboard footer, LED defaults and wireless mic
+  switch. Hardware checks remain open. [Evidence](../audits/15-astra.md#daily-astra-update).
+
 - After headset extraction f273b58, updated the OLED theme, card spacing,
   keyboard selection feedback, active DPI indicator and picker comparisons.
   Fixed the Headset 107 / viewport ID collision. Deferred editor hardware reads

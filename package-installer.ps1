@@ -138,6 +138,7 @@ try {
         @backendArgs `
         -i (Join-Path $PSScriptRoot 'installer') `
         -d "DeviceSecureProperties=$securePath" -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" `
+        -d ("RedlineIcon=" + (Join-Path $PSScriptRoot 'assets/app.ico')) `
         -d "RedlineVersion=$version" -d "RedlineExe=$release" -d "HelperHash=$helperHash" -d "RedlineAudio=$audio" `
         -out $msi (Join-Path $PSScriptRoot 'installer/redline.wxs')
 } finally {

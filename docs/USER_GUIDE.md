@@ -19,7 +19,9 @@ for hardware validation.
   Tray is off or the tray icon cannot be registered.
 - **Save Profile** updates every shareable preset. **Load Profile** loads
   the categories it finds in the Presets folder. **Import Preset** reads
-  one .redpreset category. Load and Import write a recovery copy before
+  one .redpreset category. Review changes in Settings, then choose
+  **Load settings** or **Cancel**. Leaving the page cancels a pending review.
+  Load and Import write a recovery copy before
   updating the active settings. Save open edits before loading or importing.
 - The preset folder is **Documents → Redline → Presets**, or
   **Local AppData → Redline → Presets** when Redline uses local storage.
@@ -39,7 +41,10 @@ for hardware validation.
   Profile key selects the onboard slots.
 - **Mouse → Lighting** and **Mouse → Mousepad** control each device's color.
 - **Mouse → DPI** offers up to five stages from 100 to 16,000 DPI, with both
-  axes set together. **Profile count** sets how many stages are visible and
+  axes set together. Click a number to replace it and type an exact DPI.
+  Each slider fine-tunes within 800 DPI on either side of the typed value,
+  bounded by the mouse limits. Arrow keys adjust by 1 DPI.
+  **Profile count** sets how many stages are visible and
   eligible for cycling. Skipping a blank stage keeps its stored number
   available for later. **Save and apply** also updates stages for an existing
   verified DPI-only button pair when supported.
@@ -47,13 +52,13 @@ for hardware validation.
   profiles. Use **Detected inputs** or **Identify** to match side buttons
   that emit Windows input. Ordinary assignments listen for that input and
   leave its original Windows action active.
-- **Apply DPI-only** programs the selected stage buttons on supported mouse
+- **Write DPI pair** programs the selected stage buttons on supported mouse
   memory so they change stages without also emitting the old action.
   **Replace input** programs a verified replacement on supported wheel or
   side buttons and stores a device-specific recovery file. Software actions
   on those replacement triggers require Redline to be running. Redline
-  verifies identity and reads changes back. **Restore** recovers the backed
-  up mappings and DPI settings.
+  verifies identity and reads changes back. **Restore all** recovers the backed
+  up mappings and DPI settings. These mouse actions run immediately.
 - **Macros** combine keyboard and mouse actions, typed text, and delays in
   milliseconds. Assign a shortcut or use **Run saved macro** in Hot Keys.
   **Record** captures key and button changes plus delays in the first other
@@ -69,7 +74,8 @@ for hardware validation.
 ## Headset (Virtuoso SE)
 
 On the astra test branch, **Device → Hide active mic LED** is optional
-for wireless use. Redline takes over the physical button while enabled.
+for wireless use. Clicking the switch opts in for the current session
+without a popup. Redline takes over the physical button while enabled.
 The microphone starts muted. Red indicates Windows mute and dark means
 active. Confirm this with a recording before relying on it. Uncheck to
 return the button to firmware. This choice resets on exit. Recheck Windows
@@ -80,7 +86,7 @@ Logo color applies only during this test mode.
   polling rate where available. It exposes logo brightness and a **Sleep
   mode** switch that preserves the headset's current timeout. **Voice
   prompts** covers connection and low-battery alerts. The optional wireless
-  battery gauge shows the percentage on hover when available.
+  battery gauge shows the percentage on hover and a bolt while charging.
 - **Audio** sets playback and mic volume and mute on the Windows endpoints.
   You can enable up to +18 dB of mic boost. The capture effect preserves
   silence, and the physical mute button defaults to firmware control.
@@ -101,13 +107,13 @@ Logo color applies only during this test mode.
 ## System lighting and cooling
 
 - **RAM Lighting** shows four DIMM slots with six selectable LEDs each.
-  Click or drag to select LEDs, or use a DIMM group button. Ctrl adds to a
+  All 24 LEDs start selected. Click or drag to narrow the selection, or choose a DIMM. Ctrl adds to a
   selection. You can save colors for empty slots. The wheel and brightness
   preview colors on screen. **Save preset** saves all four slots locally.
   Physical RAM lighting is unavailable in this build.
   See the [RAM validation notes](modular/RAM_MODULE_REPORT.md).
-- **Pump Lighting** has a device-specific selectable LED map, quick groups,
-  drag selection, and **Show extra channels** where supported. It routes RGB
+- **Pump Lighting** initially selects every LED. All channels in the detected
+  layout are visible. Use quick groups or drag to select a subset. It routes RGB
   through the Commander transport, sharing the live controller session if
   one is active. Pump lighting does not adjust pump speed.
 - **Mobo Lighting** controls the Aura logo and ARGB headers. **Connected**

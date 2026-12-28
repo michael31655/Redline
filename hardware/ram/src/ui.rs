@@ -192,7 +192,7 @@ impl Editor {
     fn new() -> Self {
         Self {
             colors: [[0; 3]; 24],
-            selected: [false; 24],
+            selected: [true; 24],
             preview: None,
         }
     }
@@ -1337,12 +1337,14 @@ mod tests {
     #[test]
     fn select_all_and_groups_match_host_semantics() {
         let mut editor = Editor::new();
-        editor.select_all();
         assert_eq!(editor.selected_mask(), 0x00FF_FFFF);
+        assert_eq!(editor.overlay([225, 36, 49]), [[225, 36, 49]; 24]);
         editor.select_group(1);
         // Slot 1 = LEDs 6..12 -> six low bits at offset 6.
         assert_eq!(editor.selected_mask(), 0x0000_0FC0);
         assert_eq!(editor.slot_selection(), [false, true, false, false]);
+        editor.select_all();
+        assert_eq!(editor.selected_mask(), 0x00FF_FFFF);
     }
 
     #[test]
@@ -1398,7 +1400,7 @@ mod tests {
     #[test]
     fn chip_tracks_dimm_selection_preview_cancel_and_commit() {
         let mut editor = Editor::new();
-        assert_eq!(editor.swatch(), None);
+        assert_eq!(editor.swatch(), Some([0; 3]));
         editor.colors[0] = [16, 17, 18];
         editor.select_group(0);
         assert_eq!(editor.swatch(), Some([16, 17, 18]));

@@ -146,7 +146,8 @@ pub fn owns_command(id: usize) -> bool {
 }
 
 pub fn button_on_card(id: usize) -> bool {
-    id == EQ_IMPORT || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
+    matches!(id, EQ_IMPORT | GAUGE | VOICE_PROMPTS | MIC_LIGHT | MUTE_PLAYBACK | MUTE_MICROPHONE
+        | SLEEP | EQ_ON | WINDOWS_SONIC | LOGO | LIGHTING_LOGO) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
 pub fn eq_preset_selected(id: usize) -> bool {
@@ -371,6 +372,14 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     if let Some((page, _)) = save_page.filter(|_| !stale && !matches!(reply, Reply::Error(_))) {
         super::confirm_saved(root, page);
     }
+    // A click can arrive in the middle of the routine battery read. Do
+    // not open a second HID reader. Finish only that click on this page
+    // and only if the pending reply still confirms a wireless connection.
+    let mic_ready = match &reply {
+        Reply::State(state) => state.device.connected && state.device.wireless,
+        Reply::Battery(Some(reading), ..) => reading.wireless,
+        _ => false,
+    };
     match reply {
         Reply::State(mut state) => {
             if stale {
@@ -422,6 +431,18 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
         Reply::Error(error) => {
             if let Some(controls) = controls {
                 controls.feedback(&error);
+            }
+        }
+    }
+    if let Some(view) = controls.filter(|view| view.mic_pending.replace(false)) {
+        if super::active_page() == DEVICE && mic_ready && !mic_light::active()
+            && !TASK.with_borrow(Option::is_some)
+        {
+            view.command(root, MIC_LIGHT);
+        } else {
+            view.update_mic();
+            if text(view.status) == "Waiting for the wireless headset…" {
+                view.feedback("Mic control canceled. Check the wireless connection.");
             }
         }
     }
@@ -522,20 +543,6 @@ fn saved_headset_preferences_never_enable_software_mute() {
     assert_eq!(parse_preferences("1").unwrap(), (true, false, DEFAULT_LOGO));
     assert_eq!(parse_preferences("0 1 #123456").unwrap(), (false, true, [18,52,86]));
     assert!(parse_preferences("1 0 #123456 1").is_err());
-}
-
-pub fn confirm_mic_session(root: HWND) -> bool {
-    if mic_light::active() { return true; }
-    let message = concat!(
-        "Redline will handle the wireless mute button until you turn this off or exit. ",
-        "The mic starts muted. Red means muted and dark means active.\n\n",
-        "This test also controls the logo and battery light. Check Windows mute with a test ",
-        "recording before speaking. If interrupted, power-cycle the headset.\n\nStart this session?"
-    );
-    unsafe {
-        MessageBoxW(root, wide(message).as_ptr(), wide("Wireless microphone test").as_ptr(),
-            MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES
-    }
 }
 
 pub fn mic_update(controls: Option<&Controls>) {
@@ -659,7 +666,7 @@ pub(super) fn update_gauge(root: HWND) {
 }
 
 fn battery_icon(level: device::Battery) -> HICON {
-    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 48) as usize;
+    let size = super::system_icon_size(SM_CXSMICON).clamp(16, 80) as usize;
     create_battery_icon(level, size)
 }
 
@@ -669,10 +676,12 @@ fn create_battery_icon(level: device::Battery, size: usize) -> HICON {
     let mut pixels = vec![0; size * size * 4];
     for y in 0..size {
         for x in 0..size {
-            if let Some([red, green, blue]) = battery_pixel(level, x * 16 / size, y * 16 / size) {
+            let [r, g, b, alpha] = super::battery_art::pixel(level.percent.min(100) as u8, level.charging, size, x, y);
+            if alpha != 0 {
+                let [red, green, blue] = [r, g, b].map(|v| ((u16::from(v) * u16::from(alpha) + 127) / 255) as u8);
                 mask[y * stride + x / 8] &= !(0x80 >> (x % 8));
                 let offset = (y * size + x) * 4;
-                pixels[offset..offset + 4].copy_from_slice(&[blue, green, red, 0xff]);
+                pixels[offset..offset + 4].copy_from_slice(&[blue, green, red, alpha]);
             }
         }
     }
@@ -689,32 +698,6 @@ fn create_battery_icon(level: device::Battery, size: usize) -> HICON {
     }
 }
 
-fn battery_pixel(level: device::Battery, x: usize, y: usize) -> Option<[u8; 3]> {
-    const OUTLINE: [u8; 3] = [237, 65, 83];
-    const BACKGROUND: [u8; 3] = [19, 16, 19];
-    if (14..=15).contains(&x) && (6..=9).contains(&y) {
-        return Some(OUTLINE);
-    }
-    let body = (1..=13).contains(&x) && (3..=12).contains(&y) && x + y >= 6 && x + y <= 23;
-    if !body {
-        return None;
-    }
-    let fill = match level.percent {
-        0..=15 => [246, 57, 68],
-        16..=40 => [242, 168, 57],
-        _ => [87, 211, 130],
-    };
-    if x == 1 || x == 13 || y == 3 || y == 12 || matches!(x + y, 6 | 23) {
-        return Some(OUTLINE);
-    }
-    let width = (level.percent.min(100) as usize * 9).div_ceil(100);
-    Some(if (3..3 + width).contains(&x) && (5..=10).contains(&y) {
-        fill
-    } else {
-        BACKGROUND
-    })
-}
-
 #[cfg(test)]
 #[test]
 fn battery_icon_uses_charge_colors_and_redline_corners() {
@@ -723,13 +706,16 @@ fn battery_icon_uses_charge_colors_and_redline_corners() {
         charging: false,
         wireless: true,
     };
-    assert_eq!(battery_pixel(sample(10), 3, 7), Some([246, 57, 68]));
-    assert_eq!(battery_pixel(sample(29), 3, 7), Some([242, 168, 57]));
-    assert_eq!(battery_pixel(sample(85), 3, 7), Some([87, 211, 130]));
-    assert_eq!(battery_pixel(sample(85), 1, 3), None);
-    assert_eq!(battery_pixel(sample(85), 13, 12), None);
-    let charging = device::Battery { charging: true, ..sample(85) };
-    assert_eq!(battery_pixel(charging, 15, 7), battery_pixel(charging, 13, 7));
+    use super::battery_art::pixel;
+    for n in [16, 20, 24, 32, 40, 48, 64] {
+        let at = |level, x: usize, y: usize| pixel(level, false, n, (x * n).div_ceil(16), y * n / 16);
+        assert_eq!(at(10, 2, 7), [255, 54, 65, 255]);
+        assert_eq!(at(29, 3, 7), [255, 170, 40, 255]);
+        assert_eq!(at(85, 3, 7), [72, 231, 151, 255]);
+        assert_eq!(at(85, 0, 3)[3], 0);
+        assert_eq!(at(85, 15, 7), [255, 48, 65, 255]);
+        assert_ne!(at(85, 6, 8), pixel(85, true, n, (6 * n).div_ceil(16), n / 2));
+    }
     assert_eq!(sample(29).label(), "29%");
 
     use windows_sys::Win32::Graphics::Gdi::*;
@@ -764,9 +750,9 @@ fn battery_icon_uses_charge_colors_and_redline_corners() {
             let [blue, green, red, _] = pixels[y * 16 + x];
             [red, green, blue]
         };
-        assert_eq!(rendered(3, 7), [242, 168, 57]);
-        assert_eq!(rendered(1, 3), [0, 0, 0]);
-        assert_eq!(rendered(1, 12), [237, 65, 83]);
+        assert_eq!(rendered(3, 7), [255, 170, 40]);
+        assert_eq!(rendered(0, 3), [0, 0, 0]);
+        assert_eq!(rendered(1, 12), [255, 48, 65]);
         SelectObject(dc, old);
         DeleteObject(bitmap);
         DeleteDC(dc);
@@ -786,6 +772,7 @@ pub struct Controls {
     brightness_value: [HWND; 2],
     sleep: HWND,
     mic: HWND,
+    mic_pending: Cell<bool>,
     mic_status: HWND,
     logo_field: HWND,
     logo: [HWND; 2],
@@ -928,7 +915,8 @@ impl Controls {
         );
         let mic = add(DEVICE, "BUTTON", "Hide active mic LED", check, [640, 358, 293, 27], MIC_LIGHT);
         let mic_status = label(&mut add, DEVICE, "Firmware controls mute", [640, 393, 295, 24]);
-        label(&mut add, DEVICE, "Wireless test • starts muted", [640, 421, 295, 23]);
+        label(&mut add, DEVICE, "Redline takes mute control", [640, 417, 295, 22]);
+        label(&mut add, DEVICE, "Starts muted • this session only", [640, 439, 295, 22]);
         let logo = add(DEVICE, "BUTTON", "Choose logo color", WS_TABSTOP, [640, 465, 140, 63], LOGO);
         label(&mut add, DEVICE, "Logo color", [793, 470, 145, 24]);
         label(&mut add, DEVICE, "Software mode", [793, 500, 145, 24]);
@@ -1096,7 +1084,7 @@ impl Controls {
         let logo_field = control(window, "EDIT", &crate::format_color(Some(color)), 0, [0;4], LOGO_FIELD);
         unsafe { ShowWindow(logo_field, SW_HIDE) };
         let controls = Self {
-            mic, mic_status, logo, logo_field, logo_mode,
+            mic, mic_pending: Cell::new(false), mic_status, logo, logo_field, logo_mode,
             window,
             children,
             status,
@@ -1137,6 +1125,10 @@ impl Controls {
 
     pub fn show(&self, root: HWND, page: usize) {
         let shown = is_page(page);
+        if page != DEVICE && self.mic_pending.replace(false) {
+            self.update_mic();
+            self.feedback("");
+        }
         for &(widget, tab) in &self.children {
             let visible = shown && (tab == 0 || tab == page);
             if (unsafe { GetWindowLongW(widget, GWL_STYLE) as u32 } & WS_VISIBLE != 0) != visible {
@@ -1240,12 +1232,15 @@ impl Controls {
     fn update_mic(&self) {
         let active = mic_light::active();
         let state = self.present.get();
-        set_checked(self.mic, active);
+        let pending = self.mic_pending.get();
+        set_checked(self.mic, active || pending);
         set_text(self.logo_mode, if active { "Live • wireless software mode" } else { "Preset only • software mode is off" });
         enabled(self.mic, active || (state.connected && state.wireless));
         enabled(self.sleep, state.sleep.is_some());
         for slider in self.brightness { enabled(slider, state.brightness.is_some()); }
         set_text(self.mic_status, match (active, mic_light::muted()) {
+            (false, _) if pending => "Waiting for wireless…",
+            (false, _) if !state.connected || !state.wireless => "Wireless headset required",
             (false, _) => "Firmware controls mute",
             (true, None) => "Connecting…",
             (true, Some(true)) => "Redline • muted (red)",
@@ -1419,15 +1414,17 @@ impl Controls {
     fn perform(&self, root: HWND, id: usize) -> Result<()> {
         let action = match id {
             MIC_LIGHT if super::active_page() == DEVICE => {
-                let result = if mic_light::active() {
+                let result = if self.mic_pending.replace(false) {
+                    Ok("Wireless mic control canceled.")
+                } else if mic_light::active() {
                     mic_light::stop().map(|_| "Firmware control restored. Check your microphone mute state.")
+                } else if TASK.with_borrow(Option::is_some) {
+                    self.mic_pending.set(true);
+                    Ok("Waiting for the wireless headset…")
                 } else {
-                    if TASK.with_borrow(Option::is_some) {
-                        Err("Reading the headset. Try again in a moment.".into())
-                    } else {
-                        mic_light::start(root, self.present.get(), crate::parse_color(&text(self.logo_field))?)
-                            .map(|_| "Starting wireless mic control…")
-                    }
+                    crate::parse_color(&text(self.logo_field))
+                        .and_then(|logo| mic_light::start(root, self.present.get(), logo))
+                        .map(|_| "Starting wireless mic control…")
                 };
                 self.update_mic();
                 self.feedback(result?);
@@ -1798,6 +1795,18 @@ fn headset_controls_fit_at_the_minimum_window_size() {
             super::panels::show(root, tab, [225, 36, 49]).unwrap();
             super::panels::layout(root, tab);
             controls.show(root, tab);
+            if tab == DEVICE {
+                let (_send, receive) = mpsc::channel();
+                TASK.replace(Some(receive));
+                controls.command(root, MIC_LIGHT);
+                assert!(checked(controls.mic));
+                assert!(!mic_light::active());
+                controls.command(root, MIC_LIGHT);
+                assert!(!checked(controls.mic));
+                assert!(!controls.mic_pending.get());
+                TASK.take();
+                controls.feedback("");
+            }
             for (index, button) in controls.logo.into_iter().enumerate() {
                 assert_eq!(GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0, tab == [DEVICE, LIGHTING][index]);
             }

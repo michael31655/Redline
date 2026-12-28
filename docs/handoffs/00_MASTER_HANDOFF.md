@@ -2,6 +2,10 @@
 
 ## Current scope on astra
 
+The owner uses Astra daily. Only update the launch directory after Redline
+exits. Keep astra as the working branch and merge into main only at an agreed
+major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-update).
+
 The latest [editor pass](../audits/15-astra.md#editor-pass) is ready for owner review.
 Keep desktop appearance, real input latency, tray memory and hardware acceptance open.
 Use [the UI guide](01_UI_DESIGN_SYSTEM.md) for the current colors, dimensions and interaction rules.

@@ -4,6 +4,8 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of Redline is already installed."
                   AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize" MigrateFeatures="no" />
     <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Redline.ico" SourceFile="$(RedlineIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="Redline.ico" />
     <?include $(DeviceSecureProperties) ?>
     <?ifdef PrivateAudioRuntime ?>
       <?include private-audio-checks.wxi ?>
@@ -14,7 +16,7 @@
         <Component Id="RedlineApp">
           <File Id="RedlineExe" Source="$(RedlineExe)" KeyPath="yes">
             <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Redline"
-                      Advertise="yes" WorkingDirectory="RedlineFolder" />
+                      Advertise="yes" Icon="Redline.ico" IconIndex="0" WorkingDirectory="RedlineFolder" />
           </File>
         </Component>
         <Directory Id="ComponentsFolder" Name="Components">

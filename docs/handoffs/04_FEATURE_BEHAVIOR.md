@@ -6,7 +6,10 @@ requires an explicitly started wireless software session. Editing or saving a
 color alone never transfers mic ownership. RAM colors remain preset-only.
 Mouse lighting pages display the draft even if the hardware is offline.
 
-Astra adds an explicitly opt-in wireless mic LED test. Firmware owns the
+Astra adds an explicitly opt-in wireless mic LED test. The Device switch
+is the consent action. It can queue or cancel a request during a status read.
+Match the SE receiver by USB identity even with the Slipstream display name.
+Do not treat a generic receiver name by itself as a match. Firmware owns the
 button by default. Software control starts muted, uses only the matching
 wireless capture endpoint and never starts from a saved profile. Follow
 [the acceptance checklist](../audits/15-astra.md#wireless-microphone).
@@ -55,6 +58,14 @@ Current Astra behavior is described below. Prior observations and layout coordin
 - Use **Connected** only when topology reports an attached device. Ambiguous
   occupancy shows **Unknown**. Physical header isolation remains a live test.
 
+## LED selection and saved settings
+
+Pump and RAM start with all known LEDs selected. Show every channel in the
+active pump layout. Retain a deliberate subset while editing. Leave the
+stored mapping and hardware count unchanged. Settings displays the exact
+profile or import review inline. Commit checks the snapshot again. Leaving
+the page discards the proposal.
+
 ## RAM Lighting (Astra)
 
 - The built-in hardware/ram crate owns four six-LED cards, drag selection,
@@ -77,6 +88,9 @@ Current Astra behavior is described below. Prior observations and layout coordin
 
 ## Mouse (`src/window/panels/naga.rs`)
 
+- DPI numbers select on first click. Type 100–16,000, then fine-tune within
+  ±800 using a slider. Keep the range fixed during a drag. Onboard writes
+  and Restore all are dedicated direct actions with recovery and readback.
 - Sub-tabs: DPI (420), Hot Keys (421), Lighting, Mousepad; mouse nav id 104 (page panel is
   created lazily — capture it with `-NavId 104` first).
 - App profile combo (id 461): REMOVED per APP-001 (2026-12-14). Manual binding-profile

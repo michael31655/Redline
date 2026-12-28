@@ -23,6 +23,7 @@ fn main() {
     let icon = include_bytes!("assets/app.ico");
     let count = u16::from_le_bytes([icon[4], icon[5]]);
     let mut resources = Vec::new();
+    let mut sizes = Vec::new();
     let mut group = icon[..6].to_vec();
     resource(&mut resources, 0, 0, &[]);
     for index in 0..usize::from(count) {
@@ -38,7 +39,11 @@ fn main() {
         let mut exact = vec![0, 0, 1, 0, 1, 0];
         exact.extend(&entry[..12]);
         exact.extend(id.to_le_bytes());
-        resource(&mut resources, 14, 200 + u16::from(entry[0]), &exact);
+        // A zero ICO dimension encodes 256 pixels.
+        let size = if entry[0] == 0 { 256 } else { u16::from(entry[0]) };
+        assert!(entry[0] == entry[1] && !sizes.contains(&size));
+        sizes.push(size);
+        resource(&mut resources, 14, 200 + size, &exact);
         group.extend(&entry[..12]);
         group.extend(id.to_le_bytes());
     }
@@ -57,6 +62,7 @@ fn main() {
     );
     resource(&mut resources, 10, 104, include_bytes!("assets/AutoEq-MIT.txt"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    fs::write(out.join("icon_sizes.rs"), format!("{sizes:?}")).expect("icon size table");
     for source in ["src/eq_apo.rs", "src/eq_dsp.rs", "src/eq_parametric.rs", "src/eq_shared.rs"] {
         println!("cargo:rerun-if-changed={source}");
     }

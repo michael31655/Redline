@@ -280,10 +280,14 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
     };
     let align = DT_VCENTER | DT_SINGLELINE;
     let font = unsafe { SendMessageW(control, WM_GETFONT, 0, 0) as usize };
-    let settings_check = matches!(unsafe { GetDlgCtrlID(control) } as usize,
-        super::background::CLOSE_TO_TRAY | super::background::LAUNCH_AT_STARTUP);
+    let id = unsafe { GetDlgCtrlID(control) } as usize;
+    let on_card = matches!(id, super::background::CLOSE_TO_TRAY | super::background::LAUNCH_AT_STARTUP)
+        || super::headset::button_on_card(id)
+        || id == super::panels::naga::DPI_COUNT
+        || (id == 0 && (super::active_page() == super::MACROS
+            || (kind == 1 && super::active_page() == super::KEYBOARD)));
     appearance::block(dc, [0, 0, width, height],
-        if settings_check { appearance::SURFACE } else { appearance::BACKGROUND });
+        if on_card { appearance::SURFACE } else { appearance::BACKGROUND });
     if kind == 1 {
         let expanded = unsafe { SendMessageW(control, CB_GETDROPPEDSTATE, 0, 0) != 0 };
         let edge = if focused || expanded {

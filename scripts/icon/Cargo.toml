@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "redline-icon"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+png = "=0.17.16"

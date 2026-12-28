@@ -225,6 +225,7 @@ struct Keyboard {
     title: HWND,
     subtitle: HWND,
     local_label: HWND,
+    local_hint: HWND,
     onboard_label: HWND,
     onboard_hint: HWND,
     status: HWND,
@@ -253,6 +254,17 @@ impl KeyboardLayout {
 
     fn height(self) -> i32 {
         self.grid().bottom + KEYBOARD_FOOTER_HEIGHT
+    }
+
+    // Reserve the shell's Save and apply row even at minimum height. The
+    // same geometry drives the card backgrounds and their child controls.
+    fn profile_cards(self) -> [[i32; 4]; 2] {
+        let top = self.grid().bottom + 8;
+        let margin = 18;
+        let gap = 12;
+        let available = self.width - margin * 2 - gap;
+        let left = available / 2;
+        [[margin, top, left, 86], [margin + left + gap, top, available - left, 86]]
     }
 
     fn key(self, source: RECT) -> RECT {
@@ -573,7 +585,8 @@ fn page_extent(kind: usize, (width, height): (i32, i32)) -> (i32, i32, i32, i32)
             return (left, layout.width, layout.height(), percent);
         }
         super::COOLING => (super::cooling::DESIGN_WIDTH, super::cooling::DESIGN_HEIGHT),
-        super::background::SETTINGS_ID | super::game_profiles::PAGE => (DASHBOARD_WIDTH, 529),
+        super::background::SETTINGS_ID => (DASHBOARD_WIDTH, 656),
+        super::game_profiles::PAGE => (DASHBOARD_WIDTH, 529),
         page if super::headset::is_page(page) => (DASHBOARD_WIDTH, 635),
         MOUSE | MACROS => (CONTENT_WIDTHS[kind - MOUSE], CONTENT_HEIGHTS[kind - MOUSE]),
         _ => (DASHBOARD_WIDTH, DASHBOARD_HEIGHT),
@@ -860,38 +873,18 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
             x = next + width + 4;
         }
     }
-    let local_label = caption(
-        window,
-        "Local profiles",
-        [35, 462, 119, 24],
-        appearance::LABEL_CARD_HEADING,
-    );
-    let local = selector(window, [165, 454, 103, 140]);
-    button(window, "Load", [283, 453, 90, 35], LOCAL_LOAD);
-    button(window, "Save", [385, 453, 90, 35], LOCAL_SAVE);
-    let onboard_label = caption(
-        window,
-        "Onboard presets",
-        [35, 520, 129, 24],
-        appearance::LABEL_CARD,
-    );
-    button(
-        window,
-        "Use onboard lighting",
-        [165, 512, 235, 35],
-        RESTORE_HARDWARE,
-    );
-    let onboard_hint = caption(
-        window,
-        "Use the keyboard’s Profile key to switch onboard slots.",
-        [420, 522, 649, 23],
-        appearance::LABEL_CARD_MUTED,
-    );
-    let status = label(
-        window,
-        "",
-        [27, 582, 864, 30],
-    );
+    // The initial layout pass positions both cards against the actual grid.
+    let heading = |title| caption(window, title, [0, 0, 260, 20], appearance::LABEL_CARD_HEADING);
+    let hint = |text| caption(window, text, [0, 0, 260, 19], appearance::LABEL_CARD_MUTED);
+    let local_label = heading("Local profiles");
+    let local_hint = hint("Save and load colors on this PC.");
+    let local = selector(window, [0, 0, 108, 140]);
+    button(window, "Load", [0, 0, 72, 32], LOCAL_LOAD);
+    button(window, "Save", [0, 0, 72, 32], LOCAL_SAVE);
+    let onboard_label = heading("Onboard presets");
+    let onboard_hint = hint("Switch slots with the Profile key.");
+    button(window, "Use onboard lighting", [0, 0, 235, 32], RESTORE_HARDWARE);
+    let status = caption(window, "", [0, 0, 400, 40], appearance::LABEL_STATUS);
     Ok(Panel {
         window,
         status,
@@ -913,6 +906,7 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
             title,
             subtitle,
             local_label,
+            local_hint,
             onboard_label,
             onboard_hint,
             status,
@@ -1378,19 +1372,25 @@ impl Keyboard {
                 grid.bottom - grid.top,
             ],
         );
-        let row = grid_bottom + 14;
-        for (hwnd, x, y, w, h) in [
-            (self.local_label, 28, row + 5, 104, 24),
-            (self.local, 137, row + 2, 105, 140),
-            (button(LOCAL_LOAD), 251, row, 63, 32),
-            (button(LOCAL_SAVE), 322, row, 63, 32),
-            (self.onboard_label, 28, row + 50, 137, 24),
-            (button(RESTORE_HARDWARE), 172, row + 46, 181, 32),
-            (self.onboard_hint, 28, row + 85, layout.width - 58, 23),
+        let [local, onboard] = layout.profile_cards();
+        for ([x, y, width, _], heading, hint) in [
+            (local, self.local_label, self.local_hint),
+            (onboard, self.onboard_label, self.onboard_hint),
         ] {
-            place(hwnd, [x, y, w, h]);
+            place(heading, [x + 12, y + 5, width - 24, 20]);
+            place(hint, [x + 12, y + 25, width - 24, 19]);
         }
-        place(self.status, [27, row + 109, layout.width - 205, 39]);
+        let row = local[1] + 46;
+        let gap = 8;
+        let action_width = (local[2] - 24 - gap * 2) * 3 / 10;
+        let save_x = local[0] + local[2] - 12 - action_width;
+        let load_x = save_x - gap - action_width;
+        let slot_x = local[0] + 12;
+        place(self.local, [slot_x, row + 1, load_x - gap - slot_x, 140]);
+        place(button(LOCAL_LOAD), [load_x, row, action_width, 32]);
+        place(button(LOCAL_SAVE), [save_x, row, action_width, 32]);
+        place(button(RESTORE_HARDWARE), [onboard[0] + 12, row, onboard[2] - 24, 32]);
+        place(self.status, [27, grid_bottom + 106, layout.width - 218, 45]);
         let mut key_moves = Vec::with_capacity(self.keys.len());
         for key in &mut self.keys {
             let bounds = layout.key(key.original);
@@ -1487,9 +1487,9 @@ fn paint_panel(window: HWND, dc: HDC) {
     match page {
         KEYBOARD => {
             let layout = KeyboardLayout::new(client.right, client.bottom);
-            let grid = layout.grid();
-            appearance::card(dc, [18, grid.bottom + 7, client.right - 36, 123]);
-            appearance::block(dc, [28, grid.bottom + 52, client.right - 56, 1], appearance::OUTLINE);
+            for bounds in layout.profile_cards() {
+                appearance::card(dc, bounds);
+            }
         }
         MOUSE => {
             PANELS.with(|stored| {
@@ -1616,6 +1616,34 @@ mod resize_tests {
                 let mut tint = 12;
                 with_keyboard(panel, |keyboard| {
                     keyboard.resize(layout, 100);
+                    let [local, onboard] = layout.profile_cards().map(appearance::rect);
+                    let bounds = |handle| {
+                        let mut rect = RECT::default();
+                        GetWindowRect(handle, &mut rect);
+                        MapWindowPoints(null_mut(), panel, (&mut rect as *mut RECT).cast(), 2);
+                        rect
+                    };
+                    let status = bounds(keyboard.status);
+                    let save = appearance::rect(appearance::save_apply_rect([width, height]));
+                    assert!(local.right < onboard.left && local.top > layout.grid().bottom);
+                    assert!(local.bottom < status.top && onboard.bottom < save.top);
+                    assert!(status.right < save.left && status.bottom <= height);
+                    for (card, handles) in [
+                        (local, vec![keyboard.local_label, keyboard.local_hint, keyboard.local,
+                            GetDlgItem(panel, LOCAL_LOAD as i32), GetDlgItem(panel, LOCAL_SAVE as i32)]),
+                        (onboard, vec![keyboard.onboard_label, keyboard.onboard_hint,
+                            GetDlgItem(panel, RESTORE_HARDWARE as i32)]),
+                    ] {
+                        let mut placed: Vec<RECT> = Vec::new();
+                        for handle in handles {
+                            let rect = bounds(handle);
+                            assert!(rect.left > card.left && rect.right < card.right);
+                            assert!(rect.top > card.top && rect.bottom < card.bottom);
+                            assert!(placed.iter().all(|other| rect.left >= other.right || rect.right <= other.left
+                                || rect.top >= other.bottom || rect.bottom <= other.top));
+                            placed.push(rect);
+                        }
+                    }
                     key = keyboard.keys[0].bounds;
                     third = keyboard.keys[2].bounds;
                     if keyboard.selected[0x7d] {

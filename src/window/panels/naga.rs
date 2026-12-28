@@ -13,19 +13,20 @@ use std::{
     rc::Rc,
 };
 use windows_sys::Win32::{
-    Foundation::{HANDLE, HWND, POINT},
+    Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM},
     Graphics::Gdi::{
         CreatePen, DeleteObject, InvalidateRect, Polyline, SelectObject, HDC, PS_SOLID,
     },
     UI::{
         Controls::{
-            InitCommonControlsEx, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, TBM_SETLINESIZE,
-            TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGEMAX, TBM_SETRANGEMIN, TBS_NOTICKS,
+            InitCommonControlsEx, EM_SETSEL, ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, TBM_SETLINESIZE,
+            TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGE, TBS_NOTICKS,
         },
         Input::{
             KeyboardAndMouse::*,
             *,
         },
+        Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
 };
@@ -831,12 +832,6 @@ impl ButtonView {
         }
         let key = existing.map(|entry| entry.key).or_else(|| (0..12).find(|&key| INPUT_STATE.with(|state| state.borrow().replacements.iter().all(|entry| entry.key != key))))
             .ok_or("All 12 replacement triggers are in use.")?;
-        if unsafe { MessageBoxW(window,
-            wide("Replace this mouse button’s original input and keep a recovery copy? Redline handles the replacement while it runs.").as_ptr(),
-            wide("Replace mouse input").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) } != IDOK
-        {
-            return Ok(());
-        }
         self.save()?;
         if existing.is_none() && !reserve_marker(root, key) {
             return Err("Windows could not reserve the replacement trigger.".into());
@@ -1030,7 +1025,7 @@ impl MousePage {
             caption(
                 window,
                 "DPI",
-                [164, 202, 190, 24],
+                [164, 202, 102, 24],
                 appearance::LABEL_CARD_MUTED,
             ),
         ];
@@ -1047,7 +1042,7 @@ impl MousePage {
                 window,
                 "EDIT",
                 &value,
-                WS_TABSTOP | (ES_NUMBER | ES_CENTER) as u32,
+                WS_TABSTOP | (ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL) as u32,
                 [165, y + 3, 102, 24],
                 DPI_FIELD + index,
             );
@@ -1059,18 +1054,13 @@ impl MousePage {
                 [290, y, 344, 30],
                 DPI_SLIDER + index,
             );
+            super::super::fields::install_native_edit(field);
             unsafe {
-                SendMessageW(slider, TBM_SETRANGEMIN, 0, devices::MIN_DPI as isize);
-                SendMessageW(slider, TBM_SETRANGEMAX, 0, devices::MAX_DPI as isize);
-                SendMessageW(slider, TBM_SETLINESIZE, 0, 50);
-                SendMessageW(slider, TBM_SETPAGESIZE, 0, 500);
-                SendMessageW(
-                    slider,
-                    TBM_SETPOS,
-                    1,
-                    defaults.slots[index].unwrap_or(devices::MIN_DPI) as isize,
-                );
+                SetWindowSubclass(field, Some(dpi_field_proc), 3, 0);
+                SendMessageW(slider, TBM_SETLINESIZE, 0, 1);
+                SendMessageW(slider, TBM_SETPAGESIZE, 0, 50);
             }
+            tune_range(slider, defaults.slots[index].unwrap_or(devices::MIN_DPI));
             [name, field, slider]
         });
         let count = combo_id(window, [535, 195, 100, 170],
@@ -1095,6 +1085,7 @@ impl MousePage {
             SendMessageW(startup, BM_SETCHECK, usize::from(defaults.startup), 0);
         }
         dpi_controls.extend([
+            caption(window, "Fine tune", [290, 202, 108, 24], appearance::LABEL_CARD_MUTED),
             caption(window, "Profile count", [405, 202, 123, 24], appearance::LABEL_CARD_MUTED),
             count,
             active_label,
@@ -1103,7 +1094,7 @@ impl MousePage {
         ]);
         let status = caption(
             window,
-            "",
+            "Type 100–16,000 DPI. Sliders fine-tune within ±800 DPI of the typed value.",
             [28, 531, 638, 53],
             appearance::LABEL_MUTED,
         );
@@ -1230,13 +1221,14 @@ impl MousePage {
             caption(window, "Button map", [42, 197, 200, 27], appearance::LABEL_CARD_HEADING),
             control(window, "BUTTON", "Detected inputs", WS_TABSTOP, [235, 229, 151, 30], OPEN_ASSIGNMENT),
             button_status,
-            caption(window, "DPI-only buttons", [28, 575, 187, 22], appearance::LABEL_MUTED),
-            caption(window, "Previous / Next", [225, 575, 184, 22], appearance::LABEL_MUTED),
+            caption(window, "Previous DPI", [28, 575, 187, 22], appearance::LABEL_MUTED),
+            caption(window, "Next DPI", [225, 575, 184, 22], appearance::LABEL_MUTED),
+            caption(window, "Onboard controls", [422, 575, 236, 22], appearance::LABEL_MUTED),
             onboard[0], onboard[1], onboard_status,
-            control(window, "BUTTON", "Apply DPI-only", WS_TABSTOP, [422, 602, 126, 36], DPI_ONLY),
-            control(window, "BUTTON", "Restore", WS_TABSTOP, [559, 602, 105, 36], RESTORE_ONBOARD),
-            caption(window, "Use Replace input for a button that should only run its new action.",
-                [28, 698, 472, 35], appearance::LABEL_MUTED),
+            control(window, "BUTTON", "Write DPI pair", WS_TABSTOP, [422, 602, 126, 36], DPI_ONLY),
+            control(window, "BUTTON", "Restore all", WS_TABSTOP, [559, 602, 105, 36], RESTORE_ONBOARD),
+            caption(window, "Write saves the pair and DPI stages to the mouse.\r\nRestore all reverts backed-up stages and buttons.",
+                [28, 694, 468, 42], appearance::LABEL_MUTED),
         ];
         button_controls.extend(hotspots);
         let buttons = ButtonView {
@@ -1528,7 +1520,7 @@ impl MousePage {
             self.buttons.select_code(code);
             set_text(
                 self.buttons.status,
-                "Choose an action, then save the assignment.",
+                "Replace input writes to the mouse and needs Redline running.",
             );
         } else if view == 0 {
             unsafe { SendMessageW(self.buttons.pick, LB_SETCURSEL, usize::MAX, 0) };
@@ -1539,7 +1531,7 @@ impl MousePage {
             );
             set_text(
                 self.buttons.status,
-                "Use Onboard DPI buttons below for this control.",
+                "Select the pair below and use Write DPI pair to program the mouse.",
             );
         } else {
             unsafe { SendMessageW(self.buttons.pick, LB_SETCURSEL, usize::MAX, 0) };
@@ -1614,6 +1606,15 @@ impl MousePage {
     }
 
     pub fn handle(&mut self, command: usize) -> Result<()> {
+        // Onboard writes require an explicit, visible Hot Keys action. Ignore
+        // stale button notifications after a tab change or drawer close.
+        if matches!(command, REPLACE_INPUT | DPI_ONLY | RESTORE_ONBOARD)
+            && (!self.buttons_tab
+                || (command == REPLACE_INPUT && !self.assignment_open)
+                || unsafe { IsWindowVisible(GetDlgItem(self.window, command as i32)) } == 0)
+        {
+            return Ok(());
+        }
         match command {
             DPI_ACTIVE => {
                 unsafe { InvalidateRect(self.window, std::ptr::null(), 0) };
@@ -1688,32 +1689,19 @@ impl MousePage {
                 let [Some(previous), Some(next)] = sources else {
                     return Err("Select the previous and next buttons".into());
                 };
-                if unsafe {
-                    MessageBoxW(self.window,
-                    wide("Replace these two mouse buttons with onboard DPI switching and save the active DPI profiles to the mouse?").as_ptr(),
-                    wide("Apply DPI-only buttons").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2)
-                } == IDOK
-                {
-                    let profiles = profiles()?;
-                    super::super::dpi_toast::stop_monitor();
-                    let result = devices::set_naga_dpi_only(previous, next, profiles);
-                    super::super::dpi_toast::start_monitor(unsafe { GetAncestor(self.window, GA_ROOT) });
-                    set_text(
-                        self.onboard_status,
-                        &result.map_or_else(
-                            |error| error.to_string(),
-                            |_| "Naga verified both DPI-only buttons.".into(),
-                        ),
-                    );
-                }
+                let profiles = profiles()?;
+                super::super::dpi_toast::stop_monitor();
+                let result = devices::set_naga_dpi_only(previous, next, profiles);
+                super::super::dpi_toast::start_monitor(unsafe { GetAncestor(self.window, GA_ROOT) });
+                set_text(
+                    self.onboard_status,
+                    &result.map_or_else(
+                        |error| error.to_string(),
+                        |_| "Naga verified both DPI-only buttons.".into(),
+                    ),
+                );
             }
             RESTORE_ONBOARD => {
-                if unsafe {
-                    MessageBoxW(self.window, wide("Restore the saved DPI stages and button assignments to this mouse?").as_ptr(),
-                        wide("Restore onboard settings").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2)
-                } != IDOK {
-                    return Ok(());
-                }
                 super::super::dpi_toast::stop_monitor();
                 let result = devices::restore_naga_replacements().and_then(|restored| {
                     match devices::restore_naga_buttons() {
@@ -1871,6 +1859,33 @@ pub(crate) fn active_hotspot(id: usize) -> bool {
         })
 }
 
+// The first click replaces the old number. Further clicks keep native editing,
+// including precise caret placement, drag selection, paste and Ctrl+A.
+unsafe extern "system" fn dpi_field_proc(
+    field: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize,
+) -> LRESULT {
+    unsafe {
+        if message == WM_LBUTTONDOWN && GetFocus() != field {
+            SetFocus(field);
+            SendMessageW(field, EM_SETSEL, 0, -1);
+            return 0;
+        }
+        DefSubclassProc(field, message, w, l)
+    }
+}
+
+fn tune_range(slider: HWND, value: u16) {
+    // Keep 1 DPI precision. A full 100–16,000 track moved ~50 DPI per pixel.
+    const RADIUS: u16 = 800;
+    let min = value.saturating_sub(RADIUS).max(devices::MIN_DPI);
+    let max = value.saturating_add(RADIUS).min(devices::MAX_DPI);
+    let range = ((max as isize) << 16) | min as isize;
+    unsafe {
+        SendMessageW(slider, TBM_SETRANGE, 0, range);
+        SendMessageW(slider, TBM_SETPOS, 1, value as isize);
+    }
+}
+
 pub fn sync_dpi_editor(window: HWND, id: usize) {
     let field = unsafe { GetDlgItem(window, id as i32) };
     let slider = unsafe { GetDlgItem(window, (DPI_SLIDER + id - DPI_FIELD) as i32) };
@@ -1880,7 +1895,11 @@ pub fn sync_dpi_editor(window: HWND, id: usize) {
             .ok()
             .or_else(|| input.is_empty().then_some(devices::MIN_DPI))
         {
-            unsafe { SendMessageW(slider, TBM_SETPOS, 1, value as isize) };
+            // The slider also sends EN_CHANGE through set_text. Do not move
+            // its range underneath the pointer during a drag.
+            if unsafe { SendMessageW(slider, TBM_GETPOS, 0, 0) } != value as isize {
+                tune_range(slider, value);
+            }
         }
     }
 }
@@ -1890,7 +1909,9 @@ pub fn slide_dpi(window: HWND, slider: HWND) {
     if (DPI_SLIDER..DPI_SLIDER + DPI_SLOTS).contains(&id) {
         let field = unsafe { GetDlgItem(window, (DPI_FIELD + id - DPI_SLIDER) as i32) };
         let value = unsafe { SendMessageW(slider, TBM_GETPOS, 0, 0) };
-        set_text(field, &value.to_string());
+        if devices::parse_dpi(&text(field)).ok() != Some(value as u16) {
+            set_text(field, &value.to_string());
+        }
     }
 }
 
@@ -1913,6 +1934,43 @@ fn physical_buttons() -> Vec<(u8, String)> {
     buttons.extend((0..12).map(|index| (0x40 + index, format!("12-button plate: {}", index + 1))));
     buttons.extend((0..7).map(|index| (0x50 + index, format!("7-button plate: {}", index + 1))));
     buttons
+}
+
+#[cfg(test)]
+#[test]
+fn dpi_first_click_replaces_value_and_fine_tuning_stays_bounded() {
+    use windows_sys::Win32::UI::Controls::{TBM_GETRANGEMAX, TBM_GETRANGEMIN};
+    INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(DpiProfiles::defaults(4500, false)));
+    unsafe {
+        let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
+            WS_POPUP, 0, 0, 700, 720, null_mut(), null_mut(), null_mut(), null_mut());
+        assert!(!root.is_null());
+        let page = MousePage::new(root);
+        let [_, field, slider] = page.dpi_rows[0];
+        SendMessageW(field, WM_LBUTTONDOWN, 1, 0);
+        SendMessageW(field, WM_LBUTTONUP, 0, 0);
+        for &digit in b"1723" {
+            SendMessageW(field, WM_CHAR, digit as usize, 0);
+            sync_dpi_editor(root, DPI_FIELD);
+        }
+        assert_eq!(text(field), "1723");
+        assert_eq!(page.draft_profiles().unwrap().slots[0], Some(1723));
+        assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 1723);
+        SendMessageW(slider, TBM_SETPOS, 1, 1724);
+        slide_dpi(root, slider);
+        sync_dpi_editor(root, DPI_FIELD);
+        assert_eq!(text(field), "1724");
+        assert_eq!(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0), 923);
+        assert_eq!(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0), 2523);
+        set_text(field, "16000");
+        sync_dpi_editor(root, DPI_FIELD);
+        assert_eq!(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0), 16000);
+        set_text(field, "100");
+        sync_dpi_editor(root, DPI_FIELD);
+        assert_eq!(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0), 100);
+        DestroyWindow(root);
+        clear_view();
+    }
 }
 
 #[cfg(test)]

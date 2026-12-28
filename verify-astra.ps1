@@ -39,6 +39,8 @@ $features = @(
 ) + @($devices | ForEach-Object { "Device_$_=Marker_$_" })
 Assert-Contents 'Feature mapping' $features (Read-InstallerPairs 'SELECT Feature_,Component_ FROM FeatureComponents')
 $properties = Read-InstallerPairs 'SELECT Property,Value FROM Property'
+if ($properties -cnotcontains 'ARPPRODUCTICON=Redline.ico') { throw 'Missing Installed Apps icon' }
+Assert-Contents 'Start menu icon' @('StartMenuShortcut=Redline.ico') (Read-InstallerPairs 'SELECT Shortcut,Icon_ FROM Shortcut')
 $secure = ($properties -clike 'SecureCustomProperties=*') -split '[=;]'
 $conditions = Read-InstallerPairs 'SELECT Feature_,Condition FROM Condition'
 Assert-Contents 'Omit levels' ($devices | ForEach-Object { "Device_$_=0" }) (Read-InstallerPairs 'SELECT Feature_,Level FROM Condition')

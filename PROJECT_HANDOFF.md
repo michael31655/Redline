@@ -1,5 +1,11 @@
 # Redline project handoff
 
+**Daily build.** The owner now uses target/astra/release. Verify Redline has
+exited before replacing it. Work on astra and reserve main merges for major
+milestones. The old target/release is no longer the daily copy. Keep the
+previous Astra directory available for rollback. See the [latest changes and
+owner checks](docs/audits/15-astra.md#daily-astra-update).
+
 **Astra UI checkpoint.** Review [editor changes and outstanding desktop checks](docs/audits/15-astra.md#editor-pass).
 The release path is unchanged. The editor now reuses scan results, releases its previews
 on tray close and keeps separate Pump and RAM colors. Firmware owns mute by default.

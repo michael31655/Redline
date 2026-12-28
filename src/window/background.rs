@@ -117,7 +117,7 @@ fn register_icon(window: HWND) -> bool {
     unsafe {
         data.hIcon = load_app_icon(
             GetModuleHandleW(std::ptr::null()),
-            GetSystemMetrics(SM_CXSMICON),
+            super::system_icon_size(SM_CXSMICON),
         );
     }
     let label = wide(crate::APP_NAME);
@@ -493,33 +493,124 @@ fn profile_error(error: &dyn std::fmt::Display) {
     profile_status(&detail);
 }
 
+pub const APPLY_REVIEW: usize = 931;
+pub const CANCEL_REVIEW: usize = 932;
+pub const REVIEW_TEXT: usize = 933;
+
+// Keep the reviewed bytes tied to this editor. Navigating away or closing
+// the editor drops the proposal without ever re-reading the selected file.
+pub(super) struct ProfileReview {
+    controls: [HWND; 3],
+    proposal: std::cell::RefCell<Option<(super::profile_backup::Restore, String)>>,
+}
+
+impl ProfileReview {
+    pub(super) fn new(parent: HWND) -> Self {
+        let controls = [
+            super::control(parent, "EDIT", "", WS_TABSTOP | WS_VSCROLL | (ES_READONLY | ES_MULTILINE | ES_AUTOVSCROLL) as u32, [269, 497, 666, 90], REVIEW_TEXT),
+            super::control(parent, "BUTTON", "Cancel", WS_TABSTOP, [626, 597, 135, 34], CANCEL_REVIEW),
+            super::control(parent, "BUTTON", "Load settings", WS_TABSTOP, [774, 597, 161, 34], APPLY_REVIEW),
+        ];
+        for control in controls { unsafe { ShowWindow(control, SW_HIDE) }; }
+        Self { controls, proposal: Default::default() }
+    }
+
+    pub(super) fn pending(&self) -> bool { self.proposal.borrow().is_some() }
+
+    fn show(&self, visible: bool) {
+        unsafe {
+            for item in self.controls { ShowWindow(item, if visible { SW_SHOWNA } else { SW_HIDE }); }
+            InvalidateRect(GetParent(self.controls[0]), std::ptr::null(), 0);
+        }
+    }
+
+    fn present(&self, plan: super::profile_backup::Restore, text: &str, message: String) {
+        self.proposal.replace(Some((plan, message)));
+        super::set_text(self.controls[0], text);
+        self.show(true);
+    }
+
+    fn take(&self) -> Option<(super::profile_backup::Restore, String)> {
+        let result = self.proposal.take();
+        if result.is_some() {
+            self.show(false);
+            super::set_text(self.controls[0], "");
+        }
+        result
+    }
+
+    pub(super) fn clear(&self) {
+        self.take();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn inline_review_never_applies_a_canceled_or_repeated_proposal() {
+    unsafe {
+        let parent = CreateWindowExW(0, windows_sys::core::w!("STATIC"), std::ptr::null(), WS_POPUP,
+            0, 0, 960, 660, null_mut(), null_mut(), GetModuleHandleW(std::ptr::null()), std::ptr::null());
+        assert!(!parent.is_null());
+        let review = ProfileReview::new(parent);
+        let visible = |control| GetWindowLongW(control, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+        assert!(!review.controls.into_iter().any(visible));
+        for cancel in [true, false] {
+            review.present(super::profile_backup::Restore::fixture(), "Review details", "Loaded".into());
+            assert!(review.pending() && review.controls.into_iter().all(visible));
+            assert_eq!(super::text(review.controls[0]), "Review details");
+            if cancel { review.clear(); }
+            assert_eq!(review.take().is_some(), !cancel);
+            assert!(!review.pending() && review.take().is_none());
+            assert!(!review.controls.into_iter().any(visible));
+            assert!(super::text(review.controls[0]).is_empty());
+        }
+        DestroyWindow(parent);
+    }
+}
+
 fn review_profile(window: HWND, path: Option<std::path::PathBuf>) -> crate::Result<String> {
     use super::{profile_backup, work};
-    work::editor(window, move || profile_backup::review(path), |owner, result| {
-        let next = result.and_then(|(plan, prompt, message)| {
-            if !plan.confirm(owner, &prompt)? {
-                profile_status("No settings changed.");
-                return Ok(());
+    work::editor(window, move || {
+        let (plan, prompt, message) = profile_backup::review(path)?;
+        let text = plan.review_text(&prompt)?;
+        Ok((plan, text, message))
+    }, |_, result| match result {
+        Ok((plan, text, message)) => super::CONTROLS.with_borrow(|state| {
+            if let Some(view) = state.as_ref().filter(|_| super::active_page() == SETTINGS_ID) {
+                view.review.present(plan, &text, message);
+                profile_status("Review the changes below before loading.");
             }
-            profile_status("Loading settings…");
-            work::editor(owner, move || profile_backup::commit(plan), move |owner, applied| {
-                match applied {
-                    Ok(()) => {
-                        SESSION_MODE.set(None);
-                        super::reload_editor(owner);
-                        profile_status(&message);
-                    }
-                    Err(error) => profile_error(&error),
-                }
-            })
-        });
-        if let Err(error) = next { profile_error(&error); }
+        }),
+        Err(error) => profile_error(&error),
     })?;
     Ok("Checking preset files…".into())
 }
 
+fn accept_profile(window: HWND) -> Result<String> {
+    let Some((plan, message)) = super::CONTROLS.with_borrow(|state| state.as_ref().and_then(|ui| ui.review.take()))
+        else { return Ok("No settings changed.".into()) };
+    super::work::editor(window, move || super::profile_backup::commit(plan), move |owner, applied| {
+        match applied {
+            Ok(()) => {
+                SESSION_MODE.set(None);
+                super::reload_editor(owner);
+                profile_status(&message);
+            }
+            Err(error) => profile_error(&error),
+        }
+    })?;
+    Ok("Loading settings…".into())
+}
+
 pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
+    if selected != APPLY_REVIEW {
+        super::CONTROLS.with_borrow(|state| {
+            if let Some(view) = state.as_ref().filter(|ui| ui.review.pending()) { view.review.clear(); }
+        });
+    }
     let result = match selected {
+        APPLY_REVIEW => accept_profile(window),
+        CANCEL_REVIEW => Ok("No settings changed.".into()),
         CLOSE_TO_TRAY => save(!enabled()).map(|()| String::new()),
         LAUNCH_AT_STARTUP => {
             let enabled = !super::startup_enabled();
@@ -529,16 +620,11 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
             })
         }
         SAVE_PROFILE => super::save_editor_profile().and_then(|()| {
-            super::work::editor(window, super::profile_backup::save, |owner, result| {
-                let (title, icon, detail) = match result {
-                    Ok(path) => ("Profile saved", MB_ICONINFORMATION, format!("Profile saved.\n\n{}", path.display())),
-                    Err(error) => {
-                        profile_error(&error);
-                        ("Could not save profile", MB_ICONERROR, error.to_string())
-                    }
-                };
-                profile_status(&detail);
-                unsafe { MessageBoxW(owner, wide(&detail).as_ptr(), wide(title).as_ptr(), MB_OK | icon); }
+            super::work::editor(window, super::profile_backup::save, |_, result| {
+                match result {
+                    Ok(path) => profile_status(&format!("Profile saved.\n{}", path.display())),
+                    Err(error) => profile_error(&error),
+                }
             })?;
             Ok("Saving profile…".into())
         }),

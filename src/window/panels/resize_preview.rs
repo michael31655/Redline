@@ -318,6 +318,7 @@ fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
                 startup: null_mut(),
                 close_to_tray: null_mut(),
                 settings_feedback: null_mut(),
+                review: app::background::ProfileReview::new(dashboard),
                 summary: null_mut(),
                 feedback: null_mut(),
                 counts: [120; 3].into(),
