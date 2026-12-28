@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- After headset extraction f273b58, updated the OLED theme, card spacing,
+  keyboard selection feedback, active DPI indicator and picker comparisons.
+  Fixed the Headset 107 / viewport ID collision. Deferred editor hardware reads
+  and added offscreen navigation and cleanup tests. See [evidence](../audits/15-astra.md#editor-pass).
+
 For current results and deferred testing see the [Astra audit](../audits/15-astra.md).
 Keep the previous checkpoints below as historical evidence. Use
 [offline validation](05_TEST_AND_VALIDATION.md#offline-validation) for new work.

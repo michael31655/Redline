@@ -1,5 +1,9 @@
 # Redline project handoff
 
+**Astra UI checkpoint.** Review [editor changes and outstanding desktop checks](docs/audits/15-astra.md#editor-pass).
+The release path is unchanged. The editor now reuses scan results, releases its previews
+on tray close and keeps separate Pump and RAM colors. Firmware owns mute by default.
+
 **Astra module checkpoint.** Naga and Virtuoso HID are separate, selectable DLLs. The isolated suite and package checks passed. Live remaps, microphone mute, battery and wireless EQ still need acceptance. See [replacement steps](docs/modular/MODULE_GUIDE.md#mouse-and-headset).
 
 **Astra release** lives in target/astra/release/Redline.exe. Build with

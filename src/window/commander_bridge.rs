@@ -72,6 +72,10 @@ impl Bridge {
         if handle == 0 {
             return None;
         }
+        // Module-created controls bypass the shell's usual button setup.
+        for id in (0x1010..=0x1017).chain(0x1020..=0x1028).chain([0x1031]) {
+            super::fields::install(unsafe { GetDlgItem(dashboard, id) }, "BUTTON", 0);
+        }
         for id in 0x1029..=0x1030 {
             let field = unsafe { GetDlgItem(dashboard, id) };
             if !field.is_null() {
@@ -227,7 +231,9 @@ impl Bridge {
         let mut input = self.base();
         input.extend_from_slice(&item.CtlID.to_le_bytes());
         input.extend_from_slice(&item.itemAction.to_le_bytes());
-        let state: u32 = item.itemState;
+        let state = item.itemState | if super::fields::hovered(item.hwndItem) {
+            windows_sys::Win32::UI::Controls::ODS_HOTLIGHT
+        } else { 0 };
         input.extend_from_slice(&state.to_le_bytes());
         let rect = [
             item.rcItem.left,

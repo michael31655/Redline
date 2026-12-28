@@ -8,13 +8,93 @@ use windows_sys::Win32::{
             BST_CHECKED, DRAWITEMSTRUCT, EM_SETSEL, ODS_COMBOBOXEDIT, ODS_DISABLED, ODS_SELECTED,
             ODT_COMBOBOX, TBM_GETCHANNELRECT, TBM_GETTHUMBRECT, TBM_SETPOS, TBS_VERT,
         },
-        Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled},
+        Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
 };
 
+// Only repaint on an edge crossing. No hover timer, polling or extra window.
+thread_local! {
+    static HOT: std::cell::Cell<HWND> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+}
+
+pub(super) fn hovered(control: HWND) -> bool {
+    !control.is_null() && HOT.get() == control
+}
+
+unsafe extern "system" fn interaction(
+    control: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, pointer: usize,
+) -> LRESULT {
+    const LEAVE: u32 = 0x02A3; // WM_MOUSELEAVE
+    unsafe {
+        match message {
+            WM_MOUSEMOVE if !hovered(control) && IsWindowEnabled(control) != 0 => {
+                let mut tracking = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: control,
+                    dwHoverTime: 0,
+                };
+                if TrackMouseEvent(&mut tracking) != 0 {
+                    let old = HOT.replace(control);
+                    if !old.is_null() { InvalidateRect(old, null(), 0); }
+                    InvalidateRect(control, null(), 0);
+                }
+            }
+            LEAVE | WM_NCDESTROY | WM_SHOWWINDOW | WM_ENABLE => {
+                let clear = hovered(control) && (matches!(message, LEAVE | WM_NCDESTROY) || w == 0);
+                if clear { HOT.set(std::ptr::null_mut()); }
+                if message == WM_ENABLE || (clear && message == LEAVE) {
+                    InvalidateRect(control, null(), 0);
+                }
+            }
+            WM_SETCURSOR if pointer != 0 && l as u16 == HTCLIENT as u16 && IsWindowEnabled(control) != 0 => {
+                let cursor = LoadCursorW(std::ptr::null_mut(), IDC_HAND);
+                if !cursor.is_null() {
+                    SetCursor(cursor);
+                    return 1;
+                }
+            }
+            _ => {}
+        }
+        DefSubclassProc(control, message, w, l)
+    }
+}
+
+// A nested owner-drawn button has no dialog default ID. Send Enter to the
+// actual focused control so it follows the same route as a pointer click.
+pub(super) fn activate_button(owner: HWND, message: &MSG) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+    if message.message != WM_KEYDOWN || message.wParam != VK_RETURN as usize {
+        return false;
+    }
+    let button = message.hwnd;
+    unsafe {
+        if button.is_null() || GetFocus() != button || IsChild(owner, button) == 0
+            || IsWindowEnabled(owner) == 0 || IsWindowEnabled(button) == 0
+            || IsWindowVisible(button) == 0
+            || GetWindowLongW(button, GWL_STYLE) as u32 & BS_TYPEMASK as u32 != BS_OWNERDRAW as u32
+        {
+            return false;
+        }
+        let mut class = [0; 16];
+        let len = GetClassNameW(button, class.as_mut_ptr(), class.len() as i32);
+        if len != 6 || !String::from_utf16_lossy(&class[..6]).eq_ignore_ascii_case("button") {
+            return false;
+        }
+        if message.lParam & (1 << 30) == 0 {
+            SendMessageW(button, BM_CLICK, 0, 0);
+        }
+    }
+    true
+}
+
 pub fn install(control: HWND, class: &str, style: u32) {
+    if control.is_null() { return; }
+    if matches!(class, "BUTTON" | "COMBOBOX" | "msctls_trackbar32") {
+        unsafe { SetWindowSubclass(control, Some(interaction), 2, usize::from(class == "BUTTON")) };
+    }
     if class == "LISTBOX" {
         unsafe { SetWindowSubclass(control, Some(list_proc), 1, 0) };
         return;
@@ -186,12 +266,13 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
     unsafe { GetClientRect(control, &mut bounds) };
     let width = bounds.right;
     let height = bounds.bottom;
-    let focused = unsafe { GetFocus() == control };
+    let enabled = unsafe { IsWindowEnabled(control) != 0 };
+    let focused = enabled && unsafe { GetFocus() == control };
+    let hot = enabled && hovered(control);
     if kind == 2 {
-        draw_slider(control, dc, width, height, focused);
+        draw_slider(control, dc, width, height, enabled, focused || hot);
         return;
     }
-    let enabled = unsafe { IsWindowEnabled(control) != 0 };
     let ink = if enabled {
         appearance::TEXT
     } else {
@@ -207,6 +288,8 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
         let expanded = unsafe { SendMessageW(control, CB_GETDROPPEDSTATE, 0, 0) != 0 };
         let edge = if focused || expanded {
             appearance::ACCENT
+        } else if hot {
+            appearance::ACTION_HOVER_EDGE
         } else {
             appearance::OUTLINE
         };
@@ -234,17 +317,23 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
                 (x, y + 2 * tilt),
                 (x + 4, y - 2 * tilt),
             ],
-            if focused || expanded { appearance::ACCENT } else { appearance::MUTED },
+            if focused || expanded || hot { appearance::ACCENT } else { appearance::MUTED },
         );
     } else {
         let checked = unsafe { SendMessageW(control, BM_GETCHECK, 0, 0) } == BST_CHECKED as isize;
         let y = (height - 18) / 2;
-        let fill = if checked {
-            appearance::DESTRUCTIVE
+        let fill = if !enabled {
+            appearance::OUTLINE
+        } else if checked {
+            appearance::ACTION_PRIMARY
+        } else if hot {
+            appearance::ACTION_HOVER_FILL
         } else {
             appearance::FIELD
         };
-        let edge = if focused || checked {
+        let edge = if !enabled {
+            appearance::CHIP_EDGE
+        } else if focused || checked || hot {
             appearance::ACCENT
         } else {
             appearance::MUTED
@@ -254,7 +343,7 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
             stroke(
                 dc,
                 [(7, y + 9), (11, y + 13), (17, y + 5)],
-                appearance::TEXT,
+                ink,
             );
         }
         appearance::draw_text(
@@ -268,7 +357,7 @@ fn draw_field(control: HWND, dc: HDC, kind: usize) {
     }
 }
 
-fn draw_slider(control: HWND, dc: HDC, width: i32, height: i32, focused: bool) {
+fn draw_slider(control: HWND, dc: HDC, width: i32, height: i32, enabled: bool, focused: bool) {
     let mut channel = RECT::default();
     let mut thumb = RECT::default();
     unsafe {
@@ -286,37 +375,32 @@ fn draw_slider(control: HWND, dc: HDC, width: i32, height: i32, focused: bool) {
         );
     }
     appearance::block(dc, [0, 0, width, height], appearance::SURFACE);
+    let accent = if enabled { appearance::ACCENT } else { appearance::CHIP_EDGE };
     let vertical = unsafe { GetWindowLongW(control, GWL_STYLE) as u32 } & TBS_VERT != 0;
     let (x, y) = if vertical {
         let x = width / 2;
         let y = (thumb.top + thumb.bottom) / 2;
         let center = (channel.top + channel.bottom) / 2;
         appearance::block(dc, [x - 1, channel.top, 3, channel.bottom - channel.top], appearance::OUTLINE);
-        appearance::block(dc, [x - 1, center.min(y), 3, (y - center).abs()], appearance::ACCENT);
+        appearance::block(dc, [x - 1, center.min(y), 3, (y - center).abs()], accent);
         (x, y)
     } else {
         let x = (thumb.left + thumb.right) / 2;
         let y = height / 2;
         appearance::block(dc, [channel.left, y - 1, channel.right - channel.left, 3], appearance::OUTLINE);
-        appearance::block(dc, [channel.left, y - 1, (x - channel.left).max(0), 3], appearance::ACCENT);
+        appearance::block(dc, [channel.left, y - 1, (x - channel.left).max(0), 3], accent);
         (x, y)
     };
-    if focused {
-        appearance::rounded(
-            dc,
-            appearance::rect([x - 8, y - 8, 16, 16]),
-            appearance::rgb(62, 19, 25),
-            Some(appearance::ACCENT),
-            16,
-        );
+    // Mirror the native thumb's true center so the visual grip and drag
+    // hit area stay together for both the EQ and horizontal sliders.
+    let (w, h) = if vertical { (18, 10) } else { (10, 18) };
+    let left = (x - w / 2).clamp(0, (width - w).max(0));
+    let top = (y - h / 2).clamp(0, (height - h).max(0));
+    appearance::beveled(dc, [left, top, w, h], accent, if focused { appearance::TEXT } else { accent }, 3);
+    if enabled {
+        let grip = if vertical { [left + 4, top + 4, 10, 2] } else { [left + 4, top + 4, 2, 10] };
+        appearance::block(dc, grip, appearance::BACKGROUND);
     }
-    appearance::rounded(
-        dc,
-        appearance::rect([x - 5, y - 5, 10, 10]),
-        appearance::ACCENT,
-        None,
-        10,
-    );
 }
 
 fn stroke(dc: HDC, points: [(i32, i32); 3], ink: u32) {

@@ -1207,13 +1207,7 @@ pub fn paint(dc: HDC) {
         [261, 289, 385, 144],
         [399, 447, 160, 34],
     ] {
-        appearance::rounded(
-            dc,
-            appearance::rect(bounds),
-            appearance::FIELD,
-            Some(appearance::OUTLINE),
-            10,
-        );
+        appearance::beveled(dc, bounds, appearance::FIELD, appearance::OUTLINE, 5);
     }
 }
 

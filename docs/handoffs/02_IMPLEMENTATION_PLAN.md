@@ -2,6 +2,10 @@
 
 ## Current Astra priorities
 
+The [OLED editor pass](../audits/15-astra.md#editor-pass) is implemented and
+offline-tested. Owner review is still required. Compare actual input-to-display
+latency and tray memory before treating either target as validated.
+
 1. Preserve the working build and the owner's settings. Reproduce defects
    against isolated fixtures before changing product behavior.
 2. Protect recoverable settings. Validate each included field before save,

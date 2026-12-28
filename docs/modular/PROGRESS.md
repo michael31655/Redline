@@ -1,5 +1,10 @@
 # Modular Redline — Progress
 
+**Astra editor checkpoint.** Keep device discovery off the paint and navigation
+paths. Preserve per-editor swatches and the late inventory update in RAM op 17.
+Do not reuse Headset 107 for the viewport. Follow [the design guide](../handoffs/01_UI_DESIGN_SYSTEM.md)
+and [pending UI checks](../audits/15-astra.md#editor-pass).
+
 [Astra cooling changes](../audits/15-astra.md#cooling-transitions) need a
 matching Commander DLL. Deferred starts require verified sensor cleanup.
 Keep the DLL loaded through stop confirmation. Hardware testing is pending.

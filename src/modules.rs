@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(theme.background, appearance::rgb(0, 0, 0));
         assert_eq!(theme.field, appearance::rgb(24, 24, 24));
         assert_eq!(theme.text, appearance::rgb(245, 245, 245));
-        assert_eq!(theme.sidebar, appearance::rgb(8, 8, 8));
+        assert_eq!(theme.sidebar, appearance::rgb(5, 5, 6));
         assert_eq!(theme.surface, appearance::rgb(13, 13, 13));
         assert_eq!(theme.outline, appearance::rgb(40, 40, 40));
         assert_eq!(theme.muted, appearance::rgb(169, 169, 169));

@@ -52,9 +52,7 @@ pub const MARKER_FILE: &str = "commander-poc.txt";
 // cooling layout (ids 530/550 there) inside the module block.
 pub const FAN_CARDS: u32 = 0x1010;
 pub const OPTIONS: u32 = 0x1020;
-// Host cooling VIEW (preview) command id, mirrored so op 18 can toggle the
-// preview from a button click. The host does not forward this to the module
-// yet; the module handles it locally for drivable interaction.
+// The host forwards Preview through op 18.
 const VIEW_COMMAND: u32 = 0x1028;
 
 // Plan-editor and action controls, mirroring the host cooling planner
@@ -746,6 +744,9 @@ fn draw_text(dc: HDC, bounds: [i32; 4], text: &str, font: HFONT, color: u32, fla
 
 fn card(dc: HDC, bounds: [i32; 4]) {
     beveled(dc, bounds, SURFACE, OUTLINE, CUT_CARD);
+    if bounds[2] >= 180 {
+        block(dc, [bounds[0] + CUT_CARD, bounds[1], 28, 2], 0x002E_2A5D);
+    }
 }
 
 fn rounded(dc: HDC, bounds: RECT, fill: u32, edge: Option<u32>, radius: i32) {
@@ -1379,6 +1380,8 @@ fn paint_item_page(
     let [left, top, right, bottom] = item_rect;
     let bounds = [0, 0, design(right - left), design(bottom - top)];
     let (width, height) = (bounds[2], bounds[3]);
+    let hot = item_state & windows_sys::Win32::UI::Controls::ODS_HOTLIGHT != 0;
+    let hover = rgb(37, 29, 32);
     match ctl_id {
         BUTTON_ID | RUN_BUTTON | VIEW_COMMAND | READ_SENSORS => {
             let mut title = [0u16; 64];
@@ -1394,16 +1397,18 @@ fn paint_item_page(
             };
             let title = if title.is_empty() { fallback.to_string() } else { title };
             let focused = item_state & 0x10 != 0;
-            let fill = if item_state & 1 != 0 || focused { rgb(39, 15, 17) } else { SURFACE };
-            beveled(dc, bounds, fill, if focused { ACCENT } else { OUTLINE }, CUT_BUTTON);
-            draw_text(dc, [9, 0, width - 18, height], &title, page.font.0, TEXT, DT_SINGLELINE | DT_VCENTER);
+            let fill = if item_state & 1 != 0 || focused { rgb(39, 15, 17) } else if hot { hover } else { SURFACE };
+            let edge = if focused { ACCENT } else if hot { rgb(139, 63, 72) } else { OUTLINE };
+            beveled(dc, bounds, fill, edge, CUT_BUTTON);
+            draw_text(dc, [6, 0, width - 12, height], &title, page.font.0, TEXT,
+                DT_SINGLELINE | DT_VCENTER | windows_sys::Win32::Graphics::Gdi::DT_CENTER);
         }
         id if (FAN_CARDS..FAN_CARDS + 8).contains(&id) => {
             let channel = (id - FAN_CARDS) as usize;
             let ink = sensor_color(channel);
             let current = page.state.history.back().and_then(|(_, sample)| sample[channel]);
             let focused = item_state & 0x11 != 0;
-            let fill = if focused || channel == page.state.selected { rgb(39, 15, 17) } else { FIELD };
+            let fill = if focused || channel == page.state.selected { rgb(39, 15, 17) } else if hot { hover } else { FIELD };
             block(dc, [0, 0, width, height], fill);
             if item_state & 0x10 != 0 {
                 block(dc, [0, 3, 3, height - 6], ACCENT);
@@ -1417,7 +1422,7 @@ fn paint_item_page(
         id => {
             let index = (id - OPTIONS) as usize;
             let selected = page.state.selected < 6 && selected_preset(page) as usize == index;
-            let fill = if item_state & 0x10 != 0 { rgb(85, 24, 31) } else if selected { rgb(61, 18, 23) } else { SURFACE };
+            let fill = if item_state & 0x10 != 0 { rgb(85, 24, 31) } else if selected { rgb(61, 18, 23) } else if hot { hover } else { SURFACE };
             block(dc, [0, 0, width, height], fill);
             if item_state & 0x11 != 0 || selected {
                 block(dc, [0, 3, 3, height - 6], ACCENT);

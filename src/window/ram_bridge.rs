@@ -28,9 +28,6 @@ use windows_sys::Win32::{
     },
 };
 
-/// The hidden swatch EDIT the color picker anchors to (host-owned, mirrors
-/// led_pages' private SWATCH_VALUE).
-const SWATCH: usize = 1302;
 const RAM_FILE: &str = "ram-leds.txt";
 
 /// The module's LED buttons subclass themselves and post this to the
@@ -42,7 +39,6 @@ pub struct Bridge {
     handle: u64,
     page_id: u32,
     dashboard: HWND,
-    swatch: HWND,
     dirty: Rc<Cell<bool>>,
 }
 
@@ -77,12 +73,15 @@ impl Bridge {
         if handle == 0 {
             return None;
         }
+        // Module-created buttons bypass the shell's control factory.
+        for id in 0x1040..=0x105D {
+            super::fields::install(unsafe { GetDlgItem(dashboard, id) }, "BUTTON", 0);
+        }
         let bridge = Self {
             module,
             handle,
             page_id,
             dashboard,
-            swatch: unsafe { GetDlgItem(dashboard, SWATCH as i32) },
             dirty: Rc::default(),
         };
         // Seed the saved preset through op 24 (the file format stays
@@ -134,8 +133,12 @@ impl Bridge {
         Ok(reply_frame(&output))
     }
 
-    /// op 16 — show/hide. The module refreshes its SMBIOS slot states on
-    /// show. Preview stays inside the editor.
+    /// op 17 — a completed inventory refresh updates labels only.
+    pub fn update_inventory(&self) {
+        let _ = self.call(17, &self.base(), &mut []);
+    }
+
+    /// op 16 — show/hide with cached inventory. Preview stays inside the editor.
     pub fn show(&self, visible: bool) {
         let mut input = self.base();
         input.extend_from_slice(&self.page_id.to_le_bytes());
@@ -173,7 +176,9 @@ impl Bridge {
         let mut input = self.base();
         input.extend_from_slice(&item.CtlID.to_le_bytes());
         input.extend_from_slice(&item.itemAction.to_le_bytes());
-        let state: u32 = item.itemState;
+        let state = item.itemState | if super::fields::hovered(item.hwndItem) {
+            windows_sys::Win32::UI::Controls::ODS_HOTLIGHT
+        } else { 0 };
         input.extend_from_slice(&state.to_le_bytes());
         let rect = [
             item.rcItem.left,
@@ -244,16 +249,14 @@ impl Bridge {
             return;
         }
         let selected_color = original[selection.trailing_zeros() as usize];
-        super::set_text(self.swatch, &crate::format_color(Some(selected_color)));
         let dirty = Rc::clone(&self.dirty);
         let dashboard = self.dashboard;
-        let swatch = self.swatch;
         let handle = self.handle;
         // Both callbacks need the module handle; Rc is not Copy.
         let Ok(picker) = Device::Ram.module() else { return };
         let preview_picker = Rc::new(picker);
         let finish_picker = Rc::clone(&preview_picker);
-        color_picker::open(root, swatch, "LED color", color_picker::Callbacks {
+        color_picker::open_color(root, selected_color, "LED color", color_picker::Callbacks {
             preview: Box::new(move |color| {
                 let _ = preview_with(&preview_picker, handle, color);
                 unsafe {

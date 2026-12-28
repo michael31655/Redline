@@ -1,5 +1,11 @@
 # RAM lighting on Astra
 
+The editor scan worker requests op 3 on enabled builds. Only the slot summary
+survives the editor. The page displays cached labels with op 16 and accepts late
+results through op 17. Neither operation polls the device. The chip comes from
+the selected LEDs or the active preview. Shared control 1302 was removed.
+The original implementation report below describes the retired hardware path.
+
 The RAM crate is now linked into Redline.exe. It keeps slot inventory, drag
 selection and the color editor. Save preset stores the same 24 RGB values in
 ram-leds.txt and the shareable preset. No physical RAM preview, write, or
@@ -67,7 +73,7 @@ host into `RedlineRam.dll`, Cooling-style and fully siloed:
 - **Wiring** (`src/window.rs`): dashboard pointer routing (WM_APP+0x100 → op
   26/27/28), WM_COMMAND (0x1040..=0x105D + SAVE → op 18/save), WM_DRAWITEM
   (→ op 22), paint (→ op 21 under identity transform, op 30 marquee after),
-  show/resize/relayout, apply poll on the host's own timer 950.
+  show/resize/relayout. Current Astra uses cached inventory labels.
 - **Docs**: CONTRACT.md RAM section + §7 id amendment, PROGRESS.md D16/task-12.
 
 ## 2. Handoff audit (host ↔ module, vs CONTRACT.md and code)
@@ -83,8 +89,8 @@ site. Little-endian throughout; handles cross the ABI only as per-call `u64`s.
 | 3 scan | → 4 state bytes | ✓ module requires 4-byte out buffer; host validates no 0/3, ≥1 two |
 | 14 meta | `u32` → 17 B | ✓ bridge requires len 17, page 178, version 1, timer 0x4910..=0x491f |
 | 15 create | u64 parent + NUL-terminated dir → u64 handle | ✓ bridge sends empty dir (len 1 + NUL); rejects null handle |
-| 16 show | handle, u32 page, u8 flag | ✓ matches; host re-arms timer 950 if an apply is in flight |
-| 17 timer | handle → Empty | ✓ never called — module never self-arms (contract §10) |
+| 16 show | handle, u32 page, u8 flag | Astra reads cached inventory on show |
+| 17 timer | handle → Empty | Astra updates labels once on scan completion |
 | 18 command | handle, u32 id → u8 pick | ✓ matches; pick=1 opens host picker |
 | 19 resize | handle, i32 w, i32 h | ✓ matches |
 | 20 destroy | handle | ✓ called from `Bridge::drop` |
@@ -102,12 +108,10 @@ site. Little-endian throughout; handles cross the ABI only as per-call `u64`s.
 Message/ownership handoffs:
 
 - **Control ids**: `owns_command` = 0x1040..=0x105D on both sides (bridge gate,
-  WM_DRAWITEM filter, module `owned` check). Hidden swatch stays host-owned at
-  1302, never crosses the ABI. ✓
+  WM_DRAWITEM filter, module `owned` check). The swatch now belongs to the RAM editor.
 - **Pointer**: module LED buttons post WM_APP+0x100 with dashboard coords;
   bridge decodes lParam as two i16 → i32. ✓
-- **Timers**: host owns all SetTimers; op 14's 0x4910 is metadata only, the
-  apply poll rides host timer 950 (armed in show/save, killed in tick). ✓
+- **Timers**: op 14 advertises 0x4910 as metadata. No RAM timer is armed.
 - **Silo**: no commander/cooling imports; profile formats unchanged. ✓
 
 ### Notes (no action required)

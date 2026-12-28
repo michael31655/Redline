@@ -12,6 +12,7 @@ use device::PairingEndpoint;
 pub(super) use device::mic_light;
 pub const LOGO: usize = 597;
 pub const LOGO_FIELD: usize = 598;
+pub const LIGHTING_LOGO: usize = 599;
 pub const MIC_LIGHT: usize = 595;
 const DEFAULT_LOGO: crate::Color = [225, 36, 49];
 use std::{
@@ -140,7 +141,7 @@ pub(super) fn edit_notification(message: u32, w: usize, l: LPARAM) -> bool {
 pub fn owns_command(id: usize) -> bool {
     matches!(
         id,
-        MIC_LIGHT | LOGO | SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | WINDOWS_SONIC | APPLY_EQ | EQ_ON
+        MIC_LIGHT | LOGO | LIGHTING_LOGO | SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | WINDOWS_SONIC | APPLY_EQ | EQ_ON
     ) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
@@ -221,6 +222,8 @@ thread_local! {
     static FILLED_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
     static CONTROLS_EQ_PRESET: Cell<Option<usize>> = const { Cell::new(None) };
     static EQ_PREVIEW: Cell<Option<eq::Profile>> = const { Cell::new(None) };
+    // Keep only the current graph, and only after its first visible paint.
+    static EQ_CURVE: RefCell<Option<Box<[f64; 81]>>> = const { RefCell::new(None) };
 }
 
 fn collect() -> Report {
@@ -459,6 +462,21 @@ fn update_battery(battery: Option<device::Battery>) {
     }
 }
 
+fn with_logo_color(stored: Option<&str>, color: crate::Color) -> Result<String> {
+    let (gauge, prompts, _) = parse_preferences(stored.unwrap_or("1"))?;
+    Ok(format!("{} {} {}", u8::from(gauge), u8::from(prompts), crate::format_color(Some(color))))
+}
+
+#[test]
+fn saving_lighting_preserves_device_preferences() {
+    for stored in [None, Some("0"), Some("1 1"), Some("0 1 #445566")] {
+        let (gauge, prompts, _) = parse_preferences(stored.unwrap_or("1")).unwrap();
+        let saved = with_logo_color(stored, [10, 30, 50]).unwrap();
+        assert_eq!(parse_preferences(&saved).unwrap(), (gauge, prompts, [10, 30, 50]));
+    }
+    assert!(with_logo_color(Some("corrupt"), [0; 3]).is_err());
+}
+
 fn preferences() -> (bool, bool, crate::Color) {
     crate::profile_path()
         .ok()
@@ -557,6 +575,8 @@ pub fn poll(root: HWND) {
 pub fn close_editor(root: HWND) {
     FILLED_WINDOW.set(null_mut());
     EQ_PREVIEW.set(None);
+    EQ_CURVE.replace(None);
+    CONTROLS_EQ_PRESET.set(None);
     update_timer(root);
 }
 
@@ -768,7 +788,8 @@ pub struct Controls {
     mic: HWND,
     mic_status: HWND,
     logo_field: HWND,
-    logo: HWND,
+    logo: [HWND; 2],
+    logo_mode: HWND,
     gauge: HWND,
     prompts: HWND,
     sliders: [HWND; 2],
@@ -993,6 +1014,12 @@ impl Controls {
             BRIGHTNESS,
         );
         let secondary_percent = label(&mut add, LIGHTING, "—", [513, 276, 50, 24]);
+        heading(&mut add, LIGHTING, "Logo color", [640, 201, 298, 26]);
+        let lighting_logo = add(LIGHTING, "BUTTON", "Choose logo color", WS_TABSTOP,
+            [640, 243, 294, 60], LIGHTING_LOGO);
+        let logo_mode = add(LIGHTING, "STATIC", "Preset only • software mode is off", 0,
+            [640, 318, 302, 24], appearance::LABEL_CARD_MUTED);
+        let logo = [logo, lighting_logo];
         heading(&mut add, EQ, "Playback equalizer", [269, 201, 326, 26]);
         label(&mut add, EQ, "Preamp (dB)", [606, 203, 108, 23]);
         let eq_preamp = add(EQ, "EDIT", "", WS_TABSTOP | (ES_CENTER | ES_AUTOHSCROLL) as u32,
@@ -1069,7 +1096,7 @@ impl Controls {
         let logo_field = control(window, "EDIT", &crate::format_color(Some(color)), 0, [0;4], LOGO_FIELD);
         unsafe { ShowWindow(logo_field, SW_HIDE) };
         let controls = Self {
-            mic, mic_status, logo, logo_field,
+            mic, mic_status, logo, logo_field, logo_mode,
             window,
             children,
             status,
@@ -1111,16 +1138,10 @@ impl Controls {
     pub fn show(&self, root: HWND, page: usize) {
         let shown = is_page(page);
         for &(widget, tab) in &self.children {
-            unsafe {
-                ShowWindow(
-                    widget,
-                    if shown && (tab == 0 || tab == page) {
-                        SW_SHOWNA
-                    } else {
-                        SW_HIDE
-                    },
-                )
-            };
+            let visible = shown && (tab == 0 || tab == page);
+            if (unsafe { GetWindowLongW(widget, GWL_STYLE) as u32 } & WS_VISIBLE != 0) != visible {
+                unsafe { ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE }) };
+            }
         }
         if shown && device_page(page) && FILLED_WINDOW.get() != self.window {
             self.feedback("Reading headset…");
@@ -1220,6 +1241,7 @@ impl Controls {
         let active = mic_light::active();
         let state = self.present.get();
         set_checked(self.mic, active);
+        set_text(self.logo_mode, if active { "Live • wireless software mode" } else { "Preset only • software mode is off" });
         enabled(self.mic, active || (state.connected && state.wireless));
         enabled(self.sleep, state.sleep.is_some());
         for slider in self.brightness { enabled(slider, state.brightness.is_some()); }
@@ -1342,12 +1364,18 @@ impl Controls {
 
     pub fn update_eq_selection(&self) {
         let draft = self.draft_eq();
-        EQ_PREVIEW.set(Some(draft));
-        CONTROLS_EQ_PRESET.set(draft.parametric.is_none()
+        if EQ_PREVIEW.replace(Some(draft)) == Some(draft) {
+            return;
+        }
+        EQ_CURVE.replace(None);
+        let selected = draft.parametric.is_none()
             .then(|| eq::PRESETS.iter().position(|(_, preset)| *preset == draft.bands))
-            .flatten());
-        for id in EQ_PRESET..EQ_PRESET + eq::PRESETS.len() {
-            super::invalidate_control(self.window, id, 0);
+            .flatten();
+        let previous = CONTROLS_EQ_PRESET.replace(selected);
+        if previous != selected {
+            for index in [previous, selected].into_iter().flatten() {
+                super::invalidate_control(self.window, EQ_PRESET + index, 0);
+            }
         }
         let graph = super::panels::scale::rect(self.window, super::panels::SIDEBAR_WIDTH,
             appearance::rect(EQ_RESPONSE));
@@ -1405,14 +1433,16 @@ impl Controls {
                 self.feedback(result?);
                 return Ok(());
             }
-            LOGO if super::active_page() == DEVICE => {
+            LOGO | LIGHTING_LOGO if matches!((id, super::active_page()), (LOGO, DEVICE) | (LIGHTING_LOGO, LIGHTING)) => {
                 let original = crate::parse_color(&text(self.logo_field))?;
-                let button = self.logo;
+                let buttons = self.logo;
                 super::color_picker::open(root, self.logo_field, "Headset logo", super::color_picker::Callbacks {
                     preview: Box::new(mic_light::logo),
                     finish: Box::new(move |choice| {
                         mic_light::logo(choice.unwrap_or(original));
-                        unsafe { InvalidateRect(button, null(), 0) };
+                        for button in buttons {
+                            if !button.is_null() { unsafe { InvalidateRect(button, null(), 0) }; }
+                        }
                     }),
                 });
                 return Ok(());
@@ -1465,6 +1495,19 @@ impl Controls {
                     PROMPTS_ENABLED.set(prompts);
                     update_timer(root);
                     update_gauge(root);
+                } else {
+                    // Preserve the on-disk device toggles. A Lighting save must
+                    // never activate an unsaved tray, voice, or mute setting.
+                    let path = crate::profile_path()?.with_file_name(PREFS);
+                    let stored = match std::fs::read_to_string(path) {
+                        Ok(data) => Some(data),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                        Err(e) => return Err(e.into()),
+                    };
+                    let color = crate::parse_color(&text(self.logo_field))?;
+                    let encoded = with_logo_color(stored.as_deref(), color)?;
+                    crate::devices::put_file(PREFS, &encoded)?;
+                    super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
                 }
                 if brightness.is_none() && sleep.is_none() {
                     self.feedback("Headset settings saved.");
@@ -1523,7 +1566,8 @@ pub fn paint(dc: HDC, page: usize) {
             appearance::card(dc, [618, 187, 343, 325]);
         }
         LIGHTING => {
-            appearance::card(dc, [247, 187, 714, 205]);
+            appearance::card(dc, [247, 187, 343, 175]);
+            appearance::card(dc, [618, 187, 343, 175]);
         }
         EQ => {
             appearance::card(dc, [247, 187, 714, 394]);
@@ -1535,7 +1579,7 @@ pub fn paint(dc: HDC, page: usize) {
 
 fn paint_eq_response(dc: HDC) {
     let [x, y, width, height] = EQ_RESPONSE;
-    appearance::rounded(dc, appearance::rect(EQ_RESPONSE), appearance::FIELD, Some(appearance::OUTLINE), 8);
+    appearance::beveled(dc, EQ_RESPONSE, appearance::FIELD, appearance::OUTLINE, 6);
     let plot_height = height - 18;
     let axis_y = y + plot_height / 2;
     appearance::block(dc, [x + 9, axis_y, width - 18, 1], appearance::OUTLINE);
@@ -1543,16 +1587,22 @@ fn paint_eq_response(dc: HDC) {
         let marker = x + 9 + (width - 18) * index / 3;
         appearance::block(dc, [marker, y + 5, 1, plot_height - 6], appearance::OUTLINE);
         let align = match index { 0 => DT_LEFT, 3 => DT_RIGHT, _ => DT_CENTER };
-        appearance::draw_text(dc, [(marker - 40).clamp(x + 6, x + width - 86), y + plot_height, 80, 16],
-            value, appearance::MUTED, appearance::font_for("STATIC", appearance::LABEL_MUTED),
-            align | DT_SINGLELINE);
+        super::panels::scale::paint_text(
+            dc, [(marker - 40).clamp(x + 6, x + width - 86), y + plot_height, 80, 16],
+            appearance::font_for("STATIC", appearance::LABEL_MUTED),
+            |bounds, font| appearance::draw_text(dc, bounds, value, appearance::MUTED, font, align | DT_SINGLELINE),
+        );
     }
     let Some(profile) = EQ_PREVIEW.get() else { return };
-    let frequencies: [f64; 81] = std::array::from_fn(|i| 20.0 * 1000.0_f64.powf(i as f64 / 80.0));
-    let response = crate::eq_dsp::response(profile.playback(), 48_000.0, frequencies);
-    let points: [POINT; 81] = std::array::from_fn(|i| POINT {
-        x: x + 9 + (width - 18) * i as i32 / 80,
-        y: axis_y - (response[i].clamp(-24.0, 24.0) * f64::from(plot_height - 10) / 48.0).round() as i32,
+    let points: [POINT; 81] = EQ_CURVE.with_borrow_mut(|cache| {
+        let response = cache.get_or_insert_with(|| {
+            let frequencies = std::array::from_fn(|i| 20.0 * 1000.0_f64.powf(i as f64 / 80.0));
+            Box::new(crate::eq_dsp::response(profile.playback(), 48_000.0, frequencies))
+        });
+        std::array::from_fn(|i| POINT {
+            x: x + 9 + (width - 18) * i as i32 / 80,
+            y: axis_y - (response[i].clamp(-24.0, 24.0) * f64::from(plot_height - 10) / 48.0).round() as i32,
+        })
     });
     unsafe {
         let pen = CreatePen(PS_SOLID, 2, appearance::ACCENT);
@@ -1748,9 +1798,22 @@ fn headset_controls_fit_at_the_minimum_window_size() {
             super::panels::show(root, tab, [225, 36, 49]).unwrap();
             super::panels::layout(root, tab);
             controls.show(root, tab);
+            for (index, button) in controls.logo.into_iter().enumerate() {
+                assert_eq!(GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0, tab == [DEVICE, LIGHTING][index]);
+            }
             let mut view = RECT::default();
             GetClientRect(window, &mut view);
             let dc = GetDC(window);
+            if tab == EQ {
+                let memory = CreateCompatibleDC(dc);
+                let bitmap = CreateCompatibleBitmap(dc, 1000, 600);
+                let old = SelectObject(memory, bitmap);
+                paint_eq_response(memory);
+                assert!(EQ_CURVE.with_borrow(Option::is_some));
+                SelectObject(memory, old);
+                DeleteObject(bitmap);
+                DeleteDC(memory);
+            }
             for &(widget, page) in &controls.children {
                 let visible = GetWindowLongW(widget, GWL_STYLE) as u32 & WS_VISIBLE != 0;
                 assert_eq!(visible, page == 0 || page == tab);
@@ -1794,6 +1857,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
         }
         controls.command(root, EQ_PRESET + 1);
         assert_eq!(controls.draft_eq().bands, eq::PRESETS[1].1);
+        assert!(EQ_CURVE.with_borrow(Option::is_none));
         SendMessageW(controls.eq_sliders[0], TBM_SETPOS, 1, 0);
         controls.slide(controls.eq_sliders[0]);
         assert_eq!(controls.draft_eq().bands[0], 12);

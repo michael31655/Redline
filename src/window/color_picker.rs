@@ -26,7 +26,8 @@ const CENTER: f32 = 108.0;
 
 thread_local! {
     static PICKER: Cell<HWND> = const { Cell::new(null_mut()) };
-    static TARGET: Cell<HWND> = const { Cell::new(null_mut()) };
+    static ORIGINAL: Cell<Color> = const { Cell::new([0; 3]) };
+    static ACCEPTED: Cell<Option<Color>> = const { Cell::new(None) };
     static COLOR: Cell<Hsv> = const { Cell::new(Hsv { hue: 0.0, saturation: 1.0, value: 0.9 }) };
     static SYNCING: Cell<bool> = const { Cell::new(false) };
     static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
@@ -151,6 +152,22 @@ pub fn handle_key(picker: HWND, message: &MSG) -> bool {
 }
 
 pub fn open(owner: HWND, target: HWND, name: &str, callbacks: Callbacks) {
+    let initial = parse_color(&text(target)).unwrap_or([225, 36, 49]);
+    let Callbacks { preview, finish } = callbacks;
+    open_color(owner, initial, name, Callbacks {
+        preview,
+        finish: Box::new(move |choice| {
+            if choice.is_some() {
+                set_text(target, &format_color(choice));
+            }
+            finish(choice);
+        }),
+    });
+}
+
+// Multi-LED editors own independent drafts. The picker must not read from
+// or write to a hidden control belonging to another page.
+pub fn open_color(owner: HWND, initial: Color, name: &str, callbacks: Callbacks) {
     if !PICKER.get().is_null() {
         unsafe { SetForegroundWindow(PICKER.get()) };
         return;
@@ -168,12 +185,17 @@ pub fn open(owner: HWND, target: HWND, name: &str, callbacks: Callbacks) {
         });
         let mut bounds = Default::default();
         GetWindowRect(owner, &mut bounds);
-        let [width, height] = [440, 401];
+        // Reserve the full client area independent of Windows title-bar metrics.
+        let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
+        let extended = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
+        let mut frame = appearance::rect([0, 0, 432, 375]);
+        AdjustWindowRectEx(&mut frame, style, 0, extended);
+        let (width, height) = (frame.right - frame.left, frame.bottom - frame.top);
         let window = CreateWindowExW(
-            WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
+            extended,
             class.as_ptr(),
             wide(name).as_ptr(),
-            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
+            style,
             bounds.left + (bounds.right - bounds.left - width) / 2,
             bounds.top + (bounds.bottom - bounds.top - height) / 2,
             width,
@@ -186,13 +208,12 @@ pub fn open(owner: HWND, target: HWND, name: &str, callbacks: Callbacks) {
         if window.is_null() {
             return;
         }
-        TARGET.set(target);
+        ACCEPTED.set(None);
         PICKER.set(window);
         CALLBACK.replace(Some(callbacks));
         LAST_PREVIEW.set(None);
-        COLOR.set(Hsv::from_rgb(
-            parse_color(&text(target)).unwrap_or([225, 36, 49]),
-        ));
+        ORIGINAL.set(initial);
+        COLOR.set(Hsv::from_rgb(initial));
         appearance::title_bar(window);
         control(
             window,
@@ -295,6 +316,7 @@ fn sync_fields(window: HWND, source: i32) {
     }
     SYNCING.set(false);
     unsafe {
+        EnableWindow(GetDlgItem(window, IDOK), 1);
         InvalidateRect(window, null(), 0);
     }
 }
@@ -335,22 +357,28 @@ fn paint(window: HWND, dc: HDC) {
         [0, 0, bounds.right, bounds.bottom],
         appearance::BACKGROUND,
     );
+    appearance::header_line(dc, 0, bounds.right);
     let [x, y, width, height] = WHEEL;
     WHEEL_PIXELS.with(|cache| {
         let mut pixels = cache.borrow_mut();
         if pixels.is_empty() {
+            pixels.reserve_exact((width * height) as usize);
             for py in 0..height {
                 for px in 0..width {
                     let dx = px as f32 - CENTER;
                     let dy = py as f32 - CENTER;
                     let distance = dx.hypot(dy);
-                    let [r, g, b] = if distance <= RADIUS {
+                    let [r, g, b] = if distance < RADIUS + 0.5 {
                         Hsv {
                             hue: (dy.atan2(dx) / std::f32::consts::TAU).rem_euclid(1.0),
-                            saturation: distance / RADIUS,
+                            saturation: (distance / RADIUS).min(1.0),
                             value: 1.0,
                         }
                         .rgb()
+                        .map(|channel| {
+                            let coverage = (RADIUS + 0.5 - distance).min(1.0);
+                            (f32::from(channel) * coverage).round() as u8
+                        })
                     } else {
                         [0; 3]
                     };
@@ -398,13 +426,29 @@ fn paint(window: HWND, dc: HDC) {
         13,
     );
     let [x, y, w, h] = LEVEL;
-    for offset in (0..w).step_by(3) {
+    // One 32-bit scanline stretched vertically gives a smooth ramp without
+    // creating a GDI brush for every step on each drag frame.
+    let ramp: [u32; LEVEL[2] as usize] = std::array::from_fn(|offset| {
         let [r, g, b] = Hsv {
-            value: offset as f32 / (w - 3) as f32,
+            value: offset as f32 / (w - 1) as f32,
             ..selected
         }
         .rgb();
-        appearance::block(dc, [x + offset, y, 3, h], appearance::rgb(r, g, b));
+        appearance::rgb(b, g, r)
+    });
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: 1,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    unsafe {
+        StretchDIBits(dc, x, y, w, h, 0, 0, w, 1, ramp.as_ptr().cast(), &info, DIB_RGB_COLORS, SRCCOPY);
     }
     let marker = (selected.value * (w - 1) as f32).round() as i32;
     appearance::rounded(
@@ -414,7 +458,14 @@ fn paint(window: HWND, dc: HDC) {
         Some(appearance::BACKGROUND),
         5,
     );
-    appearance::color_preview(dc, [263, 158, 142, 129], Some(selected.rgb()));
+    let flags = DT_SINGLELINE | DT_VCENTER;
+    for (x, name, color) in [(263, "Current", ORIGINAL.get()), (338, "New", selected.rgb())] {
+        appearance::draw_text(dc, [x, 155, 67, 20], name, appearance::MUTED, appearance::font(), flags);
+        appearance::color_preview(dc, [x, 181, 67, 106], Some(color));
+    }
+    appearance::block(dc, [24, 302, 384, 1], appearance::OUTLINE);
+    let value = format!("{:.0}%", selected.value * 100.0);
+    appearance::draw_text(dc, [185, 244, 55, 22], &value, appearance::TEXT, appearance::data_font(), flags | DT_RIGHT);
 }
 
 unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -424,8 +475,7 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             if id == IDOK {
                 let entry = parse_color(&text(unsafe { GetDlgItem(window, HEX) })).ok();
                 if entry.is_some() && entry == read_rgb(window) {
-                    set_text(TARGET.get(), &format_color(entry));
-                    finish(entry);
+                    ACCEPTED.set(entry);
                     unsafe {
                         DestroyWindow(window);
                     }
@@ -454,6 +504,8 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
                     COLOR.set(Hsv::from_rgb(color));
                     sync_fields(window, id);
                     send_preview();
+                } else {
+                    unsafe { EnableWindow(GetDlgItem(window, IDOK), 0) };
                 }
             }
             0
@@ -503,21 +555,24 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let dc = unsafe { BeginPaint(window, &mut ps) };
-            paint(window, dc);
+            appearance::paint_buffered(window, dc, |surface| paint(window, surface));
             unsafe {
                 EndPaint(window, &ps);
             }
             0
         }
         WM_DESTROY => {
-            finish(None);
-            TARGET.set(null_mut());
+            let choice = ACCEPTED.take();
             PICKER.set(null_mut());
             DRAG.set(None);
             WHEEL_PIXELS.with(|pixels| pixels.replace(Vec::new()));
             let owner = unsafe { GetWindow(window, GW_OWNER) };
             unsafe {
                 EnableWindow(owner, 1);
+            }
+            // Update the value before the owner repaints its enabled swatch.
+            finish(choice);
+            unsafe {
                 SetForegroundWindow(owner);
             }
             0
@@ -547,6 +602,7 @@ fn picker_previews_valid_entries_and_commits_only_on_use_color() {
         );
         assert!(!owner.is_null());
         let field = control(owner, "EDIT", "#123456", 0, [0; 4], 70);
+        let button = control(owner, "BUTTON", "Choose color", WS_TABSTOP, [0, 0, 140, 46], 71);
         let events = Rc::new(RefCell::new(Vec::new()));
         for accept in [false, true] {
             let live = Rc::clone(&events);
@@ -564,7 +620,9 @@ fn picker_previews_valid_entries_and_commits_only_on_use_color() {
             assert!(!picker.is_null());
             set_text(GetDlgItem(picker, HEX), "#A4");
             assert!(events.borrow().is_empty());
+            assert_eq!(windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(GetDlgItem(picker, IDOK)), 0);
             set_text(GetDlgItem(picker, HEX), "#A4B5C6");
+            assert_ne!(windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(GetDlgItem(picker, IDOK)), 0);
             assert_eq!(
                 events.borrow().as_slice(),
                 &[(false, Some([164, 181, 198]))]
@@ -582,8 +640,36 @@ fn picker_previews_valid_entries_and_commits_only_on_use_color() {
                 (true, accept.then_some([164, 181, 198]))
             );
             assert_eq!(text(field), if accept { "#A4B5C6" } else { "#123456" });
+            let expected = if accept { [164, 181, 198] } else { [18, 52, 86] };
+            assert_color_chip(button, field, expected);
             events.borrow_mut().clear();
         }
         DestroyWindow(owner);
+    }
+}
+
+#[cfg(test)]
+fn assert_color_chip(button: HWND, field: HWND, [r, g, b]: Color) {
+    use windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT;
+    unsafe {
+        let screen = GetDC(button);
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 200, 60);
+        assert!(!dc.is_null() && !bitmap.is_null());
+        let previous = SelectObject(dc, bitmap);
+        for (width, height) in [(140, 46), (184, 52), (193, 46)] {
+            let item = DRAWITEMSTRUCT {
+                hwndItem: button,
+                hDC: dc,
+                rcItem: appearance::rect([0, 0, width, height]),
+                ..Default::default()
+            };
+            appearance::color_button(&item, parse_color(&text(field)).ok());
+            assert_eq!(GetPixel(dc, width / 2, height / 4), appearance::rgb(r, g, b));
+        }
+        SelectObject(dc, previous);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        ReleaseDC(button, screen);
     }
 }

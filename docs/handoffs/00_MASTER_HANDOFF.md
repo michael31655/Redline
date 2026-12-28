@@ -2,6 +2,10 @@
 
 ## Current scope on astra
 
+The latest [editor pass](../audits/15-astra.md#editor-pass) is ready for owner review.
+Keep desktop appearance, real input latency, tray memory and hardware acceptance open.
+Use [the UI guide](01_UI_DESIGN_SYSTEM.md) for the current colors, dimensions and interaction rules.
+
 Use the [Astra audit](../audits/15-astra.md) for the latest results, open
 checks and package evidence. Use [offline validation](05_TEST_AND_VALIDATION.md#offline-validation)
 for the reproducible test recipe. Record the exact revision tested.

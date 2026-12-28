@@ -1,6 +1,6 @@
 # 01_UI_DESIGN_SYSTEM.md
 
-See [Astra UI changes](../audits/15-astra.md#ui). Use a separate white
+See [Astra UI changes](../audits/15-astra.md#editor-pass). Use a separate white
 focus ring on selected LED controls. Label every individual LED for assistive
 technology. Missing modules must explain the failure and disable their footer.
 Global profile export persists accepted drafts without applying hardware.
@@ -11,15 +11,15 @@ Verify current controls and sizes in the source. Defer visual capture until the 
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
-Status: **Phase C complete + Phase D verified (2026-12-14) — tokens finalized from code evidence
-and defect fixes landed (KB-001, KB-002, COOL-001, TRAY-001, UI-STD-001, UI-STD-002, UI-STD-003,
-UI-STD-004); RAM page migrated, all top-level pages capture-verified inside the viewport.** DS-001 token
-consolidation implemented in `src/window/appearance.rs` (values identical to the literals
-they replace; zero visual change). Remaining pages migrate per §10.
-This file is the approved design specification for the raw Win32/GDI UI.
+## Current Astra editor
 
-Every value below was **audited from the running code**, not invented. Source references
-use `file:line` against the working tree on branch `qwen-test`.
+Keep canvas areas pure black, the navigation rail near black and the current
+destination bright crimson with dark text. Use clipped corners, aligned red
+header marks and restrained contrast on card edges. Reserve circular geometry
+for controls with physical meaning such as LED targets and the color wheel.
+Hover follows native mouse enter and leave events. No animation loop or polling.
+The prior capture pass predates Astra. Validate this build on a desktop before
+signing off. Use the named symbols when dated line references drift.
 
 ## 1. Palette (dark-only — confirmed)
 
@@ -32,19 +32,22 @@ Semantic roles (all defined in `src/window/appearance.rs`):
 | Role | Value | Token | Source |
 |------|-------|-------|--------|
 | Background.Window | `rgb(0,0,0)` | `BACKGROUND` | appearance.rs:17 |
-| Background.Navigation | `rgb(8,8,8)` | `SIDEBAR` | appearance.rs:513 |
+| Background.Navigation | `rgb(5,5,6)` | `SIDEBAR` | appearance.rs:513 |
 | Background.Section (card) | `rgb(13,13,13)` | `SURFACE` | appearance.rs:514 |
 | Background.Field / Popup / Tooltip | `rgb(24,24,24)` | `FIELD` | appearance.rs:18 |
 | Border.Default | `rgb(40,40,40)` | `OUTLINE` | appearance.rs:515 |
 | Text.Primary | `rgb(245,245,245)` | `TEXT` | appearance.rs:19 |
 | Text.Secondary | `rgb(169,169,169)` | `MUTED` | appearance.rs:516 |
 | Action.Primary (fill) | `rgb(200,30,43)` | `ACTION_PRIMARY` | appearance.rs:406 |
+| Action.Primary (hover) | `rgb(219,37,51)` | `ACTION_PRIMARY_HOVER` | appearance.rs |
+| Action.Secondary (hover fill / edge) | `rgb(37,29,32)` / `rgb(139,63,72)` | `ACTION_HOVER_*` | appearance.rs |
+| Navigation.Selected (ink) | `rgb(14,2,5)` | `NAV_INK` | appearance.rs |
 | Action.Primary (pressed) | `rgb(157,17,28)` | `ACTION_PRIMARY_PRESSED` | appearance.rs:407 |
 | Action.Secondary (fill) | `rgb(23,23,23)` | `ACTION_SECONDARY` | appearance.rs:413 |
 | Action.Secondary (pressed) | `rgb(45,45,45)` | `ACTION_SECONDARY_PRESSED` | appearance.rs:414 |
 | Action.Selected (fill / edge / text) | `rgb(52,19,22)` / `rgb(93,42,46)` / `rgb(255,165,172)` | `ACTION_SELECTED_*` | appearance.rs:411,432,444 |
-| Action.Destructive (ink / edge) | `rgb(203,34,49)` | `DESTRUCTIVE` | appearance.rs (token block) |
-| Navigation.Selected (fill / edge) | `rgb(39,15,17)` / `rgb(98,33,42)` | `NAV_SELECTED_*` | appearance.rs:354,358 |
+| Action.Destructive (edge) | `rgb(203,34,49)` | `DESTRUCTIVE` | appearance.rs (token block) |
+| Navigation.Selected (fill / edge) | `rgb(255,58,74)` / `rgb(255,92,103)` | `NAV_SELECTED_*` | appearance.rs:354,358 |
 | Focus.Visible / Accent | `rgb(255,83,92)` | `ACCENT` | appearance.rs:517 |
 | Status.Connected (fill / ink) | `rgb(54,16,20)` / `rgb(255,140,148)` | `STATUS_CONNECTED_*` | appearance.rs:764 |
 | Status.Neutral (fill / ink) | `rgb(38,38,38)` / `rgb(214,214,214)` | `STATUS_NEUTRAL_*` | appearance.rs:766 |
@@ -96,9 +99,8 @@ Cut scale by component role (observed values → tokens in `appearance.rs`):
 | Nav / settings button | 8–10 | `CUT_NAV` (10) | appearance.rs:362 (nav), :394 (gear, observed 8 — normalize to 10 during Phase D) |
 | Card / panel | 11–12 | `CUT_CARD` (12) | appearance.rs:561 (`card`), led_pages.rs:869 (observed 11 — normalize during Phase D), dpi_toast.rs:272 (12, DPI-scaled) |
 
-Rounded (non-cut) primitives use `appearance::rounded` (RoundRect): swatches radius 8,
-Choose-color button radius 13, color preview 17/12, chips 9. Rounded corners are reserved
-for chips/swatches/pills; cut corners are the primary language for buttons, cards, and nav.
+Use cut corners for keycaps, stacked swatches, status badges, slider grips and
+field frames. Keep the selected LED outline distinct from its keyboard focus ring.
 
 ## 4. Buttons (DS-002 / DS-005)
 
@@ -133,17 +135,17 @@ when extending module-owned controls.
 - **Selected toggle/tab:** fill `ACTION_SELECTED_FILL`, edge `ACTION_SELECTED_EDGE`, text
   `ACTION_SELECTED_TEXT`.
 - **Heights:** standard 34–35; primary bottom actions 37; compact (Record/Stop) 30.
-- **Focus:** `ACCENT` 1px edge whenever `itemState & 0x10` (keyboard focus) — focus is
+- **Focus:** `ACCENT` outline whenever `itemState & 0x10` (keyboard focus) — focus is
   always a visible edge change, never color-only.
 - **Disabled (DS-002, 2026-12-14):** `FIELD` fill, `MUTED` ink, `OUTLINE` edge, no accent
   ring. The host button painter uses this style. Device-dependent pages such as
   Headset disable unavailable controls.
 - **Destructive (DS-002, 2026-12-14):** `ACTION_SECONDARY` fill + `DESTRUCTIVE`
-  (`rgb(203,34,49)`) ink and edge; consumers: game-profile `REMOVE`, macro `Delete`,
+  (`rgb(203,34,49)`) outline and `ACCENT` ink on game-profile `REMOVE`, macro `Delete`,
   step `Remove`. Focus edge stays `ACCENT`. Use the Save feedback rules for asynchronous actions.
 - **Edge width (DS-008, 2026-12-14):** every control button strokes its outline at
   `appearance::BUTTON_EDGE_WIDTH` = 2px (`draw_button` via `beveled_width`, Choose-color
-  button via `rounded_width`) — one thickness app-wide, adopted after the small Macros
+  button via `beveled_width`) — one thickness app-wide, adopted after the small Macros
   Remove/Delete edges read as "thin" at 1px. Cards, nav, fields, swatches and chips keep
   the 1px edge; do not mix widths inside one component.
 
@@ -155,23 +157,21 @@ when extending module-owned controls.
 
 - Sidebar width 217 (`panels::SIDEBAR_WIDTH`, panels.rs:291), responsive:
   `(72 + (client-790).max(0)/2).min(217)` (panels.rs:302).
-- Nav buttons: ids 103–106 + headset DEVICE; fill `SIDEBAR`; selected fill
-  `NAV_SELECTED_FILL` + edge `NAV_SELECTED_EDGE` + `ACCENT` left bar `[0,12,3,17]`;
-  ink `ACCENT` when selected else `MUTED`; label `section` font; glyph `fluent` font.
-- Subpage tabs (mouse 420–421, headset AUDIO/LIGHTING/EQ, lighting subtabs) share the
-  `draw_button` selected-tab logic (appearance.rs:381–389).
+- Use shell IDs 103–107 for primary navigation, 170 for Settings, 1450 for
+  the footer and 1451 for the viewport. Never reuse a sibling ID. The sidebar
+  switches to icon-only below 196 px. Expanded Settings has a text label.
+- The current page gets dark ink on red and the current tab gets a red underline.
+  Game Profiles keeps Settings selected. Enter activates the focused enabled button
+  once per press. Hover must never change a selection or replace a draft.
 
 ## 6. Page layout (DS-007)
 
-- Header: title at `x = sidebar + HEADER_X(30)`, `y = HEADER_Y(25)`, title width 430 and height 48,
-  `title` font; caption at `y = CAPTION_Y(76)`, width 638 and height 21, `LABEL_MUTED`
-  (window.rs:921,931; panels.rs:297–299).
-- Keyboard page exception (KB-001 gutter fix, re-based by UI-STD-004): the header
-  stack sits 12px higher (`HEADER_Y` 13, `CAPTION_Y` 64, help y 83) and the action
-  row uses the canonical tab-row y (`appearance::TAB_ROW_Y` = 117), so the 46px
-  Choose color button at y=117 ends at 163, above `KEY_GRID.top` 187 (=
-  `TAB_ROW_Y + 46 + TAB_CONTENT_GAP`). The resize tests derive grid height from
-  `KEY_GRID.top`, so they follow the band automatically.
+- The shared header starts at x 30 relative to the workspace. Title y 13,
+  height 48. Caption y 64, height 21. Keyboard selection help y 86.
+- Keyboard toolbar y 117, grid y 187. Keep the 28 px horizontal and 18 px
+  vertical selection gutters. Show the selection count on the right.
+- DPI shows 1–5 profiles. Remove 43 px of body and footer offset for each
+  hidden row. Preserve the values of hidden profiles.
 - Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
   (`small` font) — e.g. Macros (panels/macros.rs:800–834).
 - Input fields: height 24 (Macros edits at y=158/224/452); Macros content left margin 28;
@@ -194,11 +194,11 @@ Layout contract (values shared by both states; geometry never differs between
 assigned and empty):
 
 - Backdrop block `SURFACE`; body fill `FIELD` (`COLOR_PRESSED` while pressed);
-  edge `OUTLINE`, `ACCENT` when focused (`itemState & 0x10`); corner radius 13.
+  edge `OUTLINE`, `ACCENT` when focused (`itemState & 0x10`); 7 px cut.
 - `margin = (height / 12).clamp(3, 8)`; `caption_y = height - line - margin`
   (`line` = measured caption line height for the button font).
 - Chip rect = `[margin, margin, width - 2*margin, caption_y - margin - 2]`,
-  corner radius 9, edge `CHIP_EDGE` — identical in both states.
+  4 px cut, edge `CHIP_EDGE` — identical in both states.
 - **Assigned:** chip filled with the color, `CHIP_EDGE` outline.
 - **Empty:** chip filled `SWATCH_EMPTY` with the same `CHIP_EDGE` outline and
   the literal text "No color" centered in `MUTED` using the button font. The
@@ -210,20 +210,23 @@ assigned and empty):
 - Caption "Choose color" bottom-centered: button font, `TEXT` ink,
   `DT_CENTER | DT_VCENTER | DT_SINGLELINE`.
 
-Toolbar rows: the Choose color button is 140×46; sibling action buttons sit
-top-flush at the same y and use widths that fit their labels. KB-001 (overlapping rects on the Keyboard page)
-was a layout defect fixed by shifting the header stack up — the painter was kept.
+The keyboard swatch is 140×46. Center the adjacent 34 px buttons at y 123.
+Use 184×52 for the main lighting tile, 193×46 for headers, 140×63 for
+Headset Device and 294×60 for Headset Lighting. Keep the chip above its caption.
+The picker compares Current and New with a numeric brightness percentage.
+Use color commits the draft. Cancel restores the prior preview. A mixed LED
+selection has no single chip color. Never use a shared hidden edit for Pump or RAM.
+Mouse and Mousepad render the draft without querying the device.
 
 Page-top tab/nav rows (UI-STD-003, commit `18e1aad`): the system row (Mobo
 Lighting, Pump lighting, RAM lighting, Cooling), the mouse tabs (DPI, Hot Keys,
 Lighting, Mousepad), and the headset tabs (Device, Audio, Lighting, EQ) all use
 the canonical 140×46 with 8px gaps. Single source of truth for the mouse row is
-`panels::naga::MOUSE_TABS`; the system row and headset tabs inline the rect at
-their creation site. All three rows render through the generic tab painter in
+`panels::naga::MOUSE_TABS`; the system row uses `modules::SYSTEM_TABS` and the headset row lives in `headset.rs`. All three rows render through the generic tab painter in
 `appearance.rs`, so resizing the control rect is sufficient — no painter change.
 
-Page-top gutter (UI-STD-004, commit `1904a17`): every page's top button/tab row
-sits at `appearance::TAB_ROW_Y` (117) and the first content element starts at
+Page-top gutter (UI-STD-004, commit `1904a17`): the standard top button/tab row
+sits at `appearance::TAB_ROW_Y` (117) and the standard body starts at
 `TAB_ROW_Y + 46 + TAB_CONTENT_GAP` = 187 — a canonical 24px vertical gutter
 (`TAB_CONTENT_GAP` = 24, both tokens in `appearance.rs`). Applied by shifting page
 content only, never a painter: mouse +28 (`panels/naga.rs`), headset +21
@@ -264,12 +267,12 @@ not justified unless the HELP-002 migration proves this insufficient.
    `status`, `draw_button`, `card`, `beveled`, `rounded`) instead of drawing
    page-local equivalents. If a component needs a new look, change the painter
    once and let every page inherit it.
-3. Canonical sizes: Choose color 140×46; page-top tab/nav rows 140×46 (8px
+3. Canonical sizes: Choose color baseline 140×46 (exceptions in §7), page-top tab/nav rows 140×46 (8px
    gaps) at y=117 (`TAB_ROW_Y`) with a 24px gutter (`TAB_CONTENT_GAP`) to the
    first content element at y=187; standard buttons 34–35 high; primary
    bottom actions 37; compact 30; toolbar siblings top-flush at the picker's y;
    input fields 24 high. Cut corners are the primary language for buttons/cards
-   (roles in §3); rounded corners only for chips/swatches/pills.
+   (roles in §3); keep the swatch and status geometry from §7.
 4. Run the [offline checks](05_TEST_AND_VALIDATION.md#offline-validation).
    Test layout bounds, focus visibility, keyboard access, selected and disabled
    states, save errors and stale callbacks. During approved desktop testing,

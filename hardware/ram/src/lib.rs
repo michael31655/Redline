@@ -186,7 +186,7 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (17, input, _) => {
-            // ui_timer: the RAM page has no per-tick work; lifecycle symmetry.
+            // Refresh cached inventory labels after worker completion. No polling.
             let handle = read_handle(input)?;
             let code = unsafe { ui::timer(handle) };
             if code != 0 {

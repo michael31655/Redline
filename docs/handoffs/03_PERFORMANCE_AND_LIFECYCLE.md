@@ -1,5 +1,23 @@
 # 03_PERFORMANCE_AND_LIFECYCLE.md
 
+## Astra editor lifecycle
+
+Start the existing background discovery worker at editor creation. The UI can
+paint saved colors immediately. Reuse the last scan for lighting tab visits within
+three seconds. Hotplug refresh bypasses this time check. Legacy HID enumeration
+runs only on fallback. The first-run mouse DPI seed uses a nonblocking report
+lock and only applies when saved settings are absent. If the editor wins the race,
+it keeps its own draft. SMBIOS inventory is four slot states cached for this
+process. Pump, cooling and detailed headset reads remain demand-driven.
+Keep hardware application and discovery separate.
+
+On page changes, toggle only affected groups and repaint the viewport, navigation
+selection and footer. New controls inherit the current scale. The EQ curve is
+computed on first paint and discarded when its draft changes. Mouse art, editor
+controls, fonts and temporary drawings drop on close. No hover timer. Keep needed
+fan, hotkey, gauge and explicit mic-session work alive. Do not infer RAM savings
+from paint timing. See [the test boundary](../audits/15-astra.md#editor-pass).
+
 [Astra cooling changes](../audits/15-astra.md#cooling-transitions) need a
 matching Commander DLL. Deferred starts require verified sensor cleanup.
 Keep the DLL loaded through stop confirmation. Hardware testing is pending.

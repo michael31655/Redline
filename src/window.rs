@@ -36,6 +36,7 @@ mod fields;
 mod game_profiles;
 mod headset;
 pub(crate) mod led_pages;
+mod lighting_stage;
 pub(crate) mod appearance;
 pub(crate) use headset::{
     apply_private_audio, attach_installed_audio, check_headset_audio, check_receiver, detach_installed_audio, detach_private_audio,
@@ -78,7 +79,7 @@ static SCAN_BUSY: AtomicBool = AtomicBool::new(false);
 static SCAN_RESULT: Mutex<Option<ScanOutcome>> = Mutex::new(None);
 
 struct ScanOutcome {
-    hid_error: Option<String>,
+    initial_dpi: Option<u16>,
     statuses: [Option<String>; 4],
     header_count: u8,
     detected: [bool; 3],
@@ -117,6 +118,32 @@ fn only_ram_saves_without_applying_lighting() {
     assert_eq!(save_label(led_pages::RAM), "Save preset");
     for page in [LIGHTING, led_pages::PUMP, COOLING, KEYBOARD, MOUSE_LIGHTING] {
         assert_eq!(save_label(page), SAVE_APPLY_LABEL);
+    }
+}
+
+#[test]
+fn each_editable_page_has_a_scoped_save_action() {
+    for (page, command) in [
+        (KEYBOARD, panels::SAVE_KEY_SETTINGS),
+        (MACROS, panels::macros::SAVE),
+        (COOLING, cooling::SAVE),
+        (led_pages::PUMP, led_pages::SAVE),
+        (led_pages::RAM, led_pages::SAVE),
+        (LIGHTING, APPLY),
+        (MOUSE_LIGHTING, APPLY),
+        (MOUSEPAD, APPLY),
+    ] {
+        assert_eq!(save_apply_command(page), Some(command));
+    }
+    let mut headset_commands = std::collections::BTreeSet::new();
+    for page in [headset::DEVICE, headset::LIGHTING, headset::AUDIO, headset::EQ] {
+        let command = save_apply_command(page).unwrap();
+        assert!(headset::owns_command(command));
+        assert!(headset_commands.insert(command));
+    }
+    assert!(save_apply_command(MOUSE).is_some());
+    for page in [background::SETTINGS_ID, game_profiles::PAGE] {
+        assert!(save_apply_command(page).is_none());
     }
 }
 
@@ -186,30 +213,48 @@ struct LightingTile {
 impl LightingTile {
     fn at(index: usize) -> Self {
         let (x, y) = TILE_ORIGINS[index];
-        if index == 0 {
-            Self {
-                card: [x, y, 350, 151],
-                name: [x + 59, y + 13, 260, 27],
-                preview: [x + 177, y + 47, 140, 46],
-                status: [x + 19, y + 66, 143, 26],
-            }
-        } else if index < 4 {
+        if index < 4 {
             Self {
                 card: [x, y, 713, 129],
-                name: [x + 59, y + 13, 252, 27],
-                preview: [x + 324, y + 23, 140, 46],
-                status: [x + 19, y + 73, 154, 26],
+                name: [x + 72, y + 28, 399, 30],
+                status: [x + 72, y + 67, 290, 30],
+                preview: [x + 504, y + 38, 184, 52],
             }
         } else {
             Self {
-                card: [x, y, 229, 139],
-                name: [x + 15, y + 12, 130, 27],
-                preview: [x + 15, y + 69, 140, 46],
-                status: [x + 15, y + 40, 199, 27],
+                card: [x, y, 229, 150],
+                name: [x + 18, y + 14, 193, 27],
+                status: [x + 18, y + 45, 193, 28],
+                preview: [x + 18, y + 86, 193, 46],
             }
         }
     }
+}
 
+#[test]
+fn lighting_controls_stay_inside_aligned_cards_at_compact_scales() {
+    for scale in [55, 65, 75, 85, 100] {
+        let bounds = |[x,y,w,h]: [i32;4]| {
+            [x, y, x+w, y+h].map(|n| (n * scale + 50) / 100)
+        };
+        for index in 0..TILE_ORIGINS.len() {
+            let tile = LightingTile::at(index);
+            let [left, top, right, bottom] = bounds(tile.card);
+            let mut prior: Vec<[i32; 4]> = Vec::new();
+            for rect in [tile.name, tile.status, tile.preview] {
+                let [x,y,r,b] = bounds(rect);
+                assert!(x > left && r < right && y > top && b < bottom);
+                for &[x0,y0,r0,b0] in &prior {
+                    assert!(x >= r0 || y >= b0 || x0 >= r || y0 >= b);
+                }
+                prior.push([x,y,r,b]);
+            }
+        }
+    }
+    let logo = LightingTile::at(0);
+    assert_eq!(logo.card, LightingTile::at(2).card);
+    assert_eq!(logo.preview, LightingTile::at(3).preview);
+    assert_eq!(logo.card[0] + logo.card[2], LightingTile::at(6).card[0] + 229);
 }
 
 struct Controls {
@@ -222,6 +267,9 @@ struct Controls {
     feedback: HWND,
     counts: Cell<[u8; 3]>,
     opened_colors: Cell<Option<Profile>>,
+    stage: lighting_stage::Stage,
+    displayed_page: Cell<Option<usize>>,
+    last_scan: RefCell<Option<(Instant, ScanOutcome)>>,
     groups: Vec<(HWND, Group)>,
     title: HWND,
     caption: HWND,
@@ -486,6 +534,7 @@ pub fn run(hidden: bool) -> Result<()> {
                 _ if {
                     let picker = color_picker::dialog_window();
                     color_picker::handle_key(picker, &message)
+                        || fields::activate_button(if picker.is_null() { window } else { picker }, &message)
                         || IsDialogMessageW(if picker.is_null() { window } else { picker }, &message) != 0
                 } => {}
                 _ => {
@@ -608,6 +657,7 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
                 let mut bounds = Default::default();
                 unsafe { GetClientRect(window, &mut bounds) };
                 appearance::block(dc, [0, 0, bounds.right, bounds.bottom], appearance::BACKGROUND);
+                appearance::header_line(dc, panels::SIDEBAR_WIDTH, bounds.right - panels::SIDEBAR_WIDTH);
                 panels::scale::paint(window, dc, panels::SIDEBAR_WIDTH, || paint_dashboard(dc));
                 if led_pages::is_page(active_page()) {
                     CONTROLS.with_borrow(|stored| {
@@ -625,7 +675,7 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
                     });
                 }
             };
-            if active_page() == COOLING || led_pages::is_page(active_page()) {
+            if matches!(active_page(), COOLING | MOUSE_LIGHTING | MOUSEPAD) || led_pages::is_page(active_page()) {
                 appearance::paint_buffered(window, dc, draw);
             } else {
                 draw(dc);
@@ -646,7 +696,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     // page's own save command, so every page handler stays untouched.
     let w = if message == WM_COMMAND && w & 0xffff == SAVE_APPLY && w >> 16 == BN_CLICKED as usize {
         let page = active_page();
-        if page == led_pages::RAM && !ram_available() { return 0; }
+        if !footer_available(page) { return 0; }
         let Some(command) = save_apply_command(page) else { return 0 };
         clear_saved(window);
         if is_editor_page(page) {
@@ -690,7 +740,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING | MOUSEPAD | COOLING | MOUSE_LIGHTING
+        WM_COMMAND if w >> 16 == BN_CLICKED as usize && matches!(w & 0xffff, KEYBOARD | MOUSE | MACROS | LIGHTING | MOUSEPAD | COOLING | MOUSE_LIGHTING
             | SYSTEM_LIGHTING_TAB | panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB | background::SETTINGS_ID | game_profiles::PAGE | game_profiles::BACK
             | headset::DEVICE | headset::DEVICE_TAB | headset::AUDIO | headset::LIGHTING | headset::EQ | led_pages::RAM | led_pages::PUMP) => {
             let page = match w & 0xffff {
@@ -726,7 +776,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
-        WM_COMMAND if active_page() == COOLING && CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander().is_some_and(|bridge| {
+        WM_COMMAND if active_page() == COOLING && w >> 16 == BN_CLICKED as usize && CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| controls.commander().is_some_and(|bridge| {
             let id = w & 0xffff;
             id == cooling::SAVE || bridge.owns_command(id as u16)
         }))) => {
@@ -761,7 +811,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             });
             0
         }
-        WM_COMMAND if active_page() == led_pages::RAM
+        WM_COMMAND if active_page() == led_pages::RAM && w >> 16 == BN_CLICKED as usize
             && CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| {
                 let id = w & 0xffff;
                 id == led_pages::SAVE || controls.ram().is_some_and(|bridge| bridge.owns_command(id as u16))
@@ -784,7 +834,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             });
             0
         }
-        WM_COMMAND if led_pages::is_page(active_page()) && led_pages::handles(w & 0xffff) => {
+        WM_COMMAND if active_page() == led_pages::PUMP && w >> 16 == BN_CLICKED as usize && led_pages::handles(w & 0xffff) => {
             CONTROLS.with_borrow(|stored| {
                 if let Some(controls) = stored.as_ref() { controls.leds.command(window, active_page(), w & 0xffff); }
             });
@@ -796,7 +846,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_COMMAND if active_page() == game_profiles::PAGE
-            && (matches!(w & 0xffff, game_profiles::SAVE | game_profiles::REMOVE | game_profiles::NEW)
+            && (matches!(w, game_profiles::SAVE | game_profiles::REMOVE | game_profiles::NEW)
             || (w & 0xffff == game_profiles::LIST && w >> 16 == LBN_SELCHANGE as usize)) => {
             game_profiles::handle(unsafe { GetParent(l as HWND) }, w & 0xffff);
             0
@@ -1081,7 +1131,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 });
             } else if item.CtlID as usize == appearance::LABEL_STATUS {
                 appearance::status(item);
-            } else if item.CtlID as usize == headset::LOGO {
+            } else if matches!(item.CtlID as usize, headset::LOGO | headset::LIGHTING_LOGO) {
                 let field = unsafe { GetDlgItem(GetParent(item.hwndItem), headset::LOGO_FIELD as i32) };
                 appearance::color_button(item, parse_color(&text(field)).ok());
             } else if (PICK_COLOR..PICK_COLOR + 7).contains(&(item.CtlID as usize)) {
@@ -1102,10 +1152,18 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             let swatch = unsafe { GetDlgItem(GetParent(l as HWND), (PICK_COLOR + row) as i32) };
             if !swatch.is_null() {
                 unsafe { InvalidateRect(swatch, null(), 0) };
+                if matches!(row, 2 | 3) && tile_visible(active_page(), row) {
+                    let parent = unsafe { GetParent(swatch) };
+                    if !parent.is_null() {
+                        unsafe { InvalidateRect(parent, null(), 0) };
+                    }
+                }
             }
             0
         }
-        WM_COMMAND if (PICK_COLOR..PICK_COLOR + 7).contains(&(w & 0xffff)) => {
+        WM_COMMAND if w >> 16 == BN_CLICKED as usize
+            && (PICK_COLOR..PICK_COLOR + 7).contains(&(w & 0xffff))
+            && tile_visible(active_page(), (w & 0xffff) - PICK_COLOR) => {
             let index = (w & 0xffff) - PICK_COLOR;
             let swatch = l as HWND;
             if swatch.is_null() || unsafe { IsWindowEnabled(swatch) } == 0 {
@@ -1127,7 +1185,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             0
         }
-        WM_COMMAND if w & 0xffff == APPLY => {
+        WM_COMMAND if w == APPLY && matches!(active_page(), LIGHTING | MOUSE_LIGHTING | MOUSEPAD) => {
             CONTROLS.with_borrow(|stored| {
                 if let Some(controls) = stored.as_ref() {
                     if let Err(error) = controls.save_lighting(window) {
@@ -1233,8 +1291,11 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     }
 }
 
-fn ram_available() -> bool {
-    CONTROLS.with(|stored| stored.try_borrow().is_ok_and(|view| view.as_ref().and_then(Controls::ram).is_some()))
+fn footer_available(page: usize) -> bool {
+    if !led_pages::is_page(page) { return true; }
+    CONTROLS.with(|stored| stored.try_borrow().is_ok_and(|view| view.as_ref().is_some_and(|view| {
+        if page == led_pages::RAM { view.ram().is_some() } else { view.leds.pump_available() }
+    })))
 }
 
 fn report_job_error(window: HWND, error: &str) {
@@ -1309,18 +1370,11 @@ fn scan_devices() -> ScanOutcome {
     let mut statuses: [Option<String>; 4] = [const { None }; 4];
     let mut header_count = 0u8;
     let mut detected = [false; 3];
-    let api = match HidApi::new() {
-        Ok(api) => api,
-        Err(error) => {
-            return ScanOutcome {
-                hid_error: Some(format!("Could not scan HID devices: {error}")),
-                statuses,
-                header_count,
-                detected,
-                owners: String::new(),
-            };
-        }
-    };
+    // Static inventory is read on this worker, never by a page paint or click.
+    if let Ok(ram) = hardware::Device::Ram.module() {
+        let _ = ram.call(3, &[], &mut [0; 4]);
+    }
+    let mut initial_dpi = None;
     for (index, &(vid, pid, _)) in DEVICES[..4].iter().enumerate() {
         if !hardware::Device::LIGHTING[index].enabled() {
             continue;
@@ -1331,7 +1385,7 @@ fn scan_devices() -> ScanOutcome {
                 detected = topology.connected;
                 Some(())
             }),
-            0x0067 => crate::devices::detect_naga().map(Some),
+            0x0067 => crate::devices::detect_naga().map(|dpi| { initial_dpi = dpi; Some(()) }),
             0x0c04 => hardware::firefly::dispatch(None),
             0x1b49 => hardware::keyboard::dispatch(0, &[]).map(Some),
             _ => Ok(None),
@@ -1348,6 +1402,11 @@ fn scan_devices() -> ScanOutcome {
             }
             Ok(None) => {}
         }
+        // Only legacy backends need a host enumeration.
+        let Ok(api) = HidApi::new() else {
+            statuses[index] = Some("Unavailable".into());
+            continue;
+        };
         let mut matches = api.device_list().filter(|device| {
             device.vendor_id() == vid
                 && device.product_id() == pid
@@ -1364,7 +1423,7 @@ fn scan_devices() -> ScanOutcome {
         statuses[index] = Some(status.into());
     }
     ScanOutcome {
-        hid_error: None,
+        initial_dpi,
         statuses,
         header_count,
         detected,
@@ -1402,9 +1461,9 @@ impl Controls {
         control(
             owner,
             "STATIC",
-            super::APP_NAME,
+            "REDLINE",
             0,
-            [66, 34, 122, 26],
+            [66, 31, 95, 26],
             appearance::LABEL_SIDEBAR,
         );
         for (index, (title, id)) in navigation().enumerate()
@@ -1438,11 +1497,11 @@ impl Controls {
         ];
         for (label, id, x, tip) in [
             ("Save Profile", background::SAVE_PROFILE, 269, windows_sys::core::w!("Save your settings as separate preset files in Redline’s Presets folder.")),
-            ("Load Profile", background::LOAD_PROFILE, 423, windows_sys::core::w!("Restore the saved settings in your Presets folder across the whole app.")),
-            ("Import Preset", background::IMPORT_PRESET, 577, windows_sys::core::w!("Choose one preset file. Redline replaces only the settings for that category.")),
-            ("Game Profiles", game_profiles::PAGE, 731, windows_sys::core::w!("Link a game to a lighting color, DPI, or mouse button profile.")),
+            ("Load Profile", background::LOAD_PROFILE, 439, windows_sys::core::w!("Restore the saved settings in your Presets folder across the whole app.")),
+            ("Import Preset", background::IMPORT_PRESET, 609, windows_sys::core::w!("Choose one preset file. Redline replaces only the settings for that category.")),
+            ("Game Profiles", game_profiles::PAGE, 779, windows_sys::core::w!("Link a game to a lighting color, DPI, or mouse button profile.")),
         ] {
-            let button = control(window, "BUTTON", label, WS_TABSTOP, [x, 343, 141, 36], id);
+            let button = control(window, "BUTTON", label, WS_TABSTOP, [x, 343, 156, 38], id);
             groups.push((button, Group::Settings));
             tooltips.push((button, tip));
         }
@@ -1549,6 +1608,9 @@ impl Controls {
             feedback,
             counts: Cell::new(counts),
             opened_colors: Cell::new(opened_colors),
+            stage: Default::default(),
+            displayed_page: Cell::new(None),
+            last_scan: RefCell::new(None),
             groups,
             title,
             caption,
@@ -1570,8 +1632,21 @@ impl Controls {
     }
 
     fn set_page(&self, page: usize) {
+        let previous = self.displayed_page.replace(Some(page));
+        // The first pass hides controls created visible. Later passes touch
+        // only departing and arriving pages, including their shared tabs.
+        let touches = |target| previous.is_none() || previous == Some(target) || page == target;
         for &(control, group) in &self.groups {
-            unsafe { ShowWindow(control, if group.visible(page) { SW_SHOWNA } else { SW_HIDE }) };
+            let visible = group.visible(page);
+            if previous.is_some_and(|from| group.visible(from) == visible) {
+                continue;
+            }
+            // Inspect the child's own flag. A hidden viewport makes IsWindowVisible
+            // false even for controls that should appear when the panel is shown.
+            let shown = unsafe { GetWindowLongW(control, GWL_STYLE) as u32 } & WS_VISIBLE != 0;
+            if shown != visible {
+                unsafe { ShowWindow(control, if visible { SW_SHOWNA } else { SW_HIDE }) };
+            }
         }
         let (title, detail) = match page {
             background::SETTINGS_ID => ("SETTINGS", "Manage Redline’s background behavior and saved configuration."),
@@ -1587,8 +1662,10 @@ impl Controls {
             headset::EQ => ("HEADSET", "Corsair Virtuoso SE"),
             _ => ("MOBO LIGHTING", MOBO_LIGHTING_DETAIL),
         };
-        set_text(self.title, title);
-        set_text(self.caption, detail);
+        if !is_editor_page(page) && !(headset::is_page(page) && previous.is_some_and(headset::is_page)) {
+            set_text(self.title, title);
+            set_text(self.caption, detail);
+        }
         if page == background::SETTINGS_ID {
             unsafe { SendMessageW(self.close_to_tray, BM_SETCHECK, usize::from(background::enabled()), 0) };
             unsafe { SendMessageW(self.startup, BM_SETCHECK, usize::from(startup_enabled()), 0) };
@@ -1616,12 +1693,14 @@ impl Controls {
         if page == led_pages::RAM && self.ram().is_none() {
             set_text(self.caption, "RAM module unavailable. Check the RAM selection in Setup.");
         }
-        if page != COOLING {
-            self.cooling.pause_monitor();
-        }
-        match self.commander() {
-            Some(bridge) => {
-                self.cooling.show(false);
+        if touches(COOLING) {
+            if page != COOLING {
+                self.cooling.pause_monitor();
+            }
+            if let Some(bridge) = self.commander() {
+                if previous.is_none() {
+                    self.cooling.show(false);
+                }
                 if page == COOLING {
                     self.cooling.load_saved_plans();
                     let has_hub = self.cooling.hub_present();
@@ -1632,14 +1711,32 @@ impl Controls {
                     unsafe { SetTimer(self.dashboard, cooling::TIMER, interval, None) };
                 }
                 bridge.show(page == COOLING, &self.cooling);
+            } else {
+                self.cooling.show(page == COOLING);
             }
-            None => self.cooling.show(page == COOLING),
         }
-        self.headset.show(unsafe { GetAncestor(self.dashboard, GA_ROOT) }, page);
-        self.leds.show(page);
-        if let Some(bridge) = self.ram() {
-            bridge.show(page == led_pages::RAM);
+        if previous.is_none() || previous.is_some_and(headset::is_page) || headset::is_page(page) {
+            self.headset.show(unsafe { GetAncestor(self.dashboard, GA_ROOT) }, page);
         }
+        if touches(led_pages::PUMP) {
+            self.leds.show(page);
+        }
+        if touches(led_pages::RAM) {
+            if let Some(bridge) = self.ram() {
+                bridge.show(page == led_pages::RAM);
+            }
+        }
+    }
+
+    fn show_cached_status(&self) {
+        let recent = self.last_scan.borrow();
+        if let Some((when, outcome)) = recent.as_ref() {
+            self.update_summary(outcome);
+            if when.elapsed() < Duration::from_secs(3) {
+                return;
+            }
+        }
+        self.refresh();
     }
 
     fn refresh(&self) {
@@ -1647,7 +1744,7 @@ impl Controls {
             return;
         }
         let window = unsafe { GetAncestor(self.dashboard, GA_ROOT) } as isize;
-        std::thread::spawn(move || {
+        if std::thread::Builder::new().spawn(move || {
             // Audit 09: SCAN_BUSY only clears when a posted SCAN_DONE arrives,
             // so a worker panic would wedge it forever. Contain the panic and
             // release the guard instead.
@@ -1665,17 +1762,21 @@ impl Controls {
             if unsafe { PostMessageW(window, SCAN_DONE, 0, 0) } == 0 {
                 SCAN_BUSY.store(false, Ordering::Release);
             }
-        });
-    }
-    fn apply_scan(&self, outcome: ScanOutcome) {
-        if let Some(error) = outcome.hid_error {
-            set_text(self.summary, &error);
-            unsafe { InvalidateRect(self.summary, null(), 1) };
-            return;
+        }).is_err() {
+            SCAN_BUSY.store(false, Ordering::Release);
         }
-        for (index, status) in outcome.statuses.into_iter().enumerate() {
+    }
+
+    fn apply_scan(&self, outcome: ScanOutcome) {
+        panels::naga::seed_dpi(outcome.initial_dpi);
+        if active_page() == led_pages::RAM {
+            if let Some(bridge) = self.ram() {
+                bridge.update_inventory();
+            }
+        }
+        for (index, status) in outcome.statuses.iter().enumerate() {
             if let Some(status) = status {
-                set_text(self.availability[index], &status);
+                set_text(self.availability[index], status);
                 unsafe { InvalidateRect(self.availability[index], null(), 1) };
             }
         }
@@ -1690,6 +1791,11 @@ impl Controls {
             set_text(*field, status);
             unsafe { InvalidateRect(*field, null(), 1) };
         }
+        self.update_summary(&outcome);
+        self.last_scan.replace(Some((Instant::now(), outcome)));
+    }
+
+    fn update_summary(&self, outcome: &ScanOutcome) {
         let page = active_page();
         let relevant: Vec<_> = outcome.owners.split(", ").filter(|owner| {
             matches!((page, *owner), (LIGHTING, "Aura") | (MOUSE_LIGHTING | MOUSEPAD, "Synapse"))
@@ -1835,6 +1941,10 @@ fn startup_enabled() -> bool {
     crate::settings::startup_enabled()
 }
 
+// The wordmark ends at x=161. Reserve the right-hand marks before text can
+// extend past its divider, keeping one breakpoint for paint and layout.
+const SIDEBAR_WITH_TEXT: i32 = 196;
+
 fn paint_shell(window: HWND, dc: HDC) {
     let mut client = Default::default();
     unsafe { GetClientRect(window, &mut client) };
@@ -1844,17 +1954,13 @@ fn paint_shell(window: HWND, dc: HDC) {
         appearance::BACKGROUND,
     );
     let sidebar = panels::sidebar_width(client.right);
-    let logo_x = if sidebar < 150 { (sidebar - 35) / 2 } else { 22 };
+    let logo_x = if sidebar < SIDEBAR_WITH_TEXT { (sidebar - 35) / 2 } else { 22 };
     appearance::block(dc, [0, 0, sidebar - 1, client.bottom], appearance::SIDEBAR);
     appearance::block(dc, [sidebar - 1, 0, 1, client.bottom], appearance::OUTLINE);
-    appearance::block(dc, [sidebar, 0, (client.right - sidebar).max(0), 2], appearance::rgb(99, 23, 32));
-    appearance::rounded(
-        dc,
-        appearance::rect([logo_x, 26, 35, 35]),
-        appearance::rgb(31, 13, 15),
-        Some(appearance::rgb(72, 30, 35)),
-        12,
-    );
+    if sidebar >= SIDEBAR_WITH_TEXT {
+        appearance::slashes(dc, sidebar - 34, 39, 3, appearance::NAV_SELECTED_FILL);
+    }
+    appearance::beveled(dc, [logo_x, 26, 36, 36], appearance::BACKGROUND, appearance::ACTION_SELECTED_EDGE, 7);
     unsafe {
         let mark = load_app_icon(GetModuleHandleW(null()), 32);
         DrawIconEx(dc, logo_x + 2, 28, mark, 32, 32, 0, null_mut(), DI_NORMAL);
@@ -1904,7 +2010,7 @@ fn paint_dashboard(dc: HDC) {
         appearance::card(dc, [247, 157, 713, 360]);
         appearance::block(dc, [521, 174, 1, 282], appearance::OUTLINE);
         for field in [[265, 205, 249, 227], [530, 275, 120, 33], [665, 275, 264, 33]] {
-            appearance::rounded(dc, appearance::rect(field), appearance::FIELD, Some(appearance::OUTLINE), 8);
+            appearance::beveled(dc, field, appearance::FIELD, appearance::OUTLINE, 5);
         }
         return;
     }
@@ -1928,14 +2034,25 @@ fn paint_dashboard(dc: HDC) {
     if is_editor_page(page) {
         return;
     }
-    appearance::block(dc, [247, 637, 713, 1], appearance::OUTLINE);
+    if matches!(page, MOUSE_LIGHTING | MOUSEPAD) {
+        CONTROLS.with(|stored| {
+            if let Ok(controls) = stored.try_borrow() {
+                if let Some(view) = controls.as_ref() {
+                    let index = if page == MOUSEPAD { 3 } else { 2 };
+                    let color = parse_color(&text(view.colors[index])).ok();
+                    view.stage.draw(dc, page == MOUSEPAD, color);
+                }
+            }
+        });
+    }
+    appearance::block(dc, [247, 625, 713, 1], appearance::OUTLINE);
     for index in 0..TILE_ORIGINS.len() {
         if !tile_visible(page, index) { continue; }
         let tile = LightingTile::at(index);
         let [x, y, _, _] = tile.card;
         appearance::card(dc, tile.card);
         if index < 4 {
-            appearance::device_icon(dc, x + 15, y + 17, index);
+            appearance::device_icon(dc, x + 23, y + 32, index);
         }
     }
 }
@@ -1945,7 +2062,7 @@ fn relayout(window: HWND) {
     unsafe { GetClientRect(window, &mut client) };
     unsafe {
         let sidebar = panels::sidebar_width(client.right);
-        let compact = sidebar < 150;
+        let compact = sidebar < SIDEBAR_WITH_TEXT;
         let brand = GetDlgItem(window, appearance::LABEL_SIDEBAR as i32);
         let brand_visible = GetWindowLongW(brand, GWL_STYLE) as u32 & WS_VISIBLE != 0;
         let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOREDRAW;
@@ -1960,25 +2077,37 @@ fn relayout(window: HWND) {
             SetWindowPos(nav, null_mut(), nav_x, 105 + 50 * index as i32, nav_width, 41, flags);
         }
         let settings = GetDlgItem(window, background::SETTINGS_ID as i32);
-        let settings_x = if compact { (sidebar - 44) / 2 } else { 17 };
-        SetWindowPos(settings, null_mut(), settings_x, client.bottom - 59, 44, 44, flags);
+        SetWindowPos(settings, null_mut(), nav_x, client.bottom - 59, nav_width, 41, flags);
     }
+    layout_workspace(window);
+    panels::scale::invalidate_children(window);
+}
+
+fn layout_workspace(window: HWND) {
     panels::layout(window, active_page());
     CONTROLS.with(|stored| {
         if let Ok(stored) = stored.try_borrow() {
             if let Some(controls) = stored.as_ref() {
                 let mut client = Default::default();
                 unsafe { GetClientRect(controls.dashboard, &mut client) };
-                if let Some(bridge) = controls.commander() {
-                    bridge.resize(client.right, client.bottom);
-                }
-                if let Some(bridge) = controls.ram() {
-                    bridge.resize(client.right, client.bottom);
+                // A page switch always relayouts the destination. Don't ask
+                // hidden modules to reposition their entire control trees.
+                match active_page() {
+                    COOLING => {
+                        if let Some(bridge) = controls.commander() {
+                            bridge.resize(client.right, client.bottom);
+                        }
+                    }
+                    led_pages::RAM => {
+                        if let Some(bridge) = controls.ram() {
+                            bridge.resize(client.right, client.bottom);
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
     });
-    panels::scale::invalidate_children(window);
 }
 
 // Windows treats a null window in InvalidateRect as a desktop-wide request.
@@ -1991,6 +2120,7 @@ fn invalidate_control(parent: HWND, id: usize, erase: i32) {
 }
 
 fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
+    let old_navigation = selected_navigation();
     panels::show(window, page, base)?;
     if page != active_page() {
         ACTIVE_PAGE.set(page);
@@ -2000,20 +2130,20 @@ fn show_page(window: HWND, page: usize, base: super::Color) -> Result<()> {
         if let Some(controls) = stored.borrow().as_ref() {
             controls.set_page(page);
             if matches!(page, LIGHTING | MOUSE_LIGHTING | MOUSEPAD) {
-                controls.refresh();
-            }
-            unsafe {
-                for id in [SYSTEM_LIGHTING_TAB, COOLING, led_pages::RAM, led_pages::PUMP, MOUSE_LIGHTING, MOUSEPAD, headset::DEVICE_TAB, headset::AUDIO, headset::LIGHTING, headset::EQ] {
-                    invalidate_control(controls.dashboard, id, 1);
-                }
-                InvalidateRect(controls.dashboard, null(), 1);
+                controls.show_cached_status();
             }
         }
     });
-    for id in [KEYBOARD, MOUSE, headset::DEVICE, MACROS, LIGHTING, background::SETTINGS_ID] {
-        invalidate_control(window, id, 1);
+    if old_navigation != selected_navigation() {
+        invalidate_control(window, old_navigation, 0);
+        invalidate_control(window, selected_navigation(), 0);
     }
-    relayout(window);
+    layout_workspace(window);
+    let viewport = unsafe { GetDlgItem(window, panels::VIEWPORT_ID) };
+    if !viewport.is_null() {
+        panels::scale::invalidate_children(viewport);
+    }
+    invalidate_control(window, SAVE_APPLY, 0);
     Ok(())
 }
 
@@ -2026,6 +2156,68 @@ unsafe fn load_app_icon(
         .min_by_key(|&frame| ((frame - size).abs(), -frame))
         .expect("icon frames");
     unsafe { LoadImageW(instance, (200 + frame) as usize as *const u16, IMAGE_ICON, frame, frame, LR_SHARED) as HICON }
+}
+
+#[cfg(test)]
+#[test]
+fn warm_navigation_preserves_drafts_and_releases_stage() {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    // No production window procedure, startup hooks, hardware scan, or message pump.
+    // Draw actual dashboard bodies into a memory DC and exercise the warm routing path.
+    unsafe {
+        let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null(), WS_POPUP | WS_CLIPCHILDREN,
+            0, 0, 1204, 772, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+        assert!(!root.is_null());
+        let controls = Controls::new(root).unwrap();
+        let dashboard = controls.dashboard;
+        let viewport = GetParent(dashboard);
+        assert_eq!(GetDlgItem(root, panels::VIEWPORT_ID), viewport);
+        assert_ne!(GetDlgItem(root, headset::DEVICE as i32), viewport);
+        ACTIVE_PAGE.set(LIGHTING);
+        controls.set_page(LIGHTING);
+        set_text(controls.colors[2], "#7FA233");
+        CONTROLS.with(|slot| slot.replace(Some(controls)));
+        let screen = GetDC(root);
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 1240, 800);
+        let prior = SelectObject(dc, bitmap);
+        ReleaseDC(root, screen);
+        let mut timings = Vec::new();
+        for (w, h) in [(704, 510), (1204, 772), (1396, 850)] {
+            SetWindowPos(root, null_mut(), 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+            relayout(root);
+            for page in [MOUSE_LIGHTING, MOUSEPAD, headset::EQ, LIGHTING, MOUSEPAD, MOUSE_LIGHTING, LIGHTING] {
+                // Directly exercise the transition with synthetic status, without
+                // racing a real clock deadline into a hardware refresh.
+                let start = Instant::now();
+                panels::show(root, page, [0; 3]).unwrap();
+                ACTIVE_PAGE.set(page);
+                CONTROLS.with_borrow(|slot| {
+                    let controls = slot.as_ref().unwrap();
+                    controls.set_page(page);
+                    assert_eq!(text(controls.colors[2]), "#7FA233");
+                    for &(control, group) in &controls.groups {
+                        assert_eq!(GetWindowLongW(control, GWL_STYLE) as u32 & WS_VISIBLE != 0, group.visible(page));
+                    }
+                });
+                layout_workspace(root);
+                SendMessageW(dashboard, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+                GdiFlush();
+                timings.push(start.elapsed());
+            }
+        }
+        timings.sort_unstable();
+        eprintln!("Offscreen transition + body paint, {} samples, median {:?}, max {:?}",
+            timings.len(), timings[timings.len()/2], timings.last().unwrap());
+        SelectObject(dc, prior);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        release_controls(root);
+        assert_eq!(IsWindow(viewport), 0);
+        assert!(CONTROLS.with_borrow(Option::is_none));
+        assert!(GetWindow(root, GW_CHILD).is_null());
+        DestroyWindow(root);
+    }
 }
 
 #[cfg(test)]

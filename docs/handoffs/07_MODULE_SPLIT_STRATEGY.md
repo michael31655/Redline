@@ -1,5 +1,10 @@
 # 07_MODULE_SPLIT_STRATEGY.md
 
+Use the [Astra editor contract](../modular/CONTRACT.md) for UI changes.
+Module page creation must work before scan completion. Keep inventory
+reads on workers and never reset a selection when a reading arrives.
+The common footer, navigation and picker lifecycle remain host-owned.
+
 Astra now separates Virtuoso HID in `hardware/headset/` from Windows audio, EQ and consent.
 It also separates Naga HID in `hardware/naga/` from the host bridge and recovery in `hardware/naga.rs`.
 

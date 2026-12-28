@@ -286,6 +286,10 @@ pub fn title(control: HWND) {
 }
 
 pub fn style(control: HWND, class: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowLongW, GWL_STYLE, BS_OWNERDRAW};
+    if class == "BUTTON" && unsafe { GetWindowLongW(control, GWL_STYLE) } & 15 == BS_OWNERDRAW {
+        return;
+    }
     if matches!(class, "BUTTON" | "COMBOBOX" | "EDIT") {
         unsafe {
             SetWindowTheme(
@@ -342,12 +346,11 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let bounds = item.rcItem;
     let width = bounds.right - bounds.left;
     let height = bounds.bottom - bounds.top;
-    let pressed = item.itemState & 1 != 0;
-    let focus = item.itemState & 0x10 != 0;
-    // DS-002 disabled treatment. ODS grayed/disabled bits are best-effort:
-    // disabled owner-draw buttons are rarely repainted, so no page relies on
-    // this yet (01 §4).
-    let disabled = item.itemState & 0x6 != 0;
+    let disabled = item.itemState & 0x6 != 0
+        || unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(item.hwndItem) } == 0;
+    let pressed = !disabled && item.itemState & 1 != 0;
+    let focus = !disabled && item.itemState & 0x10 != 0;
+    let hot = !disabled && super::fields::hovered(item.hwndItem);
     let destructive = matches!(
         id as usize,
         super::game_profiles::REMOVE
@@ -358,32 +361,37 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     if (103..=106).contains(&id) || id as usize == super::headset::DEVICE {
         block(item.hDC, [0, 0, width, height], SIDEBAR);
         let selected = id as usize == super::selected_navigation();
-        if selected || pressed || focus {
+        if selected || pressed || focus || hot {
             beveled(
                 item.hDC,
                 [0, 0, width, height],
-                if selected { NAV_SELECTED_FILL } else { SURFACE },
+                if pressed { ACTION_SELECTED_FILL } else if selected { NAV_SELECTED_FILL } else if hot { ACTION_HOVER_FILL } else { SURFACE },
                 if focus {
                     ACCENT
                 } else if selected {
                     NAV_SELECTED_EDGE
+                } else if hot {
+                    ACTION_HOVER_EDGE
                 } else {
                     OUTLINE
                 },
                 CUT_NAV,
             );
         }
-        if selected {
-            rounded(item.hDC, rect([0, 12, 3, 17]), ACCENT, None, 3);
+        let ink = if pressed { ACCENT } else if selected { NAV_INK } else if hot { TEXT } else { MUTED };
+        if selected && width >= 150 {
+            slashes(item.hDC, width - 24, (height - 10) / 2, 2, ink);
         }
-        let ink = if selected { ACCENT } else { MUTED };
+        if focus && selected {
+            block(item.hDC, [12, height - 4, width - 24, 2], ink);
+        }
         let compact = width < 64;
         nav_icon(item.hDC, id, ink, if compact { (width - 44) / 2 } else { 0 });
         if !compact { draw_text(
             item.hDC,
             [42, 0, width - 47, height],
             &label,
-            if selected { TEXT } else { ink },
+            ink,
             resources().section as usize,
             DT_SINGLELINE | DT_VCENTER,
         ); }
@@ -399,12 +407,18 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         _ => mouse_tab && super::active_page() == super::MOUSE && super::panels::active_mouse_tab() == id as usize,
     };
     if id as usize == super::background::SETTINGS_ID {
-        let selected = super::active_page() == super::background::SETTINGS_ID;
+        let selected = super::selected_navigation() == super::background::SETTINGS_ID;
         block(item.hDC, [0, 0, width, height], SIDEBAR);
-        beveled(item.hDC, [0, 0, width, height], if selected { NAV_SELECTED_FILL } else if pressed { FIELD } else { SURFACE },
-            if focus || pressed || selected { ACCENT } else { OUTLINE }, CUT_NAV);
-        draw_text(item.hDC, [0, 0, width, height], "\u{e713}", if pressed || selected { ACCENT } else { TEXT },
+        beveled(item.hDC, [0, 0, width, height], if pressed { ACTION_SELECTED_FILL } else if selected { NAV_SELECTED_FILL } else if hot { ACTION_HOVER_FILL } else { SURFACE },
+            if focus || pressed || selected { ACCENT } else if hot { ACTION_HOVER_EDGE } else { OUTLINE }, CUT_NAV);
+        let ink = if pressed { ACCENT } else if selected { NAV_INK } else if hot { ACCENT } else { TEXT };
+        let expanded = width >= 140;
+        draw_text(item.hDC, [0, 0, if expanded { 44 } else { width }, height], "\u{e713}", ink,
             resources().symbol as usize, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if expanded {
+            draw_text(item.hDC, [42, 0, width - 49, height], &label, ink, resources().section as usize,
+                DT_VCENTER | DT_SINGLELINE);
+        }
         return;
     }
     let primary = matches!(id, 1 | 101 | 206)
@@ -416,6 +430,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         FIELD
     } else {
         match (primary, pressed) {
+            (true, false) if hot => ACTION_PRIMARY_HOVER,
             (true, false) => ACTION_PRIMARY,
             (true, true) => ACTION_PRIMARY_PRESSED,
             (false, false)
@@ -423,6 +438,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
             {
                 ACTION_SELECTED_FILL
             }
+            (false, false) if hot => ACTION_HOVER_FILL,
             (false, false) => ACTION_SECONDARY,
             (false, true) => ACTION_SECONDARY_PRESSED,
         }
@@ -433,6 +449,8 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         || matches!(id as usize, super::game_profiles::SAVE | super::game_profiles::NEW | super::game_profiles::REMOVE)
         || id == 425
         || (434..=436).contains(&id)
+        || matches!(id as usize, super::background::SAVE_PROFILE | super::background::LOAD_PROFILE
+            | super::background::IMPORT_PRESET | super::game_profiles::PAGE)
         || super::headset::button_on_card(id as usize)
     {
         SURFACE
@@ -446,6 +464,8 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         ACCENT
     } else if destructive {
         DESTRUCTIVE
+    } else if hot && !primary {
+        ACTION_HOVER_EDGE
     } else if selected {
         ACTION_SELECTED_EDGE
     } else if primary || mouse_tab {
@@ -454,6 +474,9 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         OUTLINE
     };
     beveled_width(item.hDC, [0, 0, width, height], fill, edge, CUT_BUTTON, BUTTON_EDGE_WIDTH);
+    if selected_tab && !disabled && width > 24 {
+        block(item.hDC, [2, height - 3, width - 12, 2], NAV_SELECTED_FILL);
+    }
     draw_text(
         item.hDC,
         [4, 0, width - 8, height],
@@ -461,7 +484,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         if disabled {
             MUTED
         } else if destructive {
-            DESTRUCTIVE
+            ACCENT
         } else if selected {
             ACTION_SELECTED_TEXT
         } else {
@@ -532,7 +555,7 @@ fn motherboard_icon(dc: HDC, ink: u32, x: i32) {
     block(dc, [x + 29, 15, 1, 9], ink);
     block(dc, [x + 16, 26, 13, 1], ink);
 }
-pub const SIDEBAR: u32 = rgb(8, 8, 8);
+pub const SIDEBAR: u32 = rgb(5, 5, 6);
 /// Canonical y of the page-top button/tab row on every page that has one.
 pub const TAB_ROW_Y: i32 = 117;
 /// Canonical vertical gap between that row's bottom edge and the first
@@ -553,14 +576,20 @@ pub const LABEL_CARD_HEADING: usize = 907;
 // Design tokens (spec: docs/handoffs/01_UI_DESIGN_SYSTEM.md). Values are identical to
 // the literals they replace. Do not change a token value without a decision-log entry.
 pub const ACTION_PRIMARY: u32 = rgb(200, 30, 43);
+pub const ACTION_PRIMARY_HOVER: u32 = rgb(219, 37, 51);
+pub const ACTION_HOVER_FILL: u32 = rgb(37, 29, 32);
+pub const ACTION_HOVER_EDGE: u32 = rgb(139, 63, 72);
 pub const ACTION_PRIMARY_PRESSED: u32 = rgb(157, 17, 28);
 pub const ACTION_SECONDARY: u32 = rgb(23, 23, 23);
 pub const ACTION_SECONDARY_PRESSED: u32 = rgb(45, 45, 45);
 pub const ACTION_SELECTED_FILL: u32 = rgb(52, 19, 22);
 pub const ACTION_SELECTED_EDGE: u32 = rgb(93, 42, 46);
 pub const ACTION_SELECTED_TEXT: u32 = rgb(255, 165, 172);
-pub const NAV_SELECTED_FILL: u32 = rgb(39, 15, 17);
-pub const NAV_SELECTED_EDGE: u32 = rgb(98, 33, 42);
+// Keep large areas black. Reserve the saturated signal color for the one
+// current destination, with dark ink for readable small labels.
+pub const NAV_SELECTED_FILL: u32 = rgb(255, 58, 74);
+pub const NAV_SELECTED_EDGE: u32 = rgb(255, 92, 103);
+const NAV_INK: u32 = rgb(14, 2, 5);
 pub const STATUS_CONNECTED_FILL: u32 = rgb(54, 16, 20);
 pub const STATUS_CONNECTED_INK: u32 = rgb(255, 140, 148);
 pub const STATUS_NEUTRAL_FILL: u32 = rgb(38, 38, 38);
@@ -627,14 +656,36 @@ pub fn rect([x, y, width, height]: [i32; 4]) -> windows_sys::Win32::Foundation::
 
 pub fn block(dc: HDC, bounds: [i32; 4], fill: u32) {
     unsafe {
-        let brush = CreateSolidBrush(fill);
-        FillRect(dc, &rect(bounds), brush);
-        DeleteObject(brush);
+        let previous = SetDCBrushColor(dc, fill);
+        FillRect(dc, &rect(bounds), GetStockObject(DC_BRUSH));
+        SetDCBrushColor(dc, previous);
+    }
+}
+
+pub fn header_line(dc: HDC, x: i32, width: i32) {
+    if width < 150 { return; }
+    block(dc, [x, 0, width, 1], ACTION_SELECTED_EDGE);
+    block(dc, [x + 30, 0, 68, 2], NAV_SELECTED_FILL);
+    for i in 0..3 {
+        block(dc, [x + 102 + 7 * i, 0, 4, 2], ACCENT);
+    }
+}
+
+pub fn slashes(dc: HDC, x: i32, y: i32, count: i32, color: u32) {
+    // Small diagonal tach marks share the cut angle of the navigation rail.
+    for mark in 0..count {
+        for row in 0..10 {
+            block(dc, [x + mark * 6 + (9 - row) / 2, y + row, 3, 1], color);
+        }
     }
 }
 
 pub fn card(dc: HDC, bounds: [i32; 4]) {
     beveled(dc, bounds, SURFACE, OUTLINE, CUT_CARD);
+    let [x, y, w, _] = bounds;
+    if w >= 180 {
+        block(dc, [x + CUT_CARD, y, 28, 2], ACTION_SELECTED_EDGE);
+    }
 }
 
 pub(super) fn bevel_points([x, y, width, height]: [i32; 4], cut: i32) -> [windows_sys::Win32::Foundation::POINT; 6] {
@@ -661,26 +712,31 @@ fn beveled_width(dc: HDC, bounds: [i32; 4], fill: u32, edge: u32, cut: i32, widt
     let path = bevel_points(bounds, cut);
     unsafe {
         let pen = CreatePen(PS_SOLID, width, edge);
-        let brush = CreateSolidBrush(fill);
+        let previous = SetDCBrushColor(dc, fill);
         let old_pen = SelectObject(dc, pen);
-        let old_brush = SelectObject(dc, brush);
+        let old_brush = SelectObject(dc, GetStockObject(DC_BRUSH));
         Polygon(dc, path.as_ptr(), path.len() as i32);
         SelectObject(dc, old_brush);
         SelectObject(dc, old_pen);
-        DeleteObject(brush);
+        SetDCBrushColor(dc, previous);
         DeleteObject(pen);
     }
 }
 
 pub fn device_icon(dc: HDC, x: i32, y: i32, row: usize) {
     let glyph = ["\u{E950}", "\u{E765}", "\u{E962}", "\u{E7F4}", "\u{E943}"][row.min(4)];
-    rounded(
-        dc,
-        rect([x, y, 32, 32]),
-        rgb(30, 19, 20),
-        Some(rgb(54, 35, 37)),
-        10,
-    );
+    beveled(dc, [x, y, 32, 32], ACTION_SELECTED_FILL, ACTION_SELECTED_EDGE, 6);
+    if row == 0 {
+        unsafe {
+            let saved = SaveDC(dc);
+            if saved != 0 {
+                OffsetWindowOrgEx(dc, 6 - x, 5 - y, std::ptr::null_mut());
+                motherboard_icon(dc, ACCENT, 0);
+                RestoreDC(dc, saved);
+                return;
+            }
+        }
+    }
     draw_text(
         dc,
         [x, y, 32, 32],
@@ -789,20 +845,8 @@ pub fn swatch(dc: HDC, bounds: [i32; 4], color: Option<[u8; 3]>) {
 pub fn color_preview(dc: HDC, bounds: [i32; 4], color: Option<[u8; 3]>) {
     let [x, y, w, h] = bounds;
     if let Some([r, g, b]) = color {
-        rounded(
-            dc,
-            rect(bounds),
-            rgb(r / 4 + 12, g / 4 + 12, b / 4 + 12),
-            Some(OUTLINE),
-            17,
-        );
-        rounded(
-            dc,
-            rect([x + 6, y + 6, w - 12, h - 12]),
-            rgb(r, g, b),
-            None,
-            12,
-        );
+        beveled(dc, bounds, rgb(r / 4 + 12, g / 4 + 12, b / 4 + 12), CHIP_EDGE, 9);
+        beveled(dc, [x + 4, y + 4, w - 8, h - 8], rgb(r, g, b), rgb(r, g, b), 6);
     } else {
         swatch(dc, bounds, None);
     }
@@ -821,31 +865,32 @@ pub fn color_button(
     let font = unsafe { SendMessageW(item.hwndItem, super::WM_GETFONT, 0, 0) as usize };
     let caption = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
     let disabled = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(item.hwndItem) } == 0;
+    let hot = !disabled && super::fields::hovered(item.hwndItem);
     block(dc, [0, 0, width, height], SURFACE);
-    rounded_width(
+    beveled_width(
         dc,
-        rect([0, 0, width, height]),
-        if pressed { COLOR_PRESSED } else { FIELD },
-        Some(if focused { ACCENT } else { OUTLINE }),
-        13,
+        [1, 1, width - 2, height - 2],
+        if pressed && !disabled { COLOR_PRESSED } else if hot { ACTION_HOVER_FILL } else { FIELD },
+        if focused && !disabled { ACCENT } else if hot { ACTION_HOVER_EDGE } else { OUTLINE },
+        CUT_BUTTON,
         BUTTON_EDGE_WIDTH,
     );
     // Single standardized stacked layout: color chip on top, centered
     // "Choose color" caption below. Every Choose color button in the app
-    // uses the same geometry (see canonical 140x46 size at call sites).
+    // uses the same proportions, including larger device cards.
     let label = if disabled { "Unavailable" } else { "Choose color" };
     let (_, line) = text_size(dc, label, font);
     let margin = (height / 12).clamp(3, 8);
     let caption_y = height - line - margin;
     let chip = [margin, margin, width - 2 * margin, caption_y - margin - 2];
     if let Some([r, g, b]) = color {
-        rounded(dc, rect(chip), rgb(r, g, b), Some(CHIP_EDGE), 9);
+        beveled(dc, chip, rgb(r, g, b), CHIP_EDGE, 4);
     } else {
         // Empty state keeps the exact same chip slot geometry as the colored
         // chip (rect, radius, CHIP_EDGE outline) with the SWATCH_EMPTY fill;
         // the "No color" text is the empty marker here (bare swatches in
         // swatch()/color_preview() use the diagonal slash instead).
-        rounded(dc, rect(chip), SWATCH_EMPTY, Some(CHIP_EDGE), 9);
+        beveled(dc, chip, SWATCH_EMPTY, CHIP_EDGE, 4);
         if !disabled {
             draw_text(dc, chip, "No color", MUTED, font, caption);
         }
@@ -879,8 +924,8 @@ pub fn status(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
     let label_x = pad + dot + pad;
     let width = (label_x + label_width + pad + 1).min(bounds.right - bounds.left);
     unsafe { FillRect(item.hDC, &bounds, resources().card) };
-    rounded(item.hDC, rect([0, top, width, height]), fill, None, height / 2);
-    rounded(item.hDC, rect([pad, top + (height - dot) / 2, dot, dot]), ink, None, dot);
+    beveled(item.hDC, [0, top, width, height], fill, fill, 5);
+    block(item.hDC, [pad, top + (height - dot) / 2, dot, dot], ink);
     draw_text(
         item.hDC,
         [label_x, top, width - label_x, height],

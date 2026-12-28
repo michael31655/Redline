@@ -15,7 +15,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 194 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
+- 202 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -65,17 +65,49 @@ mouse only, headset only, neither, absent and swapped DLLs. No editor,
 device, installer, audio registration or startup action ran. Actual button
 behavior, wireless EQ, mute recording and install/upgrade still need approval.
 
+### Editor pass
+
+The Astra editor has a near-black rail, crimson current destination, cut-corner
+controls and a shared header. The headset button and viewport used to share ID
+107. The viewport now owns 1451. Keyboard selection count, DPI row positions,
+the focused Enter action and mouse hover use native messages. No animation or
+hover worker runs in the tray. The picker compares Current and New. The
+mouse and mousepad draw a draft preview without a connected device.
+
+The latest serial offline suite covers selection, commit and cancel, clipped
+paints, page transitions, EQ plot cache invalidation and draft preservation.
+The release's isolated `check-module-ui` passed with the real Commander DLL
+and synthetic controls, including the Fixed % caret and two-second feedback.
+The module selection fixture also passed separately. No live controller, normal
+launch or installer was used.
+
+One diagnostic run timed 21 transitions among the motherboard, mouse lighting,
+mousepad and headset EQ at 704×510, 1204×772 and 1396×850. Median 0.508 ms,
+maximum 5.902 ms for transition, layout, assertions and dashboard **body**
+painting with a memory DC. This is a local debug fixture. It excludes startup,
+hardware discovery, child compositing and display latency. Do not compare it
+with older screenshot stability timings or infer working-set savings.
+
+Before desktop sign-off, with the owner's permission
+
+- [ ] Compare cold and repeat tab changes with all modules, then with optional devices absent.
+- [ ] Check OLED contrast, button hover, keyboard focus and Enter at 100%, 125% and 150% scaling. Check the compact sidebar and expanded Settings.
+- [ ] Change DPI count from five to one and back. Resize on Hot Keys, return to DPI and inspect the active row. Verify keyboard drag and Ctrl selection.
+- [ ] Check Current, New, invalid input, Use color and Cancel across every picker. Confirm the swatch after returning to the page. Verify mixed selections and disconnected status.
+- [ ] Ensure a Lighting-only headset save preserves Device toggles. Keep mute in firmware unless explicitly starting the wireless test. Check wireless EQ separately.
+- [ ] Measure private bytes, working set, GDI handles and CPU at launch and after repeated open/close cycles. Check hotkeys and cooling are uninterrupted. No physical RAM writes.
+
 ### Local candidate fingerprints
 
-The isolated optimized build following both HID splits produced
+The isolated optimized build following the UI pass produced
 these SHA-256 hashes. They identify this local candidate only. Rebuilds can
 change them. No executable or personal configuration was published to Git.
 
 | File beneath target/astra | SHA-256 |
 | --- | --- |
-| release/Redline.exe | `FF912491B1EFED3642F3F3B38D01D707F9A75B544758C552C4767D323423F973` |
-| portable-test/Redline-portable-test.zip | `33264C61BCE11F953EFC244ADC5E35832044C3EE68D5436064E45D58C874679E` |
-| setup/Redline-Setup.exe | `8C5F95DA7E9529AEDA8E996C8BAA7E17D9409FA641BEB46F83CF2AD3B10469AF` |
+| release/Redline.exe | `2AE1982E1A8FEED5606C299645CA77507330CAD289D6432B30A109837B153968` |
+| portable-test/Redline-portable-test.zip | `5BE25284728F8C12977595AE63D1C356B622AFFC8ABF7D692D2CBAC129048DB6` |
+| setup/Redline-Setup.exe | `628713C0EAF69124C23FC16258A10D178D9AE1BC6A5F4E4058A6058EDE681F6D` |
 
 ## Astra release layout
 

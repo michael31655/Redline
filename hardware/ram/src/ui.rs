@@ -25,7 +25,7 @@ use windows_sys::Win32::{
         Input::KeyboardAndMouse::SetFocus,
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::{
-            CreateWindowExW, DestroyWindow, SendMessageW, SetWindowLongW, SetWindowTextW,
+            CreateWindowExW, DestroyWindow, GetDlgItem, SendMessageW, WM_GETFONT, SetWindowLongW, SetWindowTextW,
             ShowWindow, GWL_ID, SW_HIDE, SW_SHOWNA, WM_LBUTTONDOWN, WM_LBUTTONDBLCLK, WM_SETFONT,
             WS_CHILD, WS_TABSTOP, WS_VISIBLE,
         },
@@ -123,7 +123,10 @@ const LED_OUTLINE: u32 = 0x0079_6D65; // rgb(101, 109, 121)
 const CONTACT: u32 = 0x002E_4C60; // rgb(96, 76, 46)
 const COLOR_PRESSED: u32 = 0x001C_1B2E; // rgb(46, 27, 28)
 const CHIP_EDGE: u32 = 0x0043_4343; // rgb(67, 67, 67)
-const DEFAULT_CHIP: [u8; 3] = [225, 36, 49]; // host swatch default #E12431
+const HOVER_FILL: u32 = 0x0020_1D25;
+const HOVER_EDGE: u32 = 0x0048_3F8B;
+const SWATCH_EMPTY: u32 = 0x001E_1E1E;
+const MUTED: u32 = 0x00A9_A9A9;
 const CUT_CARD: i32 = 12;
 const BUTTON_EDGE_WIDTH: i32 = 2;
 
@@ -192,6 +195,11 @@ impl Editor {
             selected: [false; 24],
             preview: None,
         }
+    }
+
+    fn swatch(&self) -> Option<[u8; 3]> {
+        let index = self.selected.iter().position(|&selected| selected)?;
+        Some(self.preview.unwrap_or(self.colors[index]))
     }
 
     fn overlay(&self, color: [u8; 3]) -> [[u8; 3]; 24] {
@@ -321,7 +329,15 @@ extern "system" {
     fn GetSystemFirmwareTable(provider: u32, id: u32, data: *mut u8, len: u32) -> u32;
 }
 
+// Only the four slot labels survive a view close. SMBIOS describes the
+// boot inventory, so no need to retain firmware bytes or rescan on tab changes.
+static INVENTORY: std::sync::OnceLock<Option<[Dimm; 4]>> = std::sync::OnceLock::new();
+
 pub fn scan() -> Option<[Dimm; 4]> {
+    *INVENTORY.get_or_init(read_inventory)
+}
+
+fn read_inventory() -> Option<[Dimm; 4]> {
     let provider = u32::from_be_bytes(*b"RSMB");
     let size = unsafe { GetSystemFirmwareTable(provider, 0, std::ptr::null_mut(), 0) };
     if !(8..=1024 * 1024).contains(&size) {
@@ -448,10 +464,10 @@ fn rounded(dc: HDC, bounds: RECT, fill: u32, edge: Option<u32>, radius: i32) {
         );
         RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, radius * 2, radius * 2);
         SelectObject(dc, old_brush);
+        SelectObject(dc, old_pen);
         if let Some(pen) = pen {
             DeleteObject(pen);
         }
-        SelectObject(dc, old_pen);
         DeleteObject(brush);
     }
 }
@@ -742,17 +758,7 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
     if page == PAGE_ID {
         page_ref.drag = None;
         if flag != 0 {
-            // Show: refresh the SMBIOS slot states + hardware line exactly
-            // like the host page did, clear the status, re-arm the count.
-            let slots = scan().unwrap_or_default();
-            for (widget, state) in page_ref.dimm_state.iter().zip(slots) {
-                set_control_text(*widget, state.label());
-            }
-            let count = slots.iter().filter(|&&slot| slot == Dimm::Rgb).count();
-            set_control_text(
-                page_ref.hardware,
-                &format!("{count} supported DIMMs detected. Empty slots can store colors for future modules."),
-            );
+            render_inventory(page_ref);
             set_control_text(page_ref.status, "");
             unsafe {
                 for control in &page_ref.controls {
@@ -773,9 +779,29 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
 
 /// # Safety
 /// `handle` must have been returned by `create` and not yet destroyed.
-pub unsafe extern "system" fn timer(_handle: u64) -> i32 {
-    // The RAM page has no per-tick work. Keep the lifecycle op a no-op.
-    find(_handle).map_or(1, |_| 0)
+pub unsafe extern "system" fn timer(handle: u64) -> i32 {
+    let Some(index) = find(handle) else { return 1 };
+    let Ok(pages) = PAGES.try_lock() else { return 2 };
+    let Some(page) = pages.get(index) else { return 2 };
+    render_inventory(page);
+    0
+}
+
+fn render_inventory(page: &Page) {
+    let inventory = INVENTORY.get();
+    let slots = inventory.copied().flatten().unwrap_or_default();
+    for (widget, state) in page.dimm_state.iter().zip(slots) {
+        set_control_text(*widget, state.label());
+    }
+    let message = match inventory {
+        None => "Checking memory slots…".to_owned(),
+        Some(None) => "Slot detection unavailable. All four slots are editable.".to_owned(),
+        Some(Some(_)) => {
+            let count = slots.iter().filter(|&&slot| slot == Dimm::Rgb).count();
+            format!("{count} supported DIMMs detected. Empty slots can store colors for future modules.")
+        }
+    };
+    set_control_text(page.hardware, &message);
 }
 
 /// Returns (status code, picker requested). The picker flag rides op 18's
@@ -857,8 +883,10 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
 fn paint_page(page: &Page, dc: HDC) {
     block(dc, MAP, SURFACE);
     beveled(dc, MAP, SURFACE, OUTLINE, CUT_CARD);
+    block(dc, [MAP[0] + CUT_CARD, MAP[1], 28, 2], 0x002E_2A5D);
     block(dc, TOOLS, SURFACE);
     beveled(dc, TOOLS, SURFACE, OUTLINE, CUT_CARD);
+    block(dc, [TOOLS[0] + CUT_CARD, TOOLS[1], 28, 2], 0x002E_2A5D);
     block(dc, SEPARATOR, OUTLINE);
     for index in 0..4 {
         let [x, _, _, _] = dimm_card(index);
@@ -919,7 +947,7 @@ pub unsafe fn paint_item(
     item_state: u32,
     item_rect: [i32; 4],
     hdc: u64,
-    _hwnd_item: u64,
+    hwnd_item: u64,
 ) -> i32 {
     let Ok(pages) = PAGES.try_lock() else { return 1 };
     let Some(page) = pages.iter().find(|page| page.handle == handle) else { return 1 };
@@ -966,42 +994,34 @@ pub unsafe fn paint_item(
         // layout (chip on top, centered caption below).
         let pressed = item_state & 1 != 0;
         let focused = item_state & 0x10 != 0;
+        let hot = item_state & windows_sys::Win32::UI::Controls::ODS_HOTLIGHT != 0;
         block(dc, bounds, SURFACE);
-        unsafe {
-            let brush = CreateSolidBrush(if pressed { COLOR_PRESSED } else { FIELD });
-            let pen = CreatePen(PS_SOLID, BUTTON_EDGE_WIDTH, if focused { ACCENT } else { OUTLINE });
-            let old_brush = SelectObject(dc, brush);
-            let old_pen = SelectObject(dc, pen);
-            RoundRect(dc, 0, 0, width, height, 26, 26);
-            SelectObject(dc, old_brush);
-            SelectObject(dc, old_pen);
-            DeleteObject(brush);
-            DeleteObject(pen);
-        }
+        let edge = if focused { ACCENT } else if hot { HOVER_EDGE } else { OUTLINE };
+        let background = if pressed { COLOR_PRESSED } else if hot { HOVER_FILL } else { FIELD };
+        beveled(dc, [1, 1, width - 2, height - 2], edge, edge, 7);
+        let pad = 1 + BUTTON_EDGE_WIDTH;
+        beveled(dc, [pad, pad, width - 2 * pad, height - 2 * pad], background, background, 6);
         let mut size = Default::default();
         let caption = wide("Choose color");
-        unsafe { GetTextExtentPoint32W(dc, caption.as_ptr(), caption.len() as i32, &mut size) };
+        let scaled_font = unsafe { SendMessageW(hwnd_item as HWND, WM_GETFONT, 0, 0) } as HFONT;
+        let font = if scaled_font.is_null() { page.font.0 } else { scaled_font };
+        unsafe {
+            let previous = SelectObject(dc, font);
+            GetTextExtentPoint32W(dc, caption.as_ptr(), caption.len() as i32 - 1, &mut size);
+            SelectObject(dc, previous);
+        }
         let line = size.cy.max(1);
         let margin = (height / 12).clamp(3, 8);
         let caption_y = height - line - margin;
-        let [r,g,b] = page.editor.preview.or_else(||
-            page.editor.selected.iter().position(|&selected| selected).map(|i| page.editor.colors[i])
-        ).unwrap_or(DEFAULT_CHIP);
-        rounded(
-            dc,
-            rect([margin, margin, width - 2 * margin, caption_y - margin - 2]),
-            rgb(r as u32, g as u32, b as u32),
-            Some(CHIP_EDGE),
-            9,
-        );
-        draw_text(
-            dc,
-            [0, caption_y, width, line],
-            "Choose color",
-            page.font.0,
-            TEXT,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-        );
+        let chip = [margin, margin, width - 2 * margin, caption_y - margin - 2];
+        let color = page.editor.swatch();
+        let fill = color.map_or(SWATCH_EMPTY, |[r,g,b]| rgb(r as u32, g as u32, b as u32));
+        beveled(dc, chip, fill, CHIP_EDGE, 4);
+        let flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
+        if color.is_none() {
+            draw_text(dc, chip, "No color", font, MUTED, flags);
+        }
+        draw_text(dc, [0, caption_y, width, line], "Choose color", font, TEXT, flags);
     }
     if let Some(saved) = saved {
         unsafe { RestoreDC(dc, saved) };
@@ -1143,6 +1163,7 @@ pub unsafe fn drag_update(handle: u64, percent: i32, x: i32, y: i32, finished: b
     if !moved && !finished {
         return 1;
     }
+    let prior_color = page.editor.swatch();
     let before = page.editor.selected.iter().filter(|&&selected| selected).count();
     let previous = drag.marquee;
     let dashboard = page.dashboard.0;
@@ -1183,6 +1204,12 @@ pub unsafe fn drag_update(handle: u64, percent: i32, x: i32, y: i32, finished: b
     }
     if count != before {
         set_control_text(page.selection, &format!("{count} LEDs selected"));
+    }
+    if prior_color != page.editor.swatch() {
+        let pick = unsafe { GetDlgItem(dashboard, PICK as i32) };
+        if !pick.is_null() {
+            unsafe { InvalidateRect(pick, std::ptr::null(), 0) };
+        }
     }
     1
 }
@@ -1238,8 +1265,8 @@ mod tests {
 
     fn release(dc: HDC, screen: HDC, bitmap: HBITMAP) {
         unsafe {
-            DeleteObject(bitmap);
             DeleteDC(dc);
+            DeleteObject(bitmap);
             ReleaseDC(std::ptr::null_mut(), screen);
         }
     }
@@ -1366,6 +1393,24 @@ mod tests {
         assert_eq!(unsafe { GetPixel(dc, 308 + 13 + 13, 510 + 2) } as u32, CONTACT);
         assert_eq!(unsafe { GetPixel(dc, 247 + 100, 613) } as u32, OUTLINE);
         release(dc, screen, bitmap);
+    }
+
+    #[test]
+    fn chip_tracks_dimm_selection_preview_cancel_and_commit() {
+        let mut editor = Editor::new();
+        assert_eq!(editor.swatch(), None);
+        editor.colors[0] = [16, 17, 18];
+        editor.select_group(0);
+        assert_eq!(editor.swatch(), Some([16, 17, 18]));
+        editor.select_group(3);
+        assert_eq!(editor.swatch(), Some([0; 3]));
+        editor.preview = Some([80, 90, 100]);
+        assert_eq!(editor.swatch(), editor.preview);
+        editor.preview = None;
+        assert_eq!(editor.swatch(), Some([0; 3]));
+        editor.colors = editor.overlay([80, 90, 100]);
+        assert_eq!(editor.swatch(), Some([80, 90, 100]));
+        assert_eq!(editor.colors[0], [16, 17, 18]);
     }
 
     #[test]

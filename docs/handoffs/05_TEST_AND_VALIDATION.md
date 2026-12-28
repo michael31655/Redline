@@ -1,5 +1,12 @@
 # 05_TEST_AND_VALIDATION.md
 
+## Astra UI review
+
+Run `warm_navigation_preserves_drafts_and_releases_stage` with isolated settings
+and `--nocapture` for diagnostic timing. This uses a hidden test host with no
+device scanner. Never run all ignored tests. The [desktop checklist](../audits/15-astra.md#editor-pass)
+still requires owner approval.
+
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 ## Offline validation

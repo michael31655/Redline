@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{
         Controls::DRAWITEMSTRUCT,
-        Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetFocus},
+        Input::KeyboardAndMouse::{EnableWindow, GetCapture, ReleaseCapture, SetFocus},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
@@ -28,7 +28,6 @@ pub const RAM: usize = 178;
 pub const PUMP: usize = 179;
 pub const SAVE: usize = 1300;
 const PICK: usize = 1301;
-const SWATCH_VALUE: usize = 1302;
 const ALL: usize = 1303;
 const GROUP: usize = 1304;
 const SHOW_EXTRA: usize = 1308;
@@ -173,6 +172,11 @@ impl Editor {
         }
     }
 
+    fn swatch(&self) -> Option<Color> {
+        let index = self.selected.iter().position(|&selected| selected)?;
+        Some(self.preview.unwrap_or(self.colors[index]))
+    }
+
     fn overlay(&self, color: Color) -> Vec<Color> {
         self.colors
             .iter()
@@ -225,7 +229,6 @@ pub struct Controls {
     status: HWND,
     selection: HWND,
     pick: HWND,
-    swatch: HWND,
     pump: Rc<RefCell<Editor>>,
     pump_count: Cell<usize>,
     probe:
@@ -246,8 +249,6 @@ impl Controls {
         let status = label("", [269, 627, 508, 49], appearance::LABEL_MUTED);
         let selection = label("", [740, 464, 192, 27], appearance::LABEL_CARD_MUTED);
         let pick = button("Choose color", [740, 358, 140, 46], PICK);
-        let swatch = control(dashboard, "EDIT", "#E12431", 0, [0; 4], SWATCH_VALUE);
-        unsafe { ShowWindow(swatch, SW_HIDE) };
         let common = vec![
             hardware,
             status,
@@ -283,7 +284,6 @@ impl Controls {
             status,
             selection,
             pick,
-            swatch,
             pump: Rc::new(RefCell::new(Editor::new(Vec::new(), 0))),
             pump_count: Cell::new(0),
             probe: RefCell::new(None),
@@ -343,6 +343,10 @@ impl Controls {
         self.pump_maps.get()?.as_ref().ok()?.layouts.iter().find(|layout| layout.points.len() == self.pump_count.get())
     }
 
+    pub fn pump_available(&self) -> bool {
+        self.pump_map().is_some()
+    }
+
     fn visible(&self, page: usize) {
         let show = |widget, visible| unsafe {
             ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE })
@@ -380,10 +384,18 @@ impl Controls {
                 .map(|manifest| self.install_pump_maps(manifest))
                 .map_err(|error| error.to_string()));
         }
+        if page == PUMP {
+            let enabled = i32::from(self.pump_available());
+            let all = unsafe { GetDlgItem(self.dashboard, ALL as i32) };
+            for widget in [self.pick, all, self.extra].into_iter().chain(self.groups.iter().copied()) {
+                if !widget.is_null() {
+                    unsafe { EnableWindow(widget, enabled) };
+                }
+            }
+        }
         self.visible(page);
         unsafe { KillTimer(self.dashboard, TIMER) };
-        // The RAM page is owned by the module bridge (D16); it re-arms the
-        // apply poll itself when a request is in flight.
+        // Timer 950 belongs exclusively to Pump. RAM is preset-only.
         if page != PUMP {
             return;
         }
@@ -544,6 +556,7 @@ impl Controls {
             return true;
         }
         let mut editor = self.pump.borrow_mut();
+        let old_color = editor.swatch();
         let before = editor.selected.iter().filter(|&&selected| selected).count();
         let previous = drag.marquee;
         if moved {
@@ -580,15 +593,14 @@ impl Controls {
         if finished {
             *state = None;
         }
+        let changed_color = old_color != editor.swatch();
         drop(editor);
         drop(state);
         if count != before {
             set_text(self.selection, &format!("{count} LEDs selected"));
-        let current = self.pump.borrow();
-        if let Some(index) = current.selected.iter().position(|&v| v) {
-            set_text(self.swatch, &crate::format_color(Some(current.colors[index])));
         }
-        drop(current);
+        if changed_color {
+            unsafe { InvalidateRect(self.pick, null(), 0) };
         }
         true
     }
@@ -648,22 +660,16 @@ impl Controls {
                 self.repaint(page);
             }
             PICK => {
-                if !editor.borrow().selected.contains(&true) {
+                let Some(initial) = editor.borrow().swatch() else {
                     set_text(self.status, "Select one or more LEDs first.");
                     return;
-                }
-                {
-                    let current = editor.borrow();
-                    if let Some(index) = current.selected.iter().position(|&v| v) {
-                        set_text(self.swatch, &crate::format_color(Some(current.colors[index])));
-                    }
-                }
+                };
                 let live = Rc::clone(editor);
                 let chosen = Rc::clone(editor);
                 let dashboard = self.dashboard;
-                color_picker::open(
+                color_picker::open_color(
                     root,
-                    self.swatch,
+                    initial,
                     "LED color",
                     color_picker::Callbacks {
                         preview: Box::new(move |color| {
@@ -758,8 +764,7 @@ impl Controls {
     pub fn draw(&self, _page: usize, item: &DRAWITEMSTRUCT) {
         let id = item.CtlID as usize;
         if id == PICK {
-            let field = super::text(self.swatch);
-            appearance::color_button(item, crate::parse_color(&field).ok());
+            appearance::color_button(item, self.pump.borrow().swatch());
             return;
         }
         let editor = self.pump.borrow();
@@ -815,6 +820,24 @@ pub fn paint(dc: HDC, _page: usize) {
         appearance::rgb(51, 60, 71),
         41,
     );
+}
+
+#[cfg(test)]
+#[test]
+fn pump_chip_tracks_current_selection_preview_cancel_and_commit() {
+    let mut editor = Editor::new(vec![[1, 2, 3], [4, 5, 6]], 2);
+    assert_eq!(editor.swatch(), None);
+    editor.selected[0] = true;
+    assert_eq!(editor.swatch(), Some([1, 2, 3]));
+    editor.selected.copy_from_slice(&[false, true]);
+    assert_eq!(editor.swatch(), Some([4, 5, 6]));
+    editor.preview = Some([7, 8, 9]);
+    assert_eq!(editor.swatch(), editor.preview);
+    editor.preview = None;
+    assert_eq!(editor.swatch(), Some([4, 5, 6]));
+    editor.colors = editor.overlay([0, 0, 0]);
+    assert_eq!(editor.swatch(), Some([0, 0, 0]));
+    assert_eq!(editor.colors[0], [1, 2, 3]);
 }
 
 #[cfg(test)]

@@ -117,11 +117,12 @@ Reserved for modules (declared here before first use, decision D3):
 - **Control ids `0x1040..=0x105F`** — RAM Lighting (assigned 2026-12-17,
   decision D16): LED buttons `0x1040..=0x1057` (slot n = LEDs n*6..n*6+6),
   Choose color `0x1058`, Select all `0x1059`, DIMM groups
-  `0x105A..=0x105D`. The host's hidden swatch EDIT stays at `1302`
-  (`led_pages`). Visible shared Save and apply is 1450, remapped to 1300 on RAM and Pump.
-- **Timers `0x4910..=0x491F`** — RAM Lighting block (D3 allocation). The RAM
-  module never arms one: op 14 returns `0x4910` for lifecycle symmetry and op
-  17 is a no-op; the apply poll rides the host's own `950` timer.
+  `0x105A..=0x105D`. The RAM editor and Pump editor each own their swatch.
+  Retire shared EDIT 1302. Shell footer 1450 maps to 1300 for both pages.
+  Viewport 1451 is distinct from Headset 107.
+- **Timers `0x4910..=0x491F`** are reserved for RAM. Op 14 advertises
+  `0x4910` for compatibility. No RAM timer runs. Op 17 refreshes labels on
+  background scan completion. Timer 950 belongs to Pump.
 
 ## 8. UI surface (PoC + full Cooling port 2026-12-15; supersedes 07 §3 — decision D1)
 
@@ -304,8 +305,8 @@ command format remains little-endian and has a 16 KiB buffer limit.
 | 3 | Empty | `u8 states[4]` | SMBIOS scan: 0 editable/unknown, 1 empty, 2 Corsair RGB, 3 other RAM; errors when Windows exposes no memory table |
 | 14 | `u32` (ignored) | 17 B: page 178, device bit 2, button `0x1040`, timer `0x4910`, version 1 | metadata |
 | 15 | parent HWND `u64`, `u32 len` + NUL-terminated UTF-8 dir (accepted, never read) | `u64` handle | ui_create |
-| 16 | handle, `u32` page, `u8` visible | Empty | ui_show; flag 1 reruns the scan, refills labels, resets status |
-| 17 | handle | Empty | ui_timer no-op (no per-tick work) |
+| 16 | handle, `u32` page, `u8` visible | Empty | Show reads the cached inventory, refills labels and resets status |
+| 17 | handle | Empty | Render cached inventory labels only. Keep edits and selection intact |
 | 18 | handle, `u32` command id | `u8` picker flag | 1 = host must open its color picker (PICK with a selection) |
 | 19 | handle, `i32` w, `i32` h | Empty | ui_resize no-op (panels::scale relayouts captured children) |
 | 20 | handle | Empty | ui_destroy |

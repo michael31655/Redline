@@ -1,5 +1,5 @@
 use super::super::HWND;
-use std::{cell::RefCell, collections::HashMap, ptr::null_mut};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{POINT, RECT},
     Graphics::Gdi::*,
@@ -16,7 +16,12 @@ struct Control {
 
 struct Page {
     controls: Vec<Control>,
+    // Controls appended by a lazy module still have design-time bounds.
+    // Preserve the current transform until layout publishes the next one.
+    laid_out: usize,
     percent: i32,
+    origin: i32,
+    overrides: Vec<(HWND, [i32; 4])>,
 }
 
 thread_local! {
@@ -29,7 +34,7 @@ pub fn capture(window: HWND, children: impl IntoIterator<Item = HWND>) {
 }
 
 fn capture_controls(window: HWND, children: impl IntoIterator<Item = HWND>, append: bool) {
-    let controls = children
+    let controls: Vec<_> = children
         .into_iter()
         .map(|child| unsafe {
             let mut class = [0; 16];
@@ -63,11 +68,16 @@ fn capture_controls(window: HWND, children: impl IntoIterator<Item = HWND>, appe
         if append {
             if let Some(page) = pages.get_mut(&window) {
                 page.controls.extend(controls);
-                page.percent = 0;
                 return;
             }
         }
-        pages.insert(window, Page { controls, percent: 100 });
+        pages.insert(window, Page {
+            laid_out: controls.len(),
+            controls,
+            percent: 100,
+            origin: 0,
+            overrides: Vec::new(),
+        });
     });
 }
 
@@ -88,15 +98,12 @@ pub fn capture_children(window: HWND) {
 }
 
 pub fn capture_new_children(window: HWND) {
-    let new_controls: Vec<_> = PAGES.with_borrow(|pages| {
-        children(window)
-            .filter(|child| {
-                pages.get(&window).is_none_or(|page| {
-                    !page.controls.iter().any(|entry| entry.window == *child)
-                })
-            })
+    let existing: HashSet<_> = PAGES.with_borrow(|pages| {
+        pages.get(&window).into_iter()
+            .flat_map(|page| page.controls.iter().map(|entry| entry.window))
             .collect()
     });
+    let new_controls: Vec<_> = children(window).filter(|child| !existing.contains(child)).collect();
     if !new_controls.is_empty() {
         capture_controls(window, new_controls, true);
     }
@@ -190,32 +197,50 @@ pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32;
     let Some((moves, updates)) = PAGES.with(|pages| {
         let mut pages = pages.borrow_mut();
         let page = pages.get_mut(&window)?;
-        if page.percent == percent {
+        let rescale = page.percent != percent || (percent != 100 && page.origin != origin);
+        let remap = page.overrides != overrides;
+        let first = if rescale || remap { 0 } else { page.laid_out };
+        if first == page.controls.len() && !rescale && !remap {
             return None;
         }
-        page.percent = percent;
-        let mut moves = Vec::with_capacity(page.controls.len());
+        let mut moves = Vec::with_capacity(page.controls.len() - first);
         let mut updates = Vec::new();
-        for control in &mut page.controls {
-            let b = overrides
-                .iter()
-                .find(|(child, _)| *child == control.window)
-                .map_or(control.bounds, |&(_, bounds)| {
-                    super::appearance::rect(bounds)
-                });
+        let mut fonts = HashMap::new();
+        let lookup = |list: &[(HWND, [i32; 4])], window| {
+            list.iter().find(|(child, _)| *child == window).map(|entry| entry.1)
+        };
+        for (index, control) in page.controls.iter_mut().enumerate().skip(first) {
+            let position = lookup(overrides, control.window);
+            let new_control = index >= page.laid_out;
+            if !rescale && !new_control && position == lookup(&page.overrides, control.window) {
+                continue;
+            }
+            let b = position.map_or(control.bounds, super::appearance::rect);
             let [x, y, right, bottom] = [
                 origin + scale(b.left - origin, percent),
                 scale(b.top, percent),
                 origin + scale(b.right - origin, percent),
                 scale(b.bottom, percent),
             ];
-            let font = font_at(control.font, percent);
-            let font_changed = control.current_font != font;
-            if font_changed || control.combo {
-                updates.push((control.window, font_changed.then_some(font), control.combo));
+            if new_control || page.percent != percent {
+                // Query each original GDI font only once per scale change.
+                // This cache lives for a single pass, so reloaded controls
+                // cannot inherit a stale handle or DPI.
+                let font = *fonts.entry(control.font).or_insert_with(|| font_at(control.font, percent));
+                let font_changed = control.current_font != font;
+                if font_changed || control.combo {
+                    updates.push((control.window, font_changed.then_some(font), control.combo));
+                }
+                control.current_font = font;
             }
-            control.current_font = font;
             moves.push((control.window, [x, y, right - x, bottom - y]));
+        }
+        page.percent = percent;
+        page.origin = origin;
+        page.laid_out = page.controls.len();
+        if remap {
+            page.overrides.clear();
+            page.overrides.extend_from_slice(overrides);
         }
         Some((moves, updates))
     }) else {
@@ -417,7 +442,41 @@ fn native_font_messages_observe_the_published_page_scale() {
             bounds(page, override_bounds)
         );
 
+        // A module added after scaling must not undo a manual placement,
+        // invalidate the scale for input, or rescale earlier controls twice.
+        let position = |child| {
+            let mut b = RECT::default();
+            GetWindowRect(child, &mut b);
+            MapWindowPoints(null_mut(), page, (&mut b as *mut RECT).cast(), 2);
+            [b.left, b.top, b.right - b.left, b.bottom - b.top]
+        };
+        SetWindowPos(control, null_mut(), 9, 11, 30, 28, SWP_NOZORDER | SWP_NOACTIVATE);
+        let extra = CreateWindowExW(
+            0, class, std::ptr::null(), WS_CHILD, 12, 19, 40, 54, page,
+            null_mut(), null_mut(), std::ptr::null(),
+        );
+        assert!(!extra.is_null());
+        capture_new_children(page);
+        assert_eq!(percent(page), 72);
+        assert_eq!(logical_point(page, POINT { x: 72, y: 72 }).x, 100);
+        layout(page, 72, 0, &[(control, override_bounds)]);
+        assert_eq!(position(extra), bounds(page, [12, 19, 40, 54]));
+        assert_eq!(position(control), [9, 11, 30, 28]);
+
+        // Mouse callouts can move at the same scale when the drawer opens.
+        let shifted = [54, 17, 68, 32];
+        layout(page, 72, 0, &[(control, shifted)]);
+        assert_eq!(position(control), bounds(page, shifted));
+        layout(page, 72, 0, &[]);
+        assert_eq!(position(control), bounds(page, [20, 10, 50, 40]));
+        layout(page, 72, 10, &[]);
+        assert_eq!(position(control)[0], 10 + scale(20 - 10, 72));
+        layout(page, 100, 10, &[]);
+        assert_eq!(position(control), [20, 10, 50, 40]);
+        assert_eq!(position(extra), [12, 19, 40, 54]);
+
         forget(page);
+        assert_eq!(percent(page), 100);
         DestroyWindow(page);
         release_fonts();
         DeleteObject(font);

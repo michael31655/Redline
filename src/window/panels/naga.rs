@@ -58,6 +58,7 @@ pub const APP_PROFILES: usize = 4;
 const DPI_FIELD: usize = 490;
 const DPI_SLIDER: usize = 495;
 pub const DPI_COUNT: usize = 500;
+pub const DPI_ACTIVE: usize = 501;
 const TBM_GETPOS: u32 = WM_USER;
 pub const DPI_FIELDS: std::ops::Range<usize> = DPI_FIELD..DPI_FIELD + DPI_SLOTS;
 
@@ -669,6 +670,15 @@ fn button_name(code: u32) -> String {
     }
 }
 
+thread_local! {
+    static DETECTED_DPI: Cell<Option<u16>> = const { Cell::new(None) };
+}
+
+pub fn seed_dpi(dpi: Option<u16>) {
+    // A late scan must not change an open draft.
+    DETECTED_DPI.set(dpi);
+}
+
 fn profiles() -> Result<DpiProfiles> {
     if let Some(profiles) = INPUT_STATE.with(|state| state.borrow().profiles) {
         return Ok(profiles);
@@ -678,9 +688,7 @@ fn profiles() -> Result<DpiProfiles> {
         None => {
             let legacy = devices::load_dpi().ok();
             DpiProfiles::defaults(
-                legacy
-                    .or_else(|| devices::read_dpi().ok())
-                    .map_or(4500, |[dpi, _]| dpi),
+                legacy.map(|[dpi, _]| dpi).or_else(|| DETECTED_DPI.get()).unwrap_or(4500),
                 legacy.is_some(),
             )
         }
@@ -697,7 +705,11 @@ fn apply_profiles(profiles: DpiProfiles) -> Result<()> {
     DPI_VIEW.with(|view| {
         if let Some((picker, status)) = *view.borrow() {
             if choose(picker, CB_GETCOUNT).is_some_and(|count| profiles.active < count) {
-                unsafe { SendMessageW(picker, CB_SETCURSEL, profiles.active, 0) };
+                unsafe {
+                    SendMessageW(picker, CB_SETCURSEL, profiles.active, 0);
+                    let parent = GetParent(picker);
+                    if !parent.is_null() { InvalidateRect(parent, std::ptr::null(), 0); }
+                }
             }
             set_text(
                 status,
@@ -970,6 +982,7 @@ pub struct MousePage {
     mouse_art: TopView,
     dpi_rows: [[HWND; 3]; DPI_SLOTS],
     count: HWND,
+    active_label: HWND,
     active: HWND,
     startup: HWND,
     status: HWND,
@@ -1062,10 +1075,12 @@ impl MousePage {
         });
         let count = combo_id(window, [535, 195, 100, 170],
             (1..=DPI_SLOTS).map(|count| count.to_string()), DPI_COUNT);
-        let active = combo(
+        let active_label = label(window, "Active profile", [28, 479, 125, 26]);
+        let active = combo_id(
             window,
             [157, 477, 150, 170],
             std::iter::empty::<String>(),
+            DPI_ACTIVE,
         );
         let startup = control(
             window,
@@ -1082,7 +1097,7 @@ impl MousePage {
         dpi_controls.extend([
             caption(window, "Profile count", [405, 202, 123, 24], appearance::LABEL_CARD_MUTED),
             count,
-            label(window, "Active profile", [28, 479, 125, 26]),
+            active_label,
             active,
             startup,
         ]);
@@ -1246,6 +1261,7 @@ impl MousePage {
             mouse_art: TopView::default(),
             dpi_rows,
             count,
+            active_label,
             active,
             startup,
             status,
@@ -1274,7 +1290,9 @@ impl MousePage {
             (&self.button_controls, buttons),
         ] {
             for &control in controls {
-                unsafe { ShowWindow(control, if visible { SW_SHOWNA } else { SW_HIDE }) };
+                if super::shown_in_parent(control) != visible {
+                    unsafe { ShowWindow(control, if visible { SW_SHOWNA } else { SW_HIDE }) };
+                }
             }
         }
         if buttons {
@@ -1292,11 +1310,22 @@ impl MousePage {
     }
 
     fn show_dpi_rows(&self) {
+        let count = if self.buttons_tab { 0 } else { self.profile_count() };
         for (index, row) in self.dpi_rows.iter().enumerate() {
-            let flag = if !self.buttons_tab && index < self.profile_count() { SW_SHOWNA } else { SW_HIDE };
+            let visible = index < count;
             for &widget in row {
-                unsafe { ShowWindow(widget, flag) };
+                if super::shown_in_parent(widget) != visible {
+                    unsafe { ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE }) };
+                }
             }
+        }
+        if !self.buttons_tab {
+            // A resize while Hot Keys was visible may have restored the original
+            // profile count's coordinates. Re-anchor on both count and tab changes.
+            let moves = self.dpi_positions().map(|(control, bounds)| {
+                (control, super::scale::bounds(self.window, bounds))
+            });
+            super::scale::place_children(&moves);
         }
     }
 
@@ -1319,7 +1348,25 @@ impl MousePage {
         unsafe { InvalidateRect(self.window, std::ptr::null(), 0) };
     }
 
-    pub(super) fn map_positions(&self) -> Vec<(HWND, [i32; 4])> {
+    fn hidden_height(&self) -> i32 {
+        (DPI_SLOTS.saturating_sub(self.profile_count()) * 43) as i32
+    }
+
+    fn dpi_positions(&self) -> [(HWND, [i32; 4]); 4] {
+        let gap = self.hidden_height();
+        [
+            (self.active_label, [28, 479 - gap, 125, 26]),
+            (self.active, [157, 477 - gap, 150, 170]),
+            (self.startup, [321, 474 - gap, 297, 29]),
+            (self.status, [28, 531 - gap, 638, 53]),
+        ]
+    }
+
+    pub(super) fn layout_positions(&self) -> Vec<(HWND, [i32; 4])> {
+        if self.buttons_tab { self.map_positions() } else { self.dpi_positions().to_vec() }
+    }
+
+    fn map_positions(&self) -> Vec<(HWND, [i32; 4])> {
         if !self.buttons_tab {
             return Vec::new();
         }
@@ -1568,6 +1615,9 @@ impl MousePage {
 
     pub fn handle(&mut self, command: usize) -> Result<()> {
         match command {
+            DPI_ACTIVE => {
+                unsafe { InvalidateRect(self.window, std::ptr::null(), 0) };
+            }
             DPI_TAB => self.show_tab(false),
             BUTTONS_TAB => self.show_tab(true),
             DPI_COUNT => self.update_dpi_count(choose(self.active, CB_GETCURSEL).unwrap_or(0)),
@@ -1703,17 +1753,11 @@ impl MousePage {
             if self.buttons_tab {
                 [25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, if self.assignment_open { 373 } else { 639 }, 340]
             } else {
-                [25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, 639, 274]
+                [25, appearance::TAB_ROW_Y + 46 + appearance::TAB_CONTENT_GAP, 639, 274 - self.hidden_height()]
             },
         );
         let field = |bounds| {
-            appearance::rounded(
-                dc,
-                appearance::rect(bounds),
-                appearance::FIELD,
-                Some(appearance::OUTLINE),
-                10,
-            )
+            appearance::beveled(dc, bounds, appearance::FIELD, appearance::OUTLINE, 5)
         };
         if self.buttons_tab {
             if self.assignment_open {
@@ -1746,9 +1790,15 @@ impl MousePage {
             }
         } else {
             appearance::block(dc, [45, 229, 590, 1], appearance::OUTLINE);
+            let active = choose(self.active, CB_GETCURSEL);
             for index in 0..self.profile_count() as i32 {
                 let y = 236 + index * 43;
-                field([160, y, 112, 30]);
+                if active == Some(index as usize) {
+                    appearance::block(dc, [34, y + 5, 3, 20], appearance::NAV_SELECTED_FILL);
+                    appearance::beveled(dc, [160, y, 112, 30], appearance::FIELD, appearance::ACCENT, 5);
+                } else {
+                    field([160, y, 112, 30]);
+                }
             }
         }
     }
@@ -1845,6 +1895,7 @@ pub fn slide_dpi(window: HWND, slider: HWND) {
 }
 
 pub fn clear_view() {
+    DETECTED_DPI.set(None);
     BUTTON_VIEW.with(|view| view.replace(None));
     DPI_VIEW.with(|view| view.replace(None));
 }
@@ -1880,6 +1931,12 @@ fn dpi_editor_shows_only_the_selected_number_of_profiles() {
                 GetWindowLongW(row[1], GWL_STYLE) as u32 & WS_VISIBLE != 0
             }).count();
             assert_eq!(visible, count);
+            let last = page.dpi_rows[count - 1][2];
+            let mut row_bounds = Default::default();
+            let mut active_bounds = Default::default();
+            GetWindowRect(last, &mut row_bounds);
+            GetWindowRect(page.active, &mut active_bounds);
+            assert_eq!(active_bounds.top - row_bounds.bottom, 39);
             assert_eq!(choose(page.active, CB_GETCOUNT), Some(count));
             let draft = page.draft_profiles().unwrap();
             assert!(draft.active < count);

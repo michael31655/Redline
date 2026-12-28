@@ -85,8 +85,17 @@ pub fn naga_raw_id() -> Result<String> {
 }
 
 #[cfg(windows)]
-pub fn detect_naga() -> Result<()> {
-    Mouse::open().map(drop)
+pub fn detect_naga() -> Result<Option<u16>> {
+    let mouse = Mouse::open()?;
+    // First-run seed only. Never wait for another report or override a saved profile.
+    let needs_seed = profile_path().is_ok_and(|path| {
+        [DPI_PROFILE_FILE, "naga-dpi.txt"].iter().all(|name| matches!(path.with_file_name(name).try_exists(), Ok(false)))
+    });
+    Ok(if needs_seed {
+        try_read_dpi(&mouse).ok().flatten().map(|[dpi, _]| dpi)
+    } else {
+        None
+    })
 }
 
 pub fn light_naga(color: [u8; 3]) -> Result<()> {

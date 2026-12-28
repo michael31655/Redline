@@ -22,7 +22,7 @@ use windows_sys::Win32::{
 
 pub(crate) mod macros;
 pub(super) use macros::validate_macros;
-mod mouse_art;
+pub(super) mod mouse_art;
 mod resize_preview;
 pub(super) mod scale;
 pub(crate) mod naga;
@@ -221,6 +221,7 @@ struct Keyboard {
     header_scale: i32,
     header_fonts: [usize; 2],
     help: HWND,
+    selection_label: HWND,
     title: HWND,
     subtitle: HWND,
     local_label: HWND,
@@ -285,7 +286,18 @@ thread_local! {
     static VIEWPORT: Cell<HWND> = const { Cell::new(null_mut()) };
 }
 
-pub const VIEWPORT_ID: i32 = 107;
+// A direct child of the shell. Never share an ID with a navigation button.
+pub const VIEWPORT_ID: i32 = 1451;
+
+#[test]
+fn viewport_is_distinct_from_every_shell_action() {
+    for &(_, id, _) in &crate::modules::NAV {
+        assert_ne!(id, VIEWPORT_ID as usize);
+    }
+    for id in [super::SAVE_APPLY, super::background::SETTINGS_ID, appearance::LABEL_SIDEBAR] {
+        assert_ne!(id, VIEWPORT_ID as usize);
+    }
+}
 const DASHBOARD_ID: i32 = 109;
 pub const SIDEBAR_WIDTH: i32 = 217;
 const CONTENT_WIDTHS: [i32; 2] = [710, 710];
@@ -396,11 +408,18 @@ pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
 unsafe fn select_panel(viewport: HWND, active: i32) {
     for id in [KEYBOARD as i32, MOUSE as i32, MACROS as i32, DASHBOARD_ID] {
         let window = unsafe { GetDlgItem(viewport, id) };
-        if !window.is_null() {
+        if !window.is_null() && shown_in_parent(window) != (id == active) {
             unsafe { ShowWindow(window, if id == active { SW_SHOWNA } else { SW_HIDE }) };
         }
     }
-    unsafe { ShowWindow(viewport, SW_SHOW) };
+    if !shown_in_parent(viewport) {
+        unsafe { ShowWindow(viewport, SW_SHOW) };
+    }
+}
+
+// IsWindowVisible also considers hidden ancestors, including during startup.
+fn shown_in_parent(window: HWND) -> bool {
+    unsafe { GetWindowLongW(window, GWL_STYLE) as u32 & WS_VISIBLE != 0 }
 }
 
 fn child(parent: HWND, class: &str, title: &str, id: i32, style: u32, procedure: WNDPROC) -> Result<HWND> {
@@ -468,7 +487,7 @@ pub fn layout(owner: HWND, kind: usize) {
         if active.is_null() {
             return;
         }
-        save_apply(owner, kind);
+        save_apply(owner, kind, [bounds.right, bounds.bottom]);
         let gutter = if editor { 0 } else { SIDEBAR_WIDTH };
         let (page_x, width, height, percent) = page_extent(kind, available);
         let cooling = kind == super::COOLING;
@@ -499,7 +518,7 @@ pub fn layout(owner: HWND, kind: usize) {
                         .iter()
                         .find_map(|panel| match &panel.page {
                             Page::Mouse(mouse) if panel.window == active => {
-                                Some(mouse.map_positions())
+                                Some(mouse.layout_positions())
                             }
                             _ => None,
                         })
@@ -520,26 +539,24 @@ pub fn showing_resize_preview() -> bool {
 
 /// Anchor the action to the shell so its paint and click messages reach the
 /// same window procedure regardless of which editor is in the viewport.
-fn save_apply(owner: HWND, page: usize) {
+fn save_apply(owner: HWND, page: usize, client: [i32; 2]) {
     let button = unsafe { GetDlgItem(owner, super::SAVE_APPLY as i32) };
     if super::save_apply_command(page).is_some() {
-        let mut bounds = RECT::default();
-        if unsafe { GetClientRect(owner, &mut bounds) == 0 || bounds.right <= 0 } {
-            return;
-        }
-        let rect = appearance::save_apply_rect([bounds.right, bounds.bottom]);
+        let rect = appearance::save_apply_rect(client);
         let button = if button.is_null() {
             control(owner, "BUTTON", super::save_label(page), WS_TABSTOP, rect, super::SAVE_APPLY)
         } else {
             button
         };
         let [x, y, width, height] = rect;
-        let enabled = page != super::led_pages::RAM || super::ram_available();
+        let enabled = super::footer_available(page);
         unsafe {
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(button, i32::from(enabled));
+            if (GetWindowLongW(button, GWL_STYLE) as u32 & WS_DISABLED == 0) != enabled {
+                windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(button, i32::from(enabled));
+            }
             SetWindowPos(button, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
-    } else if !button.is_null() {
+    } else if !button.is_null() && shown_in_parent(button) {
         unsafe { ShowWindow(button, SW_HIDE) };
     }
 }
@@ -575,7 +592,7 @@ unsafe extern "system" fn viewport_proc(window: HWND, message: u32, w: WPARAM, l
 fn is_panel_action(id: usize, notification: usize) -> bool {
     match id {
         macros::PICK | macros::PICK_STEP | naga::BUTTON_PICK => notification == LBN_SELCHANGE as usize,
-        macros::STEP_KIND | naga::MAP_VIEW | naga::DPI_COUNT => notification == CBN_SELCHANGE as usize,
+        macros::STEP_KIND | naga::MAP_VIEW | naga::DPI_COUNT | naga::DPI_ACTIVE => notification == CBN_SELCHANGE as usize,
         _ => notification == BN_CLICKED as usize && (
             matches!(id, FILL..SAVE_KEY_SETTINGS | KEY_BASE..=1143 | naga::SAVE_HOTKEY_SETTINGS
                 | naga::REPLACE_INPUT | naga::OPEN_ASSIGNMENT | naga::CLOSE_ASSIGNMENT)
@@ -594,7 +611,7 @@ fn focus_changes_cannot_reload_a_panel_draft() {
             assert!(!is_panel_action(id, notification as usize));
         }
     }
-    for id in [macros::STEP_KIND, naga::MAP_VIEW, naga::DPI_COUNT] {
+    for id in [macros::STEP_KIND, naga::MAP_VIEW, naga::DPI_COUNT, naga::DPI_ACTIVE] {
         assert!(is_panel_action(id, CBN_SELCHANGE as usize));
         assert!(!is_panel_action(id, CBN_KILLFOCUS as usize));
         assert!(!is_panel_action(id, CBN_DROPDOWN as usize));
@@ -687,7 +704,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             naga::slide_dpi(window, l as HWND);
             0
         }
-        WM_COMMAND if w & 0xffff == SAVE_KEY_SETTINGS => {
+        WM_COMMAND if w == SAVE_KEY_SETTINGS => {
             save_keyboard(window);
             // The footer confirms only on completion.
             0
@@ -696,7 +713,7 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             naga::sync_dpi_editor(window, w & 0xffff);
             0
         }
-        WM_COMMAND if matches!(w & 0xffff, super::MOUSE_LIGHTING | super::MOUSEPAD) => {
+        WM_COMMAND if matches!(w, super::MOUSE_LIGHTING | super::MOUSEPAD) => {
             unsafe { PostMessageW(GetAncestor(window, GA_ROOT), WM_COMMAND, w & 0xffff, 0) };
             0
         }
@@ -780,11 +797,14 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
         [27, 83, 315, 22],
         appearance::LABEL_MUTED,
     );
+    let selection_label = caption(
+        window, "0 selected", [469, 127, 133, 26], appearance::LABEL_SECTION,
+    );
     let paint = control(window, "EDIT", &format_color(Some(base)), 0, [0; 4], PAINT_VALUE as usize);
     unsafe { ShowWindow(paint, SW_HIDE) };
     button(window, "Choose color", [27, 117, 140, 46], PICK_KEY_COLOR);
-    button(window, "Paint selection", [179, 117, 142, 34], PAINT_SELECTION);
-    button(window, "Fill keyboard", [333, 117, 120, 34], FILL);
+    button(window, "Paint selection", [179, 123, 142, 34], PAINT_SELECTION);
+    button(window, "Fill keyboard", [333, 123, 120, 34], FILL);
     // The grid paints through its transparent native buttons. They retain
     // tab order, accessible labels, and normal keyboard activation.
     let grid = child(
@@ -889,6 +909,7 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
             header_scale: 100,
             header_fonts: [title, subtitle].map(|hwnd| unsafe { SendMessageW(hwnd, WM_GETFONT, 0, 0) as usize }),
             help,
+            selection_label,
             title,
             subtitle,
             local_label,
@@ -1136,28 +1157,16 @@ fn draw_key(dc: HDC, bounds: RECT, name: &str, color: Color, selected: bool, foc
     let (x, y) = (bounds.left, bounds.top);
     let width = bounds.right - x;
     let height = bounds.bottom - y;
-    let tint = if selected { 5 } else { 10 };
-    let fill = appearance::rgb(22 + r / tint, 22 + g / tint, 22 + b / tint);
+    let tint = if selected { 5 } else { 12 };
+    let fill = appearance::rgb(17 + r / tint, 17 + g / tint, 19 + b / tint);
     let accent = appearance::rgb(r, g, b);
-    appearance::rounded(
-        dc,
-        bounds,
-        fill,
-        Some(if selected {
-            appearance::ACCENT
-        } else {
-            appearance::OUTLINE
-        }),
-        10,
-    );
-    if color != [0; 3] {
-        appearance::rounded(
-            dc,
-            appearance::rect([x + 4, y + height - 5, width - 8, 2]),
-            accent,
-            None,
-            3,
-        );
+    let edge = if selected { appearance::ACCENT } else { appearance::CHIP_EDGE };
+    appearance::beveled(dc, [x, y, width, height], fill, edge, 4);
+    if selected {
+        appearance::block(dc, [x + 4, y, (width - 8).min(11), 2], appearance::NAV_SELECTED_FILL);
+    }
+    if color != [0; 3] && width > 10 {
+        appearance::block(dc, [x + 5, y + height - 5, width - 10, 2], accent);
     }
     let label = if name == "Menu" && width < 42 {
         "≡"
@@ -1311,13 +1320,11 @@ impl Keyboard {
                 [0, 0, client.right, client.bottom],
                 appearance::BACKGROUND,
             );
-            appearance::rounded(
-                target,
-                client,
-                appearance::rgb(12, 12, 12),
-                Some(appearance::OUTLINE),
-                14,
+            appearance::beveled(
+                target, [0, 0, client.right, client.bottom],
+                appearance::rgb(7, 7, 8), appearance::OUTLINE, appearance::CUT_CARD,
             );
+            appearance::slashes(target, client.right - 32, 9, 3, appearance::ACTION_SELECTED_EDGE);
             for key in &self.keys {
                 let bounds = grid_key(key.bounds, grid);
                 if unsafe { RectVisible(target, &bounds) } != 0 {
@@ -1353,13 +1360,14 @@ impl Keyboard {
             }
             self.header_scale = header_scale;
         }
-        place(self.help, [27, 83, layout.width - 148, 22]);
+        place(self.help, [27, 86, layout.width - 54, 22]);
+        place(self.selection_label, [layout.width - 155, 127, 128, 26]);
         for (hwnd, x, width, height) in [
             (button(PICK_KEY_COLOR), 27, 140, 46),
             (button(PAINT_SELECTION), 179, 142, 34),
             (button(FILL), 333, 120, 34),
         ] {
-            place(hwnd, [x, 117, width, height]);
+            place(hwnd, [x, 117 + (46 - height) / 2, width, height]);
         }
         place(
             self.grid,
@@ -1415,7 +1423,12 @@ impl Keyboard {
                 unsafe { InvalidateRect(self.grid, &bounds, 0) };
             }
         }
+        let prior_count = self.selection_count();
         self.selected = selected;
+        let count = self.selection_count();
+        if prior_count != count {
+            set_text(self.selection_label, &format!("{count} selected"));
+        }
     }
 
     fn selection_count(&self) -> usize {
@@ -1469,14 +1482,16 @@ fn paint_panel(window: HWND, dc: HDC) {
         [0, 0, client.right, client.bottom],
         appearance::BACKGROUND,
     );
-    match text(window).as_str() {
-        "K70 keyboard profiles" => {
+    let page = unsafe { GetDlgCtrlID(window) } as usize;
+    appearance::header_line(dc, 0, client.right);
+    match page {
+        KEYBOARD => {
             let layout = KeyboardLayout::new(client.right, client.bottom);
             let grid = layout.grid();
             appearance::card(dc, [18, grid.bottom + 7, client.right - 36, 123]);
             appearance::block(dc, [28, grid.bottom + 52, client.right - 56, 1], appearance::OUTLINE);
         }
-        "Naga Trinity DPI" => {
+        MOUSE => {
             PANELS.with(|stored| {
                 if let Ok(stored) = stored.try_borrow() {
                     if let Some(Panel {
@@ -1489,7 +1504,7 @@ fn paint_panel(window: HWND, dc: HDC) {
                 }
             });
         }
-        "Macros" => scale::paint(window, dc, 0, || macros::paint(dc)),
+        MACROS => scale::paint(window, dc, 0, || macros::paint(dc)),
         _ => {}
     }
 }
@@ -1598,7 +1613,7 @@ mod resize_tests {
                 );
                 let mut key = RECT::default();
                 let mut third = RECT::default();
-                let mut tint = 10;
+                let mut tint = 12;
                 with_keyboard(panel, |keyboard| {
                     keyboard.resize(layout, 100);
                     key = keyboard.keys[0].bounds;
@@ -1627,9 +1642,9 @@ mod resize_tests {
                 SelectClipRgn(memory, null_mut());
                 DeleteObject(dirty);
                 let fill = appearance::rgb(
-                    22 + base[0] / tint,
-                    22 + base[1] / tint,
-                    22 + base[2] / tint,
+                    17 + base[0] / tint,
+                    17 + base[1] / tint,
+                    19 + base[2] / tint,
                 );
                 assert_eq!(
                     GetPixel(memory, local.left + 6, (local.top + local.bottom) / 2),
@@ -1655,6 +1670,7 @@ mod resize_tests {
                 SendMessageW(panel, WM_LBUTTONUP, 0, end);
                 with_keyboard(panel, |keyboard| {
                     assert_eq!(keyboard.selection_count(), 3);
+                    assert_eq!(text(keyboard.selection_label), "3 selected");
                 });
             }
             SelectObject(memory, original);
