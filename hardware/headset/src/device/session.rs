@@ -63,7 +63,7 @@ pub(crate) fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Resul
         op::IDENTIFY | op::PREPARE => 8,
         op::RECEIVER | op::BATTERY => 3,
         op::STATUS => 11,
-        op::WIRELESS => 1,
+        op::WIRELESS | op::RECOVER => 1,
         op::POLL => 4,
         op::APPLY | op::TAKE | op::INITIALIZE | op::LIGHT | op::CONFIGURE | op::RESTORE => 0,
         _ => return Err("Unsupported headset request.".into()),
@@ -105,6 +105,7 @@ pub(crate) fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Resul
             let requested = settings(bytes)?;
             Device::open()?.apply(requested.brightness, requested.sleep)?;
         }
+        (op::RECOVER, []) => reply[0] = recover_interrupted()? as u8,
         (op::PREPARE, []) => {
             let session = Session::prepare()?;
             reply.copy_from_slice(&session.token);
@@ -132,10 +133,24 @@ impl Phase {
         Ok(())
     }
 
-    fn initialize(&mut self, send: impl FnOnce(&[u8; 64]) -> Result<()>) -> Result<()> {
-        // Follow OpenLinkHub virtuosoSEW.initLeds. No buffer is owned on
-        // fresh takeover, so do not issue a speculative unbind (0x05).
-        send(&command(&[OPEN_LIGHT, 0, 1]))?;
+    fn initialize(&mut self, mut send: impl FnMut(&[u8; 64]) -> Result<()>) -> Result<()> {
+        // The SE can retain an open RGB buffer across firmware handback.
+        // Use the Bragi release/open sequence only after an
+        // explicit rejection of this session's open. Never retry timeouts.
+        let open = command(&[OPEN_LIGHT, 0, 1]);
+        if let Err(error) = send(&open) {
+            if !matches!(
+                error.downcast_ref::<LedRejection>(),
+                Some(LedRejection(OPEN_LIGHT, 3))
+            ) {
+                return Err(error);
+            }
+            // Bragi CloseHandle takes a count followed by that many IDs.
+            // Release just one handle, RGB 0. A zero count is a no-op.
+            send(&command(&[RELEASE_LIGHT, 1, 0]))?;
+            std::thread::sleep(Duration::from_millis(20));
+            send(&open)?;
+        }
         *self = Self::Ready;
         Ok(())
     }
@@ -153,7 +168,79 @@ fn mic_input(vid: u16, pid: u16, interface: i32, page: u16, usage: u16) -> bool 
     vid == CORSAIR && pid == WIRELESS_RECEIVER && interface == 3 && page == 0xff42 && usage == 2
 }
 
+// Fingerprint the exact Windows collection and serial locally. No raw
+// device path, serial, audio data or pairing material leaves this DLL.
+fn receiver_key(info: &DeviceInfo) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    info.path().to_bytes().hash(&mut hash);
+    info.serial_number().hash(&mut hash);
+    hash.finish()
+}
+
+fn verify_wireless(device: &Device) -> Result<()> {
+    if !device.wireless() {
+        return Err("Switch the headset to wireless mode.".into());
+    }
+    if device.get(RECEIVER, DEVICE_VENDOR)? != u32::from(CORSAIR)
+        || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(WIRELESS_RECEIVER)
+        || device.get_headset(DEVICE_VENDOR)? != u32::from(CORSAIR)
+    {
+        return Err("Cannot verify the Virtuoso SE and its receiver.".into());
+    }
+    Ok(())
+}
+
+fn require_firmware(mode: u32) -> Result<()> {
+    match mode {
+        1 => Ok(()),
+        2 => Err(
+            "Mic already in software mode. Close other headset apps, then restart the headset."
+                .into(),
+        ),
+        _ => Err("Headset mode unavailable. Check power and wireless connection.".into()),
+    }
+}
+
+fn hand_back(mode: u32, mut write: impl FnMut(u32) -> Result<()>) -> Result<bool> {
+    match mode {
+        1 => Ok(false),
+        2 => {
+            write(1)?;
+            Ok(true)
+        }
+        _ => Err("Unexpected headset mode. No recovery attempted.".into()),
+    }
+}
+
+fn recover_interrupted() -> Result<bool> {
+    let api = HidApi::new()?;
+    let mut candidates = interfaces(&api, WIRELESS_RECEIVER);
+    let Some(info) = candidates.next() else {
+        return Ok(false);
+    };
+    if candidates.next().is_some() {
+        return Err("Multiple wireless receivers. Mic recovery skipped.".into());
+    }
+    let Some(lease) = recovery::Lease::interrupted(receiver_key(info))? else {
+        return Ok(false);
+    };
+    let device = Device {
+        hid: info.open_device(&api)?,
+        wireless: true,
+        level: 0,
+    };
+    verify_wireless(&device)?;
+    let changed = hand_back(device.get_headset(MODE)?, |mode| {
+        device.write_verified(MODE, mode)
+    })?;
+    lease.clear()?;
+    Ok(changed)
+}
+
 struct Session {
+    receiver: u64,
+    lease: Option<recovery::Lease>,
     token: [u8; 8],
     device: Device,
     events: HidDevice,
@@ -168,14 +255,8 @@ impl Session {
     fn prepare() -> Result<Self> {
         let api = HidApi::new()?;
         let device = Device::open_with(&api)?;
-        if !device.wireless()
-            || device.get(RECEIVER, DEVICE_VENDOR)? != u32::from(CORSAIR)
-            || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(WIRELESS_RECEIVER)
-            || device.get_headset(DEVICE_VENDOR)? != u32::from(CORSAIR)
-            || device.get_headset(MODE)? != 1
-        {
-            return Err("A single wireless headset in firmware mode is required.".into());
-        }
+        verify_wireless(&device)?;
+        require_firmware(device.get_headset(MODE)?)?;
         // Use the same enumeration as the unique command collection. Refuse
         // ownership before changing mode if the event stream is unavailable.
         let mut inputs = api.device_list().filter(|i| {
@@ -198,6 +279,8 @@ impl Session {
         }
         let events = input.open_device(&api)?;
         Ok(Self {
+            receiver: receiver_key(control),
+            lease: None,
             events,
             button: Button::default(),
             token: NEXT.fetch_add(1, Ordering::Relaxed).to_le_bytes(),
@@ -213,14 +296,15 @@ impl Session {
         let d = &self.device;
         match (self.phase, operation, payload) {
             (Phase::Firmware, op::TAKE, []) => {
-                if d.get_headset(MODE)? != 1 {
-                    return Err("Headset changed modes before handover.".into());
-                }
+                require_firmware(d.get_headset(MODE)?)?;
                 // Drop events from firmware ownership only. A physical press
                 // during LED initialization still belongs to this session.
                 self.button
                     .drain(false, |buf, ms| Ok(self.events.read_timeout(buf, ms)?))?;
                 self.phase.take(|mode| d.write_verified(MODE, mode))?;
+                // Arm only after a confirmed takeover. A failed or denied
+                // takeover must never authorize a later automatic write.
+                self.lease = recovery::Lease::begin(self.receiver)?;
             }
             (Phase::Taken, op::INITIALIZE, []) => {
                 // Allow mode and buffer transitions to settle on the worker.
@@ -263,7 +347,11 @@ impl Session {
 
     fn restore(&mut self) -> Result<()> {
         self.phase
-            .restore(|mode| self.device.write_verified(MODE, mode))
+            .restore(|mode| self.device.write_verified(MODE, mode))?;
+        if let Some(lease) = self.lease.take() {
+            lease.clear()?;
+        }
+        Ok(())
     }
 }
 
@@ -276,6 +364,56 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_can_only_return_software_mode_to_firmware() {
+        for mode in [0, 1, 3, 4, u32::MAX] {
+            let result = hand_back(mode, |_| panic!("unexpected write"));
+            assert_eq!(result.is_ok(), mode == 1);
+        }
+        let mut writes = Vec::new();
+        assert!(hand_back(2, |mode| {
+            writes.push(mode);
+            Ok(())
+        })
+        .unwrap());
+        assert_eq!(writes, [1]);
+        assert!(hand_back(2, |_| Err("readback failed".into())).is_err());
+        assert!(require_firmware(2)
+            .unwrap_err()
+            .to_string()
+            .contains("software mode"));
+    }
+
+    // Explicit diagnostic only. Never take ownership, open a button reader,
+    // record audio, or read pairing data. Do not run alongside an active session.
+    #[test]
+    #[ignore = "live Virtuoso receiver identity and mode queries only"]
+    fn inspect_wireless_mic_readiness() -> Result<()> {
+        let api = HidApi::new()?;
+        let mut candidates = interfaces(&api, WIRELESS_RECEIVER);
+        let info = candidates.next().ok_or("No wireless receiver")?;
+        if candidates.next().is_some() {
+            return Err("Multiple receivers".into());
+        }
+        let device = Device {
+            hid: info.open_device(&api)?,
+            wireless: true,
+            level: 0,
+        };
+        let receiver_matches = device.get(RECEIVER, DEVICE_VENDOR)? == u32::from(CORSAIR)
+            && device.get(RECEIVER, DEVICE_PRODUCT)? == u32::from(WIRELESS_RECEIVER);
+        println!("Receiver identity matches: {receiver_matches}");
+        if !receiver_matches {
+            return Err("Unexpected receiver".into());
+        }
+        println!(
+            "Headset vendor matches: {}",
+            device.get_headset(DEVICE_VENDOR)? == u32::from(CORSAIR)
+        );
+        println!("Headset operating mode: {}", device.get_headset(MODE)?);
+        Ok(())
+    }
 
     #[test]
     fn only_the_wireless_event_collection_carries_presses() {
@@ -332,6 +470,8 @@ mod tests {
         assert_eq!(dispatch(op::IDENTIFY, &[], &mut reply).unwrap(), 8);
         assert_eq!(&reply[..8], b"RLINEHS1");
         for (operation, input, size) in [
+            (op::RECOVER, &[][..], 0),
+            (op::RECOVER, &[1], 1),
             (op::PREPARE, &[][..], 7),
             (op::PREPARE, &[1], 8),
             (op::STATUS, &[], 10),
@@ -352,7 +492,7 @@ mod tests {
 
     #[test]
     fn fresh_takeover_opens_the_rgb_buffer_directly_and_requires_confirmation() {
-        for status in [0, 3] {
+        for status in [0, 4] {
             let mut phase = Phase::Taken;
             let result = phase.initialize(|frame| {
                 assert_eq!(&frame[..5], &[2, 9, 0x0d, 0, 1]);
@@ -372,6 +512,37 @@ mod tests {
                 .unwrap();
             assert!(restored && phase == Phase::Firmware);
         }
+    }
+
+    #[test]
+    fn only_an_explicit_open_rejection_allows_one_release_and_reopen() {
+        for failed in [0, 2, 3] {
+            let mut phase = Phase::Taken;
+            let mut commands = Vec::new();
+            let result = phase.initialize(|frame| {
+                commands.push(frame[2]);
+                if frame[2] == RELEASE_LIGHT {
+                    assert_eq!(&frame[..5], &[2, 9, 5, 1, 0]);
+                    assert!(frame[5..].iter().all(|&v| v == 0));
+                }
+                if commands.len() == 1 || commands.len() == failed {
+                    return Err(LedRejection(frame[2], 3).into());
+                }
+                Ok(())
+            });
+            assert_eq!(result.is_ok(), failed == 0);
+            assert_eq!(phase == Phase::Ready, failed == 0);
+            let expected = [OPEN_LIGHT, RELEASE_LIGHT, OPEN_LIGHT];
+            assert_eq!(commands, &expected[..if failed == 2 { 2 } else { 3 }]);
+        }
+        let mut calls = 0;
+        assert!(Phase::Taken
+            .initialize(|_| {
+                calls += 1;
+                Err("timeout".into())
+            })
+            .is_err());
+        assert_eq!(calls, 1);
     }
 
     #[test]

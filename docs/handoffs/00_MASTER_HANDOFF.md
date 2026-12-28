@@ -8,7 +8,8 @@ major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-updat
 
 **Open owner reports.** The owner now reports working physical mute on
 24cdfe7. Check the mic status repaint, both LED states, acoustic mute and
-firmware handback first, then intermittent DPI typing. Current fixes are validated offline only.
+a full app restart first, then intermittent DPI typing. Two isolated
+wireless crash recoveries passed live, with unchanged Windows mute.
 Recheck desktop alignment while shrinking the window. The [beta record](../audits/15-astra.md#daily-astra-update)
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.

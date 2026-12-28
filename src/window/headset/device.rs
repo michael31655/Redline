@@ -171,6 +171,14 @@ pub(super) fn battery() -> Result<Battery> {
     decode_battery(Backend::open()?.request(op::BATTERY, &[])?)
 }
 
+pub(super) fn recovery_pending() -> bool {
+    op::recovery_path().is_some_and(|path| path.is_file())
+}
+
+fn recover_interrupted() -> Result<bool> {
+    flag(Backend::open()?.request::<1>(op::RECOVER, &[])?[0])
+}
+
 pub(super) fn wireless() -> Result<bool> {
     flag(Backend::open()?.request::<1>(op::WIRELESS, &[])?[0])
 }

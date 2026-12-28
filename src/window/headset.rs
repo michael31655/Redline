@@ -166,6 +166,7 @@ pub fn tray_activated(message: LPARAM) -> bool {
 #[derive(Clone, Copy)]
 enum Request {
     Read,
+    Startup,
     Battery { audio_page: bool },
     Device {
         brightness: Option<u32>,
@@ -263,6 +264,12 @@ fn collect() -> Report {
 
 fn run(request: Request, owner: HWND) -> Result<Reply> {
     match request {
+        Request::Startup => {
+            if let Err(error) = mic_light::recover() {
+                crate::settings::log("mic-light", &format!("Recovery deferred. {error}"));
+            }
+            run(Request::Battery { audio_page: false }, owner)
+        }
         Request::Read => Ok(Reply::State(collect())),
         Request::Battery { audio_page } => Ok(Reply::Battery(
             match mic_light::snapshot() {
@@ -511,7 +518,9 @@ pub fn initialize(root: HWND) {
     GAUGE_ENABLED.set(gauge);
     PROMPTS_ENABLED.set(prompts);
     update_timer(root);
-    if gauge || prompts {
+    if device::recovery_pending() && !mic_light::active() {
+        let _ = request(root, Request::Startup);
+    } else if gauge || prompts {
         let _ = request(root, Request::Battery { audio_page: false });
     } else {
         update_gauge(root);
@@ -923,7 +932,7 @@ impl Controls {
             SLEEP,
         );
         let mic = add(DEVICE, "BUTTON", "Hide active mic LED", check, [640, 358, 293, 27], MIC_LIGHT);
-        let mic_status = label(&mut add, DEVICE, "Firmware controls mute", [640, 393, 295, 24]);
+        let mic_status = label(&mut add, DEVICE, "Redline mic control off", [640, 393, 295, 24]);
         label(&mut add, DEVICE, "Redline takes mute control", [640, 417, 295, 22]);
         label(&mut add, DEVICE, "Physical button • session only", [640, 439, 295, 22]);
         let logo = add(DEVICE, "BUTTON", "Choose logo color", WS_TABSTOP, appearance::color_rect(640, 472), LOGO);
@@ -1258,7 +1267,7 @@ impl Controls {
             } else if !state.connected || !state.wireless {
                 "Wireless headset required"
             } else {
-                "Firmware controls mute"
+                "Redline mic control off"
             });
         }
     }
@@ -1849,7 +1858,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 assert_eq!(text(controls.mic_status), "Redline • muted (red)");
                 assert_eq!(text(controls.status), "Settings saved.");
                 controls.update_mic();
-                assert_eq!(text(controls.mic_status), "Firmware controls mute");
+                assert_eq!(text(controls.mic_status), "Redline mic control off");
                 controls.feedback("");
             }
             for (index, button) in controls.logo.into_iter().enumerate() {

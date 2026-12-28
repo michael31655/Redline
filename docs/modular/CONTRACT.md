@@ -375,6 +375,16 @@ sound stay with the host and audio components. No receiver pairing writes.
   op 31 only. Op 33 polls presses and battery, 34 updates LEDs,
   35 applies device settings and 36 returns control. During a session the DLL
   rejects competing HID work. Keep it loaded until handback is attempted.
+- Op 37 takes no payload and returns one byte (0 untouched, 1 restored).
+  The host checks the wireless capture endpoint and competing processes.
+  The DLL requires an unlocked 24-byte receipt matching the current
+  receiver collection fingerprint and boot estimate. It stores the receipt in
+  `%LOCALAPPDATA%/Redline/mic-session-v1` only during confirmed ownership.
+  Exclude it from profile save, restore, backup and import. This is runtime
+  state, never a persisted LED preference. Recovery must only return to
+  firmware, never take control. An absent, locked or mismatched receipt
+  does not authorize recovery. The check cannot prove which application
+  controlled the headset after Redline exited.
 - Battery input is in tenths of a percent. Convert it exactly once before
   encoding whole percentages. Only the optional software session handles
   the button. On failure request mute, attempt firmware return even after

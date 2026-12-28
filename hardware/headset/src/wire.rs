@@ -18,3 +18,13 @@ pub const POLL: u32 = 33; // wait -> presses, battery
 pub const LIGHT: u32 = 34; // muted, logo RGB -> -
 pub const CONFIGURE: u32 = 35; // settings -> -
 pub const RESTORE: u32 = 36; // - -> -
+
+// Recovery only returns an interrupted session to firmware. No caller
+// supplies an endpoint, mode or register. 0 = no change, 1 = restored.
+pub const RECOVER: u32 = 37;
+
+pub fn recovery_path() -> Option<std::path::PathBuf> {
+    let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    root.is_absolute()
+        .then(|| root.join("Redline").join("mic-session-v1"))
+}

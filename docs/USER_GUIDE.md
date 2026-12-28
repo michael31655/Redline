@@ -87,7 +87,11 @@ headset button once to toggle mute. Red should indicate mute and dark should
 indicate active. Check both directions with a local recording before
 relying on it. A loss of control can trigger a protective mute. Uncheck to
 return the button to firmware. This choice resets on exit. Recheck Windows
-mute after switching back. If interrupted, power-cycle the headset.
+mute after switching back. If Redline closes unexpectedly, reopen the
+same beta with the headset on. Redline can return a matching interrupted
+session to firmware during the same Windows boot. The switch stays off.
+If another controller is running, close it first. If recovery cannot verify
+the session, turn the headset off and on and recheck mute before a call.
 Logo color applies only during this test mode.
 
 - **Device** reports connection mode, battery and charging state, and

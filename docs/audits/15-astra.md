@@ -2,10 +2,40 @@
 
 Astra starts at main 28476f4, which includes the former qwen-modular branch.
 Keep the existing running release intact. Use target/validation/astra for
-offline builds and an isolated LOCALAPPDATA marker. No live probes, device
-writes, setup, registration, startup changes or restarts during this pass.
+offline builds and an isolated LOCALAPPDATA marker. The owner authorized
+the wireless headset test below. Keep all other devices and setup out of
+scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
+
+### Wireless session recovery after 4bc59f1
+
+The owner reported a forced exit or crash. The beta then showed paired
+but failed the firmware prerequisite. The receiver and vendor matched.
+Read-only checks showed mode 2 after interruption and mode 1 after the
+owner power-cycled the headset. The previous build had no crash receipt.
+
+The new beta records only verified Redline ownership in a locked local
+file. A recovery can only return mode 2 to 1. A second live test exposed
+a separate failure opening the lighting buffer, opcode 0x0D status 0x03.
+A zero-count release did not free the buffer. Use the [Bragi CloseHandle
+format](https://github.com/Delido/signalrgb-plugins/blob/main/Corsair_Bragi_Device.js)
+with count 1, handle 0. Retry opening once only on this exact rejection.
+Do not release any other handle, retry a timeout, or ignore a negative reply.
+
+Two consecutive controlled child exits passed with the corrected module,
+including the exact beta DLL. The host test checked a real wireless
+takeover and lighting initialization, interrupted exit, recovery file
+cleanup, firmware mode readback and unchanged Windows mute. No audio
+was recorded. An early fixture wrote one entry to the ordinary Redline
+log. Subsequent fixtures require their own local storage marker.
+The full app launch path, visible LED behavior and acoustic mute in both
+directions remain separate checks. This supersedes earlier beta evidence.
+
+- 228 offline tests passed. Clippy and the isolated module selection test passed.
+- EXE SHA-256 `038B8369A406E8297957BF29DAFDAD53FCF10E12CA2D84773DFB1949D73BEFD1`
+- Headset DLL SHA-256 `25A2A929EA51A31687D50C5EABDD6AD2656C4DAA57AAD4426950DF46C6EA688E`
+- The daily EXE hash remained F7583805… throughout. Keep the beta separate.
 
 ### Status follow-up after 24cdfe7
 
@@ -22,10 +52,9 @@ the label on updates, returning to Device and the existing four-second
 Device timer. This reads cached state only. It preserves pending edits,
 errors and save feedback. The offline suite passed 224 tests with Clippy
 warnings denied. A release was compiled into the build cache while the
-owner ran 24cdfe7. Run build-astra.ps1 after a full beta exit to stage the
-follow-up. No hardware commands or mic ownership changes in this fix.
+owner ran 24cdfe7. This display fix is included in the recovery build above.
 
-### Beta after 887da0f
+### Historical beta after 887da0f
 
 At the latest check the daily EXE and headset DLL matched the earlier
 887da0f Hot Keys build (SHA-256 prefixes F7583805 and 3DC1274F).
@@ -371,7 +400,7 @@ omits the pre-emptive buffer release (0x05), and allows 20 ms before open
 and 40 ms before first color. It still requires matching acknowledgments.
 Rejections and timeouts now identify open (0x0D) or write (0x06). After a
 failure check Windows mute before further use. Only one attempt is needed
-to capture the result. Do not automatically retry or enable on startup.
+to capture the result. The new beta permits only the one RGB reopen described above. Never enable software control on startup.
 
 Windows cached HID descriptors for the SE receiver on interface 3 showed
 64-byte input report 1 on FF42:1 (also accepts output) and 64-byte input

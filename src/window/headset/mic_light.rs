@@ -165,8 +165,56 @@ fn button_target(previous: bool, observed: bool, presses: u8) -> Option<bool> {
     }
 }
 
+fn competing_controller(name: &str) -> bool {
+    matches!(name.to_ascii_lowercase().as_str(),
+        "icue.exe" | "corsair.service.exe" | "corsairdevicecontrolservice.exe"
+        | "openlinkhub.exe" | "openrgb.exe" | "signalrgb.exe" | "virtuosocontrol.exe"
+        | "headsetcontrol.exe")
+}
+
+// No automatic takeover. Only an interrupted Redline handback can resume.
+// Keep capture pinned to the same wireless endpoint and never request unmute.
+pub(in crate::window::headset) fn recover() -> Result<()> {
+    if !super::recovery_pending() || snapshot().is_some() {
+        return Ok(());
+    }
+    let mic = WirelessMic::open()?;
+    recover_with(&mic)
+}
+
+fn recover_with(mic: &WirelessMic) -> Result<()> {
+    let mut busy = false;
+    crate::window::background::visit_processes(|pid, name| {
+        busy |= competing_controller(name)
+            || (pid != std::process::id() && name.eq_ignore_ascii_case("Redline.exe"));
+    })?;
+    if busy {
+        return Err("Another controller is running. Automatic mic recovery skipped.".into());
+    }
+    let muted = mic.muted()?;
+    let result = super::recover_interrupted();
+    if muted && !mic.muted().unwrap_or(false) {
+        mic.set(true)?;
+    }
+    if result? {
+        crate::settings::log("mic-light", "Recovered firmware control after interrupted session.");
+    }
+    Ok(())
+}
+
+#[test]
+fn another_headset_controller_blocks_recovery() {
+    for name in ["iCUE.exe", "Corsair.Service.exe", "OpenLinkHub.exe", "OpenRGB.exe", "SignalRGB.exe"] {
+        assert!(competing_controller(name));
+    }
+    assert!(!competing_controller("explorer.exe"));
+}
+
 fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Result<()> {
     let mic = WirelessMic::open()?;
+    if super::recovery_pending() {
+        recover_with(&mic)?;
+    }
     let mut session = WirelessSession::prepare()?;
     if stop.load(Ordering::Acquire) {
         return session.restore();
@@ -260,4 +308,60 @@ fn physical_mute_tracks_an_active_or_muted_session_without_double_toggling() {
         assert_ne!(button_target(initial, initial, 2), Some(false));
     }
     assert_eq!(button_target(false, false, 2), Some(true));
+}
+
+// Explicit live acceptance only. Run the isolated test copy beside a single
+// matching beta headset DLL with its own empty LOCALAPPDATA. The child exits
+// after confirmed takeover, skipping normal Drop to reproduce a killed app.
+#[cfg(test)]
+#[test]
+#[ignore = "live headset ownership test, requires owner consent and an isolated test executable"]
+fn interrupted_wireless_session_returns_to_firmware() -> Result<()> {
+    use std::{env, process::Command};
+    const CHILD: &str = "REDLINE_MIC_TEST_CHILD";
+    let exe = env::current_exe()?;
+    let root = exe.parent().ok_or("Missing test folder")?;
+    let isolated = root.join("isolated");
+    if env::var("REDLINE_LIVE_MIC_TEST").as_deref() != Ok("recovery")
+        || env::var_os("LOCALAPPDATA").as_deref() != Some(isolated.as_os_str())
+        || !isolated.join("Redline/.local-storage").is_file()
+        || !root.join("Hardware/RedlineHeadset.dll").is_file()
+        || super::recovery_pending()
+    {
+        return Err("Run only from a fresh, explicitly armed mic recovery fixture.".into());
+    }
+    let mut busy = false;
+    crate::window::background::visit_processes(|_, name| {
+        busy |= competing_controller(name) || name.eq_ignore_ascii_case("Redline.exe")
+    })?;
+    if busy { return Err("Close Redline and other controllers before the live test.".into()); }
+    let mic = WirelessMic::open()?;
+    let before = mic.muted()?;
+    if env::var_os(CHILD).is_some() {
+        let session = WirelessSession::prepare()?;
+        session.take()?;
+        session.initialize()?;
+        if !super::recovery_pending() || mic.muted()? != before {
+            return Err("Interrupted-session preconditions failed.".into());
+        }
+        std::process::exit(0);
+    }
+    let status = Command::new(exe)
+        .args(["--ignored", "--exact",
+            "window::headset::device::mic_light::interrupted_wireless_session_returns_to_firmware",
+            "--nocapture"])
+        .env(CHILD, "1")
+        .status()?;
+    let interrupted = super::recovery_pending();
+    let result = recover();
+    if before && !mic.muted().unwrap_or(false) { mic.set(true)?; }
+    result?;
+    if !status.success() || !interrupted || super::recovery_pending() {
+        return Err("Missing or uncleared ownership receipt.".into());
+    }
+    // PREPARE requires mode 1. Dropping here does no mode writes.
+    WirelessSession::prepare()?.restore()?;
+    assert_eq!(mic.muted()?, before);
+    println!("Verified initial firmware mode, takeover, abrupt child exit, recovery, firmware readback and unchanged Windows mute.");
+    Ok(())
 }

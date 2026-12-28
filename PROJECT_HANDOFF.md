@@ -1,22 +1,17 @@
 # Redline project handoff
 
-**Latest owner feedback.** On beta 24cdfe7 the physical mute button works.
-The owner captured “Connecting…” while subsequent Windows label reads showed
-the active state. A status-only follow-up passed offline checks in the build
-cache. Wait for the beta to exit before staging it. See
-[status follow-up](docs/audits/15-astra.md#status-follow-up-after-24cdfe7).
+**Current Astra beta.** The owner confirmed working physical mute on
+24cdfe7, then a forced exit left the headset in software mode. The latest
+beta includes the status repaint, guarded firmware recovery and one RGB
+buffer reopen on the verified rejection. Two interrupted sessions passed
+live, including one with the staged DLL. See [evidence and remaining
+checks](docs/audits/15-astra.md#wireless-session-recovery-after-4bc59f1).
+Daily matched 887da0f and was left untouched.
 
-**Current beta on astra.** Daily files matched 887da0f at last check. Keep the owner's running
-copy intact. The beta is for review only. See the [verified build and open
-checks](docs/audits/15-astra.md#daily-astra-update).
-
-1. Wireless mic is the priority. The owner saw green remain on and lost the
-   ability to unmute until disabling Hide active mic LED. Beta removes forced
-   mute on normal entry and reads FF42:2 separately from the FF42:1
-   command channel. A later attempt reverted immediately (LED rejection
-   0x03). The new candidate opens lighting directly, names the failing step
-   and tries a live wireless link first. Confirm physical mute in both directions.
-   [Live acceptance](docs/audits/15-astra.md#wireless-microphone) remains open.
+1. Verify actual speech, both mic LED states and the UI status after a
+   physical press. Confirm a full Redline restart recovers an abandoned
+   session without auto-enabling the switch. Do not interrupt the user's
+   app. Use the [mic checklist](docs/audits/15-astra.md#wireless-microphone).
 2. DPI typing failed again after earlier success. Beta addresses field edges
    and Ctrl+A. The intermittent root cause is unconfirmed. Follow the
    [reproduction checklist](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).

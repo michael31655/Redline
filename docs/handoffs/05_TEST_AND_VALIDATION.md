@@ -14,11 +14,27 @@ Before other testing, check the [mic handoff](../audits/15-astra.md#wireless-mic
 outside calls. If the switch reverts, stop after one attempt. Record the
 `mic-light` step and status, verify Windows mute and check firmware return.
 
+## Live interrupted-session test
+
+Only with owner approval outside calls, after Exit from Redline. Never
+kill the owner's running copy. Copy the host test executable to a fresh
+validation folder with only the matching beta Hardware/RedlineHeadset.dll.
+Set LOCALAPPDATA for that child to the absolute path of the sibling
+`isolated` folder. Create `isolated/Redline/.local-storage` first. Set
+`REDLINE_LIVE_MIC_TEST=recovery` only for that test and run
+`--ignored --exact window::headset::device::mic_light::interrupted_wireless_session_returns_to_firmware --nocapture`.
+Wait for the parent exit code and check the isolated log and receipt
+removal. The child exits abruptly by design. Check firmware control and
+Windows mute after any failure. The explicitly ignored read-only
+`device::session::tests::inspect_wireless_mic_readiness` in redline-headset
+can verify the mode outside any active session. Never run all ignored tests.
+
 ## Astra UI review
 
 Use the [daily build checklist](../audits/15-astra.md#daily-astra-update).
 Include the isolated inline review, DPI edit, icon frame and battery tests.
-No hardware acceptance on this beta yet. The earlier daily build failed
+Two isolated [live recovery checks](../audits/15-astra.md#wireless-session-recovery-after-4bc59f1)
+passed. The earlier daily build failed
 the physical microphone and DPI tests. See [mic checks](../audits/15-astra.md#wireless-microphone).
 
 ## DPI typing regression

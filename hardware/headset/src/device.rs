@@ -1,6 +1,7 @@
 use crate::Result;
 #[cfg(test)]
 use std::cell::Cell;
+mod recovery;
 pub(crate) mod session;
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::time::{Duration, Instant};
@@ -416,11 +417,30 @@ impl Button {
 
 const OPEN_LIGHT: u8 = 0x0d;
 const WRITE_LIGHT: u8 = 0x06;
+const RELEASE_LIGHT: u8 = 0x05;
+
+#[derive(Debug)]
+struct LedRejection(u8, u8);
+
+impl std::fmt::Display for LedRejection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Mic LED: {} ({:#04x}) rejected ({:#04x}).",
+            light_step(self.0),
+            self.0,
+            self.1
+        )
+    }
+}
+
+impl std::error::Error for LedRejection {}
 
 fn light_step(op: u8) -> &'static str {
     match op {
         OPEN_LIGHT => "open lighting",
         WRITE_LIGHT => "write color",
+        RELEASE_LIGHT => "release lighting",
         _ => "unknown command",
     }
 }
@@ -430,12 +450,7 @@ fn light_ack(op: u8, reply: &[u8]) -> Result<bool> {
         return Ok(false);
     }
     if reply[3] != 0 {
-        return Err(format!(
-            "Mic LED: {} ({op:#04x}) rejected ({:#04x}).",
-            light_step(op),
-            reply[3]
-        )
-        .into());
+        return Err(LedRejection(op, reply[3]).into());
     }
     Ok(true)
 }
