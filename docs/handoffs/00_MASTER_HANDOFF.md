@@ -6,11 +6,10 @@ The owner uses Astra daily. Only update the launch directory after Redline
 exits. Keep astra as the working branch and merge into main only at an agreed
 major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-update).
 
-**Open owner reports.** The owner now reports working physical mute on
-24cdfe7. Check the mic status repaint, both LED states, acoustic mute and
-a full app restart first, then intermittent DPI typing. Two isolated
-wireless crash recoveries passed live, with unchanged Windows mute.
-Recheck desktop alignment while shrinking the window. The [beta record](../audits/15-astra.md#daily-astra-update)
+**Owner acceptance.** The owner confirmed the headset fix on `efd0270`.
+That beta is now the verified daily build. Keep future changes in beta
+until separately approved. Intermittent DPI typing is the next open issue.
+Recheck desktop alignment while shrinking the window. The [release record](../audits/15-astra.md#daily-astra-update)
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 

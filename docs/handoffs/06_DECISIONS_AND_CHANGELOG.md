@@ -2,6 +2,10 @@
 
 ## Current Astra milestones
 
+- The owner tested and accepted the headset fix at `efd0270`. Promoted
+  that beta unchanged to the daily Astra folder. Verified all nine files
+  and retained the [previous release](../audits/15-astra.md#daily-astra-update).
+
 - After 4bc59f1, verified two real interrupted-session recoveries. Added a
   locked local receipt, firmware-only recovery and a single guarded RGB
   reopen. The old zero-count buffer release failed. See the Astra audit.

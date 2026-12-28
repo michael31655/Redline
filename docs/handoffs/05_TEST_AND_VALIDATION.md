@@ -5,12 +5,15 @@ assignment drawer. Match the wheel, thumb digits and logo color before
 saving, after Cancel, and after reopening. Verify the nine callouts still
 target their controls.
 
-On 24cdfe7 physical mute was reported working. In the follow-up, verify the
+## Headset regression checks
+
+The owner accepted `efd0270` for daily use. Reserve these checks for a
+future authorized regression test or a new report. Verify the
 mic row leaves “Starting mic control…” on the first confirmed state. Check
 the physical button both ways, then revisit Device. The label should recover
 within the existing four-second refresh if a UI message is missed.
 
-Before other testing, check the [mic handoff](../audits/15-astra.md#wireless-microphone)
+Check the [mic handoff](../audits/15-astra.md#wireless-microphone)
 outside calls. If the switch reverts, stop after one attempt. Record the
 `mic-light` step and status, verify Windows mute and check firmware return.
 
@@ -34,8 +37,8 @@ can verify the mode outside any active session. Never run all ignored tests.
 Use the [daily build checklist](../audits/15-astra.md#daily-astra-update).
 Include the isolated inline review, DPI edit, icon frame and battery tests.
 Two isolated [live recovery checks](../audits/15-astra.md#wireless-session-recovery-after-4bc59f1)
-passed. The earlier daily build failed
-the physical microphone and DPI tests. See [mic checks](../audits/15-astra.md#wireless-microphone).
+passed. The earlier daily build failed the physical microphone and DPI
+tests. DPI entry still needs separate confirmation. See [mic checks](../audits/15-astra.md#wireless-microphone).
 
 ## DPI typing regression
 

@@ -8,6 +8,19 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
+### Approved daily build efd0270
+
+The owner tested the headset fix, reported success and requested promotion.
+With Redline closed, the exact beta was staged and promoted without a rebuild.
+All nine files matched by SHA-256, including the seven hardware DLLs and
+`.no-startup-sync`. The prior daily directory was retained and verified at
+`target/astra/backup-20261228-111009`. The hashes below now identify the
+daily EXE and headset DLL. No settings changes or app launch were needed.
+
+Close the reported headset issue. The owner gave an overall result, without
+individual acoustic or LED observations. Keep those checks for regression
+testing. Wireless EQ remains a separate task.
+
 ### Wireless session recovery after 4bc59f1
 
 The owner reported a forced exit or crash. The beta then showed paired
@@ -35,7 +48,7 @@ directions remain separate checks. This supersedes earlier beta evidence.
 - 228 offline tests passed. Clippy and the isolated module selection test passed.
 - EXE SHA-256 `038B8369A406E8297957BF29DAFDAD53FCF10E12CA2D84773DFB1949D73BEFD1`
 - Headset DLL SHA-256 `25A2A929EA51A31687D50C5EABDD6AD2656C4DAA57AAD4426950DF46C6EA688E`
-- The daily EXE hash remained F7583805… throughout. Keep the beta separate.
+- The previous daily EXE hash began F7583805. It remained unchanged until promotion.
 
 ### Status follow-up after 24cdfe7
 

@@ -17,8 +17,9 @@ deployment is authorized. Verify a dedicated OS resource before proceeding.
 
 [Current Astra results and pending checks](../audits/15-astra.md#isolated-build)
 
-Keep .no-startup-sync with the candidate. The owner has not requested
-a live test. Do not open it, replace target/release or change the running copy.
+Keep `.no-startup-sync` with the candidate. The owner accepted the headset
+fix at `efd0270` and approved its promotion to the daily Astra folder.
+Future live tests and promotions require separate approval.
 
 Use the [ABI contract](CONTRACT.md), [module replacement guide](MODULE_GUIDE.md)
 and [validation history](PROGRESS.md#validation-log) together. Use astra for
@@ -54,7 +55,7 @@ Do not publish over the working release.
 - **Mouse and headset.** Both HID backends are selectable. Preserve host profile
   recovery and Windows audio. See [Naga](CONTRACT.md#12-naga) and
   [Virtuoso](CONTRACT.md#13-headset). Offline selection passed, including
-  omitted, swapped and missing modules. Live device tests remain pending.
+  omitted, swapped and missing modules. See the [audit](../audits/15-astra.md#daily-astra-update) for live coverage.
 
 ## Startup requirement
 

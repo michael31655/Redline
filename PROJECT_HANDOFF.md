@@ -1,21 +1,16 @@
 # Redline project handoff
 
-**Current Astra beta.** The owner confirmed working physical mute on
-24cdfe7, then a forced exit left the headset in software mode. The latest
-beta includes the status repaint, guarded firmware recovery and one RGB
-buffer reopen on the verified rejection. Two interrupted sessions passed
-live, including one with the staged DLL. See [evidence and remaining
-checks](docs/audits/15-astra.md#wireless-session-recovery-after-4bc59f1).
-Daily matched 887da0f and was left untouched.
+**Current Astra daily build.** The owner tested the wireless headset
+fix in `efd0270`, reported it working and approved promotion. The exact
+beta is now in `target/astra/release`. Keep the previous daily folder
+`target/astra/backup-20261228-111009` for rollback. See the
+[release record](docs/audits/15-astra.md#daily-astra-update).
+Reopen mic troubleshooting only if a new issue is reported.
 
-1. Verify actual speech, both mic LED states and the UI status after a
-   physical press. Confirm a full Redline restart recovers an abandoned
-   session without auto-enabling the switch. Do not interrupt the user's
-   app. Use the [mic checklist](docs/audits/15-astra.md#wireless-microphone).
-2. DPI typing failed again after earlier success. Beta addresses field edges
+1. DPI typing failed again after earlier success. Beta addresses field edges
    and Ctrl+A. The intermittent root cause is unconfirmed. Follow the
    [reproduction checklist](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
-3. Keep all color buttons identical. Check Mobo Lighting, all Naga maps and
+2. Keep all color buttons identical. Check Mobo Lighting, all Naga maps and
    the photographic top-down lighting preview at the owner's display scale.
    Continue the module split after review. Earcup editing is last priority.
 
