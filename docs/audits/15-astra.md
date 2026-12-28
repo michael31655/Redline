@@ -7,22 +7,24 @@ writes, setup, registration, startup changes or restarts during this pass.
 
 ## Daily Astra update
 
-### Beta after 2810bba
+### Beta after 887da0f
 
-The daily executable still matches the SHA-256 in the release table below.
+At the latest check the daily EXE and headset DLL matched the earlier
+887da0f Hot Keys build (SHA-256 prefixes F7583805 and 3DC1274F).
+The beta build step left these intact. Older release hashes below are historical.
 There is no approval to promote the beta. Stay on `astra`. The beta is
 `target/astra/beta/Redline.exe` with seven matching DLLs and the startup
 guard. Setup and ZIP inspection below apply to the older daily release.
 
-Offline verification for this candidate passed 218 workspace tests, Clippy
+Offline verification for this candidate passed 224 workspace tests, Clippy
 with warnings denied, and the separate Astra DLL selection check. The RAM
 hardware test was excluded. The beta contains all seven DLLs and
 `.no-startup-sync`. Hardware, sound and desktop acceptance are still open.
 
 | Beta file | SHA-256 |
 | --- | --- |
-| Redline.exe | `F7583805BE1B53F4A86A1B869278573B35A9FAD1E2330DB461A361B17497E279` |
-| Hardware/RedlineHeadset.dll | `3DC1274FDAF66DE2827E5D0501046456466FF6828A5102EE48796B67E0BC9D7B` |
+| Redline.exe | `E4AD51CB877F88864E142CF69F8BFB2B24B06489F639DCE2480D9D45E3A54910` |
+| Hardware/RedlineHeadset.dll | `5178AC54BD2DB8CD2B53434B5CF5BBCABBAD75B7BFABCE058CB811C586D736BF` |
 
 - [ ] Physical mic mute is a release gate. The owner saw green remain on and
   could not unmute until turning the option off. The beta preserves mute on
@@ -310,7 +312,11 @@ test a microphone in a call. No audio endpoint was changed by these tests.
 ## Wireless and wired headset follow-up
 
 The owner reports EQ only works when plugged in. This is pending, with no
-live diagnosis. Device::open_with currently probes USB before wireless.
+live diagnosis. Device::open_with now tries the receiver first and requires a
+valid headset battery reply. A missing or unresponsive receiver allows USB
+fallback. An ambiguous receiver stops probing. The same decision selects
+between two active Windows audio endpoints. A pinned mic never falls back.
+Offline fixtures cover both enumeration orders and disconnect/reconnect.
 Windows can expose two outputs. Setup binds a single detected endpoint and
 the private engine scopes its filter to a single GUID. These are candidate
 causes, not proof that a particular installation has either effect active.
@@ -338,6 +344,16 @@ choice is never persisted. Logo RGB is the optional third field of headset
 preferences. Existing one- and two-field files are accepted. The color is
 used only during software sessions. Battery and logo share the LED packet.
 Sleep and brightness changes are routed through the same worker while active.
+
+On the earlier build the owner saw immediate reversion. Repeated
+`mic-light` log entries confirm a device rejection (0x03). That build
+did not identify which of three commands failed. Do not claim a proven
+root cause. The candidate follows OpenLinkHub's direct open on takeover,
+omits the pre-emptive buffer release (0x05), and allows 20 ms before open
+and 40 ms before first color. It still requires matching acknowledgments.
+Rejections and timeouts now identify open (0x0D) or write (0x06). After a
+failure check Windows mute before further use. Only one attempt is needed
+to capture the result. Do not automatically retry or enable on startup.
 
 Windows cached HID descriptors for the SE receiver on interface 3 showed
 64-byte input report 1 on FF42:1 (also accepts output) and 64-byte input

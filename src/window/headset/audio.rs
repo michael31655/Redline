@@ -206,36 +206,9 @@ fn property_text(properties: &Com, key: &PROPERTYKEY) -> Result<String> {
     result
 }
 
-fn matches_endpoint(name: &str) -> bool {
-    name.to_ascii_lowercase().contains("corsair virtuoso se")
-}
-
-fn transport_name(name: &str) -> Option<bool> {
-    let name = name.to_ascii_lowercase();
-    if name.contains("virtuoso se usb") {
-        Some(false)
-    } else if name.contains("virtuoso se wireless") {
-        Some(true)
-    } else {
-        None
-    }
-}
-
-fn usb_transport(id: &str) -> Option<bool> {
-    let normal = id.to_ascii_uppercase();
-    let usb = normal.strip_prefix("{1}.").unwrap_or(&normal).strip_prefix("USB\\")?;
-    let interface = usb.split('\\').next()?;
-    let mut fields = interface.split('&');
-    if fields.next()? != "VID_1B1C" {
-        return None;
-    }
-    let wireless = match fields.next()? {
-        "PID_0A3D" => false,
-        "PID_0A3E" => true,
-        _ => return None,
-    };
-    fields.any(|field| field == "MI_00").then_some(wireless)
-}
+#[path = "../../../hardware/headset/src/audio_identity.rs"]
+mod audio_identity;
+use audio_identity::{matches_endpoint, transport_name, usb_transport};
 
 fn identify_endpoint(endpoint: &Com) -> Result<Option<Option<bool>>> {
     let properties = Com::create(|out| unsafe {
@@ -283,6 +256,22 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
             found.push((entry, transport));
         }
     }
+    choose_endpoint(found, required_wireless, || {
+        // Never probe the device again while the mic session owns it.
+        match super::mic_light::snapshot() {
+            Some(status) => Ok(status.wireless),
+            None => super::device::wireless(),
+        }
+    })
+}
+
+// Keep COM enumeration separate so connection changes can be exercised
+// without accessing audio devices. A pinned mic can never fall back to USB.
+fn choose_endpoint<T>(
+    mut found: Vec<(T, Option<bool>)>,
+    required_wireless: Option<bool>,
+    live_transport: impl FnOnce() -> Result<bool>,
+) -> Result<Option<T>> {
     if let Some(wireless) = required_wireless {
         found.retain(|(_, transport)| *transport == Some(wireless));
         if found.len() > 1 {
@@ -292,11 +281,7 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
     if found.len() <= 1 {
         return Ok(found.pop().map(|(endpoint, _)| endpoint));
     }
-    // Avoid consuming button reports on a second connection in software mode.
-    let wireless = match super::mic_light::snapshot() {
-        Some(status) => status.wireless,
-        None => super::device::wireless()?,
-    };
+    let wireless = live_transport()?;
     let mut matching = found
         .into_iter()
         .filter_map(|(endpoint, transport)| (transport == Some(wireless)).then_some(endpoint));
@@ -309,6 +294,36 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
         );
     }
     Ok(Some(result))
+}
+
+#[test]
+fn pinned_mic_ignores_wired_and_unknown_endpoints_without_probing() {
+    let choose = |list| choose_endpoint(list, Some(true), || panic!("pinned mic must not probe"));
+    let wired = ("wired", Some(false));
+    let receiver = ("receiver", Some(true));
+    let unknown = ("unknown", None);
+    assert_eq!(choose(vec![wired, unknown]).unwrap(), None);
+    assert_eq!(choose(vec![wired, receiver, unknown]).unwrap(), Some("receiver"));
+    assert!(choose(vec![receiver, receiver]).is_err());
+}
+
+#[test]
+fn audio_tracks_dual_connections_in_either_enumeration_order() {
+    let wired = ("wired", Some(false));
+    let receiver = ("receiver", Some(true));
+    for list in [vec![wired, receiver], vec![receiver, wired]] {
+        for wireless in [true, false, true] {
+            let chosen = choose_endpoint(list.clone(), None, || Ok(wireless)).unwrap();
+            assert_eq!(chosen, Some(if wireless { "receiver" } else { "wired" }));
+        }
+        assert!(choose_endpoint(list, None, || Err("disconnected".into())).is_err());
+    }
+    assert!(choose_endpoint(vec![receiver, receiver], None, || Ok(true)).is_err());
+    assert!(choose_endpoint(vec![wired, wired], None, || Ok(true)).is_err());
+    for single in [wired, receiver] {
+        let chosen = choose_endpoint(vec![single], None, || panic!("unnecessary probe")).unwrap();
+        assert_eq!(chosen, Some(single.0));
+    }
 }
 
 // Hold the exact wireless capture interface for this session. Never fall
@@ -449,49 +464,6 @@ pub(super) fn access(capture: bool, new: Option<Changes>) -> Result<Option<Level
         percent: (scalar.clamp(0.0, 1.0) * 100.0).round() as u8,
         muted: muted != 0,
     }))
-}
-
-#[test]
-fn slipstream_mic_matches_the_exact_se_receiver_and_audio_interface() {
-    assert_eq!(
-        usb_transport(r"USB\VID_1B1C&PID_0A3E&REV_0000&MI_00"),
-        Some(true)
-    );
-    assert_eq!(
-        usb_transport(r"{1}.usb\vid_1b1c&pid_0a3e&mi_00\instance"),
-        Some(true)
-    );
-    assert_eq!(usb_transport(r"USB\VID_1B1C&PID_0A3D&MI_00"), Some(false));
-    for id in [
-        r"USB\VID_1B1C&PID_0A3E0&MI_00",
-        r"USB\VID_1B1C&PID_0A3E&MI_01",
-        r"USB\VID_1B1C&PID_0A3F&MI_00",
-        r"USB\VID_0000&PID_0A3E&MI_00",
-        r"HID\VID_1B1C&PID_0A3E&MI_00",
-        "CORSAIR Slipstream Multi-Device Receiver",
-    ] {
-        assert_eq!(usb_transport(id), None);
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn headset_name_matches_only_the_target_model() {
-    assert!(matches_endpoint(
-        "Headset Earphone (CORSAIR VIRTUOSO SE Wireless Gaming Headset)"
-    ));
-    assert!(!matches_endpoint("Microphone (CORSAIR VIRTUOSO XT)"));
-    assert!(!matches_endpoint(
-        "Speakers (Realtek High Definition Audio)"
-    ));
-    assert_eq!(
-        transport_name("Headset Microphone (CORSAIR VIRTUOSO SE USB Gaming Headset)"),
-        Some(false)
-    );
-    assert_eq!(
-        transport_name("Headset Earphone (CORSAIR VIRTUOSO SE Wireless Gaming Headset)"),
-        Some(true)
-    );
 }
 
 #[cfg(test)]

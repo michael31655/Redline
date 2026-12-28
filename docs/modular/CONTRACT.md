@@ -362,7 +362,10 @@ sound stay with the host and audio components. No receiver pairing writes.
 - See hardware/headset/src/wire.rs for field sizes. Op 0 returns RLINEHS1
   without HID access. Ops 1–3 read receiver identity, battery and combined
   status. Op 4 applies brightness and sleep with readback and rollback.
-  Op 5 determines the transport. The current probe still tries USB first.
+  Op 5 determines the transport. Probe the receiver first and require a
+  valid headset response. Allow USB fallback on an absent or offline radio.
+  Keep the USB IDs in hardware/headset/src/identity.rs and model-specific
+  Windows endpoint recognition in audio_identity.rs. No ABI change.
 - Firmware owns mute by default. Only an explicit wireless session may call
   op 30 to verify identity and reserve both receiver collections on interface 3.
   Commands use FF42:1. Only FF42:2 supplies physical presses (report 3).

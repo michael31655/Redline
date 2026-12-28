@@ -23,7 +23,7 @@ logos. The shared logo picker already exists. Independent zones are unproven.
    Keep release packaging, Windows UI behavior, live hardware and installation
    as separate acceptance steps. Track current evidence in the
    [Astra audit](../audits/15-astra.md).
-5. After reliability fixes, address [wireless-first headset settings and EQ](../audits/15-astra.md#wireless-and-wired-headset-follow-up).
+5. The beta probes wireless first. Verify [wireless-first headset settings and EQ](../audits/15-astra.md#wireless-and-wired-headset-follow-up).
    The owner currently hears EQ only over USB. Keep the physical mute
    firmware default and the optional dark mic test separate.
 

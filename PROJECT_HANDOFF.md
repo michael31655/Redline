@@ -1,13 +1,15 @@
 # Redline project handoff
 
-**Current beta on astra.** Daily remains 2810bba. Keep the owner's running
+**Current beta on astra.** Daily files matched 887da0f at last check. Keep the owner's running
 copy intact. The beta is for review only. See the [verified build and open
 checks](docs/audits/15-astra.md#daily-astra-update).
 
 1. Wireless mic is the priority. The owner saw green remain on and lost the
    ability to unmute until disabling Hide active mic LED. Beta removes forced
    mute on normal entry and reads FF42:2 separately from the FF42:1
-   command channel. A physical press must work in both directions.
+   command channel. A later attempt reverted immediately (LED rejection
+   0x03). The new candidate opens lighting directly, names the failing step
+   and tries a live wireless link first. Confirm physical mute in both directions.
    [Live acceptance](docs/audits/15-astra.md#wireless-microphone) remains open.
 2. DPI typing failed again after earlier success. Beta addresses field edges
    and Ctrl+A. The intermittent root cause is unconfirmed. Follow the

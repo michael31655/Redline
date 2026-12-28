@@ -10,7 +10,7 @@ pub const WIRELESS: u32 = 5; // - -> wireless
 pub const OMIT: u8 = 255; // unknown/unchanged brightness or sleep (minutes then 0)
 
 // Session operations after PREPARE require the returned 8-byte token as a prefix.
-// The host confirms Windows mute before TAKE and again before INITIALIZE.
+// The host preserves the existing Windows mute state during TAKE and INITIALIZE.
 pub const PREPARE: u32 = 30; // - -> token (read-only identity check)
 pub const TAKE: u32 = 31; // - -> -
 pub const INITIALIZE: u32 = 32; // - -> -

@@ -12,6 +12,8 @@ Match the SE receiver by USB identity even with the Slipstream display name.
 Do not treat a generic receiver name by itself as a match. Firmware owns the
 button by default. During software ownership the DLL reads the button
 separately on FF42:2. Commands and their replies remain on FF42:1.
+The beta probes wireless before USB, opens the lighting buffer directly,
+and aborts on any rejected open or color write. Recheck mute after recovery.
 The beta preserves the existing Windows mute, uses only the matching
 wireless capture endpoint and never starts from a saved profile. Follow
 [the acceptance checklist](../audits/15-astra.md#wireless-microphone).

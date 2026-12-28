@@ -34,16 +34,23 @@ mod eq_shared;
 #[cfg(windows)]
 mod window;
 
+#[path = "../hardware/headset/src/identity.rs"]
+mod headset_identity;
+
 const DEVICES: [(u16, u16, &str); 7] = [
     (0x0b05, 0x19af, "ASUS Aura"),
     (0x1b1c, 0x1b49, "Corsair K70 RGB MK.2"),
     (0x1532, 0x0067, "Razer Naga Trinity"),
     (0x1532, 0x0c04, "Razer Firefly V2"),
     (0x1b1c, 0x0c32, "Corsair Commander ST"),
-    (0x1b1c, 0x0a3d, "Corsair Virtuoso SE USB (inventory only)"),
     (
-        0x1b1c,
-        0x0a3e,
+        headset_identity::CORSAIR,
+        headset_identity::USB_HEADSET,
+        "Corsair Virtuoso SE USB (inventory only)",
+    ),
+    (
+        headset_identity::CORSAIR,
+        headset_identity::WIRELESS_RECEIVER,
         "Corsair Virtuoso SE receiver (inventory only)",
     ),
 ];

@@ -5,8 +5,7 @@ pub(crate) mod session;
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::time::{Duration, Instant};
 
-const CORSAIR: u16 = 0x1b1c;
-const VIRTUOSO: [u16; 2] = [0x0a3d, 0x0a3e];
+use crate::identity::{CORSAIR, USB_HEADSET, WIRELESS_RECEIVER};
 const HEADSET: u8 = 9;
 const RECEIVER: u8 = 8;
 const GET: u8 = 2;
@@ -104,13 +103,32 @@ pub(super) fn receiver_status_with(api: &HidApi, check_link: bool) -> Result<Rec
                 .is_some();
         (PairingEndpoint::Verified, linked)
     };
-    let (wired_headset, _) = probe(VIRTUOSO[0], false);
-    let (receiver, wireless_link) = probe(VIRTUOSO[1], true);
+    let (wired_headset, _) = probe(USB_HEADSET, false);
+    let (receiver, wireless_link) = probe(WIRELESS_RECEIVER, true);
     Ok(ReceiverStatus {
         receiver,
         wired_headset,
         wireless_link,
     })
+}
+
+// A charging cable or dormant receiver may enumerate alongside the live
+// connection. Require a reply from the headset itself. An ambiguous device
+// list is a hard failure, while a disconnected link allows USB fallback.
+fn prefer_link<T, U>(
+    mut find_unique: impl FnMut(u16) -> Result<Option<T>>,
+    mut connect: impl FnMut(T, bool) -> Result<U>,
+) -> Result<U> {
+    let mut problem = None;
+    for pid in [WIRELESS_RECEIVER, USB_HEADSET] {
+        if let Some(candidate) = find_unique(pid)? {
+            match connect(candidate, pid == WIRELESS_RECEIVER) {
+                Ok(live) => return Ok(live),
+                Err(error) => problem = Some(error),
+            }
+        }
+    }
+    Err(problem.unwrap_or_else(|| "Connect or power on your Virtuoso SE.".into()))
 }
 
 pub(super) struct Device {
@@ -143,31 +161,26 @@ impl Device {
     }
 
     pub(super) fn open_with(api: &HidApi) -> Result<Self> {
-        let mut problem = None;
-        for (index, pid) in VIRTUOSO.into_iter().enumerate() {
-            let mut candidates = interfaces(api, pid);
-            let Some(info) = candidates.next() else {
-                continue;
-            };
-            if candidates.next().is_some() {
-                return Err("More than one matching Virtuoso SE is connected.".into());
-            }
-            let result = (|| -> Result<Self> {
+        prefer_link(
+            |pid| {
+                let mut candidates = interfaces(api, pid);
+                let device = candidates.next();
+                if candidates.next().is_some() {
+                    return Err("More than one matching Virtuoso SE is connected.".into());
+                }
+                Ok(device)
+            },
+            |info, wireless| {
                 let mut device = Self {
                     hid: info.open_device(api)?,
-                    wireless: index == 1,
+                    wireless,
                     level: 0,
                 };
                 device.level = battery_percent(device.get_headset(BATTERY)?)
                     .ok_or("The headset returned an invalid battery level.")?;
                 Ok(device)
-            })();
-            match result {
-                Ok(device) => return Ok(device),
-                Err(error) => problem = Some(error),
-            }
-        }
-        Err(problem.unwrap_or_else(|| "Connect or power on your Virtuoso SE.".into()))
+            },
+        )
     }
 
     pub fn battery(&self) -> Battery {
@@ -401,27 +414,49 @@ impl Button {
     }
 }
 
+const OPEN_LIGHT: u8 = 0x0d;
+const WRITE_LIGHT: u8 = 0x06;
+
+fn light_step(op: u8) -> &'static str {
+    match op {
+        OPEN_LIGHT => "open lighting",
+        WRITE_LIGHT => "write color",
+        _ => "unknown command",
+    }
+}
+
+fn light_ack(op: u8, reply: &[u8]) -> Result<bool> {
+    if reply.len() < 4 || reply[..3] != [1, HEADSET & 1, op] {
+        return Ok(false);
+    }
+    if reply[3] != 0 {
+        return Err(format!(
+            "Mic LED: {} ({op:#04x}) rejected ({:#04x}).",
+            light_step(op),
+            reply[3]
+        )
+        .into());
+    }
+    Ok(true)
+}
+
 impl Device {
     fn send_led(&self, frame: &[u8; 64]) -> Result<()> {
+        let op = frame[2];
         if self.hid.write(frame)? != frame.len() {
-            return Err("Incomplete headset LED report.".into());
+            return Err(format!("Mic LED: incomplete {} report.", light_step(op)).into());
         }
-        let deadline = Instant::now() + Duration::from_millis(150);
+        let deadline = Instant::now() + Duration::from_millis(270);
         let mut reply = [0; 128];
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             let count = self
                 .hid
                 .read_timeout(&mut reply, left.as_millis().max(1) as i32)?;
-            if count >= 4 && reply[..3] == [1, 1, frame[2]] {
-                if reply[3] != 0 {
-                    return Err(
-                        format!("Headset rejected the LED command ({:#04x}).", reply[3]).into(),
-                    );
-                }
+            if light_ack(op, &reply[..count])? {
                 return Ok(());
             }
         }
-        Err("No confirmation from the headset LED endpoint.".into())
+        Err(format!("Mic LED: {} ({op:#04x}) timed out.", light_step(op)).into())
     }
 }
 
@@ -433,7 +468,7 @@ fn command(bytes: &[u8]) -> [u8; 64] {
 }
 
 fn lighting(muted: bool, battery: Battery, logo: [u8; 3]) -> [u8; 64] {
-    let mut frame = command(&[6, 0, 9, 0, 0, 0]);
+    let mut frame = command(&[WRITE_LIGHT, 0, 9, 0, 0, 0]);
     let indicator = if battery.charging {
         [0, 90, 0]
     } else if battery.percent <= 15 {
@@ -563,6 +598,70 @@ mod mic_tests {
             assert_eq!([active[10], active[13], active[16]], [0; 3]);
             assert_eq!([muted[10], muted[13], muted[16]], [255, 0, 0]);
         }
+    }
+
+    #[test]
+    fn lighting_ack_requires_the_right_opcode_and_preserves_device_errors() {
+        for (op, name) in [(OPEN_LIGHT, "open lighting"), (WRITE_LIGHT, "write color")] {
+            for unrelated in [
+                &[1, 1, op][..],
+                &[1, 0, op, 0],
+                &[1, 1, 5, 3],
+                &[3, 1, 2, 1],
+            ] {
+                assert!(!light_ack(op, unrelated).unwrap());
+            }
+            assert!(light_ack(op, &[1, 1, op, 0]).unwrap());
+            let rejection = light_ack(op, &[1, 1, op, 3]).unwrap_err().to_string();
+            assert!(rejection.contains(name) && rejection.contains("0x03"));
+        }
+    }
+
+    #[test]
+    fn charging_does_not_steal_a_live_wireless_connection() {
+        let selected = prefer_link(
+            |pid| {
+                assert_eq!(pid, WIRELESS_RECEIVER, "must not open USB while linked");
+                Ok(Some(pid))
+            },
+            |pid, wireless| Ok((pid, wireless)),
+        )
+        .unwrap();
+        assert_eq!(selected, (WIRELESS_RECEIVER, true));
+    }
+
+    #[test]
+    fn disconnected_or_missing_receiver_allows_real_usb_and_reconnect() {
+        for receiver in [None, Some(false), Some(true)] {
+            let selected = prefer_link(
+                |pid| {
+                    Ok(if pid == USB_HEADSET {
+                        Some(true)
+                    } else {
+                        receiver
+                    })
+                },
+                |responds, wireless| {
+                    if responds {
+                        Ok(wireless)
+                    } else {
+                        Err("offline".into())
+                    }
+                },
+            )
+            .unwrap();
+            assert_eq!(selected, receiver == Some(true));
+        }
+        assert!(prefer_link::<(), ()>(
+            |_| Err("ambiguous".into()),
+            |_, _| panic!("must not connect after ambiguous enumeration")
+        )
+        .is_err());
+        assert!(prefer_link::<(), ()>(
+            |_| Ok(None),
+            |_, _| panic!("must not connect without a candidate")
+        )
+        .is_err());
     }
 
     #[test]

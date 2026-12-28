@@ -12,6 +12,10 @@ The shared picker contract lives in `hardware/color_control.rs`. Naga map
 metadata lives in `hardware/naga/src/button_map.rs` and is compiled into the
 host bridge. The host still owns Win32 rendering and the DLL validates writes.
 Do not describe this as complete removal of hardware-specific UI from the host.
+For the next headset, change the USB identity constants in
+`hardware/headset/src/identity.rs` and the Windows model rules in
+`hardware/headset/src/audio_identity.rs`. Update the discovery and response
+tests together. Keep COM ownership and endpoint lifetime in the host.
 Keep the physical mic button functional across every headset replacement.
 Independent earcup work remains deferred until after the module split.
 

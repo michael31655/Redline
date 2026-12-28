@@ -5,6 +5,10 @@ assignment drawer. Match the wheel, thumb digits and logo color before
 saving, after Cancel, and after reopening. Verify the nine callouts still
 target their controls.
 
+Before other testing, check the [mic handoff](../audits/15-astra.md#wireless-microphone)
+outside calls. If the switch reverts, stop after one attempt. Record the
+`mic-light` step and status, verify Windows mute and check firmware return.
+
 ## Astra UI review
 
 Use the [daily build checklist](../audits/15-astra.md#daily-astra-update).

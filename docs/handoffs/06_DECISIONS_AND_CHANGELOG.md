@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- After 887da0f, the owner reported the mic switch reverting immediately.
+  The log confirmed rejection 0x03 but lacked the opcode. Beta now opens
+  lighting directly, keeps rejection checks and distinguishes open from
+  write failures. Wireless probing now precedes USB. Review the
+  [acceptance gates](../audits/15-astra.md#wireless-microphone).
 - After 8b7849a, Lighting and Hot Keys share one cached top view and draft
   RGB. Check the wheel, side keys and palm when opening the drawer. The
   editor owns the bitmap and releases it on close to tray.

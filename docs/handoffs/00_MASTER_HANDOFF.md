@@ -7,6 +7,7 @@ exits. Keep astra as the working branch and merge into main only at an agreed
 major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-update).
 
 **Open owner reports.** Check the physical mic button and active LED first,
+including immediate switch reversion (LED command rejected with 0x03),
 then intermittent DPI typing. Current fixes are validated offline only.
 Recheck desktop alignment while shrinking the window. The [beta record](../audits/15-astra.md#daily-astra-update)
 supersedes previous successful checks. Earcup logo work waits for the full

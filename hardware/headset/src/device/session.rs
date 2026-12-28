@@ -132,6 +132,14 @@ impl Phase {
         Ok(())
     }
 
+    fn initialize(&mut self, send: impl FnOnce(&[u8; 64]) -> Result<()>) -> Result<()> {
+        // Follow OpenLinkHub virtuosoSEW.initLeds. No buffer is owned on
+        // fresh takeover, so do not issue a speculative unbind (0x05).
+        send(&command(&[OPEN_LIGHT, 0, 1]))?;
+        *self = Self::Ready;
+        Ok(())
+    }
+
     fn restore(&mut self, write: impl FnOnce(u32) -> Result<()>) -> Result<()> {
         if *self != Self::Firmware {
             write(1)?;
@@ -142,7 +150,7 @@ impl Phase {
 }
 
 fn mic_input(vid: u16, pid: u16, interface: i32, page: u16, usage: u16) -> bool {
-    vid == CORSAIR && pid == VIRTUOSO[1] && interface == 3 && page == 0xff42 && usage == 2
+    vid == CORSAIR && pid == WIRELESS_RECEIVER && interface == 3 && page == 0xff42 && usage == 2
 }
 
 struct Session {
@@ -162,7 +170,7 @@ impl Session {
         let device = Device::open_with(&api)?;
         if !device.wireless()
             || device.get(RECEIVER, DEVICE_VENDOR)? != u32::from(CORSAIR)
-            || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(VIRTUOSO[1])
+            || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(WIRELESS_RECEIVER)
             || device.get_headset(DEVICE_VENDOR)? != u32::from(CORSAIR)
             || device.get_headset(MODE)? != 1
         {
@@ -182,7 +190,7 @@ impl Session {
         let input = inputs
             .next()
             .ok_or("Wireless microphone button input missing.")?;
-        let control = interfaces(&api, VIRTUOSO[1])
+        let control = interfaces(&api, WIRELESS_RECEIVER)
             .next()
             .ok_or("Wireless receiver missing.")?;
         if inputs.next().is_some() || input.serial_number() != control.serial_number() {
@@ -215,9 +223,11 @@ impl Session {
                 self.phase.take(|mode| d.write_verified(MODE, mode))?;
             }
             (Phase::Taken, op::INITIALIZE, []) => {
-                d.send_led(&command(&[5, 0]))?;
-                d.send_led(&command(&[0x0d, 0, 1]))?;
-                self.phase = Phase::Ready;
+                // Allow mode and buffer transitions to settle on the worker.
+                // The independent input handle queues presses during both waits.
+                std::thread::sleep(Duration::from_millis(20));
+                self.phase.initialize(|frame| d.send_led(frame))?;
+                std::thread::sleep(Duration::from_millis(40));
             }
             (Phase::Ready, op::POLL, [wait @ 0..=1]) => {
                 let presses = self.button.drain(*wait == 1, |buf, ms| {
@@ -271,11 +281,11 @@ mod tests {
     fn only_the_wireless_event_collection_carries_presses() {
         assert!(mic_input(0x1b1c, 0x0a3e, 3, 0xff42, 2));
         for (vid, pid, iface, page, usage) in [
-            (CORSAIR, VIRTUOSO[1], 3, 0xff42, 1),
-            (CORSAIR, VIRTUOSO[0], 3, 0xff42, 2),
-            (CORSAIR, VIRTUOSO[1], 2, 0xff42, 2),
-            (CORSAIR, VIRTUOSO[1], 3, 0x0c, 2),
-            (0, VIRTUOSO[1], 3, 0xff42, 2),
+            (CORSAIR, WIRELESS_RECEIVER, 3, 0xff42, 1),
+            (CORSAIR, USB_HEADSET, 3, 0xff42, 2),
+            (CORSAIR, WIRELESS_RECEIVER, 2, 0xff42, 2),
+            (CORSAIR, WIRELESS_RECEIVER, 3, 0x0c, 2),
+            (0, WIRELESS_RECEIVER, 3, 0xff42, 2),
         ] {
             assert!(!mic_input(vid, pid, iface, page, usage));
         }
@@ -337,6 +347,30 @@ mod tests {
             (op::RESTORE, &[1; 8], 0),
         ] {
             assert!(dispatch(operation, input, &mut reply[..size]).is_err());
+        }
+    }
+
+    #[test]
+    fn fresh_takeover_opens_the_rgb_buffer_directly_and_requires_confirmation() {
+        for status in [0, 3] {
+            let mut phase = Phase::Taken;
+            let result = phase.initialize(|frame| {
+                assert_eq!(&frame[..5], &[2, 9, 0x0d, 0, 1]);
+                assert!(frame[5..].iter().all(|&v| v == 0));
+                assert!(light_ack(frame[2], &[1, 1, 0x0d, status])?);
+                Ok(())
+            });
+            assert_eq!(result.is_ok(), status == 0);
+            assert_eq!(phase == Phase::Ready, status == 0);
+            let mut restored = false;
+            phase
+                .restore(|mode| {
+                    assert_eq!(mode, 1);
+                    restored = true;
+                    Ok(())
+                })
+                .unwrap();
+            assert!(restored && phase == Phase::Firmware);
         }
     }
 
