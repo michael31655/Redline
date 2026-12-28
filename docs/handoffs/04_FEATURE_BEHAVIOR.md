@@ -88,6 +88,11 @@ the page discards the proposal.
 
 ## Mouse (`src/window/panels/naga.rs`)
 
+- Verified onboard DPI readback drives the popup and active row. The initial
+  sample sets the highlight silently. Match both axes to a unique enabled
+  saved slot, ignoring blanks. A change updates the runtime slot and selector
+  without a device write or a profile save. Never change numeric drafts,
+  expand the user's draft count or create an editor just to show a switch.
 - DPI numbers select on first click, including the painted frame. Keep all
   sliders on a fixed 100–16,000 scale when typing. The thumb follows the
   pointer normally. Shift-drag adjusts 1 DPI per pixel. Onboard writes

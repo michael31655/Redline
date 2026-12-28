@@ -176,14 +176,20 @@ pub fn readback(version: usize, packed: u32) {
         return;
     }
     let axes = [packed as u16, (packed >> 16) as u16];
-    // Initial reads establish a baseline. Verified software writes seed the
-    // same baseline so the hardware reader cannot echo their popup.
-    if DPI
-        .replace(Some(axes))
-        .is_some_and(|previous| previous != axes)
-    {
-        show(axes);
-    }
+    if observe(axes) { show(axes); }
+}
+
+pub(super) fn current() -> Option<[u16; 2]> {
+    DPI.get()
+}
+
+// Seed the editor on the first reading, but only pop up on a change.
+// A verified software write already seeded DPI, so its echo is silent.
+pub(super) fn observe(axes: [u16; 2]) -> bool {
+    let previous = DPI.replace(Some(axes));
+    if previous == Some(axes) { return false; }
+    super::panels::naga::observe_hardware_dpi(axes);
+    previous.is_some()
 }
 
 fn scaled(value: i32, scale: i32) -> i32 {

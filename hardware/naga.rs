@@ -274,6 +274,16 @@ impl DpiProfiles {
         self.slots.get(..self.count).unwrap_or(&[])
     }
 
+    // Readback provides axes, not a slot index. Never guess between two
+    // identical stages or match a disabled stage retained in the preset.
+    pub fn matching_slot(&self, [x, y]: [u16; 2]) -> Option<usize> {
+        if x != y { return None; }
+        let mut matches = self.enabled_slots().iter().enumerate()
+            .filter_map(|(index, &dpi)| (dpi == Some(x)).then_some(index));
+        let first = matches.next()?;
+        matches.next().is_none().then_some(first)
+    }
+
     pub fn shifted(mut self, forward: bool) -> Self {
         let count = self.enabled_slots().len();
         for distance in 1..count {
@@ -291,6 +301,20 @@ impl DpiProfiles {
 #[cfg(test)]
 mod tests {
     use super::DpiProfiles;
+
+    #[test]
+    fn readback_identifies_only_unique_enabled_dpi_stages() {
+        let mut profiles = DpiProfiles::defaults(4500, false);
+        profiles.count = 3;
+        profiles.slots[1] = None;
+        assert_eq!(profiles.matching_slot([4500; 2]), Some(2));
+        assert_eq!(profiles.matching_slot([9000; 2]), None);
+        assert_eq!(profiles.matching_slot([800, 4500]), None);
+        profiles.slots[4] = Some(800);
+        assert_eq!(profiles.matching_slot([800; 2]), Some(0));
+        profiles.slots[1] = Some(800);
+        assert_eq!(profiles.matching_slot([800; 2]), None);
+    }
 
     #[test]
     fn dpi_cycle_wraps_and_skips_unconfigured_slots() {

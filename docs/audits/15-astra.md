@@ -8,6 +8,12 @@ writes, setup, registration, startup changes or restarts during this pass.
 ## Daily Astra update
 
 The owner confirmed that the physical Naga DPI buttons and notification work.
+Simulated readings now exercise both directions, actual active badge rendering,
+no match, preserving a typed draft, and switching with the editor unloaded.
+- [ ] On Mouse → DPI, use both physical buttons. Verify the filled profile
+  label, active selector and popup agree. Switch in the tray and reopen.
+  Check the live profile on Hot Keys before changing any assignments.
+
 The new build preserves switching. The owner also verified typing. The slider now uses a fixed
 100–16,000 scale with direct dragging and Shift for fine movement. Offline tests covered typing, bounds, keyboard footer layout,
 initial LED selections, inline profile review cancellation, wireless receiver
@@ -36,7 +42,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 206 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
+- 208 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -126,9 +132,9 @@ change them. No executable or personal configuration was published to Git.
 
 | File beneath target/astra | SHA-256 |
 | --- | --- |
-| release/Redline.exe | `CEC46E246CF992D6D9353C359DA86A1370791C6F6B087C36014108C9AAFA12CD` |
-| portable-test/Redline-portable-test.zip | `F75D7189EBF547BD7F4AFC3CDA6F9D28E1453F71E4DD3B659B60FD6D6C3B6289` |
-| setup/Redline-Setup.exe | `75FABE6D390FFB46E5225048C9CA75C5A2F76B3207B4E73E3B1868300CE626AF` |
+| release/Redline.exe | `323949D4887D3FBB15B40BAB4F316772313DF4452F821AB264B175F807787CD2` |
+| portable-test/Redline-portable-test.zip | `23EEA74306FF8A1F1B844A8478784FC1D67C608EE59EBB66BC0A829F7CFC56CC` |
+| setup/Redline-Setup.exe | `1B2658C7A439968DA08D4F92713B3E82217E09EED148D0795ADDE84D2B0A4BFA` |
 
 ## Astra release layout
 

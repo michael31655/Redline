@@ -597,7 +597,7 @@ pub const ACTION_SELECTED_TEXT: u32 = rgb(255, 165, 172);
 // current destination, with dark ink for readable small labels.
 pub const NAV_SELECTED_FILL: u32 = rgb(255, 58, 74);
 pub const NAV_SELECTED_EDGE: u32 = rgb(255, 92, 103);
-const NAV_INK: u32 = rgb(14, 2, 5);
+pub(super) const NAV_INK: u32 = rgb(14, 2, 5);
 pub const STATUS_CONNECTED_FILL: u32 = rgb(54, 16, 20);
 pub const STATUS_CONNECTED_INK: u32 = rgb(255, 140, 148);
 pub const STATUS_NEUTRAL_FILL: u32 = rgb(38, 38, 38);

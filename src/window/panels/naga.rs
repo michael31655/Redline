@@ -60,6 +60,9 @@ const DPI_FIELD: usize = 490;
 const DPI_SLIDER: usize = 495;
 pub const DPI_COUNT: usize = 500;
 pub const DPI_ACTIVE: usize = 501;
+const DPI_NAME: usize = 502;
+pub(super) const DPI_NAMES: std::ops::Range<usize> = DPI_NAME..DPI_NAME + DPI_SLOTS;
+const DPI_INDICATOR: usize = DPI_NAME + DPI_SLOTS;
 const TBM_GETPOS: u32 = WM_USER;
 pub const DPI_FIELDS: std::ops::Range<usize> = DPI_FIELD..DPI_FIELD + DPI_SLOTS;
 
@@ -698,26 +701,87 @@ fn profiles() -> Result<DpiProfiles> {
     Ok(profiles)
 }
 
+// Both physical buttons change the mouse onboard. Reflect that reading in
+// the runtime cursor so the next software shortcut starts on the right slot.
+// Never send it back to the device or write it over the sign-in preference.
+pub(in crate::window) fn observe_hardware_dpi(axes: [u16; 2]) {
+    if let Ok(mut current) = profiles() {
+        let slot = current.matching_slot(axes);
+        if let Some(index) = slot {
+            current.active = index;
+            INPUT_STATE.with_borrow_mut(|state| state.profiles = Some(current));
+        }
+        refresh_dpi_view(slot);
+    }
+}
+
+fn highlighted_profile(picker: HWND) -> Option<usize> {
+    match super::super::dpi_toast::current() {
+        Some(axes) => INPUT_STATE.with_borrow(|state| state.profiles?.matching_slot(axes)),
+        None => choose(picker, CB_GETCURSEL),
+    }
+}
+
+// The picker is also a draft control. A physical switch may select an
+// existing row, but must never expand the user's count or rewrite its fields.
+pub(in crate::window) fn refresh_dpi_view(select: Option<usize>) {
+    let Some((picker, status)) = DPI_VIEW.with_borrow(|view| *view) else { return };
+    let panel = unsafe { GetParent(picker) };
+    let count = choose(picker, CB_GETCOUNT).unwrap_or(0).min(DPI_SLOTS);
+    if let Some(index) = select.filter(|&index| index < count) {
+        unsafe { SendMessageW(picker, CB_SETCURSEL, index, 0) };
+    }
+    if let Some([x, y]) = super::super::dpi_toast::current() {
+        let active = highlighted_profile(picker);
+        let summary = match active {
+            Some(index) => format!("Profile {}  ·  {x} DPI", index + 1),
+            None if x == y => format!("Mouse  ·  {x} DPI"),
+            None => format!("Mouse  ·  {x} × {y} DPI"),
+        };
+        set_text(unsafe { GetDlgItem(panel, DPI_INDICATOR as i32) }, &summary);
+        let detail = match active {
+            Some(index) if index >= count => "Outside the selected profile count.",
+            Some(index) if devices::parse_dpi(&text(unsafe {
+                GetDlgItem(panel, (DPI_FIELD + index) as i32)
+            })).ok() != Some(x) => "The edited value is not applied yet.",
+            Some(_) => "Hold Shift while dragging for 1 DPI per pixel.",
+            None => "No unique match in the enabled profiles.",
+        };
+        set_text(status, &format!("{summary}    |    {detail}"));
+    }
+    unsafe {
+        InvalidateRect(panel, std::ptr::null(), 0);
+        // The panel clips its children. Repaint the names separately so
+        // the previous highlight disappears even without mouse movement.
+        for id in DPI_NAMES.take(count) {
+            let label = GetDlgItem(panel, id as i32);
+            if !label.is_null() { InvalidateRect(label, std::ptr::null(), 0); }
+        }
+    }
+}
+
+pub(super) fn draw_profile_name(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
+    use windows_sys::Win32::Graphics::Gdi::{DT_CENTER, DT_SINGLELINE, DT_VCENTER};
+    let index = item.CtlID as usize - DPI_NAME;
+    let picker = unsafe { GetDlgItem(GetParent(item.hwndItem), DPI_ACTIVE as i32) };
+    let active = !picker.is_null() && highlighted_profile(picker) == Some(index);
+    let bounds = [0, 0, item.rcItem.right, item.rcItem.bottom];
+    appearance::block(item.hDC, bounds, appearance::SURFACE);
+    if active {
+        appearance::beveled(item.hDC, bounds, appearance::NAV_SELECTED_FILL, appearance::NAV_SELECTED_EDGE, 5);
+    }
+    appearance::draw_text(item.hDC, bounds, &format!("Profile {}", index + 1),
+        if active { appearance::NAV_INK } else { appearance::TEXT },
+        unsafe { SendMessageW(item.hwndItem, WM_GETFONT, 0, 0) as usize },
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
 fn apply_profiles(profiles: DpiProfiles) -> Result<()> {
     let dpi = profiles.current()?;
     super::super::dpi_toast::apply([dpi; 2])?;
     super::super::dpi_toast::show([dpi; 2]);
-    INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(profiles));
-    DPI_VIEW.with(|view| {
-        if let Some((picker, status)) = *view.borrow() {
-            if choose(picker, CB_GETCOUNT).is_some_and(|count| profiles.active < count) {
-                unsafe {
-                    SendMessageW(picker, CB_SETCURSEL, profiles.active, 0);
-                    let parent = GetParent(picker);
-                    if !parent.is_null() { InvalidateRect(parent, std::ptr::null(), 0); }
-                }
-            }
-            set_text(
-                status,
-                &format!("Active: Profile {}  |  {dpi} DPI", profiles.active + 1),
-            );
-        }
-    });
+    INPUT_STATE.with_borrow_mut(|state| state.profiles = Some(profiles));
+    refresh_dpi_view(Some(profiles.active));
     profiles.save()
 }
 
@@ -1031,11 +1095,9 @@ impl MousePage {
         ];
         let dpi_rows = std::array::from_fn(|index| {
             let [x, y, width, height] = dpi_box(index);
-            let name = caption(
-                window,
-                &format!("Profile {}", index + 1),
-                [45, y + 4, 108, 25],
-                appearance::LABEL_CARD,
+            let name = control(
+                window, "STATIC", &format!("Profile {}", index + 1),
+                super::super::STATIC_OWNER_DRAW, [43, y + 1, 106, 28], DPI_NAME + index,
             );
             let value = defaults.slots[index].map_or_else(String::new, |dpi| dpi.to_string());
             let field = control(
@@ -1226,7 +1288,7 @@ impl MousePage {
             button_status,
             caption(window, "Previous DPI", [28, 575, 187, 22], appearance::LABEL_MUTED),
             caption(window, "Next DPI", [225, 575, 184, 22], appearance::LABEL_MUTED),
-            caption(window, "Onboard controls", [422, 575, 236, 22], appearance::LABEL_MUTED),
+            caption(window, "Onboard controls", [422, 575, 236, 22], DPI_INDICATOR),
             onboard[0], onboard[1], onboard_status,
             control(window, "BUTTON", "Write DPI pair", WS_TABSTOP, [422, 602, 126, 36], DPI_ONLY),
             control(window, "BUTTON", "Restore all", WS_TABSTOP, [559, 602, 105, 36], RESTORE_ONBOARD),
@@ -1340,7 +1402,7 @@ impl MousePage {
             SendMessageW(self.active, CB_SETCURSEL, active, 0);
         }
         self.show_dpi_rows();
-        unsafe { InvalidateRect(self.window, std::ptr::null(), 0) };
+        refresh_dpi_view(None);
     }
 
     fn hidden_height(&self) -> i32 {
@@ -1619,9 +1681,7 @@ impl MousePage {
             return Ok(());
         }
         match command {
-            DPI_ACTIVE => {
-                unsafe { InvalidateRect(self.window, std::ptr::null(), 0) };
-            }
+            DPI_ACTIVE => refresh_dpi_view(None),
             DPI_TAB => self.show_tab(false),
             BUTTONS_TAB => self.show_tab(true),
             DPI_COUNT => self.update_dpi_count(choose(self.active, CB_GETCURSEL).unwrap_or(0)),
@@ -1781,7 +1841,7 @@ impl MousePage {
             }
         } else {
             appearance::block(dc, [45, 229, 590, 1], appearance::OUTLINE);
-            let active = choose(self.active, CB_GETCURSEL);
+            let active = highlighted_profile(self.active);
             for index in 0..self.profile_count() as i32 {
                 let bounds = dpi_box(index as usize);
                 let y = bounds[1];
@@ -2050,6 +2110,70 @@ fn dpi_drag_switches_precision_mid_gesture_and_clamps_both_ends() {
     assert_eq!(drag.value_at(-105, 100, true), 100);
     assert_eq!(drag.value_at(550, 100, false), 16000);
     assert_eq!(drag.value_at(560, 16000, true), 16000);
+}
+
+#[test]
+fn dpi_panel_tracks_onboard_switches_without_writing_or_losing_edits() {
+    use super::super::dpi_toast;
+    use windows_sys::Win32::Graphics::Gdi::*;
+    let mut saved = DpiProfiles::defaults(800, true);
+    saved.count = 3;
+    INPUT_STATE.with_borrow_mut(|state| state.profiles = Some(saved));
+    unsafe {
+        let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
+            WS_POPUP, 0, 0, 1204, 772, null_mut(), null_mut(), null_mut(), null_mut());
+        assert!(!root.is_null());
+        let open = || {
+            super::show(root, super::MOUSE, [0; 3]).unwrap();
+            super::layout(root, super::MOUSE);
+            GetDlgItem(super::VIEWPORT.get(), super::MOUSE as i32)
+        };
+        let panel = open();
+        let picker = GetDlgItem(panel, DPI_ACTIVE as i32);
+        let indicator = GetDlgItem(panel, DPI_INDICATOR as i32);
+        let draft = GetDlgItem(panel, (DPI_FIELD + 1) as i32);
+        let screen = GetDC(root);
+        let dc = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, 110, 32);
+        let prior = SelectObject(dc, bitmap);
+        ReleaseDC(root, screen);
+        let highlighted = |index: usize| {
+            let label = GetDlgItem(panel, (DPI_NAME + index) as i32);
+            SendMessageW(label, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+            GetPixel(dc, 8, 14) == appearance::NAV_SELECTED_FILL
+        };
+        // First sample establishes the baseline without popping a toast.
+        assert!(!dpi_toast::observe([800; 2]));
+        assert!(highlighted(0) && !highlighted(1));
+        set_text(draft, "1723");
+        SetFocus(draft);
+        assert!(dpi_toast::observe([1800; 2]));
+        assert_eq!(GetFocus(), draft);
+        assert_eq!(text(draft), "1723");
+        assert_eq!(choose(picker, CB_GETCURSEL), Some(1));
+        assert!(highlighted(1) && !highlighted(0));
+        assert!(text(indicator).contains("Profile 2"));
+        assert_eq!(profiles().unwrap().shifted(true).active, 2);
+        assert!(!dpi_toast::observe([1800; 2]));
+        assert!(dpi_toast::observe([800; 2]));
+        assert!(highlighted(0) && !highlighted(1));
+        assert!(dpi_toast::observe([9000; 2]));
+        assert!(!(0..3).any(highlighted));
+        assert!(text(indicator).contains("9000 DPI"));
+        assert_eq!(choose(picker, CB_GETCOUNT), Some(3));
+        SelectObject(dc, prior);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        super::release_view();
+        assert!(DPI_VIEW.with_borrow(Option::is_none));
+        assert!(dpi_toast::observe([4500; 2]));
+        let reopened = open();
+        assert_eq!(choose(GetDlgItem(reopened, DPI_ACTIVE as i32), CB_GETCURSEL), Some(2));
+        assert!(text(GetDlgItem(reopened, DPI_INDICATOR as i32)).contains("Profile 3"));
+        super::release_view();
+        dpi_toast::stop_monitor();
+        DestroyWindow(root);
+    }
 }
 
 #[cfg(test)]

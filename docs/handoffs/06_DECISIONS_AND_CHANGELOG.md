@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- After 6e45fc5 the existing DPI readback also drives the live red profile
+  badge, selector and Hot Keys readout. The offscreen test checks actual
+  badge pixels, numeric drafts, focus, switching both ways and tray reopen.
+  Physical button acceptance for the new highlight remains open.
+
 - DPI follow-up after a0cdbe7. The owner verified direct editing. Fixed the
   moving range that put typed values near the middle. Keep full-range drag
   and Shift precision. The panel test exercises the real edit notification

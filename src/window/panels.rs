@@ -652,7 +652,9 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
         }
         WM_DRAWITEM if l != 0 => {
             let item = unsafe { &*(l as *const DRAWITEMSTRUCT) };
-            if item.CtlID as usize == PICK_KEY_COLOR {
+            if naga::DPI_NAMES.contains(&(item.CtlID as usize)) && unsafe { GetDlgCtrlID(window) } == MOUSE as i32 {
+                naga::draw_profile_name(item);
+            } else if item.CtlID as usize == PICK_KEY_COLOR {
                 appearance::color_button(item, parse_color(&text(unsafe { GetDlgItem(window, PAINT_VALUE) })).ok());
             } else if !super::fields::draw_combo_item(item) {
                 appearance::draw_button(item);

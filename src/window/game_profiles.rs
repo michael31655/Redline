@@ -254,6 +254,7 @@ fn record(desired: Option<Rule>, result: Applied) {
     });
     if let Some(axes) = result.written.filter(|_| result.generation == super::dpi_toast::manual_change()) {
         super::dpi_toast::record_applied(axes);
+        super::panels::naga::refresh_dpi_view(None);
     }
 }
 

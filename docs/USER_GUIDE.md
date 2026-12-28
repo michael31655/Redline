@@ -49,6 +49,10 @@ for hardware validation.
   eligible for cycling. Skipping a blank stage keeps its stored number
   available for later. **Save and apply** also updates stages for an existing
   verified DPI-only button pair when supported.
+- With that pair configured, press either button behind the wheel. The
+  active profile name turns red and the selector follows the mouse. Hot Keys
+  shows the live profile and DPI too. Give each enabled stage a different
+  DPI so Redline can identify it. Switching leaves unsaved numbers intact.
 - **Mouse → Hot Keys** has a clickable Naga button map and four software
   profiles. Use **Detected inputs** or **Identify** to match side buttons
   that emit Windows input. Ordinary assignments listen for that input and

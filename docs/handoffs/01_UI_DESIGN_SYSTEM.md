@@ -188,6 +188,9 @@ when extending module-owned controls.
   part of each field's click target. Never recenter the slider after typing.
   Map the pointer to the thumb's center, accounting for its width. Shift
   switches to relative adjustments of 1 DPI per pixel during a drag.
+  The active DPI label uses the same clipped red fill and dark ink as the
+  selected navigation item. Repaint both the old and new child labels.
+  If the reported DPI is ambiguous, show the reading without guessing a row.
 - Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
   (`small` font) — e.g. Macros (panels/macros.rs:800–834).
 - Input fields: height 24 (Macros edits at y=158/224/452); Macros content left margin 28;
