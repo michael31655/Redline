@@ -85,6 +85,15 @@ tests. DPI entry still needs separate confirmation. See [mic checks](../audits/1
    and they resume as macros on blur. Only the policy and simulated registration
    have been tested offline. No physical keyboard reproduction yet.
 
+6. Separately, only with approval for a live save, record the original
+   stages and check for an existing DPI-only pair. Save a known draft.
+   Verify the editor responds during the save and that the mouse reports
+   the requested DPI. Confirm Saved! lasts two seconds for an unchanged
+   draft. Repeat while typing a different value or switching tabs. The
+   new draft must survive and must not receive the old success caption.
+   Reopen from the tray and check both DPI buttons. Restore the agreed
+   settings. Keep disconnects and rollback failures in simulated tests.
+
 ## Visual checks
 
 - Shrink and expand Mobo Lighting. Inspect icon, header status, text and

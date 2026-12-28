@@ -150,10 +150,15 @@ pub fn apply_dpi_if([x, y]: [u16; 2], current: impl Fn() -> bool) -> Result<bool
     if !current() {
         return Ok(false);
     }
+    set_dpi_locked(&mouse, x, y)?;
+    Ok(true)
+}
+
+fn set_dpi_locked(mouse: &Mouse, x: u16, y: u16) -> Result<()> {
     let [a, b] = x.to_le_bytes();
     let [c, d] = y.to_le_bytes();
     mouse.request::<0>(SET_DPI, &[a, b, c, d])?;
-    Ok(true)
+    Ok(())
 }
 
 #[test]
@@ -467,6 +472,12 @@ pub fn has_onboard_dpi_backup() -> bool {
 
 #[cfg(windows)]
 pub fn onboard_dpi_device() -> Result<Option<Mouse>> {
+    let _transaction = crate::lock_razer_reports()?;
+    onboard_dpi_device_locked()
+}
+
+#[cfg(windows)]
+fn onboard_dpi_device_locked() -> Result<Option<Mouse>> {
     let saved = fs::read_to_string(profile_path()?.with_file_name(NAGA_BACKUP))?;
     let mouse = Mouse::open()?;
     let backup = read_naga_backup(&saved, &naga_serial(&mouse)?)?;
@@ -546,9 +557,15 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
 }
 
 #[cfg(windows)]
-pub fn update_naga_dpi_stages(profiles: DpiProfiles) -> Result<()> {
+pub fn apply_saved_naga_dpi(profiles: DpiProfiles) -> Result<()> {
+    let dpi = profiles.current()?;
+    if !profile_path()?.with_file_name(NAGA_BACKUP).try_exists()? {
+        return apply_dpi([dpi; 2]);
+    }
+    // Keep the same verified mouse and report lock through the final
+    // volatile update. Never reopen or redirect a save on a disconnect.
     let _transaction = crate::lock_razer_reports()?;
-    let Some(mouse) = onboard_dpi_device()? else {
+    let Some(mouse) = onboard_dpi_device_locked()? else {
         return Err("The onboard DPI buttons changed. Reapply the DPI-only pair to update them.".into());
     };
     let previous = naga_stages(&mouse)?;
@@ -558,13 +575,66 @@ pub fn update_naga_dpi_stages(profiles: DpiProfiles) -> Result<()> {
         return Err("Cannot update DPI safely. The previous stages cannot be restored.".into());
     }
     let requested = naga_dpi_stages(profiles)?;
-    if let Err(error) = write_naga_stages(&mouse, &requested) {
-        write_naga_stages(&mouse, &previous).map_err(|restore| {
+    commit_stages(previous, requested,
+        |stages| write_naga_stages(&mouse, stages),
+        || set_dpi_locked(&mouse, dpi, dpi))
+}
+
+#[cfg(windows)]
+fn commit_stages(
+    previous: [u8; 38],
+    requested: [u8; 38],
+    mut write: impl FnMut(&[u8; 38]) -> Result<()>,
+    activate: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    // Exact equality includes the active stage. Even an activation failure
+    // must not trigger a redundant write of the same onboard bytes.
+    if previous == requested {
+        return activate();
+    }
+    if let Err(error) = write(&requested).and_then(|_| activate()) {
+        write(&previous).map_err(|restore| {
             format!("{error}. The prior DPI stages could not be restored: {restore}")
         })?;
         return Err(error);
     }
     Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn unchanged_dpi_stages_activate_without_writing_onboard_memory() {
+    let stages = naga_dpi_stages(DpiProfiles::defaults(800, false)).unwrap();
+    let mut activated = false;
+    commit_stages(stages, stages, |_| panic!("unexpected device write"), || {
+        activated = true;
+        Ok(())
+    }).unwrap();
+    assert!(activated);
+    let error = commit_stages(stages, stages, |_| panic!("unexpected rollback"), || {
+        Err("activation failed".into())
+    }).unwrap_err();
+    assert_eq!(error.to_string(), "activation failed");
+}
+
+#[cfg(windows)]
+#[test]
+fn rollback_covers_stage_and_activation_failure_and_reports_restore_failure() {
+    for activation in [false, true] {
+        let mut calls = Vec::new();
+        let result = commit_stages([1; 38], [2; 38], |stage| {
+            calls.push(stage[0]);
+            if !activation && stage[0] == 2 { return Err("write failed".into()); }
+            Ok(())
+        }, || { assert!(activation); Err("activation failed".into()) });
+        assert_eq!(calls, [2, 1]);
+        assert_eq!(result.unwrap_err().to_string(), if activation { "activation failed" } else { "write failed" });
+    }
+    let error = commit_stages([1; 38], [2; 38], |stage| {
+        if stage[0] == 1 { return Err("restore failed".into()); }
+        Ok(())
+    }, || Err("activation failed".into())).unwrap_err().to_string();
+    assert!(error.contains("activation failed") && error.contains("restore failed"));
 }
 
 pub fn restore_naga_buttons() -> Result<()> {

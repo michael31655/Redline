@@ -8,9 +8,11 @@ All nine files and the previous daily backup in
 [release record](docs/audits/15-astra.md#daily-astra-update). No new
 headset testing is pending unless a problem recurs.
 
-**Current beta.** The [independent review](docs/audits/15-astra.md#reviewed-beta-after-427e6a5)
-covers the DPI focus changes and two headset safeguards. No live device
-test or promotion of this newer candidate. Preserve the daily build.
+**Current beta.** [DPI save changes](docs/audits/15-astra.md#background-dpi-save)
+are staged in `target/astra/beta`. The candidate includes the earlier focus
+and headset safeguards. The editor stays available during a DPI save and
+confirms only a verified result on an unchanged draft. No live tests or
+promotion of this candidate. Preserve the daily build.
 
 1. Verify DPI typing in the current beta. The editor now reserves its input
    keys while focused. No confirmed reproduction of the original failure.

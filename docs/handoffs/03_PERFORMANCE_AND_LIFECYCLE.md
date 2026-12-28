@@ -16,6 +16,15 @@ after draining the pending worker. A failed read does not establish a
 disconnect and must not reset the automatic retry limit. Measure memory and
 latency on the real desktop separately from hidden-window checks.
 
+DPI Save and apply uses `work::interactive` in the existing profile worker.
+Keep Windows controls on the UI thread and send only values to the worker.
+The completion timer runs only during work. The lane rejects concurrent
+profile jobs and drains on exit without calling the editor again. Keep
+the existing DPI reader running. Ignore its pending samples and request
+a new generation after the transaction. Software shifts received during
+the save combine into a net change after success. Regular software hotkeys
+and explicit Hot Keys onboard actions still have synchronous paths.
+
 Start the existing background discovery worker at editor creation. The UI can
 paint saved colors immediately. Reuse the last scan for lighting tab visits within
 three seconds. Hotplug refresh bypasses this time check. Legacy HID enumeration

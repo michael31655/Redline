@@ -8,6 +8,30 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
+### Background DPI save
+
+Staged after `2ad0bce` in `target/astra/beta`. The daily release is still
+`7c11489`. All nine daily files matched their hashes before and after staging.
+
+- Beta EXE SHA-256 `122F29A9D967341FF2C03530E19F0AB1BAE2E00DBEAFB18C7A75CD70A870C3EB`
+- Unchanged Naga DLL SHA-256 `D03522626AF8DA03F41241F12C99C8B50FDB66BDA16B1C09156DF7F02E562823`
+- 245 offline tests passed with the RAM hardware round-trip excluded.
+  Workspace Clippy passed with warnings denied. The separate Astra module
+  selection check passed against the staged files.
+- The DPI page saves an immutable draft on the shared profile worker.
+  It checks for external edits, saves the primary file and preset, then
+  applies the settings. Partial failures advance the saved file baseline
+  without a success caption. Only a verified result can flash Saved!
+  on the original, unchanged editor.
+- A configured DPI pair uses one verified mouse and report lock through
+  stage changes and activation. Equal snapshots skip the stage write.
+  Failure after a changed stage write triggers a restore attempt. Errors
+  from both the write and recovery are retained if recovery fails.
+- Simulated failures and hidden Windows controls cover worker overlap,
+  stale edits, pending drafts, tab changes, feedback and rollback. No
+  physical mouse, headset or RAM test was run. Real typing, USB latency,
+  hotkeys and readback still need [desktop checks](../handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
+
 ### Reviewed beta after 427e6a5
 
 Independent static review found that a failed battery or status read
@@ -33,8 +57,8 @@ fields. The new code handles those cases and checks queued hotkey chords.
 The hidden-window tests exercise Ctrl+A through dialog translation,
 all counts and four sizes. Simulated registration covers a denied restore.
 The owner’s intermittent DPI report remains open for a desktop check.
-Onboard Save can still block on device I/O. Moving that transaction off the UI
-thread requires retaining the lock, verification and rollback together.
+The original blocking Save finding is addressed in the
+[background DPI save beta](#background-dpi-save). Real-device timing remains open.
 
 ### Approved daily build 7c11489 with the saved wireless mic LED preference
 

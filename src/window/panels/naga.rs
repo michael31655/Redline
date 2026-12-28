@@ -1,3 +1,5 @@
+mod dpi_save;
+pub(in crate::window) use dpi_save::pending as dpi_saving;
 use super::mouse_art;
 use super::{appearance, button, caption, control, edit, label, macros, set_text, text, wide};
 use crate::{
@@ -43,7 +45,7 @@ pub(super) const BUTTON_PICK: usize = 424;
 const BUTTON_LEARN: usize = 425;
 const DPI_ONLY: usize = 427;
 const RESTORE_ONBOARD: usize = 428;
-const SAVE_DPI_SETTINGS: usize = 429;
+pub(super) const SAVE_DPI_SETTINGS: usize = 429;
 pub const SAVE_HOTKEY_SETTINGS: usize = 464;
 pub const REPLACE_INPUT: usize = 465;
 const MARKER_HOTKEY: i32 = 580;
@@ -63,6 +65,7 @@ pub const DPI_ACTIVE: usize = 501;
 const DPI_NAME: usize = 502;
 pub(super) const DPI_NAMES: std::ops::Range<usize> = DPI_NAME..DPI_NAME + DPI_SLOTS;
 const DPI_INDICATOR: usize = DPI_NAME + DPI_SLOTS;
+pub(super) const DPI_STARTUP: usize = DPI_INDICATOR + 1;
 const TBM_GETPOS: u32 = WM_USER;
 pub const DPI_FIELDS: std::ops::Range<usize> = DPI_FIELD..DPI_FIELD + DPI_SLOTS;
 
@@ -803,6 +806,7 @@ pub fn select_game_slot(root: HWND, slot: Option<usize>) -> Result<()> {
 }
 
 fn shift_profile(forward: bool) -> Result<()> {
+    if dpi_save::defer_shift(forward) { return Ok(()); }
     let current = profiles()?;
     let next = current.shifted(forward);
     if next.active == current.active {
@@ -1060,7 +1064,7 @@ impl MousePage {
             }
             button(window, label, bounds, id);
         }
-        let config = profiles();
+        let config = dpi_save::editor_draft();
         let defaults = config
             .as_ref()
             .copied()
@@ -1135,7 +1139,7 @@ impl MousePage {
             "Reapply at Windows sign-in",
             WS_TABSTOP | BS_AUTOCHECKBOX as u32,
             [321, 474, 297, 29],
-            0,
+            DPI_STARTUP,
         );
         unsafe {
             SendMessageW(count, CB_SETCURSEL, defaults.count - 1, 0);
@@ -1611,12 +1615,6 @@ impl MousePage {
             return Err("DPI profiles were unreadable. Reload a valid preset before saving.".into());
         }
         let stored = profiles()?;
-        if let Some(disk) = DpiProfiles::read()? {
-            // Hotkeys can change the active slot while the editor is open.
-            if disk.slots != stored.slots || disk.count != stored.count || disk.startup != stored.startup {
-                return Err("DPI settings changed outside the editor. Reload them before saving.".into());
-            }
-        }
         let count = self.profile_count();
         let mut profiles = DpiProfiles {
             slots: stored.slots,
@@ -1654,12 +1652,16 @@ impl MousePage {
     }
 
     pub fn save_draft(&self) -> Result<()> {
+        dpi_save::check_disk(profiles()?, DpiProfiles::read()?)?;
         let profiles = self.draft_profiles()?;
         self.save_hotkey_draft()?;
         self.save_dpi_settings(profiles)
     }
 
     pub fn handle(&mut self, command: usize) -> Result<()> {
+        if dpi_saving() && matches!(command, REPLACE_INPUT | DPI_ONLY | RESTORE_ONBOARD | SAVE_DPI_SETTINGS) {
+            return Err("Wait for the current DPI save to finish.".into());
+        }
         // Onboard writes require an explicit, visible Hot Keys action. Ignore
         // stale button notifications after a tab change or drawer close.
         if matches!(command, REPLACE_INPUT | DPI_ONLY | RESTORE_ONBOARD)
@@ -1675,22 +1677,9 @@ impl MousePage {
             BUTTONS_TAB => self.show_tab(true),
             DPI_COUNT => self.update_dpi_count(choose(self.active, CB_GETCURSEL).unwrap_or(0)),
             SAVE_DPI_SETTINGS => {
-                let profiles = self.draft_profiles()?;
-                self.save_dpi_settings(profiles)?;
-                super::super::profile_backup::save_section(super::super::profile_backup::Section::Dpi)?;
-                let onboard = if devices::has_onboard_dpi_backup() {
-                    let owner = unsafe { GetAncestor(self.window, GA_ROOT) };
-                    super::super::dpi_toast::stop_monitor();
-                    let result = devices::update_naga_dpi_stages(profiles);
-                    super::super::dpi_toast::start_monitor(owner);
-                    result
-                } else {
-                    Ok(())
-                };
-                match onboard.and_then(|_| apply_profiles(profiles)) {
-                    Ok(()) => self.report(&format!("DPI saved and applied · {} DPI", profiles.current()?)),
-                    Err(error) => self.report(&format!("DPI saved. Apply failed: {error}")),
-                }
+                let root = unsafe { GetAncestor(self.window, GA_ROOT) };
+                dpi_save::begin(root, profiles()?, self.draft_profiles()?)?;
+                self.report(dpi_save::SAVING);
             }
             SAVE_HOTKEY_SETTINGS => {
                 self.save_hotkey_draft()?;

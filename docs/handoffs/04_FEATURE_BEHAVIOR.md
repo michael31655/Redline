@@ -95,6 +95,12 @@ the page discards the proposal.
 
 ## Mouse (`src/window/panels/naga.rs`)
 
+- In beta, DPI Save and apply checks for external profile edits, saves the
+  profile and DPI preset, then applies on a worker. A failure stops the
+  remaining steps. The local file can succeed while the preset or device
+  fails. Report the failed step and withhold Saved! in that case. Preserve
+  later edits even if the original save succeeds. See
+  [Naga operations](../modular/CONTRACT.md#12-naga).
 - Verified onboard DPI readback drives the popup and active row. The initial
   sample sets the highlight silently. Match both axes to a unique enabled
   saved slot, ignoring blanks. A change updates the runtime slot and selector

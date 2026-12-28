@@ -48,7 +48,10 @@ for hardware validation.
   **Profile count** sets how many stages are visible and
   eligible for cycling. Skipping a blank stage keeps its stored number
   available for later. **Save and apply** also updates stages for an existing
-  verified DPI-only button pair when supported.
+  verified DPI-only button pair when supported. In Astra beta you can keep
+  editing while the mouse responds. If the status says the profile saved
+  but applying failed, the file is on disk. Check the connection before
+  retrying. A new edit clears the confirmation for the previous draft.
 - With that pair configured, press either button behind the wheel. The
   active profile name turns red and the selector follows the mouse. Hot Keys
   shows the live profile and DPI too. Give each enabled stage a different

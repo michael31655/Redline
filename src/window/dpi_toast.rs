@@ -64,8 +64,12 @@ pub(super) fn manual_change() -> usize {
     MANUAL_CHANGE.load(Ordering::Acquire)
 }
 
-pub fn apply(axes: [u16; 2]) -> Result<()> {
+pub(super) fn begin_manual_change() {
     MANUAL_CHANGE.fetch_add(1, Ordering::AcqRel);
+}
+
+pub fn apply(axes: [u16; 2]) -> Result<()> {
+    begin_manual_change();
     devices::apply_dpi(axes)?;
     record_applied(axes);
     Ok(())
@@ -73,6 +77,10 @@ pub fn apply(axes: [u16; 2]) -> Result<()> {
 
 pub(super) fn record_applied(axes: [u16; 2]) {
     DPI.set(Some(axes));
+    resample();
+}
+
+pub(super) fn resample() {
     WATCH.with(|slot| {
         if let Some(watch) = slot.borrow().as_ref() {
             watch.version.store(next_version(), Ordering::Release);
@@ -168,6 +176,7 @@ pub fn stop_monitor() {
 }
 
 pub fn readback(version: usize, packed: u32) {
+    if super::panels::naga::dpi_saving() { return; }
     if !WATCH.with(|slot| {
         slot.borrow()
             .as_ref()

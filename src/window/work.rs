@@ -12,8 +12,15 @@ pub(super) const TIMER: usize = 953;
 type Finish = Box<dyn FnOnce(HWND) + Send>;
 type Start = Box<dyn FnOnce() -> Result<JoinHandle<Finish>>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Game,
+    Editor,
+    Interactive,
+}
+
 struct Running {
-    editor: bool,
+    kind: Kind,
     task: JoinHandle<Finish>,
 }
 
@@ -41,13 +48,13 @@ fn start<T: Send + 'static>(
     })
 }
 
-fn launch(window: HWND, start: Start, editor: bool) -> Result<()> {
+fn launch(window: HWND, start: Start, kind: Kind) -> Result<()> {
     if unsafe { SetTimer(window, TIMER, 40, None) } == 0 {
         return Err("Could not schedule a profile update.".into());
     }
     match start() {
         Ok(task) => {
-            RUNNING.replace(Some(Running { editor, task }));
+            RUNNING.replace(Some(Running { kind, task }));
             Ok(())
         }
         Err(error) => {
@@ -63,7 +70,19 @@ pub(super) fn game<T: Send + 'static>(
     finish: impl FnOnce(HWND, Result<T>) + Send + 'static,
 ) -> Result<()> {
     if busy() { return Err("Profile update already pending.".into()); }
-    launch(window, start(job, finish), false)
+    launch(window, start(job, finish), Kind::Game)
+}
+
+// An immutable draft can commit while navigation and further edits remain
+// available. Do not queue a second commit or disable the window on this path.
+// The caller must reconcile completion against the current editor revision.
+pub(super) fn interactive<T: Send + 'static>(
+    window: HWND,
+    job: impl FnOnce() -> Result<T> + Send + 'static,
+    finish: impl FnOnce(HWND, Result<T>) + Send + 'static,
+) -> Result<()> {
+    if busy() { return Err("A profile update is in progress. Try again in a moment.".into()); }
+    launch(window, start(job, finish), Kind::Interactive)
 }
 
 pub(super) fn editor<T: Send + 'static>(
@@ -74,13 +93,13 @@ pub(super) fn editor<T: Send + 'static>(
     let next = start(job, finish);
     if busy() {
         if WAITING.with_borrow(Option::is_some)
-            || RUNNING.with_borrow(|slot| slot.as_ref().is_some_and(|job| job.editor))
+            || RUNNING.with_borrow(|slot| slot.as_ref().is_some_and(|job| job.kind != Kind::Game))
         {
             return Err("A save or load is already in progress.".into());
         }
         WAITING.replace(Some(next));
     } else {
-        launch(window, next, true)?;
+        launch(window, next, Kind::Editor)?;
     }
     // As for the color picker, freeze edits during a commit. Windows can
     // keep painting and processing timers, tray events and device messages.
@@ -97,11 +116,11 @@ pub(super) fn poll(window: HWND, exiting: bool) {
     let Some(current) = current else { return };
     unsafe { KillTimer(window, TIMER) };
     let result = current.task.join();
-    if current.editor && !exiting {
+    if current.kind == Kind::Editor && !exiting {
         unsafe { EnableWindow(window, 1) };
     }
     match result {
-        Ok(done) if !current.editor || !exiting => done(window),
+        Ok(done) if current.kind == Kind::Game || !exiting => done(window),
         Err(_) => crate::settings::log("profile", "Profile worker terminated unexpectedly."),
         _ => {}
     }
@@ -114,7 +133,7 @@ pub(super) fn poll(window: HWND, exiting: bool) {
             }) {
                 crate::settings::log("profile", &error.to_string());
             }
-        } else if let Err(error) = launch(window, next, true) {
+        } else if let Err(error) = launch(window, next, Kind::Editor) {
             crate::settings::log("profile", &error.to_string());
             unsafe { EnableWindow(window, 1) };
             super::report_job_error(window, &error.to_string());
@@ -146,6 +165,41 @@ mod tests {
         poll(window, true);
         assert!(!busy());
         assert_eq!(receive.try_iter().collect::<Vec<_>>(), [1, 2]);
+        unsafe { DestroyWindow(window) };
+    }
+
+    #[test]
+    fn interactive_commit_keeps_input_enabled_and_rejects_overlapping_writers() {
+        use windows_sys::Win32::UI::{Input::KeyboardAndMouse::IsWindowEnabled, WindowsAndMessaging::*};
+        let window = unsafe { CreateWindowExW(0, windows_sys::core::w!("STATIC"),
+            std::ptr::null(), WS_POPUP, 0, 0, 0, 0, std::ptr::null_mut(),
+            std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null()) };
+        assert!(!window.is_null());
+        let (release, wait) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        let caller = thread::current().id();
+        interactive(window, move || {
+            assert_ne!(thread::current().id(), caller);
+            wait.recv_timeout(std::time::Duration::from_secs(5))?;
+            Ok(42)
+        }, move |_, result| {
+            assert_eq!(thread::current().id(), caller);
+            done.send(result.unwrap()).unwrap();
+        }).unwrap();
+        poll(window, false);
+        assert_ne!(unsafe { IsWindowEnabled(window) }, 0);
+        assert!(interactive(window, || Ok(()), |_, _| {}).is_err());
+        assert!(editor(window, || Ok(()), |_, _| {}).is_err());
+        assert!(game(window, || Ok(()), |_, _| {}).is_err());
+        assert!(finished.try_recv().is_err());
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while busy() && std::time::Instant::now() < deadline {
+            poll(window, false);
+            thread::yield_now();
+        }
+        assert_eq!(finished.try_recv().unwrap(), 42);
+        assert!(!busy());
         unsafe { DestroyWindow(window) };
     }
 

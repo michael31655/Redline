@@ -729,8 +729,12 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             // The footer confirms only on completion.
             0
         }
-        WM_COMMAND if naga::DPI_FIELDS.contains(&(w & 0xffff)) && w >> 16 == EN_CHANGE as usize => {
-            naga::sync_dpi_editor(window, w & 0xffff);
+        WM_COMMAND if (naga::DPI_FIELDS.contains(&(w & 0xffff)) && w >> 16 == EN_CHANGE as usize)
+            || (w == naga::DPI_STARTUP && unsafe { GetDlgCtrlID(window) } == MOUSE as i32) => {
+            if super::active_page() == MOUSE {
+                super::clear_saved(unsafe { GetAncestor(window, GA_ROOT) });
+            }
+            if w != naga::DPI_STARTUP { naga::sync_dpi_editor(window, w & 0xffff); }
             0
         }
         WM_COMMAND if matches!(w, super::MOUSE_LIGHTING | super::MOUSEPAD) => {
@@ -742,8 +746,12 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             PANELS.with(|stored| {
                 let mut panels = stored.borrow_mut();
                 let Some(panel) = panels.iter_mut().find(|panel| panel.window == window) else { return 0 };
+                if matches!(w & 0xffff, naga::DPI_COUNT | naga::DPI_ACTIVE) && super::active_page() == MOUSE {
+                    super::clear_saved(unsafe { GetAncestor(window, GA_ROOT) });
+                }
                 let result = panel.handle(w & 0xffff);
-                let saved = result.is_ok();
+                // The DPI worker owns success feedback after readback.
+                let saved = result.is_ok() && w & 0xffff != naga::SAVE_DPI_SETTINGS;
                 let detail = result.unwrap_or_else(|error| error.to_string());
                 if !detail.is_empty() && !panel.status.is_null() {
                     set_text(panel.status, &detail);

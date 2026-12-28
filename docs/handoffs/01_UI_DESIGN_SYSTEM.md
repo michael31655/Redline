@@ -216,6 +216,10 @@ when extending module-owned controls.
   Keep the active row marker independent of the accent outline on the
   focused number box. A hardware switch must leave the caret in place.
   If the reported DPI is ambiguous, show the reading without guessing a row.
+  Use the DPI status line for Saving DPI… and any partial failure. Keep
+  the editor interactive. Only show the two-second Saved! caption after
+  both file saves and device verification succeed. Invalidate the caption
+  on edits, profile or count changes, sign-in checkbox changes and tab switches.
 - Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
   (`small` font) — e.g. Macros (panels/macros.rs:800–834).
 - Input fields: height 24 (Macros edits at y=158/224/452); Macros content left margin 28;

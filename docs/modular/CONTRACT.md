@@ -346,6 +346,12 @@ the boundary. See hardware/naga/src/wire.rs and protocol.rs.
   in the host bridge. Host and DLL share the axis limits and stage validator
   from `wire.rs`. Check that the old stage snapshot passes the same validation
   as a restore before updating onboard DPI. No ABI change.
+- `apply_saved_naga_dpi` in the host uses volatile DPI alone when no
+  onboard backup exists. A backup requires matching serial and button
+  assignments. Keep the report lock and the same session through read,
+  write, activation and any rollback. Skip op 9 for identical snapshots.
+  On changed stages, attempt to restore the previous snapshot on a write
+  or activation failure. This does not undo a saved profile file.
 - Offline ops 0 and 11 return RLNAGA01 and the raw-input VID/PID as two LE u16s.
 - Op 1 opens one matching interface and returns an opaque eight-byte session.
   Prefix all subsequent requests with that token. Op 2 releases it.

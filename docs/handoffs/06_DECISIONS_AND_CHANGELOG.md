@@ -2,6 +2,12 @@
 
 ## Current Astra milestones
 
+- [DPI save beta](../audits/15-astra.md#background-dpi-save) keeps edits
+  available through disk and USB work. Verify the active DPI before
+  confirming. Reuse the same verified mouse for activation and stage
+  recovery. Skip unchanged stage writes. 245 offline tests, Clippy
+  and module selection passed. No live device test or promotion.
+
 - Reviewed beta after `427e6a5` separates missing receiver evidence from
   read errors and discards interrupted replies after resume. All 238
   offline checks and the separate module selection check passed.
@@ -11,8 +17,8 @@
   Added shared validation and a rollback preflight. The DPI field now
   shows focus independently of the active profile and temporarily releases
   conflicting keyboard macro shortcuts. No physical mouse changes during tests.
-  The original input issue remains unconfirmed. Follow up on synchronous
-  onboard writes in Save and apply if the button stalls on a real device.
+  The original input issue remains unconfirmed. See the newer beta above
+  for the separate save delay.
 
 - The owner approved and promoted `7c11489`. Astra now saves the wireless LED preference on the Device page. This
   supersedes the session-only decision. Restore software control only

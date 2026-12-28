@@ -697,6 +697,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     let w = if message == WM_COMMAND && w & 0xffff == SAVE_APPLY && w >> 16 == BN_CLICKED as usize {
         let page = active_page();
         if !footer_available(page) { return 0; }
+        if page == MOUSE && panels::naga::dpi_saving() && panels::naga::active_tab() == panels::naga::DPI_TAB {
+            return 0;
+        }
         let Some(command) = save_apply_command(page) else { return 0 };
         clear_saved(window);
         if is_editor_page(page) {
@@ -1306,6 +1309,9 @@ fn report_job_error(window: HWND, error: &str) {
 }
 
 fn save_editor_profile() -> Result<()> {
+    if panels::naga::dpi_saving() {
+        return Err("Wait for the DPI save to finish before saving all profiles.".into());
+    }
     CONTROLS.with(|stored| {
         let stored = stored.borrow();
         if let Some(controls) = stored.as_ref() {
