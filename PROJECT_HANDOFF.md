@@ -1,18 +1,14 @@
 # Redline project handoff
 
-**Astra beta awaiting owner testing.** Headset → Device → Hide active mic LED
-now persists with Save and apply. The beta can rejoin a verified wireless
-headset at launch and reconnect. Keep the approved daily copy unchanged.
-See the [restart and reconnect checks](docs/handoffs/05_TEST_AND_VALIDATION.md#headset-regression-checks).
+**Current Astra daily build.** The owner tested and approved `7c11489`.
+Hide active mic LED persists after Save and apply and resumes on wireless
+reconnect. Copied the approved beta unchanged to `target/astra/release`.
+All nine files and the previous daily backup in
+`target/astra/backup-20261228-112535` were verified. See the
+[release record](docs/audits/15-astra.md#daily-astra-update). No new
+headset testing is pending unless a problem recurs.
 
-**Current Astra daily build.** The owner tested the wireless headset
-fix in `efd0270`, reported it working and approved promotion. The exact
-beta is now in `target/astra/release`. Keep the previous daily folder
-`target/astra/backup-20261228-111009` for rollback. See the
-[release record](docs/audits/15-astra.md#daily-astra-update).
-Reopen mic troubleshooting only if a new issue is reported.
-
-1. DPI typing failed again after earlier success. Beta addresses field edges
+1. DPI typing failed again after earlier success. The daily build addresses field edges
    and Ctrl+A. The intermittent root cause is unconfirmed. Follow the
    [reproduction checklist](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
 2. Keep all color buttons identical. Check Mobo Lighting, all Naga maps and

@@ -2,10 +2,10 @@
 
 ## Current Astra milestones
 
-- Beta now saves the wireless LED preference on the Device page. This
+- The owner approved and promoted `7c11489`. Astra now saves the wireless LED preference on the Device page. This
   supersedes the session-only decision. Restore software control only
   after an independent wireless check, recovery and ownership checks.
-  Do not restore a mute value. Physical restart and reconnect checks remain.
+  Do not restore a mute value. Keep the physical checks for future regressions.
 
 - The owner tested and accepted the headset fix at `efd0270`. Promoted
   that beta unchanged to the daily Astra folder. Verified all nine files

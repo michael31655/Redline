@@ -18,7 +18,7 @@ deployment is authorized. Verify a dedicated OS resource before proceeding.
 [Current Astra results and pending checks](../audits/15-astra.md#isolated-build)
 
 Keep `.no-startup-sync` with the candidate. The owner accepted the headset
-fix at `efd0270` and approved its promotion to the daily Astra folder.
+persistence fix at `7c11489` and approved its promotion to the daily Astra folder.
 Future live tests and promotions require separate approval.
 
 Use the [ABI contract](CONTRACT.md), [module replacement guide](MODULE_GUIDE.md)

@@ -8,17 +8,20 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
-### Beta with the saved wireless mic LED preference
+### Approved daily build 7c11489 with the saved wireless mic LED preference
 
 The owner requested persistence after approving the session-only release.
-The candidate EXE SHA-256 is
+The current daily EXE SHA-256 is
 `CA10B287214C56CFE542BC0A35B10472F9F43DE0F2FF5B6C2B64387B81E196F8`.
 The headset DLL matches the approved build. All changes run in the host.
 231 offline tests, warnings-as-errors checks and the separate Astra module
 selection test passed. New coverage includes opt-in and opt-out, old files,
 lighting saves, profile load, external import, USB fallback, late wireless
-reads, suspended sessions and bounded retries. No live device test or
-promotion for this change. See [beta checks](../handoffs/05_TEST_AND_VALIDATION.md#headset-regression-checks).
+reads, suspended sessions and bounded retries. The owner reported success and
+approved the beta for daily use. No individual acoustic results were reported.
+All nine files were verified after copying into the inactive daily folder.
+The running beta was left alone. The verified previous daily build is in
+`target/astra/backup-20261228-112535`. See [regression checks](../handoffs/05_TEST_AND_VALIDATION.md#headset-regression-checks).
 
 ### Approved daily build efd0270
 
@@ -26,8 +29,8 @@ The owner tested the headset fix, reported success and requested promotion.
 With Redline closed, the exact beta was staged and promoted without a rebuild.
 All nine files matched by SHA-256, including the seven hardware DLLs and
 `.no-startup-sync`. The prior daily directory was retained and verified at
-`target/astra/backup-20261228-111009`. The hashes below now identify the
-daily EXE and headset DLL. No settings changes or app launch were needed.
+`target/astra/backup-20261228-111009`. The hashes below identify the
+previous EXE and headset DLL. No settings changes or app launch were needed.
 
 Close the reported headset issue. The owner gave an overall result, without
 individual acoustic or LED observations. Keep those checks for regression
@@ -411,7 +414,7 @@ causes, not proof that a particular installation has either effect active.
 ## Wireless microphone
 
 Headset → Device → Hide active mic LED was session-only in the approved
-daily build. In the new beta, Save and apply records the wireless opt-in
+daily build. Since 7c11489, Save and apply records the wireless opt-in
 after gauge, prompts and logo RGB in headset-preferences.txt. One to three
 fields default to firmware. Opt-out writes three fields for rollback.
 Independent lighting saves preserve the on-disk choice. Import Preset keeps

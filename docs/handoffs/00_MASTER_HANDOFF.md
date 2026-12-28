@@ -6,12 +6,8 @@ The owner uses Astra daily. Only update the launch directory after Redline
 exits. Keep astra as the working branch and merge into main only at an agreed
 major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-update).
 
-**Beta follow-up.** The opt-in wireless mic LED setting now persists.
-Check [startup and reconnect](05_TEST_AND_VALIDATION.md#headset-regression-checks)
-before promoting the beta. The approved daily build still uses session-only control.
-
-**Owner acceptance.** The owner confirmed the headset fix on `efd0270`.
-That beta is now the verified daily build. Keep future changes in beta
+**Owner acceptance.** The owner approved the saved wireless LED setting
+in `7c11489`. This is now the daily release. Keep future changes in beta
 until separately approved. Intermittent DPI typing is the next open issue.
 Recheck desktop alignment while shrinking the window. The [release record](../audits/15-astra.md#daily-astra-update)
 supersedes previous successful checks. Earcup logo work waits for the full

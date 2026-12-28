@@ -7,11 +7,11 @@ target their controls.
 
 ## Headset regression checks
 
-The owner accepted the earlier session-only build for daily use. The new
-beta needs these checks outside calls. Run only one copy at a time.
+The owner accepted `7c11489` for daily use. Keep these steps for future
+authorized regression tests outside calls. Run only one copy at a time.
 
 1. With gauge and voice prompts off, enable Hide active mic LED and use
-   Save and apply. Save a logo color separately. Exit and reopen beta.
+   Save and apply. Save a logo color separately. Exit and reopen Redline.
    Verify the checkbox and the active status, including with the mic muted
    before launch. The saved choice must never issue an unmute.
 2. Repeat with the headset off at launch. Close to tray, power on the
@@ -22,8 +22,8 @@ beta needs these checks outside calls. Run only one copy at a time.
 3. Uncheck and save while disconnected. Reconnect and restart. Verify
    firmware owns the button. A lighting-only save and an imported headset
    preset must not opt in. Full profile restore must disclose a new opt-in.
-4. The daily build predates the new fourth field. Before going back to it,
-   uncheck and save in beta to write the compatible three-field form.
+4. The earlier build `efd0270` predates the fourth field. Before rolling
+   back to it, uncheck and save in the current build to write the compatible three-field form.
 
 Verify the mic row leaves “Starting mic control…” on the first confirmed state. Check
 the physical button both ways, then revisit Device. The label should recover
