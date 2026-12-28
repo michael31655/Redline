@@ -203,6 +203,7 @@ struct Report {
     submitted: Submitted,
     device: device::Status,
     receiver: device::ReceiverStatus,
+    receiver_missing: bool,
     levels: [Option<audio::Level>; 2],
     spatial: Option<audio::spatial::State>,
     note: String,
@@ -216,7 +217,26 @@ enum Reply {
     Error(String),
 }
 
-type HeadsetTask = Receiver<(Reply, Option<(usize, u64)>)>;
+impl Reply {
+    // An unavailable battery or a failed HID read cannot prove removal.
+    // Only a real transport response or verified receiver absence counts.
+    fn link(&self) -> Option<device::Status> {
+        match self {
+            Self::State(state) if state.device.connected || state.receiver_missing => Some(state.device),
+            Self::Battery(Some(battery), ..) => Some(device::Status {
+                connected: true,
+                wireless: battery.wireless,
+                ..Default::default()
+            }),
+            _ => None,
+        }
+    }
+}
+
+struct HeadsetTask {
+    receive: Receiver<(Reply, Option<(usize, u64)>)>,
+    interrupted: bool,
+}
 
 thread_local! {
     static TASK: RefCell<Option<HeadsetTask>> = const { RefCell::new(None) };
@@ -251,7 +271,13 @@ fn collect() -> Report {
             Err(error) => {
                 report.note = error.to_string();
                 // A verified receiver can remain attached with the headset off.
-                report.receiver = device::receiver_status(false).unwrap_or_default();
+                match device::receiver_status(false) {
+                    Ok(receiver) => {
+                        report.receiver_missing = receiver.receiver == PairingEndpoint::Missing;
+                        report.receiver = receiver;
+                    }
+                    Err(_) => report.receiver.receiver = PairingEndpoint::Unverified,
+                }
             }
         }
     }
@@ -329,6 +355,9 @@ fn run(request: Request, owner: HWND) -> Result<Reply> {
 }
 
 fn request(root: HWND, action: Request) -> Result<()> {
+    if MIC_PLAN.get().suspended {
+        return Err("Headset access is suspended.".into());
+    }
     TASK.with(|task| {
         let mut pending = task.borrow_mut();
         if pending.is_some() {
@@ -350,7 +379,7 @@ fn request(root: HWND, action: Request) -> Result<()> {
                     unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
                 }
             })?;
-        *pending = Some(receive);
+        *pending = Some(HeadsetTask { receive, interrupted: false });
         Ok(())
     })
 }
@@ -367,7 +396,7 @@ fn reconcile_mic(level: &mut Option<audio::Level>, live: Option<bool>) {
 
 pub fn complete(root: HWND, controls: Option<&Controls>) {
     let Some(task) = TASK.take() else { return };
-    let (reply, save_page) = match task.try_recv() {
+    let (reply, save_page) = match task.receive.try_recv() {
         Ok(reply) => reply,
         Err(mpsc::TryRecvError::Empty) => {
             // An old READY can arrive after a timer has collected the
@@ -377,6 +406,12 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
         }
         Err(mpsc::TryRecvError::Disconnected) => (Reply::Error("Headset worker ended unexpectedly.".into()), None),
     };
+    // Drain the old reader before allowing another operation. Do not
+    // accept its pre-suspend wireless result, even after Windows resumes.
+    if task.interrupted {
+        if !MIC_PLAN.get().suspended { refresh_if_active(root); }
+        return;
+    }
     let stale = save_page.is_some_and(|(page, revision)| {
         page != super::active_page() || revision != super::save_revision()
     });
@@ -385,15 +420,7 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     }
     // Only an idle, completed read may start a session. Recheck current
     // intent here so a late reply cannot undo an opt-out or suspend.
-    let link = match &reply {
-        Reply::State(state) => Some(state.device),
-        Reply::Battery(battery, ..) => Some(device::Status {
-            connected: battery.is_some(),
-            wireless: battery.is_some_and(|b| b.wireless),
-            ..Default::default()
-        }),
-        _ => None,
-    };
+    let link = reply.link();
     let battery_only = matches!(reply, Reply::Battery(..));
     match reply {
         Reply::State(mut state) => {
@@ -456,9 +483,48 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
 }
 
 #[test]
+fn unreadable_link_cannot_rearm_paused_mic_control() {
+    use mic_plan::LinkAction;
+    let now = Instant::now();
+    let mut plan = MicPlan::new(true, DEFAULT_LOGO);
+    for _ in 0..4 { plan.failed(now); }
+    let later = now + std::time::Duration::from_secs(60);
+    let wireless = device::Status { connected: true, wireless: true, ..Default::default() };
+    for reply in [
+        Reply::Battery(None, false, None),
+        Reply::State(Report::default()),
+        Reply::Error("Timeout".into()),
+    ] {
+        assert!(reply.link().is_none());
+        assert_eq!(plan.on_read(wireless, false, false, later), LinkAction::Wait);
+        assert!(plan.blocked());
+    }
+    let removed = Reply::State(Report { receiver_missing: true, ..Default::default() });
+    assert_eq!(plan.on_read(removed.link().unwrap(), false, false, later), LinkAction::Wait);
+    assert_eq!(plan.on_read(wireless, false, false, later), LinkAction::Start);
+}
+
+#[test]
+fn suspend_drains_old_headset_read_without_reusing_it_on_resume() {
+    let (send, receive) = mpsc::channel();
+    TASK.replace(Some(HeadsetTask { receive, interrupted: false }));
+    suspend();
+    complete(null_mut(), None);
+    assert!(TASK.with_borrow(|t| t.as_ref().unwrap().interrupted));
+    assert!(request(null_mut(), Request::Read).is_err());
+    // Model a resumed, idle tray with notifications off. No hardware calls.
+    change_plan(|p| p.suspended = false);
+    let stale = device::Battery { percent: 88, charging: false, wireless: true };
+    assert!(send.send((Reply::Battery(Some(stale), false, None), None)).is_ok());
+    complete(null_mut(), None);
+    assert!(TASK.with_borrow(Option::is_none));
+    assert!(BATTERY.get().is_none());
+}
+
+#[test]
 fn stale_headset_notification_preserves_the_next_pending_read() {
     let (send, receive) = mpsc::channel();
-    TASK.replace(Some(receive));
+    TASK.replace(Some(HeadsetTask { receive, interrupted: false }));
     complete(std::ptr::null_mut(), None);
     assert!(TASK.with_borrow(Option::is_some));
     assert!(send.send((Reply::Error(String::new()), None)).is_ok());
@@ -631,6 +697,9 @@ fn reconcile_link(root: HWND, controls: Option<&Controls>, status: device::Statu
 
 pub fn suspend() {
     change_plan(|p| p.suspended = true);
+    TASK.with_borrow_mut(|task| {
+        if let Some(task) = task { task.interrupted = true; }
+    });
     let _ = mic_light::stop();
 }
 
@@ -700,7 +769,9 @@ pub fn close_editor(root: HWND) {
 
 pub fn refresh_if_active(root: HWND) {
     if MIC_PLAN.get().suspended { return; }
-    let action = if device_page(super::active_page()) {
+    // On a device-change event, a paused tray session needs actual
+    // receiver enumeration to distinguish removal from a read timeout.
+    let action = if device_page(super::active_page()) || MIC_PLAN.get().blocked() {
         Request::Read
     } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted {
         Request::Battery { audio_page: false }
@@ -1923,6 +1994,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
             spatial: Some(audio::spatial::State::Sonic),
             note: "Headset settings applied.".into(),
             receiver: device::ReceiverStatus::default(),
+            receiver_missing: false,
         });
         FILLED_WINDOW.set(window);
         super::panels::scale::capture_children(window);
@@ -1933,7 +2005,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
             controls.show(root, tab);
             if tab == DEVICE {
                 let (_send, receive) = mpsc::channel();
-                TASK.replace(Some(receive));
+                TASK.replace(Some(HeadsetTask { receive, interrupted: false }));
                 controls.command(root, MIC_LIGHT);
                 assert!(checked(controls.mic));
                 assert!(!mic_light::active());

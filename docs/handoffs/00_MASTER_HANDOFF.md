@@ -9,6 +9,8 @@ major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-updat
 **Owner acceptance.** The owner approved the saved wireless LED setting
 in `7c11489`. This is now the daily release. Keep future changes in beta
 until separately approved. Intermittent DPI typing is the next open issue.
+The current [beta](../audits/15-astra.md#reviewed-beta-after-427e6a5)
+also protects paused mic control from transient read failures.
 Recheck desktop alignment while shrinking the window. The [release record](../audits/15-astra.md#daily-astra-update)
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.

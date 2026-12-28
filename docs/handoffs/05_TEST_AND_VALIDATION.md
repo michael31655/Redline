@@ -33,6 +33,11 @@ Check the [mic handoff](../audits/15-astra.md#wireless-microphone)
 outside calls. If the switch reverts, stop after one attempt. Record the
 `mic-light` step and status, verify Windows mute and check firmware return.
 
+Offline regression gates include four failed starts followed by an
+unreadable battery, a failed status read and a later wireless response.
+The pause must survive until positive disconnect evidence or explicit
+rearming. Also drain pre-suspend replies without applying their state.
+
 ## Live interrupted-session test
 
 Only with owner approval outside calls, after Exit from Redline. Never

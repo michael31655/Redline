@@ -8,7 +8,11 @@ All nine files and the previous daily backup in
 [release record](docs/audits/15-astra.md#daily-astra-update). No new
 headset testing is pending unless a problem recurs.
 
-1. Verify DPI typing in the next beta. The editor now reserves its input
+**Current beta.** The [independent review](docs/audits/15-astra.md#reviewed-beta-after-427e6a5)
+covers the DPI focus changes and two headset safeguards. No live device
+test or promotion of this newer candidate. Preserve the daily build.
+
+1. Verify DPI typing in the current beta. The editor now reserves its input
    keys while focused. No confirmed reproduction of the original failure.
    See [desktop checks](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
 2. Keep all color buttons identical. Check Mobo Lighting, all Naga maps and

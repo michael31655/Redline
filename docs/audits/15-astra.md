@@ -8,6 +8,23 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
+### Reviewed beta after 427e6a5
+
+Independent static review found that a failed battery or status read
+could clear the pause after four failed mic starts. The beta now treats
+an unreadable link as unknown. A fresh, verified USB transport or confirmed
+receiver removal can reset the pause. A pre-suspend worker must drain
+before a fresh read. It cannot authorize a session after resume.
+The headset DLL is unchanged. No new live headset or mouse tests ran.
+
+- Beta EXE SHA-256 `3189A0D219188D7E211168431FCE30297D407A82780983D74E5AC8A261968AE4`
+- Naga DLL SHA-256 `D03522626AF8DA03F41241F12C99C8B50FDB66BDA16B1C09156DF7F02E562823`
+- 238 offline tests passed with the RAM hardware round-trip excluded.
+  Clippy and the separate module selection check passed. All nine daily
+  files matched the approved release before and after staging.
+- Next verify actual keyboard typing and shortcut restoration on a desktop.
+  The intermittent report remains open. Keep onboard writes out of that check.
+
 ### DPI follow-up after 7c11489
 
 The independent review found shortcut conflicts on shifted number layouts,
@@ -435,8 +452,9 @@ At startup and reconnect, verify a fresh wireless status, unique capture
 endpoint, receiver and physical button stream. Check competing controllers.
 If a crash receipt exists, attempt firmware recovery before a fresh session.
 The receipt and Windows mute state stay out of profiles. After failure wait
-at least 4, 10 and 30 seconds between attempts, then pause until disconnect,
-manual retry or a new launch. No automatic unmute. Suspend stops ownership
+at least 4, 10 and 30 seconds between attempts, then pause. The reviewed beta
+keeps that pause across read failures. A verified receiver removal, USB
+connection, manual retry, profile reload, resume or relaunch can rearm it. No automatic unmute. Suspend stops ownership
 and blocks pending replies. Resume allows discovery again.
 
 Battery and logo share the LED packet.

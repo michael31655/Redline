@@ -11,7 +11,9 @@ LED choice keeps the existing timer available even without the tray
 gauge or voice prompts. Check every five seconds while waiting in the tray.
 On a wireless response request a full status before takeover. During a live
 session use the cached status and the existing 20-second tray refresh.
-Never open a second button reader. Measure memory and
+Never open a second button reader. Discard interrupted headset replies
+after draining the pending worker. A failed read does not establish a
+disconnect and must not reset the automatic retry limit. Measure memory and
 latency on the real desktop separately from hidden-window checks.
 
 Start the existing background discovery worker at editor creation. The UI can

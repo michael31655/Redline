@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- Reviewed beta after `427e6a5` separates missing receiver evidence from
+  read errors and discards interrupted replies after resume. All 238
+  offline checks and the separate module selection check passed.
+  The daily release remains `7c11489`.
+
 - Isolated the Trinity profile model and stage packing from file I/O.
   Added shared validation and a rollback preflight. The DPI field now
   shows focus independently of the active profile and temporarily releases
