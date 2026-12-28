@@ -2,6 +2,17 @@
 
 ## Current Astra milestones
 
+- Beta following 2810bba. Daily remains untouched until explicit approval.
+  The owner reported persistent green and a mute lock plus intermittent
+  DPI typing. Beta preserves capture state on normal handover, handles
+  FF42:2 button events during LED setup and avoids reversing a simultaneous
+  endpoint change. Both physical checks remain open.
+- Unified all picker dimensions and corrected the motherboard icon transform.
+  Recentered Trinity side plates and moved mapping data into the device
+  folder. The Lighting view uses a single mouse with photographed keys.
+  No separate digit panel. Both earcups are deferred until after modular work.
+- 2810bba smoothed diagonal edges. Earlier typing successes are historical.
+
 - After 6e45fc5 the existing DPI readback also drives the live red profile
   badge, selector and Hot Keys readout. The offscreen test checks actual
   badge pixels, numeric drafts, focus, switching both ways and tray reopen.
@@ -41,7 +52,7 @@ Keep the previous checkpoints below as historical evidence. Use
 - `6c7f862` and `f18b7a9` retire shared RAM driver access and packaging.
   The RAM editor is built in and saves local presets only.
 - Commander handoff still needs live verification. Firmware owns headset mute
-  by default. The optional software test starts muted and requires explicit
+  by default. The original software test started muted and required explicit
   activation on the matching wireless capture endpoint.
 
 > Historical checkpoint. D16 landed in 677cca1 and GitHub main was

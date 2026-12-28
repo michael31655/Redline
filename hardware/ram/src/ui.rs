@@ -72,7 +72,9 @@ const HARDWARE: [i32; 4] = [269, 558, 670, 42];
 const STATUS: [i32; 4] = [269, 627, 508, 49];
 const SELECTION: [i32; 4] = [740, 464, 192, 27];
 const HEADING: [i32; 4] = [740, 196, 195, 28];
-const PICK_BTN: [i32; 4] = [740, 358, 140, 46];
+#[path = "../../color_control.rs"]
+mod color_control;
+const PICK_BTN: [i32; 4] = color_control::color_rect(740, 358);
 const ALL_BTN: [i32; 4] = [740, 232, 196, 34];
 const LED_SIZE: i32 = 29;
 
@@ -1011,15 +1013,17 @@ pub unsafe fn paint_item(
             SelectObject(dc, previous);
         }
         let line = size.cy.max(1);
-        let margin = (height / 12).clamp(3, 8);
-        let caption_y = height - line - margin;
-        let chip = [margin, margin, width - 2 * margin, caption_y - margin - 2];
+        let (chip, caption_y) = color_control::chip_layout(width, height, line);
         let color = page.editor.swatch();
         let fill = color.map_or(SWATCH_EMPTY, |[r,g,b]| rgb(r as u32, g as u32, b as u32));
         beveled(dc, chip, fill, CHIP_EDGE, 4);
         let flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE;
         if color.is_none() {
-            draw_text(dc, chip, "No color", font, MUTED, flags);
+            if chip[3] >= line {
+                draw_text(dc, chip, "No color", font, MUTED, flags);
+            } else {
+                block(dc, [width / 2 - 4, chip[1] + chip[3] / 2, 8, 1], MUTED);
+            }
         }
         draw_text(dc, [0, caption_y, width, line], "Choose color", font, TEXT, flags);
     }

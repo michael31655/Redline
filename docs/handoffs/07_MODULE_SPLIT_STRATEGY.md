@@ -8,6 +8,13 @@ The common footer, navigation and picker lifecycle remain host-owned.
 Astra now separates Virtuoso HID in `hardware/headset/` from Windows audio, EQ and consent.
 It also separates Naga HID in `hardware/naga/` from the host bridge and recovery in `hardware/naga.rs`.
 
+The shared picker contract lives in `hardware/color_control.rs`. Naga map
+metadata lives in `hardware/naga/src/button_map.rs` and is compiled into the
+host bridge. The host still owns Win32 rendering and the DLL validates writes.
+Do not describe this as complete removal of hardware-specific UI from the host.
+Keep the physical mic button functional across every headset replacement.
+Independent earcup work remains deferred until after the module split.
+
 This records the early design. See the [current ABI](../modular/CONTRACT.md)
 and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses
 the AIO descriptor and Commander transport. The RAM editor is linked
@@ -156,8 +163,8 @@ modules, profiles, and installer features must need no changes. Concretely:
   Check catalog omissions, mismatched module responses, malformed frames,
   cleanup and a failed operation followed by a valid one. Never probe devices
   or exercise a physical write before the owner approves testing.
-- Build with build-astra.ps1. Both packaging scripts require -Astra for this
-  workstream. Verify marker selection and the five-DLL delivery set.
+- Stage with build-astra.ps1 in target/astra/beta. Only package after approval
+  and promotion. Verify marker selection and the seven-DLL delivery set.
   RAM uses the built-in editor and the separate
   [offline core](../../drivers/redline-rgb/README.md). Do not ship a driver
   or expose raw bus operations.

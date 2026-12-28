@@ -7,6 +7,45 @@ writes, setup, registration, startup changes or restarts during this pass.
 
 ## Daily Astra update
 
+### Beta after 2810bba
+
+The daily executable still matches the SHA-256 in the release table below.
+There is no approval to promote the beta. Stay on `astra`. The beta is
+`target/astra/beta/Redline.exe` with seven matching DLLs and the startup
+guard. Setup and ZIP inspection below apply to the older daily release.
+
+Offline verification for this candidate passed 217 workspace tests, Clippy
+with warnings denied, and the separate Astra DLL selection check. The RAM
+hardware test was excluded. The beta contains all seven DLLs and
+`.no-startup-sync`. Hardware, sound and desktop acceptance are still open.
+
+| Beta file | SHA-256 |
+| --- | --- |
+| Redline.exe | `E24497EE4D216FF84CB3888DFA326CD270006B2A87718390C7E2BFC01F3E42D4` |
+| Hardware/RedlineHeadset.dll | `3DC1274FDAF66DE2827E5D0501046456466FF6828A5102EE48796B67E0BC9D7B` |
+
+- [ ] Physical mic mute is a release gate. The owner saw green remain on and
+  could not unmute until turning the option off. The beta preserves mute on
+  a normal handover and retains receiver events during LED initialization.
+  Test [both initial states](#wireless-microphone).
+- [ ] The owner reported recurring DPI edit failure on 2810bba. The earlier
+  successful check does not close it. Beta handles inset hit testing and
+  Ctrl+A. Follow the [desktop test](../handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
+- [ ] Verify identical 140×46 logical pickers on all pages, the motherboard
+  icon and labels while shrinking, and every side plate with Assignment
+  open and closed. Top controls should be unchanged. The lighting preview
+  uses the real key engravings on a tapered top view. Some outer markings
+  are intentionally occluded. The right rest retains the original image
+  pixels. Check the wheel and palm logo as well.
+- [ ] After the complete module split and higher priorities, revisit both
+  Corsair earcup logos. Independent addressing is unverified.
+
+The keycap illumination mask was sampled from a [Trinity side reference](https://www.topmarket.co.il/images/detailed/43/Razer_Naga_Trinity_10.jpg).
+The logo mask uses [Simple Icons 13](https://github.com/simple-icons/simple-icons/blob/13.0.0/icons/razer.svg).
+Only small local masks are embedded. Review artwork rights before external distribution.
+
+### Earlier daily results
+
 The owner confirmed that the physical Naga DPI buttons and notification work.
 Simulated readings now exercise both directions, actual active badge rendering,
 no match, preserving a typed draft, and switching with the editor unloaded.
@@ -14,7 +53,7 @@ no match, preserving a typed draft, and switching with the editor unloaded.
   label, active selector and popup agree. Switch in the tray and reopen.
   Check the live profile on Hot Keys before changing any assignments.
 
-The new build preserves switching. The owner also verified typing. The slider now uses a fixed
+Earlier testing confirmed switching and typing at the time. The slider now uses a fixed
 100–16,000 scale with direct dragging and Shift for fine movement. Offline tests covered typing, bounds, keyboard footer layout,
 initial LED selections, inline profile review cancellation, wireless receiver
 identification, pending mic clicks, icon frame sizes and battery rendering.
@@ -34,7 +73,7 @@ Package inspection also checked the Start menu and Installed Apps icon reference
 
 ## Isolated build
 
-The launchable candidate is in target/astra/release. The validation tree is for scratch tests only. It is a local build,
+The earlier daily build is in target/astra/release. New builds go to target/astra/beta. The validation tree is for scratch tests only. It is a local build,
 not a GitHub binary release. Keep .no-startup-sync beside redline.exe.
 It suppresses automatic Run-entry repair. The explicit startup checkbox
 still works. A second copy now checks for an existing window before any
@@ -138,8 +177,10 @@ change them. No executable or personal configuration was published to Git.
 
 ## Astra release layout
 
-Run build-astra.ps1 to build the GNU release offline. The script verifies all
-binary copies before switching directories. Both packaging scripts take
+Run build-astra.ps1 to build the GNU beta offline. The script verifies all
+copies before switching directories. After explicit approval and a full Exit,
+build-astra.ps1 -PublishDaily copies the reviewed beta into the daily directory
+without recompiling. Both packaging scripts read the daily files and take
 -Astra to select target/astra as their input and output root. The Astra ZIP
 includes .no-startup-sync in addition to the nine normal entries. The EXE
 and the seven DLLs were checked against the ZIP. The regular installer was
@@ -298,19 +339,36 @@ preferences. Existing one- and two-field files are accepted. The color is
 used only during software sessions. Battery and logo share the LED packet.
 Sleep and brightness changes are routed through the same worker while active.
 
+Windows cached HID descriptors for the SE receiver on interface 3 showed
+64-byte input report 1 on FF42:1 (also accepts output) and 64-byte input
+report 3 on FF42:2 (input only). The previous reader waited on FF42:1 for
+both. The beta opens the unique matching event collection before takeover
+and discards stale presses once, before asking for software ownership.
+LED and battery replies cannot consume new button events. The descriptors
+confirm the [collection split](https://learn.microsoft.com/windows-hardware/drivers/hid/top-level-collections).
+The [button payload](https://github.com/AlejandroSocas/VirtuosoControl/blob/main/virtuoso_protocol.py)
+and resulting capture behavior still need a live check on this unit.
+
 The [Virtuoso SE implementation](https://github.com/jurkovic-nikola/OpenLinkHub/blob/main/src/devices/virtuosoSEW/virtuosoSEW.go)
 and [protocol reference](https://github.com/AlejandroSocas/VirtuosoControl/blob/main/virtuoso_control.py)
 use software mode and planar logo, battery and mic data. This Rust candidate
-targets the wireless capture endpoint and receiver only. It starts muted
-and uses Windows endpoint mute, not a hardware privacy guarantee. The LED
+targets the wireless capture endpoint and receiver only. Normal beta entry
+preserves Windows mute. The session compares the previous and current
+endpoint states to avoid double toggles, ignores held repeats, and treats
+ambiguous batches conservatively. Failure recovery may request mute.
+Endpoint state alone cannot verify acoustic privacy. The LED
 is a requested display, not independent confirmation of silence. There is
 no receiver re-pairing, firmware flashing or service. A crash, lost link
 or rejected command can require a power cycle. Never silently unmute on exit.
 
 - [ ] Outside calls, check firmware mute first. The switch itself is the opt-in. There is no confirmation dialog.
-- [ ] Confirm opt-in starts muted. Check a local test recording and Windows
-  input meter. Press once for active/dark and again for muted/red. Check a
-  held button, external mute, reconnect, Cancel on logo edit and battery status.
+- [ ] Start unmuted. Opt in and verify active speech with the green LED off.
+  Press the physical button once and confirm red and silence in a local
+  recording. Press again and confirm active speech with no green light.
+- [ ] Repeat starting muted. Opting in must never unmute. Verify the button
+  with the UI visible and closed to tray. Confirm one toggle per press.
+  Check a held button, external mute, reconnect, Cancel on logo edit and
+  battery status.
 - [ ] Turn the option off and verify firmware mode, then repeat with Exit.
   Verify Windows mute separately. If control fails, power-cycle the headset
   and verify mute manually before using it. No automatic re-entry on launch.

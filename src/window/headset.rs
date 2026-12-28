@@ -916,10 +916,10 @@ impl Controls {
         let mic = add(DEVICE, "BUTTON", "Hide active mic LED", check, [640, 358, 293, 27], MIC_LIGHT);
         let mic_status = label(&mut add, DEVICE, "Firmware controls mute", [640, 393, 295, 24]);
         label(&mut add, DEVICE, "Redline takes mute control", [640, 417, 295, 22]);
-        label(&mut add, DEVICE, "Starts muted • this session only", [640, 439, 295, 22]);
-        let logo = add(DEVICE, "BUTTON", "Choose logo color", WS_TABSTOP, [640, 465, 140, 63], LOGO);
+        label(&mut add, DEVICE, "Physical button • session only", [640, 439, 295, 22]);
+        let logo = add(DEVICE, "BUTTON", "Choose logo color", WS_TABSTOP, appearance::color_rect(640, 472), LOGO);
         label(&mut add, DEVICE, "Logo color", [793, 470, 145, 24]);
-        label(&mut add, DEVICE, "Software mode", [793, 500, 145, 24]);
+        label(&mut add, DEVICE, "Software mode", [793, 495, 145, 24]);
         let mut sliders = [null_mut(); 2];
         let mut volumes = [null_mut(); 2];
         let mut mute = [null_mut(); 2];
@@ -1004,9 +1004,9 @@ impl Controls {
         let secondary_percent = label(&mut add, LIGHTING, "—", [513, 276, 50, 24]);
         heading(&mut add, LIGHTING, "Logo color", [640, 201, 298, 26]);
         let lighting_logo = add(LIGHTING, "BUTTON", "Choose logo color", WS_TABSTOP,
-            [640, 243, 294, 60], LIGHTING_LOGO);
+            appearance::color_rect(640, 243), LIGHTING_LOGO);
         let logo_mode = add(LIGHTING, "STATIC", "Preset only • software mode is off", 0,
-            [640, 318, 302, 24], appearance::LABEL_CARD_MUTED);
+            [640, 304, 302, 24], appearance::LABEL_CARD_MUTED);
         let logo = [logo, lighting_logo];
         heading(&mut add, EQ, "Playback equalizer", [269, 201, 326, 26]);
         label(&mut add, EQ, "Preamp (dB)", [606, 203, 108, 23]);
@@ -1809,6 +1809,10 @@ fn headset_controls_fit_at_the_minimum_window_size() {
             }
             for (index, button) in controls.logo.into_iter().enumerate() {
                 assert_eq!(GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0, tab == [DEVICE, LIGHTING][index]);
+                let mut rect = RECT::default();
+                GetClientRect(button, &mut rect);
+                let pct = super::panels::scale::percent(window);
+                assert_eq!([rect.right, rect.bottom], [140, 46].map(|v| (v * pct + 50) / 100));
             }
             let mut view = RECT::default();
             GetClientRect(window, &mut view);

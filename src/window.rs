@@ -219,14 +219,14 @@ impl LightingTile {
                 card: [x, y, 713, 129],
                 name: [x + 72, y + 28, 399, 30],
                 status: [x + 72, y + 67, 290, 30],
-                preview: [x + 504, y + 38, 184, 52],
+                preview: appearance::color_rect(x + 548, y + 41),
             }
         } else {
             Self {
                 card: [x, y, 229, 150],
                 name: [x + 18, y + 14, 193, 27],
                 status: [x + 18, y + 45, 193, 28],
-                preview: [x + 18, y + 86, 193, 46],
+                preview: appearance::color_rect(x + (229 - appearance::COLOR_WIDTH) / 2, y + 86),
             }
         }
     }
@@ -240,6 +240,7 @@ fn lighting_controls_stay_inside_aligned_cards_at_compact_scales() {
         };
         for index in 0..TILE_ORIGINS.len() {
             let tile = LightingTile::at(index);
+            assert_eq!(&tile.preview[2..], &[140, 46]);
             let [left, top, right, bottom] = bounds(tile.card);
             let mut prior: Vec<[i32; 4]> = Vec::new();
             for rect in [tile.name, tile.status, tile.preview] {
@@ -2221,6 +2222,26 @@ fn warm_navigation_preserves_drafts_and_releases_stage() {
                 layout_workspace(root);
                 SendMessageW(dashboard, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
                 GdiFlush();
+                let percent = panels::scale::percent(dashboard);
+                let px = |v| (v * percent + 50) / 100;
+                let origin = panels::SIDEBAR_WIDTH;
+                for index in 0..TILE_ORIGINS.len() {
+                    if !tile_visible(page, index) { continue; }
+                    let [x, y, _, _] = LightingTile::at(index).preview;
+                    let picker = GetDlgItem(dashboard, (PICK_COLOR + index) as i32);
+                    let mut rect = windows_sys::Win32::Foundation::RECT::default();
+                    assert_ne!(GetWindowRect(picker, &mut rect), 0);
+                    MapWindowPoints(null_mut(), dashboard, (&mut rect as *mut windows_sys::Win32::Foundation::RECT).cast(), 2);
+                    assert_eq!([rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top],
+                        [origin + px(x - origin), px(y), px(140), px(46)]);
+                }
+                if page == LIGHTING {
+                    // The inner chipset must remain in the tile's glyph,
+                    // even when the sidebar and content scale differently.
+                    let x = origin + px(247 + 23 + 16 - origin);
+                    let y = px(187 + 32 + 16);
+                    assert!((x-7..x+8).any(|i| (y-7..y+8).any(|j| GetPixel(dc, i, j) == appearance::ACCENT)));
+                }
                 timings.push(start.elapsed());
             }
         }

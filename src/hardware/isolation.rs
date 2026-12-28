@@ -39,7 +39,7 @@ fn astra_selection() {
     }
 
     let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-    let source = target.join("astra/release/Hardware");
+    let source = target.join("astra/beta/Hardware");
     let root = target
         .join("validation/astra")
         .join(format!("module-check-{}", std::process::id()));

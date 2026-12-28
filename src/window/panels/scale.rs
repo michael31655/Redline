@@ -233,7 +233,16 @@ pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32;
                 }
                 control.current_font = font;
             }
-            moves.push((control.window, [x, y, right - x, bottom - y]));
+            // Equal-sized controls must stay equal even when their left
+            // edges land on opposite sides of a fractional pixel.
+            let (width, height) = if b.right - b.left == super::appearance::COLOR_WIDTH
+                && b.bottom - b.top == super::appearance::COLOR_HEIGHT
+            {
+                (scale(b.right - b.left, percent), scale(b.bottom - b.top, percent))
+            } else {
+                (right - x, bottom - y)
+            };
+            moves.push((control.window, [x, y, width, height]));
         }
         page.percent = percent;
         page.origin = origin;

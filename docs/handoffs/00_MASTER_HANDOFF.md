@@ -6,6 +6,12 @@ The owner uses Astra daily. Only update the launch directory after Redline
 exits. Keep astra as the working branch and merge into main only at an agreed
 major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-update).
 
+**Open owner reports.** Check the physical mic button and active LED first,
+then intermittent DPI typing. Current fixes are validated offline only.
+Recheck desktop alignment while shrinking the window. The [beta record](../audits/15-astra.md#daily-astra-update)
+supersedes previous successful checks. Earcup logo work waits for the full
+module split and higher-priority acceptance work.
+
 The latest [editor pass](../audits/15-astra.md#editor-pass) is ready for owner review.
 Keep desktop appearance, real input latency, tray memory and hardware acceptance open.
 Use [the UI guide](01_UI_DESIGN_SYSTEM.md) for the current colors, dimensions and interaction rules.
@@ -14,8 +20,10 @@ Use the [Astra audit](../audits/15-astra.md) for the latest results, open
 checks and package evidence. Use [offline validation](05_TEST_AND_VALIDATION.md#offline-validation)
 for the reproducible test recipe. Record the exact revision tested.
 
-- Build with `build-astra.ps1` and use `-Astra` on both packaging scripts.
-  The candidate lives at `target/astra/release/Redline.exe`. Keep the seven
+- Run `build-astra.ps1` for `target/astra/beta/Redline.exe`. Daily remains at
+  `target/astra/release/Redline.exe`. Only promote a reviewed beta with
+  owner approval and after full Exit. See [validation](05_TEST_AND_VALIDATION.md).
+  Keep the seven
   matching DLLs under Hardware and the .no-startup-sync marker beside the EXE.
 - Keep target/release, the running program, Flydigi, other vendor software,
   drivers, user settings and startup entries untouched. The marker only

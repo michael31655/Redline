@@ -5,6 +5,9 @@ use std::{fs, io};
 mod wire;
 use wire::*;
 pub use wire::{MAX_DPI, MIN_DPI};
+#[path = "naga/src/button_map.rs"]
+mod button_map;
+pub use button_map::{naga_map_source, naga_physical_buttons, naga_plate_count};
 #[cfg(not(windows))]
 #[path = "naga/src/protocol.rs"]
 mod protocol;

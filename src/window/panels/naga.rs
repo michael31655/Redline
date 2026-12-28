@@ -877,15 +877,8 @@ fn discovery_keeps_the_same_buttons_draft_and_ignores_background_learning() {
 impl ButtonView {
     fn replace_input(&self, window: HWND) -> Result<()> {
         let (view, index) = self.target.get().ok_or("Select the physical control on the button map first.")?;
-        let source = match (view, index) {
-            (0, 2) => 3,
-            (0, 5) => 0x34,
-            (0, 6) => 0x35,
-            (1, 0..=1) => 4 + index as u8,
-            (2, 0..=6) => 0x50 + index as u8,
-            (3, 0..=11) => 0x40 + index as u8,
-            _ => return Err("Select a side button, wheel click, or wheel tilt. The DPI pair has its own controls.".into()),
-        };
+        let source = devices::naga_map_source(view, index)
+            .ok_or("Select a side button, wheel click, or wheel tilt. The DPI pair has its own controls.")?;
         if self.learning.get() { return Err("Identify the side button first.".into()); }
         let original = self.chosen().ok_or("Identify this button before replacing its input.")?;
         let root = unsafe { GetAncestor(window, GA_ROOT) };
@@ -1228,7 +1221,7 @@ impl MousePage {
             [28, 538, 638, 30],
             appearance::LABEL_MUTED,
         );
-        let physical = physical_buttons();
+        let physical = devices::naga_physical_buttons();
         let onboard = [[28, 606, 184, 270], [225, 606, 184, 270]].map(|bounds| {
             combo(
                 window,
@@ -1239,7 +1232,7 @@ impl MousePage {
         unsafe {
             SendMessageW(onboard[1], CB_SETCURSEL, 1, 0);
         }
-        let onboard_status = caption(window, "", [28, 650, 638, 46], appearance::LABEL_MUTED);
+        let onboard_status = caption(window, "", [28, 644, 445, 36], appearance::LABEL_MUTED);
         let assignment_controls = vec![
             caption(
                 window,
@@ -1276,10 +1269,10 @@ impl MousePage {
                 "BUTTON",
                 "Identify",
                 WS_TABSTOP,
-                [412, 478, 70, 35],
+                [412, 478, 92, 35],
                 BUTTON_LEARN,
             ),
-            control(window, "BUTTON", "Replace input", WS_TABSTOP, [551, 478, 103, 35], REPLACE_INPUT),
+            control(window, "BUTTON", "Replace input", WS_TABSTOP, [514, 478, 130, 35], REPLACE_INPUT),
         ];
         let mut button_controls = vec![
             map_view,
@@ -1293,7 +1286,7 @@ impl MousePage {
             control(window, "BUTTON", "Write DPI pair", WS_TABSTOP, [422, 602, 126, 36], DPI_ONLY),
             control(window, "BUTTON", "Restore all", WS_TABSTOP, [559, 602, 105, 36], RESTORE_ONBOARD),
             caption(window, "Write saves the pair and DPI stages to the mouse.\r\nRestore all reverts backed-up stages and buttons.",
-                [28, 694, 468, 42], appearance::LABEL_MUTED),
+                [28, 681, 445, 42], appearance::LABEL_MUTED),
         ];
         button_controls.extend(hotspots);
         let buttons = ButtonView {
@@ -1428,7 +1421,7 @@ impl MousePage {
             return Vec::new();
         }
         let view = choose(self.map_view, CB_GETCURSEL).unwrap_or(0);
-        let count = [TOP.len(), 2, 7, 12][view];
+        let count = devices::naga_plate_count(view).unwrap_or(TOP.len());
         self.hotspots[..count].iter().enumerate().map(|(index, &button)| {
             let bounds = if view == 0 {
                 self.callout_bounds(index)
@@ -1514,24 +1507,30 @@ impl MousePage {
         }
     }
 
+    fn plate(&self) -> [i32; 4] {
+        // Fixed shared stage between the selector row and the card footer.
+        [self.map_center() - 141, 275, 282, 232]
+    }
+
     fn side_button_bounds(&self, view: usize, index: usize) -> [i32; 4] {
-        let center = self.map_center();
+        let [left, top, width, height] = self.plate();
+        let (cx, cy) = (left + width / 2, top + height / 2);
         match view {
-            1 => [center - 78 + 85 * index as i32, 331, 70, 43],
+            1 => [cx - 115 + 120 * index as i32, cy - 26, 110, 52],
             2 => {
                 let turn = index as f32 * std::f32::consts::TAU / 7.0;
                 [
-                    center - 24 + (turn.sin() * 93.0) as i32,
-                    346 - (turn.cos() * 73.0) as i32,
-                    48,
-                    39,
+                    cx - 25 + (turn.sin() * 96.0).round() as i32,
+                    cy - 19 - (turn.cos() * 81.0).round() as i32,
+                    50,
+                    38,
                 ]
             }
             _ => [
-                center - 111 + 79 * (index % 3) as i32,
-                258 + 50 * (index / 3) as i32,
-                64,
-                39,
+                cx - 112 + 78 * (index % 3) as i32,
+                cy - 95 + 50 * (index / 3) as i32,
+                68,
+                40,
             ],
         }
     }
@@ -1570,15 +1569,7 @@ impl MousePage {
             1 => (index < 2).then_some(4 + index as u32),
             _ => self.buttons.identified.borrow().get(&target).copied(),
         };
-        let source = match (view, index) {
-            (0, 2) => Some(3),
-            (0, 5) => Some(0x34),
-            (0, 6) => Some(0x35),
-            (1, 0..=1) => Some(4 + index as u8),
-            (2, 0..=6) => Some(0x50 + index as u8),
-            (3, 0..=11) => Some(0x40 + index as u8),
-            _ => None,
-        };
+        let source = devices::naga_map_source(view, index);
         let known = source.and_then(|source| INPUT_STATE.with(|state| state.borrow().replacements.iter()
             .find(|entry| entry.source == source).map(|entry| entry.original_code))).or(known);
         if let Some(code) = known {
@@ -1743,7 +1734,7 @@ impl MousePage {
             }
             REPLACE_INPUT => self.buttons.replace_input(self.window)?,
             DPI_ONLY => {
-                let choices = physical_buttons();
+                let choices = devices::naga_physical_buttons();
                 let sources = self.onboard.map(|control| {
                     choose(control, CB_GETCURSEL)
                         .and_then(|index| choices.get(index))
@@ -1833,11 +1824,22 @@ impl MousePage {
             } else {
                 appearance::beveled(
                     dc,
-                    [self.map_center() - 141, 275, 282, 229],
-                    appearance::rgb(15, 15, 16),
+                    self.plate(),
+                    appearance::SURFACE,
                     appearance::OUTLINE,
                     18,
                 );
+                let cx = self.map_center();
+                let view = choose(self.map_view, CB_GETCURSEL);
+                if view == Some(2) {
+                    appearance::beveled(dc, [cx - 36, 355, 72, 72], appearance::FIELD, appearance::OUTLINE, 21);
+                    appearance::slashes(dc, cx - 10, 386, 3, appearance::NAV_SELECTED_FILL, appearance::FIELD);
+                } else if view == Some(1) {
+                    for y in [332, 446] {
+                        appearance::block(dc, [cx - 95, y, 190, 1], appearance::OUTLINE);
+                    }
+                    appearance::slashes(dc, cx - 10, 311, 3, appearance::NAV_SELECTED_FILL, appearance::SURFACE);
+                }
             }
         } else {
             appearance::block(dc, [45, 229, 590, 1], appearance::OUTLINE);
@@ -1953,6 +1955,16 @@ unsafe extern "system" fn dpi_field_proc(
     field: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize,
 ) -> LRESULT {
     unsafe {
+        // Centered native edits reserve a non-client inset. Route that
+        // inset to the edit too, including after a fractional rescale.
+        if message == WM_NCHITTEST {
+            let hit = DefSubclassProc(field, message, w, l);
+            return if hit == HTBORDER as isize { HTCLIENT as isize } else { hit };
+        }
+        if message == WM_KEYDOWN && w == b'A' as usize && GetKeyState(VK_CONTROL as i32) < 0 {
+            SendMessageW(field, EM_SETSEL, 0, -1);
+            return 0;
+        }
         if message == WM_LBUTTONDOWN && GetFocus() != field {
             SetFocus(field);
             SendMessageW(field, EM_SETSEL, 0, -1);
@@ -2084,21 +2096,6 @@ pub fn clear_view() {
     DPI_VIEW.with(|view| view.replace(None));
 }
 
-fn physical_buttons() -> Vec<(u8, String)> {
-    let mut buttons = vec![
-        (0x0c, "DPI down".into()),
-        (0x0b, "DPI up".into()),
-        (3, "Wheel click".into()),
-        (4, "Mouse button 4".into()),
-        (5, "Mouse button 5".into()),
-        (0x34, "Wheel tilt left".into()),
-        (0x35, "Wheel tilt right".into()),
-    ];
-    buttons.extend((0..12).map(|index| (0x40 + index, format!("12-button plate: {}", index + 1))));
-    buttons.extend((0..7).map(|index| (0x50 + index, format!("7-button plate: {}", index + 1))));
-    buttons
-}
-
 #[test]
 fn dpi_drag_switches_precision_mid_gesture_and_clamps_both_ends() {
     let mut drag = DpiDrag { last_x: 80, left: 10, right: 330 };
@@ -2210,9 +2207,26 @@ fn dpi_panel_click_typing_and_slider_share_one_scale() {
                 SendMessageW(target, WM_LBUTTONUP, 0, position);
                 assert_eq!(GetFocus(), field, "window {w}, point {x}, target ID {}", GetDlgCtrlID(target));
             };
+            let [fx, fy, _, _] = super::scale::bounds(panel, dpi_box(0));
+            let mut edge = POINT { x: fx + 12, y: fy + 4 };
+            windows_sys::Win32::Graphics::Gdi::ClientToScreen(panel, &mut edge);
+            let point = (edge.x & 0xffff) as isize | ((edge.y as isize) << 16);
+            assert_eq!(SendMessageW(field, WM_NCHITTEST, 0, point), HTCLIENT as isize);
             click(216);
+            // Exercise normal dialog translation rather than injecting
+            // each digit directly into the edit's window procedure.
+            let deliver = |message: &MSG| {
+                if IsDialogMessageW(root, message) == 0 {
+                    TranslateMessage(message);
+                    DispatchMessageW(message);
+                }
+            };
+            deliver(&MSG { hwnd: field, message: WM_CHAR, wParam: 1, ..Default::default() });
             for &digit in b"1723" {
-                SendMessageW(GetFocus(), WM_CHAR, digit as usize, 0);
+                deliver(&MSG { hwnd: GetFocus(), message: WM_KEYDOWN, wParam: digit as usize, lParam: 1, ..Default::default() });
+                let mut ch = MSG::default();
+                assert_ne!(PeekMessageW(&mut ch, field, WM_CHAR, WM_CHAR, PM_REMOVE), 0);
+                deliver(&ch);
             }
             assert_eq!(text(field), "1723");
             assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 1723);
@@ -2253,6 +2267,48 @@ fn dpi_panel_click_typing_and_slider_share_one_scale() {
         }
         super::release_view();
         DestroyWindow(root);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn all_side_plate_controls_fit_and_scale_with_the_assignment_drawer() {
+    INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(DpiProfiles::defaults(4500, false)));
+    unsafe {
+        let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
+            WS_POPUP, 0, 0, 710, 725, null_mut(), null_mut(), null_mut(), null_mut());
+        let mut page = MousePage::new(root);
+        super::scale::capture_children(root);
+        page.buttons_tab = true;
+        for view in [3, 2, 1, 3] {
+            SendMessageW(page.map_view, CB_SETCURSEL, view, 0);
+            for open in [false, true, false] {
+                page.assignment_open = open;
+                page.layout_map();
+                let positions = page.map_positions();
+                assert_eq!(positions.len(), [0, 2, 7, 12][view]);
+                for percent in [100, 71, 55, 83, 100] {
+                    super::scale::layout(root, percent, 0, &positions);
+                    let [left, top, width, height] = super::scale::bounds(root, page.plate());
+                    let mut occupied: Vec<[i32; 4]> = vec![];
+                    for &(widget, design) in &positions {
+                        let [x, y, w, h] = super::scale::bounds(root, design);
+                        let mut actual = windows_sys::Win32::Foundation::RECT::default();
+                        GetWindowRect(widget, &mut actual);
+                        windows_sys::Win32::Graphics::Gdi::MapWindowPoints(null_mut(), root, &mut actual as *mut _ as *mut POINT, 2);
+                        assert_eq!([actual.left, actual.top, actual.right, actual.bottom], [x,y,x+w,y+h]);
+                        assert!(x > left && y > top && x+w < left+width && y+h < top+height);
+                        for &[a,b,r,d] in &occupied {
+                            assert!(x > r || y > d || x+w < a || y+h < b);
+                        }
+                        occupied.push([x,y,x+w,y+h]);
+                    }
+                }
+            }
+        }
+        super::scale::forget(root);
+        DestroyWindow(root);
+        clear_view();
     }
 }
 

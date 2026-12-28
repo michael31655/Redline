@@ -238,7 +238,7 @@ impl Controls {
         let hardware = label("", [269, 558, 670, 42], appearance::LABEL_MUTED);
         let status = label("", [269, 627, 508, 49], appearance::LABEL_MUTED);
         let selection = label("", [740, 464, 192, 27], appearance::LABEL_CARD_MUTED);
-        let pick = button("Choose color", [740, 358, 140, 46], PICK);
+        let pick = button("Choose color", appearance::color_rect(740, 358), PICK);
         let common = vec![
             hardware,
             status,

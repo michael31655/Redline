@@ -21,6 +21,27 @@ Hover follows native mouse enter and leave events. No animation loop or polling.
 The prior capture pass predates Astra. Validate this build on a desktop before
 signing off. Use the named symbols when dated line references drift.
 
+### Component rules for all new pages
+
+| Element | Rule |
+| --- | --- |
+| Canvas and header | Start in workspace coordinates. Use the shared title and caption origins and the same 117 px tab line. Keep red accents clear of the title. |
+| Diagonal details | Use `accent_strip`, `stripe_coverage` and the actual background color. Preserve solid centers, clean gaps and sharp cut corners. |
+| Navigation | Show the active destination immediately. Use a visible focus treatment distinct from hover, pressed, disabled and selected states. |
+| Type and descriptions | Use the existing title, section, body, data and muted fonts. Measure the final font. Leave space for dropdown arrows. Keep help in themed hover tips. |
+| Cards and iconography | Share logical bounds between paint, controls and hit testing. Draw glyphs in card coordinates. Do not offset the physical GDI origin inside a scaled card. |
+| Pickers and edits | Use the common color control below. Numeric entries support a visible caret, first-click replacement, Ctrl+A, paste and keyboard steps. Keep unsaved drafts on refresh. |
+| Primary actions | One red Save and apply in the common footer. Show Saved! for two seconds after success only. Keep errors inline. Do not cover feedback with the footer. |
+| Device previews | Reflect the current draft and restore on Cancel. Never poll a device from paint. Keep decorative art distinct from clickable mapping controls. |
+| Resizing | Work from unscaled design bounds every time. Apply one transform, round dimensions consistently and verify native control bounds against drawn surfaces. |
+| Release review | Exercise 704×510, 1204×772, tall and wide layouts, then shrink and grow repeatedly. Check text, focus, keyboard navigation, hover, disabled states and a tray reopen. |
+
+The Naga lighting preview keeps a top-down view. The photographed thumb
+legends belong on the grip with wheel and palm logo tinted by the same draft.
+Do not add a floating keypad or flat screen-space digits. The Hot Keys maps
+remain separate. Preserve the top view. The other three maps use a common
+282×232 stage below the selector and recenter when Assignment opens.
+
 ## 1. Palette (dark-only — confirmed)
 
 Scope decision: **dark-only**. Evidence: DWM immersive dark mode is forced for every
@@ -229,9 +250,13 @@ assigned and empty):
 - Caption "Choose color" bottom-centered: button font, `TEXT` ink,
   `DT_CENTER | DT_VCENTER | DT_SINGLELINE`.
 
-The keyboard swatch is 140×46. Center the adjacent 34 px buttons at y 123.
-Use 184×52 for the main lighting tile, 193×46 for headers, 140×63 for
-Headset Device and 294×60 for Headset Lighting. Keep the chip above its caption.
+Every Choose color control is **140×46 logical pixels**, including motherboard
+logo and headers, keyboard, pump, RAM, mouse, pad and both headset views.
+Use `hardware/color_control.rs` for `color_rect` and `chip_layout`. Scale width
+and height once using the common page percentage, independent of position.
+Center the keyboard's adjacent 34 px buttons at y 123. At compact sizes use a
+short centered dash if the empty chip cannot fit the measured No color line.
+Never stretch the button to fill a wide card.
 The picker compares Current and New with a numeric brightness percentage.
 Use color commits the draft. Cancel restores the prior preview. A mixed LED
 selection has no single chip color. Never use a shared hidden edit for Pump or RAM.

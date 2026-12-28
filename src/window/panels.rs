@@ -219,7 +219,7 @@ struct Keyboard {
     local: HWND,
     layout: KeyboardLayout,
     header_scale: i32,
-    header_fonts: [usize; 2],
+    header_fonts: [usize; 3],
     help: HWND,
     selection_label: HWND,
     title: HWND,
@@ -822,7 +822,7 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
     );
     let paint = control(window, "EDIT", &format_color(Some(base)), 0, [0; 4], PAINT_VALUE as usize);
     unsafe { ShowWindow(paint, SW_HIDE) };
-    button(window, "Choose color", [27, 117, 140, 46], PICK_KEY_COLOR);
+    button(window, "Choose color", appearance::color_rect(27, appearance::TAB_ROW_Y), PICK_KEY_COLOR);
     button(window, "Paint selection", [179, 123, 142, 34], PAINT_SELECTION);
     button(window, "Fill keyboard", [333, 123, 120, 34], FILL);
     // The grid paints through its transparent native buttons. They retain
@@ -907,7 +907,7 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
             local,
             layout: KeyboardLayout::new(0, 0),
             header_scale: 100,
-            header_fonts: [title, subtitle].map(|hwnd| unsafe { SendMessageW(hwnd, WM_GETFONT, 0, 0) as usize }),
+            header_fonts: [title, subtitle, unsafe { GetDlgItem(window, PICK_KEY_COLOR as i32) }].map(|hwnd| unsafe { SendMessageW(hwnd, WM_GETFONT, 0, 0) as usize }),
             help,
             selection_label,
             title,
@@ -1356,7 +1356,7 @@ impl Keyboard {
         place(self.title, [s(HEADER_X), s(HEADER_Y), s(280), s(HEADER_Y + 48) - s(HEADER_Y)]);
         place(self.subtitle, [s(HEADER_X), s(CAPTION_Y), layout.width - 60, s(CAPTION_Y + 21) - s(CAPTION_Y)]);
         if self.header_scale != header_scale {
-            for (control, font) in [self.title, self.subtitle].into_iter().zip(self.header_fonts) {
+            for (control, font) in [self.title, self.subtitle, button(PICK_KEY_COLOR)].into_iter().zip(self.header_fonts) {
                 unsafe { SendMessageW(control, WM_SETFONT, scale::font_at(font, header_scale), 0) };
             }
             self.header_scale = header_scale;
@@ -1364,7 +1364,7 @@ impl Keyboard {
         place(self.help, [27, 86, layout.width - 54, 22]);
         place(self.selection_label, [layout.width - 155, 127, 128, 26]);
         for (hwnd, x, width, height) in [
-            (button(PICK_KEY_COLOR), 27, 140, 46),
+            (button(PICK_KEY_COLOR), 27, s(appearance::COLOR_WIDTH), s(appearance::COLOR_HEIGHT)),
             (button(PAINT_SELECTION), 179, 142, 34),
             (button(FILL), 333, 120, 34),
         ] {

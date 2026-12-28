@@ -1,4 +1,5 @@
 use crate::Result;
+#[cfg(test)]
 use std::cell::Cell;
 pub(crate) mod session;
 use hidapi::{DeviceInfo, HidApi, HidDevice};
@@ -85,7 +86,6 @@ pub(super) fn receiver_status_with(api: &HidApi, check_link: bool) -> Result<Rec
             hid,
             wireless,
             level: 0,
-            button: Cell::default(),
         };
         if device.get(RECEIVER, DEVICE_VENDOR).ok() != Some(u32::from(CORSAIR))
             || device.get(RECEIVER, DEVICE_PRODUCT).ok() != Some(u32::from(pid))
@@ -117,7 +117,6 @@ pub(super) struct Device {
     hid: HidDevice,
     wireless: bool,
     level: u32,
-    button: Cell<Button>,
 }
 
 impl Device {
@@ -158,7 +157,6 @@ impl Device {
                     hid: info.open_device(api)?,
                     wireless: index == 1,
                     level: 0,
-                    button: Cell::default(),
                 };
                 device.level = battery_percent(device.get_headset(BATTERY)?)
                     .ok_or("The headset returned an invalid battery level.")?;
@@ -250,7 +248,6 @@ impl Device {
             if length == 0 {
                 break;
             }
-            self.record_button(&reply[..length]);
         }
         let report = packet(target, command, property, value);
         if self.hid.write(&report)? < report.len() {
@@ -261,7 +258,6 @@ impl Device {
             let length = self
                 .hid
                 .read_timeout(&mut reply, left.as_millis().max(1) as i32)?;
-            self.record_button(&reply[..length]);
             if let Some(value) = decode(&reply[..length], target, command)? {
                 return Ok(value);
             }
@@ -368,13 +364,31 @@ fn decode(bytes: &[u8], target: u8, command: u8) -> Result<Option<u32>> {
     Ok(Some(u32::from_le_bytes(value.try_into().unwrap())))
 }
 
-#[derive(Default, Clone, Copy)]
-pub(super) struct Button {
+#[derive(Default)]
+struct Button {
     held: bool,
     pending: u8,
 }
 
 impl Button {
+    // Wait for one report at most, then drain any events already queued.
+    // A held key stays held across polls, including the ownership boundary.
+    fn drain(
+        &mut self,
+        wait: bool,
+        mut read: impl FnMut(&mut [u8], i32) -> Result<usize>,
+    ) -> Result<u8> {
+        let mut report = [0; 64];
+        for i in 0..32 {
+            let count = read(&mut report, if wait && i == 0 { 100 } else { 0 })?;
+            if count == 0 {
+                return Ok(std::mem::take(&mut self.pending));
+            }
+            self.report(&report[..count]);
+        }
+        Err("Too many queued headset events to determine microphone state.".into())
+    }
+
     fn report(&mut self, bytes: &[u8]) {
         match bytes {
             [3, 1, 2, 1, ..] if !self.held => {
@@ -388,31 +402,16 @@ impl Button {
 }
 
 impl Device {
-    pub(super) fn record_button(&self, bytes: &[u8]) {
-        let mut state = self.button.get();
-        state.report(bytes);
-        self.button.set(state);
-    }
-
-    fn presses(&self) -> u8 {
-        let mut state = self.button.get();
-        let count = std::mem::take(&mut state.pending);
-        self.button.set(state);
-        count
-    }
-
     fn send_led(&self, frame: &[u8; 64]) -> Result<()> {
         if self.hid.write(frame)? != frame.len() {
             return Err("Incomplete headset LED report.".into());
         }
-        // Do not discard physical presses while a buffer command is pending.
         let deadline = Instant::now() + Duration::from_millis(150);
         let mut reply = [0; 128];
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             let count = self
                 .hid
                 .read_timeout(&mut reply, left.as_millis().max(1) as i32)?;
-            self.record_button(&reply[..count]);
             if count >= 4 && reply[..3] == [1, 1, frame[2]] {
                 if reply[3] != 0 {
                     return Err(

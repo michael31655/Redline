@@ -1,5 +1,5 @@
 //! Optional, session-only Virtuoso SE wireless mic light. See Audit 15.
-//! The worker holds a single module session. The DLL owns the HID handle.
+//! The worker holds a single module session. The DLL owns both HID collections.
 use super::super::audio::WirelessMic;
 use super::{Status, WirelessSession};
 use crate::Result;
@@ -153,19 +153,38 @@ pub fn finished() -> bool {
     })
 }
 
+// Apply each physical press once. An endpoint may already reflect
+// the press by the time the receiver report arrives. A simultaneous mute
+// always wins. Only a single, fresh button press can request an unmute.
+fn button_target(previous: bool, observed: bool, presses: u8) -> Option<bool> {
+    match presses {
+        0 => None,
+        1 if previous == observed => Some(!observed),
+        1 => None,
+        _ => (!observed).then_some(true),
+    }
+}
+
 fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Result<()> {
     let mic = WirelessMic::open()?;
     let mut session = WirelessSession::prepare()?;
     if stop.load(Ordering::Acquire) {
         return session.restore();
     }
-    // Confirm Windows mute on the exact wireless endpoint on both sides of
-    // the firmware handover. Permit the light only after both confirmations.
-    mic.set(true)?;
+    // Taking LED ownership is not a request to change Windows capture.
+    // Preserve a pre-existing mute without ever issuing an automatic unmute.
+    let before = mic.muted()?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
         session.take()?;
-        mic.set(true)?;
+        if before && !mic.muted()? {
+            mic.set(true)?;
+        }
         session.initialize()?;
+        let mut last = mic.muted()?;
+        if before && !last {
+            mic.set(true)?;
+            last = true;
+        }
         let mut first = true;
         let mut check = Instant::now();
         while !stop.load(Ordering::Acquire) {
@@ -191,11 +210,11 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
             }
             if presses != 0 || first || check.elapsed() >= Duration::from_millis(250) {
                 let mut muted = mic.muted()?;
-                // Ambiguous bursts must never cause an accidental unmute.
-                if presses > 0 {
-                    muted = presses > 1 || !muted;
-                    mic.set(muted)?;
+                if let Some(target) = button_target(last, muted, presses) {
+                    mic.set(target)?;
+                    muted = target;
                 }
+                last = muted;
                 let color = LIVE
                     .lock()
                     .map_err(|_| "Session unavailable.")?
@@ -229,4 +248,16 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
     }
     restored.map_err(|_| "Firmware return unconfirmed. Power-cycle the headset and check mute.")?;
     result
+}
+
+#[test]
+fn physical_mute_tracks_an_active_or_muted_session_without_double_toggling() {
+    for initial in [false, true] {
+        assert_eq!(button_target(initial, initial, 0), None);
+        assert_eq!(button_target(initial, initial, 1), Some(!initial));
+        assert_eq!(button_target(initial, !initial, 1), None);
+        assert_eq!(button_target(!initial, !initial, 1), Some(initial));
+        assert_ne!(button_target(initial, initial, 2), Some(false));
+    }
+    assert_eq!(button_target(false, false, 2), Some(true));
 }

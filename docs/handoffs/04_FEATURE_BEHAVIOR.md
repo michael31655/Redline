@@ -10,7 +10,9 @@ Astra adds an explicitly opt-in wireless mic LED test. The Device switch
 is the consent action. It can queue or cancel a request during a status read.
 Match the SE receiver by USB identity even with the Slipstream display name.
 Do not treat a generic receiver name by itself as a match. Firmware owns the
-button by default. Software control starts muted, uses only the matching
+button by default. During software ownership the DLL reads the button
+separately on FF42:2. Commands and their replies remain on FF42:1.
+The beta preserves the existing Windows mute, uses only the matching
 wireless capture endpoint and never starts from a saved profile. Follow
 [the acceptance checklist](../audits/15-astra.md#wireless-microphone).
 Use the [Astra audit](../audits/15-astra.md) for current verification and deferred tests.
@@ -93,7 +95,9 @@ the page discards the proposal.
   saved slot, ignoring blanks. A change updates the runtime slot and selector
   without a device write or a profile save. Never change numeric drafts,
   expand the user's draft count or create an editor just to show a switch.
-- DPI numbers select on first click, including the painted frame. Keep all
+- The owner reported intermittent typing failure on 2810bba. See the
+  [open desktop check](05_TEST_AND_VALIDATION.md#dpi-typing-regression).
+  DPI numbers should select on first click, including the painted frame. Keep all
   sliders on a fixed 100–16,000 scale when typing. The thumb follows the
   pointer normally. Shift-drag adjusts 1 DPI per pixel. Onboard writes
   and Restore all are dedicated direct actions with recovery and readback.
@@ -107,6 +111,10 @@ the page discards the proposal.
   paint DC is already viewport-relative — never add `SIDEBAR_WIDTH`); card top 187;
   map-view combo + "Detected inputs" row 229..259; photo `MOUSE_TOP` 269 (269..521);
   five callout rows base 274 (274..488); card bottom 527.
+- The Trinity bridge owns the physical target IDs and DPI picker order in
+  `hardware/naga/src/button_map.rs`. The 2-, 7- and 12-key views share a
+  centered stage in both drawer states. The top-down Lighting view shows
+  the RGB wheel, actual grip engravings and palm logo as one preview.
 - Bindings persist to `naga-buttons.txt`; raw input (mouse usage 2 / keyboard usage 6) is
   routed only to the Naga remap path (`is_naga`, VID_1532&PID_0067), never to the keyboard
   page (DEC-003).

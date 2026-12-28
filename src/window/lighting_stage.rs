@@ -26,7 +26,7 @@ impl Stage {
         // Low-luminance falloff behind the product, drawn only on invalidation.
         for i in 0..20 {
             let extent = (20 - i) * 4;
-            let radius = if pad { 151 } else { 40 };
+            let radius = if pad { 151 } else { 56 };
             let x = radius + extent;
             let y = 64 + extent / 2;
             let [r, g, b] = rgb.map(|c| (u32::from(c) * (i * i) as u32 / 2300) as u8);
@@ -76,8 +76,7 @@ impl Stage {
             ui::beveled(dc, [cx - 28, cy - 83, 56, 11], ui::FIELD, ui::OUTLINE, 4);
             ui::slashes(dc, cx + 128, cy - 59, 3, light(rgb, 255), ui::SURFACE);
         } else {
-            self.mouse
-                .draw_lit(dc, [cx - 70, cy - 105, 140, 210], color);
+            self.mouse.draw_lit(dc, [cx - 79, cy - 115, 158, 230], Some(rgb));
         }
         ui::draw_text(
             dc,
@@ -106,6 +105,8 @@ fn stage_uses_draft_color_and_restores_black_without_a_device() {
             assert_eq!(GetPixel(dc, 441, 528), ui::rgb(rgb[0], rgb[1], rgb[2]));
             stage.draw(dc, false, Some(rgb));
             assert_eq!(stage.mouse.tint(), Some(rgb));
+            let expected = ui::rgb(rgb[0].min(253), rgb[1].min(253), rgb[2].min(253));
+            assert!((583..625).any(|x| (491..531).any(|y| GetPixel(dc, x, y) == expected)));
         }
         drop(stage);
         SelectObject(dc, original);

@@ -81,8 +81,11 @@ for hardware validation.
 On the astra test branch, **Device → Hide active mic LED** is optional
 for wireless use. Clicking the switch opts in for the current session
 without a popup. Redline takes over the physical button while enabled.
-The microphone starts muted. Red indicates Windows mute and dark means
-active. Confirm this with a recording before relying on it. Uncheck to
+The older daily build forced mute on entry. In the beta, switching the
+light setting on should preserve the current Windows mute state. Press the
+headset button once to toggle mute. Red should indicate mute and dark should
+indicate active. Check both directions with a local recording before
+relying on it. A loss of control can trigger a protective mute. Uncheck to
 return the button to firmware. This choice resets on exit. Recheck Windows
 mute after switching back. If interrupted, power-cycle the headset.
 Logo color applies only during this test mode.

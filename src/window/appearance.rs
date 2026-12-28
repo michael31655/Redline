@@ -510,7 +510,7 @@ fn nav_icon(dc: HDC, id: u32, ink: u32, offset: i32) {
         return;
     }
     if id as usize == super::LIGHTING {
-        motherboard_icon(dc, ink, offset);
+        motherboard_icon(dc, ink, offset, 0);
         return;
     }
     let Some((_, glyph)) = crate::modules::NAV_GLYPHS
@@ -549,20 +549,20 @@ fn nav_icon(dc: HDC, id: u32, ink: u32, offset: i32) {
     );
 }
 
-fn motherboard_icon(dc: HDC, ink: u32, x: i32) {
+fn motherboard_icon(dc: HDC, ink: u32, x: i32, y: i32) {
     unsafe {
         let pen = CreatePen(PS_SOLID, 1, ink);
         let old_pen = SelectObject(dc, pen);
         let old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        RoundRect(dc, x + 12, 11, x + 33, 31, 4, 4);
-        Rectangle(dc, x + 16, 15, x + 24, 23);
+        RoundRect(dc, x + 12, y + 11, x + 33, y + 31, 4, 4);
+        Rectangle(dc, x + 16, y + 15, x + 24, y + 23);
         SelectObject(dc, old_brush);
         SelectObject(dc, old_pen);
         DeleteObject(pen);
     }
-    block(dc, [x + 26, 15, 1, 9], ink);
-    block(dc, [x + 29, 15, 1, 9], ink);
-    block(dc, [x + 16, 26, 13, 1], ink);
+    block(dc, [x + 26, y + 15, 1, 9], ink);
+    block(dc, [x + 29, y + 15, 1, 9], ink);
+    block(dc, [x + 16, y + 26, 13, 1], ink);
 }
 pub const SIDEBAR: u32 = rgb(5, 5, 6);
 /// Canonical y of the page-top button/tab row on every page that has one.
@@ -802,15 +802,10 @@ pub fn device_icon(dc: HDC, x: i32, y: i32, row: usize) {
     let glyph = ["\u{E950}", "\u{E765}", "\u{E962}", "\u{E7F4}", "\u{E943}"][row.min(4)];
     beveled(dc, [x, y, 32, 32], ACTION_SELECTED_FILL, ACTION_SELECTED_EDGE, 6);
     if row == 0 {
-        unsafe {
-            let saved = SaveDC(dc);
-            if saved != 0 {
-                OffsetWindowOrgEx(dc, 6 - x, 5 - y, std::ptr::null_mut());
-                motherboard_icon(dc, ACCENT, 0);
-                RestoreDC(dc, saved);
-                return;
-            }
-        }
+        // Keep the glyph in the same logical coordinates as its tile. A
+        // window-origin shift would move it by unscaled device pixels.
+        motherboard_icon(dc, ACCENT, x - 6, y - 5);
+        return;
     }
     draw_text(
         dc,
@@ -927,6 +922,10 @@ pub fn color_preview(dc: HDC, bounds: [i32; 4], color: Option<[u8; 3]>) {
     }
 }
 
+#[path = "../../hardware/color_control.rs"]
+mod color_control;
+pub use color_control::{color_rect, COLOR_HEIGHT, COLOR_WIDTH};
+
 pub fn color_button(
     item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT,
     color: Option<[u8; 3]>,
@@ -952,12 +951,10 @@ pub fn color_button(
     );
     // Single standardized stacked layout: color chip on top, centered
     // "Choose color" caption below. Every Choose color button in the app
-    // uses the same proportions, including larger device cards.
+    // uses color_rect, including larger device cards.
     let label = if disabled { "Unavailable" } else { "Choose color" };
     let (_, line) = text_size(dc, label, font);
-    let margin = (height / 12).clamp(3, 8);
-    let caption_y = height - line - margin;
-    let chip = [margin, margin, width - 2 * margin, caption_y - margin - 2];
+    let (chip, caption_y) = color_control::chip_layout(width, height, line);
     if let Some([r, g, b]) = color {
         beveled(dc, chip, rgb(r, g, b), CHIP_EDGE, 4);
     } else {
@@ -967,7 +964,11 @@ pub fn color_button(
         // swatch()/color_preview() use the diagonal slash instead).
         beveled(dc, chip, SWATCH_EMPTY, CHIP_EDGE, 4);
         if !disabled {
-            draw_text(dc, chip, "No color", MUTED, font, caption);
+            if chip[3] >= line {
+                draw_text(dc, chip, "No color", MUTED, font, caption);
+            } else {
+                block(dc, [width / 2 - 4, chip[1] + chip[3] / 2, 8, 1], MUTED);
+            }
         }
     }
     draw_text(

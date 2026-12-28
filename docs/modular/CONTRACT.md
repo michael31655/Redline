@@ -364,9 +364,12 @@ sound stay with the host and audio components. No receiver pairing writes.
   status. Op 4 applies brightness and sleep with readback and rollback.
   Op 5 determines the transport. The current probe still tries USB first.
 - Firmware owns mute by default. Only an explicit wireless session may call
-  op 30 to verify identity and reserve a handle. Ops 31–36 require its token.
-  Confirm Windows mute before op 31 takes control and again before op 32
-  initializes the light. Op 33 polls presses and battery, 34 updates LEDs,
+  op 30 to verify identity and reserve both receiver collections on interface 3.
+  Commands use FF42:1. Only FF42:2 supplies physical presses (report 3).
+  Reject a missing or ambiguous event stream before ownership changes.
+  Ops 31–36 require the session token. Preserve the endpoint mute state across
+  op 31 takeover and op 32 light initialization. Discard stale presses before
+  op 31 only. Op 33 polls presses and battery, 34 updates LEDs,
   35 applies device settings and 36 returns control. During a session the DLL
   rejects competing HID work. Keep it loaded until handback is attempted.
 - Battery input is in tenths of a percent. Convert it exactly once before

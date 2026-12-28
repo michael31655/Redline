@@ -2,6 +2,13 @@
 
 ## Astra editor lifecycle
 
+The mouse preview caches its tinted bitmap with the editor. Its small static
+grip and logo masks have no worker or timer. Avoid decoding photos on page
+changes. The hardware map metadata is available without opening a DLL. The
+optional mic worker owns a single receiver session and observes Windows
+capture state. Keep firmware handback on stop and fault. Measure memory and
+latency on the real desktop separately from hidden-window checks.
+
 Start the existing background discovery worker at editor creation. The UI can
 paint saved colors immediately. Reuse the last scan for lighting tab visits within
 three seconds. Hotplug refresh bypasses this time check. Legacy HID enumeration

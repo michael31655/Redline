@@ -1,5 +1,5 @@
-//! A single handle owns the optional software mic-light session. All other
-//! HID requests are serialized or refused so no reader can steal button events.
+//! One session owns both receiver collections. Command acknowledgements
+//! arrive on FF42:1 (report 1), physical button events on FF42:2 (report 3).
 use super::*;
 use crate::wire as op;
 use std::sync::{
@@ -141,9 +141,15 @@ impl Phase {
     }
 }
 
+fn mic_input(vid: u16, pid: u16, interface: i32, page: u16, usage: u16) -> bool {
+    vid == CORSAIR && pid == VIRTUOSO[1] && interface == 3 && page == 0xff42 && usage == 2
+}
+
 struct Session {
     token: [u8; 8],
     device: Device,
+    events: HidDevice,
+    button: Button,
     phase: Phase,
     refresh: Instant,
     battery: Battery,
@@ -152,7 +158,8 @@ struct Session {
 
 impl Session {
     fn prepare() -> Result<Self> {
-        let device = Device::open()?;
+        let api = HidApi::new()?;
+        let device = Device::open_with(&api)?;
         if !device.wireless()
             || device.get(RECEIVER, DEVICE_VENDOR)? != u32::from(CORSAIR)
             || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(VIRTUOSO[1])
@@ -161,7 +168,30 @@ impl Session {
         {
             return Err("A single wireless headset in firmware mode is required.".into());
         }
+        // Use the same enumeration as the unique command collection. Refuse
+        // ownership before changing mode if the event stream is unavailable.
+        let mut inputs = api.device_list().filter(|i| {
+            mic_input(
+                i.vendor_id(),
+                i.product_id(),
+                i.interface_number(),
+                i.usage_page(),
+                i.usage(),
+            )
+        });
+        let input = inputs
+            .next()
+            .ok_or("Wireless microphone button input missing.")?;
+        let control = interfaces(&api, VIRTUOSO[1])
+            .next()
+            .ok_or("Wireless receiver missing.")?;
+        if inputs.next().is_some() || input.serial_number() != control.serial_number() {
+            return Err("Ambiguous wireless microphone button input.".into());
+        }
+        let events = input.open_device(&api)?;
         Ok(Self {
+            events,
+            button: Button::default(),
             token: NEXT.fetch_add(1, Ordering::Relaxed).to_le_bytes(),
             battery: device.battery(),
             device,
@@ -178,21 +208,21 @@ impl Session {
                 if d.get_headset(MODE)? != 1 {
                     return Err("Headset changed modes before handover.".into());
                 }
+                // Drop events from firmware ownership only. A physical press
+                // during LED initialization still belongs to this session.
+                self.button
+                    .drain(false, |buf, ms| Ok(self.events.read_timeout(buf, ms)?))?;
                 self.phase.take(|mode| d.write_verified(MODE, mode))?;
             }
             (Phase::Taken, op::INITIALIZE, []) => {
                 d.send_led(&command(&[5, 0]))?;
                 d.send_led(&command(&[0x0d, 0, 1]))?;
-                // Discard stale pre-handover events while retaining held state.
-                d.presses();
                 self.phase = Phase::Ready;
             }
             (Phase::Ready, op::POLL, [wait @ 0..=1]) => {
-                if *wait == 1 {
-                    let mut input = [0; 128];
-                    let count = d.hid.read_timeout(&mut input, 100)?;
-                    d.record_button(&input[..count]);
-                }
+                let presses = self.button.drain(*wait == 1, |buf, ms| {
+                    Ok(self.events.read_timeout(buf, ms)?)
+                })?;
                 if self.refresh.elapsed() >= Duration::from_secs(5) {
                     if d.get_headset(MODE)? != 2 {
                         return Err("Headset changed modes.".into());
@@ -202,7 +232,7 @@ impl Session {
                     self.battery.charging = d.get_headset(CHARGE)? == 1;
                     self.refresh = Instant::now();
                 }
-                reply[0] = d.presses();
+                reply[0] = presses;
                 reply[1..].copy_from_slice(&battery_bytes(self.battery));
             }
             (Phase::Ready, op::LIGHT, [muted @ 0..=1, r, g, b]) => {
@@ -236,6 +266,55 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_wireless_event_collection_carries_presses() {
+        assert!(mic_input(0x1b1c, 0x0a3e, 3, 0xff42, 2));
+        for (vid, pid, iface, page, usage) in [
+            (CORSAIR, VIRTUOSO[1], 3, 0xff42, 1),
+            (CORSAIR, VIRTUOSO[0], 3, 0xff42, 2),
+            (CORSAIR, VIRTUOSO[1], 2, 0xff42, 2),
+            (CORSAIR, VIRTUOSO[1], 3, 0x0c, 2),
+            (0, VIRTUOSO[1], 3, 0xff42, 2),
+        ] {
+            assert!(!mic_input(vid, pid, iface, page, usage));
+        }
+    }
+
+    #[test]
+    fn stale_hold_is_ignored_and_presses_during_initialization_survive() {
+        let mut state = Button::default();
+        let down = [3, 1, 2, 1];
+        let up = [3, 1, 2, 0];
+        let mut poll = |wait: bool, reports: &[[u8; 4]]| {
+            let mut index = 0;
+            state
+                .drain(wait, |out, timeout| {
+                    assert_eq!(timeout, if wait && index == 0 { 100 } else { 0 });
+                    let Some(report) = reports.get(index) else {
+                        return Ok(0);
+                    };
+                    out[..4].copy_from_slice(report);
+                    index += 1;
+                    Ok(4)
+                })
+                .unwrap()
+        };
+        let _stale = poll(false, &[down]);
+        assert_eq!(poll(false, &[down, up, [1, 1, 2, 0], down, down]), 1);
+        assert_eq!(poll(true, &[down, up]), 0);
+        assert_eq!(poll(true, &[down, up, down, up]), 2);
+        assert_eq!(poll(true, &[]), 0);
+    }
+
+    #[test]
+    fn input_failure_or_flood_stops_the_session() {
+        let mut button = Button::default();
+        assert!(button
+            .drain(true, |_, _| Err("disconnected".into()))
+            .is_err());
+        assert!(button.drain(true, |_, _| Ok(4)).is_err());
+    }
 
     #[test]
     fn offline_identity_and_malformed_requests_do_not_open_devices() {

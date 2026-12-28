@@ -1,5 +1,21 @@
 # Redline project handoff
 
+**Current beta on astra.** Daily remains 2810bba. Keep the owner's running
+copy intact. The beta is for review only. See the [verified build and open
+checks](docs/audits/15-astra.md#daily-astra-update).
+
+1. Wireless mic is the priority. The owner saw green remain on and lost the
+   ability to unmute until disabling Hide active mic LED. Beta removes forced
+   mute on normal entry and reads FF42:2 separately from the FF42:1
+   command channel. A physical press must work in both directions.
+   [Live acceptance](docs/audits/15-astra.md#wireless-microphone) remains open.
+2. DPI typing failed again after earlier success. Beta addresses field edges
+   and Ctrl+A. The intermittent root cause is unconfirmed. Follow the
+   [reproduction checklist](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
+3. Keep all color buttons identical. Check Mobo Lighting, all Naga maps and
+   the photographic top-down lighting preview at the owner's display scale.
+   Continue the module split after review. Earcup editing is last priority.
+
 **Daily build.** The owner now uses target/astra/release. Verify Redline has
 exited before replacing it. Work on astra and reserve main merges for major
 milestones. The old target/release is no longer the daily copy. Keep the
@@ -12,8 +28,10 @@ on tray close and keeps separate Pump and RAM colors. Firmware owns mute by defa
 
 **Astra module checkpoint.** Naga and Virtuoso HID are separate, selectable DLLs. The isolated suite and package checks passed. Live remaps, microphone mute, battery and wireless EQ still need acceptance. See [replacement steps](docs/modular/MODULE_GUIDE.md#mouse-and-headset).
 
-**Astra release** lives in target/astra/release/Redline.exe. Build with
-build-astra.ps1 and package with -Astra. Keep target/release intact.
+**Astra beta** is built with `build-astra.ps1` into `target/astra/beta/Redline.exe`.
+Leave `target/astra/release` and `target/release` untouched. Only after explicit
+approval and a full tray Exit, `build-astra.ps1 -PublishDaily` promotes that
+beta without rebuilding. The packaging scripts with `-Astra` read the daily folder.
 Do not launch the editor or install the package until testing is approved.
 
 [RAM driver core](drivers/redline-rgb/README.md) has six passing
@@ -68,7 +86,7 @@ the owner requests testing. [Current fixes and checks](docs/audits/15-astra.md)
 - The lighting editor should use the same swatch and color picker for System, Keyboard, Mouse, and Mousepad. Preview color changes live. **Save and apply** uses one bottom-right button across editors. A successful save shows **Saved!** for two seconds, while page status reports validation and hardware results. Cooling numeric inputs use the native insertion caret and a focus outline. The user removed Shared lighting and named the System lighting tab **Mobo Lighting**. Legacy presets may still contain a brightness or cooler-lighting setting.
 - Aura firmware can use different channel IDs for effect selection and direct RGB. Keep those IDs separate and select them using the controller firmware. A header with no reliable occupancy data should read **Unknown**. Validate that a physical ARGB header and the onboard logo can be controlled independently before calling this fixed on hardware. System lighting at Windows sign-in is separate from persistent firmware lighting. Leave broad boot and shutdown persistence until the rest of the application is stable. [Aura channel reference](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/AsusAuraUSBController/AsusAuraUSBController/AsusAuraMainboardController.cpp)
 - Treat vendor apps overwriting Redline as an ownership conflict. The user removed Synapse, Armoury Crate, and iCUE before the current Cooling tests. Leave vendor installations and startup settings as the user configured them. Test the Naga and mousepad colors without competing writers.
-- Firmware owns the Virtuoso SE mic button by default. The owner approved a wireless-only software test on astra. It requires an explicit choice each session, starts muted, and must never be enabled by importing settings. Active mic dark, muted red, software logo color. No headset testing yet. See [mic test](docs/audits/15-astra.md#wireless-microphone). Both receiver and wired-headset identity queries passed with the two devices plugged in. `Redline.exe check-receiver` verifies the attached identities and checks for an existing wireless link. Prefer wireless audio for ordinary usage. The audio endpoint selector can disambiguate the headset when Windows exposes both transports. Before writing pairing credentials, validate the exact pairing transaction and prove recovery on both endpoints. Keyboard Bragi pairing is protocol research and cannot substitute for a headset capture. The mic boost uses a separate capture APO with gain that preserves silence. Test registration, recording-level gain, and the physical mute on a real headset. [Virtuoso USB research](https://github.com/AlejandroSocas/VirtuosoControl/blob/main/virtuoso_control.py)
+- Firmware owns the Virtuoso SE mic button by default. The owner approved a wireless-only software test on astra. It requires an explicit choice each session and must never be enabled by importing settings. The beta preserves Windows mute on entry. Active mic dark and muted red still require verification after the daily build failed. See [mic test](docs/audits/15-astra.md#wireless-microphone). Both receiver and wired-headset identity queries passed with the two devices plugged in. `Redline.exe check-receiver` verifies the attached identities and checks for an existing wireless link. Prefer wireless audio for ordinary usage. The audio endpoint selector can disambiguate the headset when Windows exposes both transports. Before writing pairing credentials, validate the exact pairing transaction and prove recovery on both endpoints. Keyboard Bragi pairing is protocol research and cannot substitute for a headset capture. The mic boost uses a separate capture APO with gain that preserves silence. Test registration, recording-level gain, and the physical mute on a real headset. [Virtuoso USB research](https://github.com/AlejandroSocas/VirtuosoControl/blob/main/virtuoso_control.py)
 - RAM Lighting edits four six-LED slots. Save preset confirms local files only. check-ram-driver exits 1 without opening a device. Astra packaging omits the shared driver, its assets and the RAM DLL. Keep older packages out of deployment.
 - Pump Lighting defaults to the 21 visible control points in the reference photograph, arranged as a 12-point outer ring, an eight-point inner ring, and a center. Extra addresses from the controller report have a separate toggle. The reported 29-channel topology is verified read-only. Confirm LED position and frame writes visually with a supported cooling session during official testing. Frames remain restricted to pump-only RGB layouts until fan lighting can be preserved.
 - The wireless headset tray gauge uses a charge-colored fill and a red outline and terminal. Hover shows the percentage and charging status. The regular Redline build has a Rust Windows playback EQ. The private build is intended to use the upstream Equalizer APO C++ playback engine. Verify wireless output and physical mute on a connected headset. Keep all playback EQ registration away from microphone capture.
@@ -112,6 +130,12 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
 
 ### Queued headset UI and hardware work
+
+- [ ] **Last priority, after the full modular project and other acceptance work.**
+  Expand the existing Headset → Lighting page to show the Corsair RGB logo
+  on each earcup. Verify independent addressability before offering separate
+  left/right colors. The current protocol exposes one shared logo color.
+  Preserve physical mute and leave this feature out of the current beta work.
 
 - [ ] **Wireless first.** Owner reports EQ works only with USB plugged in. Prioritize reliability fixes first. Then verify playback over the receiver with the USB audio endpoint disabled. Treat charging over USB separately from wired operation. Detect genuine USB mode, use the same saved settings, and return to wireless automatically. Never restore an unmute or enable software mute from a preset. Track both audio engines and test the connection matrix in the [Astra audit](docs/audits/15-astra.md#wireless-and-wired-headset-follow-up).
 
@@ -384,4 +408,4 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 - Fix: the menu paint loop now builds `item` as `[MENU_PADDING, top, bounds.right - MENU_PADDING * 2, MENU_ITEM_HEIGHT]`, passes that array straight to `draw_text`, and uses `appearance::rect(item)` for the hover band. The temporary runtime-geometry debug log added to `show_menu` during diagnosis was removed. Committed as `91da7be` (the custom menu window itself was prior-session uncommitted work; the commit contains both).
 - Verification: rebuilt with `build.cmd --windows-gnu` (`target\release\Redline.exe`), re-ran the capture harness (posts message `0x8008` to the `RgbToolSettings` window, screenshots the `RedlineTrayMenu` window), and inspected a 3x zoom crop: both items centered in their 32px slots, band aligned with item 0, no clipping. Window stays 230x95 physical (184x76 logical) at 125% DPI. A runtime debug log confirmed the app thread is DPI-unaware (`GetCursorPos` returns virtualized x), so all menu constants are logical pixels and DWM scales the window.
 - Harness kept in `%TEMP%` for future menu-geometry regressions: `EnumWin2.cs`, `TrayWin2.cs`, `traymenu_test2.ps1`, `pxanalyze.ps1`, `pxanalyze3.ps1`, captures `traymenu2.png`, `traymenu3.png`, `traymenu_zoom.png`.
-- Build notes: a running `Redline.exe` locks `target\release\Redline.exe`, so `build.cmd`'s publish step fails with "Could not publish Redline" — kill the process before rebuilding. Plain `cargo build --release` needs `C:\msys64\mingw64\bin` (windres) on PATH; always use `build.cmd --windows-gnu`. Builds must use `cargo +stable-x86_64-pc-windows-gnu` (the default MSVC toolchain lacks `link.exe`).
+- Build notes: a running `Redline.exe` locks `target\release\Redline.exe`, so `build.cmd`'s publish step fails with "Could not publish Redline" — do not stop the running build. Use the Astra beta workflow above. Plain `cargo build --release` needs `C:\msys64\mingw64\bin` (windres) on PATH; always use `build.cmd --windows-gnu`. Builds must use `cargo +stable-x86_64-pc-windows-gnu` (the default MSVC toolchain lacks `link.exe`).

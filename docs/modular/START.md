@@ -5,8 +5,10 @@ paths. Preserve per-editor swatches and the late inventory update in RAM op 17.
 Do not reuse Headset 107 for the viewport. Follow [the design guide](../handoffs/01_UI_DESIGN_SYSTEM.md)
 and [pending UI checks](../audits/15-astra.md#editor-pass).
 
-**Astra release** lives in target/astra/release/Redline.exe. Build with
-build-astra.ps1 and package with -Astra. Keep target/release intact.
+**Astra beta** is built with `build-astra.ps1` into `target/astra/beta/Redline.exe`.
+Leave `target/astra/release` and `target/release` untouched. Only after explicit
+approval and a full tray Exit, `build-astra.ps1 -PublishDaily` promotes that
+beta without rebuilding. The packaging scripts with `-Astra` read the daily folder.
 Do not launch the editor or install the package until testing is approved.
 
 [RAM driver core](../../drivers/redline-rgb/README.md) has six passing

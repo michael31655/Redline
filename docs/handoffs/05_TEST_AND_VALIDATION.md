@@ -4,7 +4,36 @@
 
 Use the [daily build checklist](../audits/15-astra.md#daily-astra-update).
 Include the isolated inline review, DPI edit, icon frame and battery tests.
-The Windows editor and headset have not been live-tested for this update.
+No hardware acceptance on this beta yet. The earlier daily build failed
+the physical microphone and DPI tests. See [mic checks](../audits/15-astra.md#wireless-microphone).
+
+## DPI typing regression
+
+1. On the approved test desktop, open Mouse → DPI. Try the first field,
+   the painted border and another enabled row. Press Ctrl+A and type 1234.
+   Check selection, caret, first digit and final value. Do this before saving.
+2. Wait through a profile refresh. Switch pages, reopen from tray, resize
+   and repeat. Record the affected row, display scale, window size and
+   whether the field never focused, swallowed input or reverted later.
+3. Confirm the slider reflects 1234 on the fixed 100–16,000 scale. Check
+   pointer drag, Shift fine movement and both physical DPI buttons. With an
+   approved spare profile, verify Save and apply and reopen. Do not write
+   onboard memory as a side effect of debugging.
+4. Check `focus_dpi_border`, `dpi_field_proc`, `sync_dpi_editor` and
+   `refresh_dpi_view` in `src/window/panels/naga.rs`. Log only focus, IDs
+   and character counts. The hidden panel test now sends numeric keydown
+   through dialog translation at two sizes. It simulates Ctrl+A using a
+   character message and does not prove physical keyboard acceptance.
+
+## Visual checks
+
+- Shrink and expand Mobo Lighting. Inspect icon, header status, text and
+  picker alignment at each size. Check the two headset pickers against
+  Keyboard, RAM, Pump, Mouse and Mousepad at the same window size.
+- Cycle through 2, 7 and 12 buttons with Assignment open and closed. Confirm
+  all targets, labels, dropdowns and the common footer stay separate.
+- Change one mouse color and cancel. All photographed engravings, logo and
+  wheel should follow the draft together, with no separate keypad.
 
 Run `warm_navigation_preserves_drafts_and_releases_stage` with isolated settings
 and `--nocapture` for diagnostic timing. This uses a hidden test host with no
@@ -47,7 +76,7 @@ if ($LASTEXITCODE) { throw 'Module isolation checks failed' }
 ```
 
 Keep `target/validation/astra` for scratch work. The candidate is under
-`target/astra/release`. Never publish over target/release. The .no-startup-sync
+`target/astra/beta`. Never overwrite the daily release or target/release. The .no-startup-sync
 marker does not isolate hardware or storage. Do not launch the editor.
 
 The isolated selection test copies the Rust test harness and the two freshly
@@ -57,6 +86,12 @@ swapped DLLs. It calls only offline identity and rejection paths. Do not
 substitute externally supplied files.
 
 ### Packaging and release checks
+
+- Only after explicit owner approval and tray Exit, run
+  `./build-astra.ps1 -PublishDaily` to copy the reviewed beta to
+  `target/astra/release`. Verify the EXE and all seven DLL hashes match
+  the approved beta. Retain the previous folder for rollback. Packaging
+  with `-Astra` reads the daily release. Never claim it tested a newer beta.
 
 - Use `package-portable-test.ps1 -Astra` and `package-installer.ps1 -Astra`
   with verified local tools. Inspect payloads without launching Setup. The

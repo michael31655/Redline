@@ -32,7 +32,9 @@ Page-by-page behavior: [User guide](docs/USER_GUIDE.md).
 
 ## Build
 
-Use `./build-astra.ps1` for a separate Windows GNU test release in
+Use `./build-astra.ps1` to stage a Windows GNU beta in `target/astra/beta`.
+It can build while the daily copy runs. After approval and a full tray Exit,
+`./build-astra.ps1 -PublishDaily` copies those exact binaries into
 `target/astra/release`. Pass `-Astra` to either packaging script to keep
 its output there under `target/astra/setup` or `target/astra/portable-test`.
 The portable marker prevents automatic startup path repair. The app still
