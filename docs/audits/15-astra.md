@@ -8,14 +8,14 @@ writes, setup, registration, startup changes or restarts during this pass.
 ## Daily Astra update
 
 The owner confirmed that the physical Naga DPI buttons and notification work.
-The new build preserves switching. The editor accepts typed DPI and narrows
-slider movement. Offline tests covered typing, bounds, keyboard footer layout,
+The new build preserves switching. The owner also verified typing. The slider now uses a fixed
+100–16,000 scale with direct dragging and Shift for fine movement. Offline tests covered typing, bounds, keyboard footer layout,
 initial LED selections, inline profile review cancellation, wireless receiver
 identification, pending mic clicks, icon frame sizes and battery rendering.
 The separate offline module-selection fixture passed with the new DLLs.
 Package inspection also checked the Start menu and Installed Apps icon references.
 
-- [ ] Check a typed DPI and a fine adjustment at desktop scale. Verify both
+- [ ] Check the thumb position after typing and Shift-drag at desktop scale. Verify both
   wheel buttons still work with the editor open and in the tray.
 - [ ] Inspect the title bar, tray and keyboard footer at small and large sizes.
   Verify the profile and status areas do not overlap. Check the charge gauge.
@@ -36,7 +36,7 @@ automatic repair. This is not a hardware sandbox. A normal launch can
 use real settings, contact devices and apply the saved cooling profile.
 Do not open it alongside the owner's running build.
 
-- 205 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
+- 206 offline tests passed, seven opt-in tests stayed ignored in that run and the SMBIOS
   inventory test was explicitly filtered. This replaces the interim totals
   below. A fixture LOCALAPPDATA and Redline/.local-storage marker isolated
   test settings. Use one test thread.
@@ -126,9 +126,9 @@ change them. No executable or personal configuration was published to Git.
 
 | File beneath target/astra | SHA-256 |
 | --- | --- |
-| release/Redline.exe | `8E7961BEB8DE07696544EC5C0E27DE3B502056C4784149781D7FA870B2D831FE` |
-| portable-test/Redline-portable-test.zip | `271479919DF77B4DEDE2542265F99477B0AFD94C9428F64278F4A77C20760DE0` |
-| setup/Redline-Setup.exe | `7A1B6ECD0897A1D0D45D11361BB4237B97497CC70CB61A405BF9ED54A7EB3853` |
+| release/Redline.exe | `CEC46E246CF992D6D9353C359DA86A1370791C6F6B087C36014108C9AAFA12CD` |
+| portable-test/Redline-portable-test.zip | `F75D7189EBF547BD7F4AFC3CDA6F9D28E1453F71E4DD3B659B60FD6D6C3B6289` |
+| setup/Redline-Setup.exe | `75FABE6D390FFB46E5225048C9CA75C5A2F76B3207B4E73E3B1868300CE626AF` |
 
 ## Astra release layout
 

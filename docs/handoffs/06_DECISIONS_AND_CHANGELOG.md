@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- DPI follow-up after a0cdbe7. The owner verified direct editing. Fixed the
+  moving range that put typed values near the middle. Keep full-range drag
+  and Shift precision. The panel test exercises the real edit notification
+  path, frame clicks, keyboard steps and thumb geometry at two window sizes.
+
 - After 463af05 the owner adopted Astra as the daily release. Updated the
   tachometer and tray battery, DPI editing and notification colors, inline
   saves and profile review, keyboard footer, LED defaults and wireless mic

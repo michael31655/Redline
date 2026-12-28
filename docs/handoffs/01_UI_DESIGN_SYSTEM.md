@@ -184,7 +184,10 @@ when extending module-owned controls.
 - Keyboard toolbar y 117, grid y 187. Keep the 28 px horizontal and 18 px
   vertical selection gutters. Show the selection count on the right.
 - DPI shows 1–5 profiles. Remove 43 px of body and footer offset for each
-  hidden row. Preserve the values of hidden profiles.
+  hidden row. Preserve the values of hidden profiles. The painted frame is
+  part of each field's click target. Never recenter the slider after typing.
+  Map the pointer to the thumb's center, accounting for its width. Shift
+  switches to relative adjustments of 1 DPI per pixel during a drag.
 - Card headings: `LABEL_CARD_HEADING` (`section` font); field labels: `LABEL_CARD_MUTED`
   (`small` font) — e.g. Macros (panels/macros.rs:800–834).
 - Input fields: height 24 (Macros edits at y=158/224/452); Macros content left margin 28;

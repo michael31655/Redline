@@ -1030,7 +1030,7 @@ impl MousePage {
             ),
         ];
         let dpi_rows = std::array::from_fn(|index| {
-            let y = 236 + index as i32 * 43;
+            let [x, y, width, height] = dpi_box(index);
             let name = caption(
                 window,
                 &format!("Profile {}", index + 1),
@@ -1043,7 +1043,7 @@ impl MousePage {
                 "EDIT",
                 &value,
                 WS_TABSTOP | (ES_NUMBER | ES_CENTER | ES_AUTOHSCROLL) as u32,
-                [165, y + 3, 102, 24],
+                [x + 5, y + 3, width - 10, height - 6],
                 DPI_FIELD + index,
             );
             let slider = control(
@@ -1057,10 +1057,13 @@ impl MousePage {
             super::super::fields::install_native_edit(field);
             unsafe {
                 SetWindowSubclass(field, Some(dpi_field_proc), 3, 0);
+                SetWindowSubclass(slider, Some(dpi_slider_proc), 3, 0);
+                let range = ((devices::MAX_DPI as isize) << 16) | devices::MIN_DPI as isize;
+                SendMessageW(slider, TBM_SETRANGE, 0, range);
                 SendMessageW(slider, TBM_SETLINESIZE, 0, 1);
                 SendMessageW(slider, TBM_SETPAGESIZE, 0, 50);
             }
-            tune_range(slider, defaults.slots[index].unwrap_or(devices::MIN_DPI));
+            position_dpi(slider, defaults.slots[index].unwrap_or(devices::MIN_DPI));
             [name, field, slider]
         });
         let count = combo_id(window, [535, 195, 100, 170],
@@ -1085,7 +1088,7 @@ impl MousePage {
             SendMessageW(startup, BM_SETCHECK, usize::from(defaults.startup), 0);
         }
         dpi_controls.extend([
-            caption(window, "Fine tune", [290, 202, 108, 24], appearance::LABEL_CARD_MUTED),
+            caption(window, "100 – 16,000", [290, 202, 108, 24], appearance::LABEL_CARD_MUTED),
             caption(window, "Profile count", [405, 202, 123, 24], appearance::LABEL_CARD_MUTED),
             count,
             active_label,
@@ -1094,7 +1097,7 @@ impl MousePage {
         ]);
         let status = caption(
             window,
-            "Type 100–16,000 DPI. Sliders fine-tune within ±800 DPI of the typed value.",
+            "Type a DPI or drag the slider. Hold Shift while dragging for 1 DPI per pixel.",
             [28, 531, 638, 53],
             appearance::LABEL_MUTED,
         );
@@ -1780,12 +1783,13 @@ impl MousePage {
             appearance::block(dc, [45, 229, 590, 1], appearance::OUTLINE);
             let active = choose(self.active, CB_GETCURSEL);
             for index in 0..self.profile_count() as i32 {
-                let y = 236 + index * 43;
+                let bounds = dpi_box(index as usize);
+                let y = bounds[1];
                 if active == Some(index as usize) {
                     appearance::block(dc, [34, y + 5, 3, 20], appearance::NAV_SELECTED_FILL);
-                    appearance::beveled(dc, [160, y, 112, 30], appearance::FIELD, appearance::ACCENT, 5);
+                    appearance::beveled(dc, bounds, appearance::FIELD, appearance::ACCENT, 5);
                 } else {
-                    field([160, y, 112, 30]);
+                    field(bounds);
                 }
             }
         }
@@ -1859,6 +1863,30 @@ pub(crate) fn active_hotspot(id: usize) -> bool {
         })
 }
 
+fn dpi_box(index: usize) -> [i32; 4] {
+    [160, 236 + index as i32 * 43, 112, 30]
+}
+
+// Native edits are inset so the panel can paint the cut corners. Treat a
+// click on that narrow frame as a click on the corresponding visible edit.
+pub(super) fn focus_dpi_border(panel: HWND, point: POINT) -> bool {
+    for index in 0..DPI_SLOTS {
+        let [x, y, width, height] = super::scale::bounds(panel, dpi_box(index));
+        if (x..x + width).contains(&point.x) && (y..y + height).contains(&point.y) {
+            unsafe {
+                let field = GetDlgItem(panel, (DPI_FIELD + index) as i32);
+                if field.is_null() || !super::shown_in_parent(field) || IsWindowEnabled(field) == 0 {
+                    return false;
+                }
+                SetFocus(field);
+                SendMessageW(field, EM_SETSEL, 0, -1);
+                return true;
+            }
+        }
+    }
+    false
+}
+
 // The first click replaces the old number. Further clicks keep native editing,
 // including precise caret placement, drag selection, paste and Ctrl+A.
 unsafe extern "system" fn dpi_field_proc(
@@ -1874,16 +1902,92 @@ unsafe extern "system" fn dpi_field_proc(
     }
 }
 
-fn tune_range(slider: HWND, value: u16) {
-    // Keep 1 DPI precision. A full 100–16,000 track moved ~50 DPI per pixel.
-    const RADIUS: u16 = 800;
-    let min = value.saturating_sub(RADIUS).max(devices::MIN_DPI);
-    let max = value.saturating_add(RADIUS).min(devices::MAX_DPI);
-    let range = ((max as isize) << 16) | min as isize;
-    unsafe {
-        SendMessageW(slider, TBM_SETRANGE, 0, range);
-        SendMessageW(slider, TBM_SETPOS, 1, value as isize);
+#[derive(Clone, Copy)]
+struct DpiDrag {
+    last_x: i32,
+    left: i32,
+    right: i32,
+}
+
+impl DpiDrag {
+    fn value_at(&mut self, x: i32, previous: i32, fine: bool) -> u16 {
+        let delta = x - self.last_x;
+        self.last_x = x;
+        let low = i32::from(devices::MIN_DPI);
+        let high = i32::from(devices::MAX_DPI);
+        if fine || delta == 0 {
+            // Do not quantize a typed value on a click or on button release.
+            return (previous + delta).clamp(low, high) as u16;
+        }
+        let span = (self.right - self.left).max(1);
+        let offset = (x - self.left).clamp(0, span);
+        (low + (offset * (high - low) + span / 2) / span) as u16
     }
+}
+
+thread_local! {
+    static DPI_DRAG: Cell<Option<(HWND, DpiDrag)>> = const { Cell::new(None) };
+}
+
+// Only intercept thumb drags. Native keyboard, wheel and track-click behavior
+// remains available, and the track always reports the real DPI to Windows.
+unsafe extern "system" fn dpi_slider_proc(
+    slider: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize,
+) -> LRESULT {
+    use windows_sys::Win32::{Foundation::RECT, UI::Controls::{TBM_GETCHANNELRECT, TBM_GETTHUMBRECT}};
+    let x = i32::from(l as i16);
+    unsafe {
+        if message == WM_LBUTTONDOWN {
+            let mut thumb = RECT::default();
+            SendMessageW(slider, TBM_GETTHUMBRECT, 0, (&mut thumb as *mut RECT) as isize);
+            if (x - (thumb.left + thumb.right) / 2).abs() <= 7 {
+                let mut rail = RECT::default();
+                SendMessageW(slider, TBM_GETCHANNELRECT, 0, (&mut rail as *mut RECT) as isize);
+                SetFocus(slider);
+                SetCapture(slider);
+                if GetCapture() == slider {
+                    let drag = DpiDrag {
+                        last_x: x,
+                        // Windows includes the thumb width in the rail bounds.
+                        left: rail.left + (thumb.right - thumb.left) / 2,
+                        right: rail.right - (thumb.right - thumb.left + 1) / 2,
+                    };
+                    DPI_DRAG.set(Some((slider, drag)));
+                    return 0;
+                }
+            }
+        }
+        if let Some((_, mut drag)) = DPI_DRAG.get().filter(|(owner, _)| *owner == slider) {
+            match message {
+                WM_MOUSEMOVE | WM_LBUTTONUP if GetCapture() == slider => {
+                    let previous = SendMessageW(slider, TBM_GETPOS, 0, 0) as i32;
+                    let fine = w & windows_sys::Win32::System::SystemServices::MK_SHIFT as usize != 0;
+                    let value = drag.value_at(x, previous, fine);
+                    DPI_DRAG.set(Some((slider, drag)));
+                    if i32::from(value) != previous {
+                        position_dpi(slider, value);
+                        slide_dpi(GetParent(slider), slider);
+                    }
+                    if message == WM_LBUTTONUP {
+                        DPI_DRAG.set(None);
+                        ReleaseCapture();
+                    }
+                    return 0;
+                }
+                WM_CANCELMODE | WM_CAPTURECHANGED | WM_NCDESTROY => {
+                    DPI_DRAG.set(None);
+                    if message == WM_CANCELMODE && GetCapture() == slider { ReleaseCapture(); }
+                }
+                _ => {}
+            }
+        }
+        DefSubclassProc(slider, message, w, l)
+    }
+}
+
+fn position_dpi(slider: HWND, value: u16) {
+    // Typed edits move only the thumb. Every row shares the same scale.
+    unsafe { SendMessageW(slider, TBM_SETPOS, 1, value as isize) };
 }
 
 pub fn sync_dpi_editor(window: HWND, id: usize) {
@@ -1895,10 +1999,9 @@ pub fn sync_dpi_editor(window: HWND, id: usize) {
             .ok()
             .or_else(|| input.is_empty().then_some(devices::MIN_DPI))
         {
-            // The slider also sends EN_CHANGE through set_text. Do not move
-            // its range underneath the pointer during a drag.
+            // Do not echo an edit notification from a slider drag.
             if unsafe { SendMessageW(slider, TBM_GETPOS, 0, 0) } != value as isize {
-                tune_range(slider, value);
+                position_dpi(slider, value);
             }
         }
     }
@@ -1936,40 +2039,96 @@ fn physical_buttons() -> Vec<(u8, String)> {
     buttons
 }
 
+#[test]
+fn dpi_drag_switches_precision_mid_gesture_and_clamps_both_ends() {
+    let mut drag = DpiDrag { last_x: 80, left: 10, right: 330 };
+    assert_eq!(drag.value_at(170, 1723, false), 8050);
+    assert_eq!(drag.value_at(173, 8050, true), 8053);
+    assert_eq!(drag.value_at(172, 8053, true), 8052);
+    assert_eq!(drag.value_at(172, 8052, false), 8052);
+    assert_eq!(drag.value_at(-100, 8052, false), 100);
+    assert_eq!(drag.value_at(-105, 100, true), 100);
+    assert_eq!(drag.value_at(550, 100, false), 16000);
+    assert_eq!(drag.value_at(560, 16000, true), 16000);
+}
+
 #[cfg(test)]
 #[test]
-fn dpi_first_click_replaces_value_and_fine_tuning_stays_bounded() {
-    use windows_sys::Win32::UI::Controls::{TBM_GETRANGEMAX, TBM_GETRANGEMIN};
+fn dpi_panel_click_typing_and_slider_share_one_scale() {
+    use windows_sys::Win32::{Foundation::RECT, UI::Controls::{TBM_GETRANGEMAX, TBM_GETRANGEMIN, TBM_GETTHUMBRECT}};
     INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(DpiProfiles::defaults(4500, false)));
     unsafe {
+        // Use the actual panel procedure, child hit testing and EN_CHANGE path.
+        // No scanner, hardware operation, save or global input simulation.
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
-            WS_POPUP, 0, 0, 700, 720, null_mut(), null_mut(), null_mut(), null_mut());
+            WS_POPUP, 0, 0, 1204, 772, null_mut(), null_mut(), null_mut(), null_mut());
         assert!(!root.is_null());
-        let page = MousePage::new(root);
-        let [_, field, slider] = page.dpi_rows[0];
-        SendMessageW(field, WM_LBUTTONDOWN, 1, 0);
-        SendMessageW(field, WM_LBUTTONUP, 0, 0);
-        for &digit in b"1723" {
-            SendMessageW(field, WM_CHAR, digit as usize, 0);
-            sync_dpi_editor(root, DPI_FIELD);
+        super::show(root, super::MOUSE, [0; 3]).unwrap();
+        let panel = GetDlgItem(super::VIEWPORT.get(), super::MOUSE as i32);
+        let field = GetDlgItem(panel, DPI_FIELD as i32);
+        let slider = GetDlgItem(panel, DPI_SLIDER as i32);
+        let thumb = || {
+            let mut rect = RECT::default();
+            SendMessageW(slider, TBM_GETTHUMBRECT, 0, (&mut rect as *mut RECT) as isize);
+            (rect.left + rect.right) / 2
+        };
+        for (w, h) in [(1204, 772), (704, 510)] {
+            SetWindowPos(root, null_mut(), 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+            super::layout(root, super::MOUSE);
+            let click = |x| {
+                SetFocus(slider);
+                let [x, y, ..] = super::scale::bounds(panel, [x, 251, 1, 1]);
+                let mut point = POINT { x, y };
+                let target = ChildWindowFromPointEx(panel, point, CWP_SKIPDISABLED | CWP_SKIPINVISIBLE);
+                windows_sys::Win32::Graphics::Gdi::MapWindowPoints(panel, target, &mut point, 1);
+                let position = ((point.y << 16) | point.x) as LPARAM;
+                SendMessageW(target, WM_LBUTTONDOWN, 1, position);
+                SendMessageW(target, WM_LBUTTONUP, 0, position);
+                assert_eq!(GetFocus(), field, "window {w}, point {x}, target ID {}", GetDlgCtrlID(target));
+            };
+            click(216);
+            for &digit in b"1723" {
+                SendMessageW(GetFocus(), WM_CHAR, digit as usize, 0);
+            }
+            assert_eq!(text(field), "1723");
+            assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 1723);
+            assert_eq!(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0), 100);
+            assert_eq!(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0), 16000);
+            let entered = thumb();
+            set_text(field, "100");
+            let low = thumb();
+            set_text(field, "8050");
+            let mid = thumb();
+            set_text(field, "16000");
+            let high = thumb();
+            assert!(low < entered && entered < mid && mid < high);
+            assert!((mid * 2 - low - high).abs() <= 2);
+            assert!((entered - low - (high - low) * 1623 / 15900).abs() <= 2);
+            set_text(field, "1723");
+            SendMessageW(slider, WM_KEYDOWN, VK_RIGHT as usize, 0);
+            SendMessageW(slider, WM_KEYUP, VK_RIGHT as usize, 0);
+            assert_eq!(text(field), "1724");
+            let pos = thumb() as isize;
+            let shift = windows_sys::Win32::System::SystemServices::MK_SHIFT as usize;
+            SendMessageW(slider, WM_LBUTTONDOWN, 1 | shift, pos);
+            SendMessageW(slider, WM_MOUSEMOVE, 1 | shift, pos + 3);
+            assert_eq!(text(field), "1727");
+            SendMessageW(slider, WM_LBUTTONUP, 0, pos + 3);
+            assert_eq!(text(field), "1727");
+            assert!(DPI_DRAG.get().is_none());
+            SendMessageW(slider, WM_LBUTTONDOWN, 1, thumb() as isize);
+            for x in [mid, high - 5, low + 5] {
+                SendMessageW(slider, WM_MOUSEMOVE, 1, x as isize);
+                assert!((thumb() - x).abs() <= 1, "pointer {x}, thumb {}, limits {low}..{high}, rail {:?}",
+                    thumb(), DPI_DRAG.get().map(|(_, d)| (d.left, d.right)));
+            }
+            SendMessageW(slider, WM_LBUTTONUP, 0, (low + 5) as isize);
+            assert_eq!(text(field), SendMessageW(slider, TBM_GETPOS, 0, 0).to_string());
+            click(162);
+            click(269);
         }
-        assert_eq!(text(field), "1723");
-        assert_eq!(page.draft_profiles().unwrap().slots[0], Some(1723));
-        assert_eq!(SendMessageW(slider, TBM_GETPOS, 0, 0), 1723);
-        SendMessageW(slider, TBM_SETPOS, 1, 1724);
-        slide_dpi(root, slider);
-        sync_dpi_editor(root, DPI_FIELD);
-        assert_eq!(text(field), "1724");
-        assert_eq!(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0), 923);
-        assert_eq!(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0), 2523);
-        set_text(field, "16000");
-        sync_dpi_editor(root, DPI_FIELD);
-        assert_eq!(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0), 16000);
-        set_text(field, "100");
-        sync_dpi_editor(root, DPI_FIELD);
-        assert_eq!(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0), 100);
+        super::release_view();
         DestroyWindow(root);
-        clear_view();
     }
 }
 

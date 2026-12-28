@@ -661,6 +661,11 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
         }
         WM_LBUTTONDOWN | KEYBOARD_DOWN => {
             let origin = mouse_point(l);
+            if message == WM_LBUTTONDOWN && unsafe { GetDlgCtrlID(window) } == MOUSE as i32
+                && naga::focus_dpi_border(window, origin)
+            {
+                return 0;
+            }
             if message == WM_LBUTTONDOWN && PANELS.with(|stored| {
                 stored.try_borrow_mut().ok().and_then(|mut panels| {
                     panels.iter_mut().find(|panel| panel.window == window).map(|panel| {

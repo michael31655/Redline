@@ -88,8 +88,9 @@ the page discards the proposal.
 
 ## Mouse (`src/window/panels/naga.rs`)
 
-- DPI numbers select on first click. Type 100–16,000, then fine-tune within
-  ±800 using a slider. Keep the range fixed during a drag. Onboard writes
+- DPI numbers select on first click, including the painted frame. Keep all
+  sliders on a fixed 100–16,000 scale when typing. The thumb follows the
+  pointer normally. Shift-drag adjusts 1 DPI per pixel. Onboard writes
   and Restore all are dedicated direct actions with recovery and readback.
 - Sub-tabs: DPI (420), Hot Keys (421), Lighting, Mousepad; mouse nav id 104 (page panel is
   created lazily — capture it with `-NavId 104` first).

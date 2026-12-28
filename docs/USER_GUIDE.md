@@ -42,8 +42,9 @@ for hardware validation.
 - **Mouse → Lighting** and **Mouse → Mousepad** control each device's color.
 - **Mouse → DPI** offers up to five stages from 100 to 16,000 DPI, with both
   axes set together. Click a number to replace it and type an exact DPI.
-  Each slider fine-tunes within 800 DPI on either side of the typed value,
-  bounded by the mouse limits. Arrow keys adjust by 1 DPI.
+  Every slider shows the full 100–16,000 range. Drag the thumb to follow
+  the pointer or hold Shift while dragging for 1 DPI per pixel. Arrow keys
+  adjust by 1 DPI. Typing and dragging edit the draft until Save and apply.
   **Profile count** sets how many stages are visible and
   eligible for cycling. Skipping a blank stage keeps its stored number
   available for later. **Save and apply** also updates stages for an existing
