@@ -31,6 +31,9 @@ fn check_fixture(case: &str) {
         let result = device.module();
         assert_eq!(result.is_ok(), available, "{case}: {device:?}");
         if !available {
+            if device == Device::Firefly {
+                assert!(super::firefly::layout().is_err(), "{case}: unexpected mousepad");
+            }
             if device == Device::Aura {
                 assert!(super::aura::layout().is_err(), "{case}: unexpected board layout");
             }
@@ -38,6 +41,11 @@ fn check_fixture(case: &str) {
         }
         let module = result.unwrap();
         match device {
+            Device::Firefly => {
+                assert_eq!(super::firefly::layout().unwrap(), super::firefly::fixture());
+                assert!(module.call(32, &[], &mut [0; 8]).is_err());
+                assert!(module.call(32, &[1], &mut [0; 512]).is_err());
+            }
             Device::Aura => {
                 let layout = super::aura::layout().unwrap();
                 assert_eq!(layout.zones.iter().map(|z| z.slot).collect::<Vec<_>>(), [0, 4, 5, 6]);
@@ -88,6 +96,9 @@ fn check_fixture(case: &str) {
                 }
             }
         }
+    }
+    if case == "firefly" {
+        crate::window::check_mousepad_only();
     }
     for feature in [Device::Cooling, Device::Pump] {
         let available = selected(case, feature)
@@ -157,6 +168,7 @@ fn astra_selection() {
                 || (device == Device::Cooling && case == "missing-transport")
                 || (case == "pump" && !matches!(device, Device::Pump | Device::Cooling))
                 || (case == "cooling" && device != Device::Cooling)
+                || (case == "firefly" && device != Device::Firefly)
             {
                 continue;
             }

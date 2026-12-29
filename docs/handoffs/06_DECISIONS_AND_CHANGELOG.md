@@ -2,6 +2,12 @@
 
 ## Current Astra milestones
 
+- **Mousepad source split verified.** Firefly now provides USB identity,
+  labels and preview geometry alongside its existing HID operations.
+  [Offline checks](05_TEST_AND_VALIDATION.md#mousepad-offline-checks) passed
+  with 290 tests, 16 selection cases and strict Clippy. No package promotion,
+  device access or audio changes.
+
 - **RAM Ctrl-drag fixed in source.** Forward the Windows Ctrl mask (8)
   instead of converting it to 1. The [regression test](05_TEST_AND_VALIDATION.md#ram-editor-selection)
   failed before the fix and passed afterward. The isolated release built,

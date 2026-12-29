@@ -38,7 +38,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 | AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
 | Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (exists since 2026-12-15 — ops in §10) |
 | Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1` and `redline_backend_v1` | frozen HID plus layout op 32 |
-| Firefly        | `RedlineFirefly.dll`    | `redline_firefly_v1`    | legacy |
+| Firefly        | `RedlineFirefly.dll`    | `redline_firefly_v1` and `redline_backend_v1` | frozen HID plus layout op 32 |
 
 The Pump choice includes the optional AIO model DLL and the shared Commander transport. Cooling alone needs the Commander transport. Aura operations are topology (0), runtime RGB (1), legacy firmware snapshot
 (2) and save (3), plus shutdown capabilities/identity (4) and guarded shutdown
@@ -121,11 +121,39 @@ int redline_backend_v1(uint32_t operation,
 - Keyboard: `redline_keyboard_v1(operation, input, len, message, capacity) -> u32`
   (0 = ok, 1 = error + message). Ops: 0 probe/open, 1 apply 144-key frame,
   2 firmware playback (`hardware/keyboard/src/lib.rs`).
-- Firefly: `redline_firefly_v1(present, rgb, message, capacity) -> u32`
-  (`src/hardware.rs`).
+- Firefly: `redline_firefly_v1(operation, rgb, message, capacity) -> u32`
+  (`src/hardware/firefly.rs`). Probe 0 opens an interface. Write 1 uses
+  little-endian RGB in the low three bytes, including black.
 - The two HID command tables remain frozen (decision D6). Windows Firefly
   needs a matching DLL even in portable mode. Non-Windows uses the same
   protocol source directly.
+
+### Mousepad editor
+
+Firefly backend op 32 accepts empty input, never calls HID and returns at
+most 512 bytes. This is a separate symbol from the legacy device commands.
+The Windows adapter checks the `mousepad` role and both exports for the editor.
+An old command-only DLL can still serve legacy probes and solid writes.
+It cannot supply the editor or an identification record for `list`.
+
+1. Version byte 1, nonzero USB vendor and product IDs as little-endian u16.
+2. Model name, competing app and page description. Each is UTF-8 with a
+   one-byte length prefix. Maximum lengths are 48, 24 and 96 bytes respectively.
+   Reject blank labels and control characters.
+3. Horizontal glow radius 1 to 190 and layer count 1 to 24, one byte each.
+4. Exactly that many 11-byte layers in paint order. Four little-endian i16
+   fields hold x, y, width and height relative to the stage center. Fit each
+   positive rectangle in x -260 to 260 and y -117 to 117. Three bytes follow
+   for shape, fill and edge. Shape 0 draws a block. A positive bevel cannot
+   exceed half the shorter side. Shape 255 draws one to four slashes in a
+   rectangle 6 times the count plus 2 wide and 10 high.
+5. Ink values 0 through 5 are outline, edge, field, surface, full draft RGB
+   and dim draft RGB. Require a full draft fill. Reject unknown ink, truncation
+   or trailing data. See `hardware/firefly/src/wire.rs` for shared constants.
+
+Keep device-specific data in `hardware/firefly/src/model.rs`. Only tests and
+non-Windows builds include that file in the host. Windows keeps the install
+catalog for `list-modules` and status labels independent of USB discovery.
 
 ### Keyboard editor descriptor
 

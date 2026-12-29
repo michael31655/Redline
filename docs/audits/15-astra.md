@@ -6,6 +6,15 @@ offline builds and an isolated LOCALAPPDATA marker. The owner authorized
 the wireless headset test below. Keep all other devices and setup out of
 scope. Do not repeat live tests without authorization.
 
+## Mousepad source verification
+
+The [mousepad split](../modular/PROGRESS.md#mousepad-editor) builds on
+`cd5134e`. Under `target/validation/astra/split` the locked offline release,
+290 tests and the independent 16-case module check passed. All-target
+Windows GNU Clippy passed with warnings denied. The editor and packet
+checks used fixtures only. No USB validation, Setup, package publication,
+daily replacement or wireless audio testing took place.
+
 ## Motherboard source verification
 
 The [editor checkpoint](../modular/PROGRESS.md#motherboard-editor) builds on

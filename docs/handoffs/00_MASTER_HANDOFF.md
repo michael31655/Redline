@@ -20,6 +20,11 @@ Recheck desktop alignment while shrinking the window. The [release record](../au
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 
+**Mousepad source checkpoint.** Firefly owns the Windows mousepad model,
+preview and device commands. The [offline checks](05_TEST_AND_VALIDATION.md#mousepad-offline-checks)
+passed without publishing a new package. Follow the [replacement guide](../modular/MODULE_GUIDE.md#mousepad-module).
+Wireless EQ and physical mute remain first next session.
+
 ## Maintenance notes
 
 Keep explanatory text in these handoffs. When behavior changes, update the

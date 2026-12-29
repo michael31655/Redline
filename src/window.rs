@@ -278,7 +278,7 @@ fn merge_lighting_page(
 #[cfg(test)]
 #[test]
 fn lighting_page_save_preserves_existing_profile_on_read_errors() {
-    let scope = LightingLayout::new(None).scope(MOUSEPAD);
+    let scope = LightingLayout::fixture(None).scope(MOUSEPAD);
     let mut draft = [None; 7];
     draft[3] = Some([20, 30, 40]);
     let missing = io::Error::from(io::ErrorKind::NotFound);
@@ -301,7 +301,7 @@ fn lighting_page_save_preserves_existing_profile_on_read_errors() {
 
 #[test]
 fn board_draft_only_merges_advertised_slots() {
-    let layout = LightingLayout::new(Some(hardware::aura::fixture(&[6, 0])));
+    let layout = LightingLayout::fixture(Some(hardware::aura::fixture(&[6, 0])));
     let scope = layout.scope(LIGHTING);
     let saved = std::array::from_fn(|slot| Some([slot as u8; 3]));
     let counts = [4, 8, 16];
@@ -313,7 +313,7 @@ fn board_draft_only_merges_advertised_slots() {
     expected[6] = draft[6];
     let merge = |scope, prior| merge_lighting_page(Ok((saved, counts)), Some(prior), scope, draft);
     assert_eq!(merge(scope, opened).unwrap(), (expected, counts));
-    assert!(merge(LightingLayout::new(None).scope(LIGHTING), opened).is_err());
+    assert!(merge(LightingLayout::fixture(None).scope(LIGHTING), opened).is_err());
     opened[6] = None;
     assert!(merge(scope, opened).is_err());
 }
@@ -340,7 +340,7 @@ fn board_status_follows_profile_slots_independently_of_controller_presence() {
 
 #[test]
 fn stale_lighting_drafts_cannot_replace_repaired_deleted_or_changed_files() {
-    let scope = LightingLayout::new(None).scope(MOUSEPAD);
+    let scope = LightingLayout::fixture(None).scope(MOUSEPAD);
     let opened = Some([Some([10; 3]); 7]);
     let changed = ([Some([20; 3]); 7], [12, 34, 56]);
     let draft = [Some([30; 3]); 7];
@@ -1256,9 +1256,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
 }
 
 fn footer_available(page: usize) -> bool {
-    if page == LIGHTING {
+    if matches!(page, LIGHTING | MOUSEPAD) {
         return CONTROLS.with(|slot| slot.try_borrow().is_ok_and(|view| {
-            view.as_ref().is_some_and(|controls| controls.lighting.board.is_some())
+            view.as_ref().is_some_and(|controls| controls.lighting.scope(page).contains(&true))
         }));
     }
     if !led_pages::is_page(page) { return true; }
@@ -1381,7 +1381,12 @@ impl Controls {
         } else {
             None
         };
-        Self::with_lighting(owner, LightingLayout::new(board))
+        let pad = if hardware::Device::Firefly.enabled() {
+            hardware::firefly::layout().map_err(|error| crate::settings::log("mousepad-layout", &error.to_string())).ok()
+        } else {
+            None
+        };
+        Self::with_lighting(owner, LightingLayout { board, pad })
     }
 
     fn with_lighting(owner: HWND, lighting: LightingLayout) -> Result<Self> {
@@ -1613,7 +1618,10 @@ impl Controls {
             led_pages::RAM => ("RAM LIGHTING", "Select LEDs on any of the four DIMM slots."),
             led_pages::PUMP => ("PUMP LIGHTING", "Set a color for individual LEDs or select a group."),
             MOUSE_LIGHTING => ("MOUSE", "Set the mouse lighting color."),
-            MOUSEPAD => ("MOUSE", "Set the mousepad lighting color."),
+            MOUSEPAD => ("MOUSE", self.lighting.pad.as_ref().map_or(
+                "Mousepad module unavailable. Check the matching module and reopen Redline.",
+                |pad| pad.detail.as_str(),
+            )),
             headset::DEVICE => ("HEADSET", "Corsair Virtuoso SE"),
             headset::AUDIO => ("HEADSET", "Corsair Virtuoso SE"),
             headset::LIGHTING => ("HEADSET", "Corsair Virtuoso SE"),
@@ -1744,7 +1752,8 @@ impl Controls {
         let page = active_page();
         let board = self.lighting.board.as_ref().filter(|_| page == LIGHTING);
         let owner = match page {
-            MOUSE_LIGHTING | MOUSEPAD => Some("Synapse"),
+            MOUSE_LIGHTING => Some("Synapse"),
+            MOUSEPAD => self.lighting.pad.as_ref().map(|pad| pad.owner.as_str()),
             _ => board.map(|layout| layout.owner.as_str()),
         };
         let summary = if let Some(name) = owner.filter(|name| outcome.owners.split(", ").any(|owner| owner == *name)) {
@@ -1986,7 +1995,13 @@ fn paint_dashboard(dc: HDC) {
                 if let Some(view) = controls.as_ref() {
                     let index = if page == MOUSEPAD { 3 } else { 2 };
                     let color = parse_color(&text(view.colors[index])).ok();
-                    view.stage.draw(dc, page == MOUSEPAD, color);
+                    let pad = if page == MOUSEPAD {
+                        let Some(pad) = view.lighting.pad.as_ref() else { return };
+                        Some(pad)
+                    } else {
+                        None
+                    };
+                    view.stage.draw(dc, pad, color);
                 }
             }
         });
@@ -2117,6 +2132,59 @@ unsafe fn load_app_icon(
 }
 
 #[cfg(test)]
+pub(crate) fn check_mousepad_only() {
+    assert!(page_installed(MOUSEPAD));
+    assert!(!page_installed(MOUSE));
+    assert!(navigation().any(|(_, page)| page == MOUSE));
+    let lighting = LightingLayout { board: None, pad: Some(hardware::firefly::layout().unwrap()) };
+    assert_eq!(lighting.scope(MOUSEPAD), [false, false, false, true, false, false, false]);
+}
+
+#[test]
+fn mousepad_editor_uses_only_its_own_slot_and_disables_missing_layout() {
+    let mut replacement = hardware::firefly::fixture();
+    replacement.name = "Test mat".into();
+    replacement.detail = "Set the test mat color.".into();
+    for pad in [None, Some(replacement)] {
+        let available = pad.is_some();
+        unsafe {
+            let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null(), WS_POPUP,
+                0, 0, 1204, 772, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!root.is_null());
+            let controls = Controls::with_lighting(root, LightingLayout { board: None, pad }).unwrap();
+            ACTIVE_PAGE.set(MOUSEPAD);
+            controls.set_page(MOUSEPAD);
+            assert_eq!(text(controls.caption).contains("test mat"), available);
+            let swatch = GetDlgItem(controls.dashboard, (PICK_COLOR + 3) as i32);
+            assert_eq!(!swatch.is_null() && GetWindowLongW(swatch, GWL_STYLE) as u32 & WS_VISIBLE != 0, available);
+            set_text(controls.colors[2], "invalid");
+            set_text(controls.colors[3], "#124080");
+            let draft = controls.editor_colors(Some(MOUSEPAD)).unwrap();
+            let saved = [Some([4, 5, 6]); 7];
+            let scope = controls.lighting.scope(MOUSEPAD);
+            let result = merge_lighting_page(Ok((saved, [1, 2, 3])), Some(saved), scope, draft);
+            if available {
+                assert_eq!(controls.lighting.labels(3), Some(("Test mat", "Test mat")));
+                let mut expected = saved;
+                expected[3] = Some([18, 64, 128]);
+                assert_eq!(result.unwrap(), (expected, [1, 2, 3]));
+            } else {
+                assert!(result.is_err());
+                assert_eq!(draft, [None; 7]);
+            }
+            CONTROLS.with(|slot| slot.replace(Some(controls)));
+            panels::show(root, MOUSEPAD, [0; 3]).unwrap();
+            panels::layout(root, MOUSEPAD);
+            let footer = GetDlgItem(root, SAVE_APPLY as i32);
+            assert!(!footer.is_null());
+            assert_eq!(IsWindowEnabled(footer) != 0, available);
+            release_controls(root);
+            DestroyWindow(root);
+        }
+    }
+}
+
+#[cfg(test)]
 #[test]
 fn missing_and_partial_boards_expose_only_supported_swatch_controls() {
     for board in [None, Some(hardware::aura::fixture(&[6, 4]))] {
@@ -2125,7 +2193,7 @@ fn missing_and_partial_boards_expose_only_supported_swatch_controls() {
             let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null(), WS_POPUP,
                 0, 0, 1204, 772, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             assert!(!root.is_null());
-            let controls = Controls::with_lighting(root, LightingLayout::new(board)).unwrap();
+            let controls = Controls::with_lighting(root, LightingLayout::fixture(board)).unwrap();
             ACTIVE_PAGE.set(LIGHTING);
             controls.set_page(LIGHTING);
             for slot in 0..7 {
@@ -2154,7 +2222,7 @@ fn warm_navigation_preserves_drafts_and_releases_stage() {
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null(), WS_POPUP | WS_CLIPCHILDREN,
             0, 0, 1204, 772, null_mut(), null_mut(), GetModuleHandleW(null()), null());
         assert!(!root.is_null());
-        let controls = Controls::with_lighting(root, LightingLayout::new(Some(hardware::aura::fixture(&[0, 4, 5, 6])))).unwrap();
+        let controls = Controls::with_lighting(root, LightingLayout::fixture(Some(hardware::aura::fixture(&[0, 4, 5, 6])))).unwrap();
         let dashboard = controls.dashboard;
         let viewport = GetParent(dashboard);
         assert_eq!(GetDlgItem(root, panels::VIEWPORT_ID), viewport);
@@ -2268,6 +2336,9 @@ fn resize_paint_smoke() {
         assert_eq!(IsWindowEnabled(footer), 0, "missing board layout must disable Save");
         panels::show(root, MOUSEPAD, [255, 0, 0]).unwrap();
         panels::layout(root, MOUSEPAD);
+        assert_eq!(IsWindowEnabled(footer), 0, "missing pad layout must disable Save");
+        panels::show(root, MOUSE_LIGHTING, [255, 0, 0]).unwrap();
+        panels::layout(root, MOUSE_LIGHTING);
         assert_ne!(IsWindowEnabled(footer), 0, "another page must re-enable Save");
         panels::show(root, LIGHTING, [255, 0, 0]).unwrap();
         relayout(root);

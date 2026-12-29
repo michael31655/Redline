@@ -193,6 +193,26 @@ check Ctrl-click, cancellation followed by a late release, and a replacement
 drag with Shift alone. Before the fix the first Ctrl-drag lost both DIMM 1
 LEDs. Real pointer capture and physical lighting are outside this test.
 
+## Mousepad offline checks
+
+The isolated Windows GNU release and strict all-target Clippy passed.
+The workspace ran 290 tests successfully with real device probes excluded.
+The separate 16-case `hardware::isolation::astra_selection` passed against
+the newly built DLLs. Follow the [source-only path](#offline-validation)
+below. Never call Firefly HID operation 0 for this check. It opens hardware.
+
+- The Firefly-only fixture contains no other DLL. It checks navigation,
+  the slot mask and the exported descriptor. Missing, omitted and swapped
+  DLLs must not supply a layout. Bad arguments and short outputs fail.
+- Test alternate labels and artwork, truncated or malformed metadata,
+  preview tint, unavailable Save, per-page merge and preservation of other
+  lighting slots. Test exact interface selection, ambiguous and absent
+  matches, probe versus write and solid RGB report bytes including black.
+- Pending with permission only. Give Mouse and Mousepad different colors,
+  check preview and Cancel, save and relaunch, then reconnect only the pad.
+  Verify its saved color returns and the mouse stays unchanged. Check setup
+  selection and omission in a disposable install. No live checks this run.
+
 ## Motherboard offline checks
 
 - In the workspace suite, keep the real controller probe ignored. Simulate

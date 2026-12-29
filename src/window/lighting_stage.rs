@@ -1,4 +1,5 @@
 use super::{appearance as ui, panels::mouse_art::TopView};
+use crate::hardware::firefly::{Ink, Layout, Shape};
 use windows_sys::Win32::Graphics::Gdi::{RectVisible, DT_SINGLELINE, DT_VCENTER, HDC};
 
 const BOUNDS: [i32; 4] = [247, 334, 713, 237];
@@ -25,16 +26,16 @@ fn light([r, g, b]: [u8; 3], amount: u8) -> u32 {
 }
 
 impl Stage {
-    pub(super) fn draw(&self, dc: HDC, pad: bool, color: Option<[u8; 3]>) {
+    pub(super) fn draw(&self, dc: HDC, pad: Option<&Layout>, color: Option<[u8; 3]>) {
         if unsafe { RectVisible(dc, &ui::rect(BOUNDS)) } == 0 {
             return;
         }
         let rgb = color.unwrap_or_default();
         let [cx, cy] = CENTER;
         ui::beveled(dc, BOUNDS, ui::rgb(6, 6, 7), ui::OUTLINE, ui::CUT_CARD);
+        let radius = pad.map_or(56, |layout| layout.glow);
         for i in 0..20 {
             let extent = (20 - i) * 4;
-            let radius = if pad { 151 } else { 56 };
             let x = radius + extent;
             let y = 64 + extent / 2;
             let [r, g, b] = rgb.map(|c| (u32::from(c) * (i * i) as u32 / 2300) as u8);
@@ -59,30 +60,26 @@ impl Stage {
                 ui::block(dc, [x, y - 4, 1, 9], grid);
             }
         }
-        if pad {
-            ui::block(dc, [cx - 2, 335, 4, 43], ui::OUTLINE);
-            for (inset, tone) in [
-                (0, ui::CHIP_EDGE),
-                (1, light(rgb, 120)),
-                (2, light(rgb, 255)),
-                (5, ui::FIELD),
-                (6, ui::SURFACE),
-            ] {
-                ui::beveled(
-                    dc,
-                    [
-                        cx - 166 + inset,
-                        cy - 79 + inset,
-                        332 - 2 * inset,
-                        158 - 2 * inset,
-                    ],
-                    tone,
-                    tone,
-                    11 - inset,
-                );
+        if let Some(pad) = pad {
+            let tone = |ink| match ink {
+                Ink::Outline => ui::OUTLINE,
+                Ink::Edge => ui::CHIP_EDGE,
+                Ink::Field => ui::FIELD,
+                Ink::Surface => ui::SURFACE,
+                Ink::Light => light(rgb, 255),
+                Ink::Dim => light(rgb, 120),
+            };
+            for layer in &pad.layers {
+                let [x, y, w, h] = layer.bounds;
+                let bounds = [cx + x, cy + y, w, h];
+                let fill = tone(layer.fill);
+                let edge = tone(layer.edge);
+                match layer.shape {
+                    Shape::Block => ui::block(dc, bounds, fill),
+                    Shape::Bevel(cut) => ui::beveled(dc, bounds, fill, edge, cut),
+                    Shape::Stripes(count) => ui::slashes(dc, cx + x, cy + y, count, fill, edge),
+                }
             }
-            ui::beveled(dc, [cx - 28, cy - 83, 56, 11], ui::FIELD, ui::OUTLINE, 4);
-            ui::slashes(dc, cx + 128, cy - 59, 3, light(rgb, 255), ui::SURFACE);
         } else {
             self.mouse.draw(dc, [cx - 77, cy - 115, 154, 231], rgb);
         }
@@ -108,14 +105,21 @@ fn stage_uses_draft_color_and_restores_black_without_a_device() {
         ReleaseDC(std::ptr::null_mut(), screen);
         let original = SelectObject(dc, bitmap);
         let stage = Stage::default();
+        let pad = crate::hardware::firefly::fixture();
         for rgb in [[9, 125, 212], [254, 10, 47], [0; 3]] {
-            stage.draw(dc, true, Some(rgb));
+            stage.draw(dc, Some(&pad), Some(rgb));
             assert_eq!(GetPixel(dc, 441, 528), ui::rgb(rgb[0], rgb[1], rgb[2]));
-            stage.draw(dc, false, Some(rgb));
+            stage.draw(dc, None, Some(rgb));
             assert_eq!(stage.mouse.tint(), Some(rgb));
             let expected = ui::rgb(rgb[0].min(253), rgb[1].min(253), rgb[2].min(253));
             assert!((583..625).any(|x| (491..531).any(|y| GetPixel(dc, x, y) == expected)));
         }
+        let mut alternate = pad;
+        alternate.layers.retain(|layer| layer.fill == Ink::Light && matches!(layer.shape, Shape::Bevel(_)));
+        alternate.layers[0].bounds = [-40, -20, 80, 40];
+        stage.draw(dc, Some(&alternate), Some([10, 130, 210]));
+        assert_eq!(GetPixel(dc, 604, 452), ui::rgb(10, 130, 210));
+        assert_ne!(GetPixel(dc, 441, 528), ui::rgb(10, 130, 210));
         drop(stage);
         SelectObject(dc, original);
         DeleteObject(bitmap);

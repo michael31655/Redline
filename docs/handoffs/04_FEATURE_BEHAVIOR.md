@@ -128,6 +128,11 @@ the page discards the proposal.
   and Restore all are dedicated direct actions with recovery and readback.
 - Sub-tabs: DPI (420), Hot Keys (421), Lighting, Mousepad; mouse nav id 104 (page panel is
   created lazily — capture it with `-NavId 104` first).
+- With only the mousepad selected, Mouse opens page 108 directly. Mousepad
+  edits use slot 3 and `Mousepad lighting.redpreset`. Preserve mouse slot 2,
+  other colors and header counts. A missing descriptor blocks editing.
+  A disconnected physical mat can still have a valid editor layout.
+
 - App profile combo (id 461): REMOVED per APP-001 (2026-12-14). Manual binding-profile
   switching is gone; game profiles still pin the active slot (`game_profiles.rs` validates
   1..=APP_PROFILES). Do not re-add a selector: the 710px content viewport

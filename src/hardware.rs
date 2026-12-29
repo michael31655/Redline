@@ -38,6 +38,10 @@ impl Device {
         }
     }
 
+    pub fn catalog_name(self) -> &'static str {
+        catalog().find(|(id, _)| *id == self.id()).map_or(self.id(), |(_, name)| name)
+    }
+
     pub fn enabled(self) -> bool {
         let selection = SELECTION.get_or_init(Selection::installed);
         selection.enabled & (1 << self as u8) != 0
@@ -211,12 +215,14 @@ fn module_directory() -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.join("Hardware"))
 }
 
+fn catalog() -> impl Iterator<Item = (&'static str, &'static str)> {
+    include_str!("../hardware/catalog.txt").lines().filter_map(|line| line.split_once('|'))
+}
+
 pub fn print_inventory() {
-    for line in include_str!("../hardware/catalog.txt").lines() {
-        if let Some((id, name)) = line.split_once('|') {
-            if let Some(device) = Device::ALL.into_iter().find(|device| device.id() == id) {
-                println!("{id}: {} ({name})", if device.enabled() { "enabled" } else { "omitted" });
-            }
+    for (id, name) in catalog() {
+        if let Some(device) = Device::ALL.into_iter().find(|device| device.id() == id) {
+            println!("{id}: {} ({name})", if device.enabled() { "enabled" } else { "omitted" });
         }
     }
 }
@@ -277,26 +283,7 @@ mod loader {
 }
 
 #[cfg(windows)]
-pub mod firefly {
-    use super::loader::{self, Library};
-    use crate::{Color, Result};
-
-    static REPORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    pub fn dispatch(color: Option<Color>) -> Result<()> {
-        if !super::Device::Firefly.enabled() {
-            return Err("The mousepad module was omitted during setup.".into());
-        }
-        type Backend = unsafe extern "C" fn(u32, u32, *mut u8, u32) -> u32;
-        let _transaction = REPORTS.lock().map_err(|_| "Mousepad report access was interrupted.")?;
-        let library = Library::load(super::Device::Firefly)?;
-        let call = unsafe { std::mem::transmute::<loader::Entry, Backend>(library.entry(c"redline_firefly_v1")?) };
-        let rgb = u32::from_le_bytes(color.map_or([0; 4], |[red, green, blue]| [red, green, blue, 0]));
-        let mut message = [0; 256];
-        let status = unsafe { call(u32::from(color.is_some()), rgb, message.as_mut_ptr(), message.len() as u32) };
-        loader::result(status, &message)
-    }
-}
+pub(crate) mod firefly;
 
 #[cfg(windows)]
 pub mod keyboard;

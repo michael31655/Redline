@@ -3,19 +3,22 @@ use crate::hardware::aura::Layout;
 
 pub(super) type Scope = [bool; 7];
 
+#[derive(Default)]
 pub(super) struct LightingLayout {
     pub board: Option<Layout>,
+    pub pad: Option<crate::hardware::firefly::Layout>,
 }
 
 impl LightingLayout {
-    pub fn new(board: Option<Layout>) -> Self {
-        Self { board }
+    #[cfg(test)]
+    pub fn fixture(board: Option<Layout>) -> Self {
+        Self { board, pad: Some(crate::hardware::firefly::fixture()) }
     }
 
     pub fn labels(&self, slot: usize) -> Option<(&str, &str)> {
         let name = match slot {
             2 => "Razer Naga Trinity",
-            3 => "Razer Firefly V2",
+            3 => self.pad.as_ref()?.name.as_str(),
             _ => {
                 let zone = self
                     .board
@@ -92,7 +95,7 @@ impl LightingTile {
 
 #[test]
 fn lighting_controls_stay_inside_aligned_cards_at_compact_scales() {
-    let layout = LightingLayout::new(Some(crate::hardware::aura::fixture(&[0, 4, 5, 6])));
+    let layout = LightingLayout::fixture(Some(crate::hardware::aura::fixture(&[0, 4, 5, 6])));
     for scale in [55, 65, 75, 85, 100] {
         let bounds = |[x, y, w, h]: [i32; 4]| [x, y, x + w, y + h].map(|n| (n * scale + 50) / 100);
         for index in [0, 2, 3, 4, 5, 6] {
@@ -123,7 +126,7 @@ fn lighting_controls_stay_inside_aligned_cards_at_compact_scales() {
 fn reordered_and_absent_zones_keep_their_original_profile_slots() {
     use super::LIGHTING;
     use crate::hardware::aura::fixture;
-    let two = LightingLayout::new(Some(fixture(&[6, 4])));
+    let two = LightingLayout::fixture(Some(fixture(&[6, 4])));
     assert_eq!(
         two.scope(LIGHTING),
         [false, false, false, false, true, false, true]
@@ -131,10 +134,10 @@ fn reordered_and_absent_zones_keep_their_original_profile_slots() {
     assert_eq!(two.tile(6).unwrap().card, [368, 242, 229, 150]);
     assert_eq!(two.tile(4).unwrap().card, [610, 242, 229, 150]);
     assert!(two.tile(0).is_none() && two.tile(5).is_none());
-    let logo = LightingLayout::new(Some(fixture(&[0])));
+    let logo = LightingLayout::fixture(Some(fixture(&[0])));
     assert_eq!(logo.heading(), None);
     assert_eq!(logo.tile(0).unwrap().card, [247, 187, 713, 129]);
-    let missing = LightingLayout::new(None);
+    let missing = LightingLayout::fixture(None);
     assert_eq!(missing.scope(LIGHTING), [false; 7]);
     assert!(missing.tile(2).is_some() && missing.tile(3).is_some());
 }

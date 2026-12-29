@@ -9,6 +9,24 @@ When changing the module catalog, update the expected feature mapping in
 `verify-astra.ps1`. Run it against the regular Astra MSI and portable ZIP.
 Check an upgrade with that module added and removed in a test VM before release.
 
+## Mousepad module
+
+1. For a replacement single-color mat keep the `firefly` feature, `mousepad`
+   role, `RedlineFirefly.dll` filename and profile slot 3. Update the setup
+   label in `hardware/catalog.txt` and its packaging checks. A second
+   simultaneous mat or independent LED zones need a new profile contract.
+2. Change `hardware/firefly/src/model.rs` for identity, labels, ownership
+   hint and geometry. Use the [descriptor](CONTRACT.md#mousepad-editor).
+   Keep the host free of model-specific IDs or drawing coordinates.
+3. Implement the documented device protocol under `hardware/firefly/src`.
+   Reject zero or multiple matching interfaces. Keep probes free of writes.
+   Preserve `redline_firefly_v1` and the read-only `redline_backend_v1`
+   metadata operation. Never open hardware to draw a preview.
+4. Adapt the packet and interface fixtures. Run the [offline checks](../handoffs/05_TEST_AND_VALIDATION.md#mousepad-offline-checks)
+   with the new EXE and DLLs. Verify a mousepad-only install, the inverse
+   selection and different saved mouse and mousepad colors. Roll back the
+   entire matching folder if needed. Live checks require separate approval.
+
 ## Replace a keyboard with a compatible layout
 
 1. Keep the keyboard role tag and the existing 144-slot RGB wire format.

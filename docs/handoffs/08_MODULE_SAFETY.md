@@ -13,6 +13,11 @@ until calls, sessions and cleanup have finished.
 | `redline_keyboard_v1` | C ABI. Empty input for probe or firmware playback. A color write requires a full 144-key RGB frame. Zero means success, one means failure. |
 | `redline_firefly_v1` | C ABI. The RGB value is passed by value. Operation 0 opens the interface. Operation 1 sets a solid color. Zero means success, one means failure. |
 
+For the Firefly DLL, offline inspection uses only `redline_backend_v1`
+operation 32 with empty input and 512 bytes of output space. The separate
+`redline_firefly_v1` operation 0 opens a physical device even though it
+sends no lighting command. Never use it for offline selection tests.
+
 When supplied, the error buffer holds a bounded NUL-terminated message on
 failure. Never rely on previous error bytes after a successful call. Check
 the hardware role before selecting a command. The same operation number

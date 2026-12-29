@@ -19,6 +19,14 @@ mod aura;
 #[cfg(windows)]
 use hardware::aura;
 #[cfg(not(windows))]
+#[allow(dead_code)]
+#[path = "../hardware/firefly/src/model.rs"]
+mod model;
+#[cfg(not(windows))]
+#[allow(dead_code)]
+#[path = "../hardware/firefly/src/wire.rs"]
+mod wire;
+#[cfg(not(windows))]
 #[path = "../hardware/firefly/src/protocol.rs"]
 mod firefly;
 mod settings;
@@ -39,11 +47,10 @@ mod headset_identity;
 #[path = "../hardware/aura/src/identity.rs"]
 mod aura_identity;
 
-const DEVICES: [(u16, u16, &str); 7] = [
+const DEVICES: [(u16, u16, &str); 6] = [
     aura_identity::INVENTORY,
     (0x1b1c, 0x1b49, "Corsair K70 RGB MK.2"),
     (0x1532, 0x0067, "Razer Naga Trinity"),
-    (0x1532, 0x0c04, "Razer Firefly V2"),
     (0x1b1c, 0x0c32, "Corsair Commander ST"),
     (
         headset_identity::CORSAIR,
@@ -111,10 +118,17 @@ fn run() -> Result<()> {
         }
         Some("list") if args.len() == 1 => {
             let api = HidApi::new()?;
+            #[cfg(windows)]
+            let pad = hardware::firefly::layout().ok();
+            #[cfg(windows)]
+            let mousepad = pad.as_ref().map(|m| (m.vendor, m.product, m.name.as_str()));
+            #[cfg(not(windows))]
+            let mousepad = Some(model::INVENTORY);
             for info in api.device_list() {
                 if let Some((vid, pid, name)) = DEVICES
-                    .iter()
-                    .find(|&&(vid, pid, _)| (vid, pid) == (info.vendor_id(), info.product_id()))
+                    .into_iter()
+                    .chain(mousepad)
+                    .find(|&(vid, pid, _)| (vid, pid) == (info.vendor_id(), info.product_id()))
                 {
                     println!(
                         "{name} {vid:04X}:{pid:04X} interface {} usage {:04X}:{:04X}",
@@ -249,7 +263,6 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
     let mut failed = false;
     use hardware::Device;
     for (index, device) in Device::LIGHTING.into_iter().enumerate() {
-        let name = DEVICES[index].2;
         if !device.enabled() {
             continue;
         }
@@ -273,6 +286,7 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
             Device::Keyboard => devices::write_keys(&[color.expect("selected keyboard has a color"); devices::KEY_COUNT]),
             _ => Err("Unknown lighting device".into()),
         };
+        let name = device.catalog_name();
         match result {
             Ok(()) => messages.push(format!("{name}: sent")),
             Err(error) => {

@@ -278,6 +278,11 @@ The picker compares Current and New with a numeric brightness percentage.
 Use color commits the draft. Cancel restores the prior preview. A mixed LED
 selection has no single chip color. Never use a shared hidden edit for Pump or RAM.
 Mouse and Mousepad render the draft without querying the device.
+For Mousepad keep the shared 140 by 46 color swatch. Draw the selected
+[module layers](../modular/CONTRACT.md#mousepad-editor) around (604, 452)
+in logical units. Use the draft for both bright and dim lighting. With
+missing or invalid metadata show the unavailable caption, omit the swatch
+and preview and disable Save and apply. Never substitute the mouse image.
 
 Mobo Lighting builds cards from the [board description](../modular/CONTRACT.md#motherboard-editor).
 Place the logo first if present. Center one to three header cards in the

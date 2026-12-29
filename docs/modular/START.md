@@ -31,6 +31,10 @@ is a source-only checkpoint. The daily and wireless EQ beta are unchanged.
 Build the EXE and DLLs as a set. A missing or mismatched DLL disables that
 backend, including portable Firefly. Wireless EQ remains first next session.
 
+The [mousepad editor](PROGRESS.md#mousepad-editor) is verified offline.
+Keep the matching Firefly DLL with this source build. The standalone mat
+fixture excludes the mouse DLL. Leave live USB checks for an approved session.
+
 ## Maintenance references
 
 Read the [handoff index](../handoffs/00_MASTER_HANDOFF.md#maintenance-notes)

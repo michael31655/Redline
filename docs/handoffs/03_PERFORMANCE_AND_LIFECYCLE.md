@@ -2,6 +2,11 @@
 
 ## Astra editor lifecycle
 
+Mousepad metadata is read once per editor and owned by `LightingLayout`.
+Release the DLL after the query. Redraw using only the cached layers and
+draft color. Let the editor drop those layers on close. Live probes and
+color writes separately open the selected module under the report lock.
+
 The mouse preview caches its tinted bitmap with the editor. Its small static
 grip and logo masks have no worker or timer. Avoid decoding photos on page
 changes. Read the hardware map once per editor from the selected DLL without opening a HID device. The

@@ -95,12 +95,26 @@ The host intentionally keeps shared services and common controls.
 | Mouse | Naga HID, button maps, DPI pair choices and artwork | Host retains Win32 controls, stage limits, profile handling and recovery. Verify DPI and remaps. |
 | Headset | Virtuoso HID, battery and LED session | The host includes device-specific UI and audio matching. Test wireless EQ and physical mute first. |
 | Keyboard | K70 protocol, LED addresses, key geometry and labels | Frozen HID export. Host renders generic grid and retains the 144-slot profile format. Test physical mapping. |
-| Mousepad | Firefly detection and lighting exclusively in the DLL on Windows | Frozen HID export. Verify live color and reconnect. Host retains model artwork and inventory. |
+| Mousepad | [Firefly discovery, solid RGB, identity, labels and preview layers](#mousepad-editor) | Offline split verified. Host owns shared controls, rendering, setup selection and single-color profile storage. Physical color, startup and reconnect checks pending. |
 | RAM | Separate source crate for inventory, editor and presets | The executable links it directly. No physical output until the dedicated driver is ready. |
 
 See [module contracts](CONTRACT.md) and
 [replacement steps](MODULE_GUIDE.md). For supported replacements, distinguish
 a change to model data from a change to the host or shared transport.
+
+## Mousepad editor
+
+The Windows host reads the selected mousepad's [descriptor](CONTRACT.md#mousepad-editor)
+for `list` and once per editor. Firefly owns its USB identity, interface filter,
+command bytes, page copy, competing application name and preview geometry.
+The host retains the setup catalog, a reusable lighting card, rendering and
+slot 3. The mousepad-only selection can reach the page without a mouse DLL.
+No new feature marker, runtime process, timer or preset conversion is needed.
+
+The isolated release passed 290 offline tests, strict Clippy and the separate
+16-case [DLL selection check](../handoffs/05_TEST_AND_VALIDATION.md#mousepad-offline-checks).
+Keep the EXE and DLLs together. The daily build and staged EQ beta are unchanged.
+See the [replacement guide](MODULE_GUIDE.md#mousepad-module).
 
 ## Keyboard and module isolation
 
