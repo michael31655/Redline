@@ -1,72 +1,159 @@
-//! Opt-in offline check for a freshly built, trusted Astra release. Each
-//! fixture needs its own process because selection is cached for app life.
-use super::Device;
+//! Explicit offline check for a freshly built, trusted Astra release. A new
+//! test process per case keeps the process-wide selection cache realistic.
+use super::{Backend, Device};
 use std::{env, fs, path::Path, process::Command};
 
 const PROBE: &str = "REDLINE_TEST_MODULE_FIXTURE";
-const DEVICES: [(Device, &str, &[u8; 8]); 2] = [
-    (Device::Mouse, "RedlineNaga.dll", b"RLNAGA01"),
-    (Device::Headset, "RedlineHeadset.dll", b"RLINEHS1"),
+const DLLS: [Device; 7] = [
+    Device::Aura,
+    Device::Pump,
+    Device::Cooling,
+    Device::Keyboard,
+    Device::Mouse,
+    Device::Firefly,
+    Device::Headset,
 ];
 
+fn selected(case: &str, device: Device) -> bool {
+    match case {
+        "portable" | "all" | "missing" | "swapped" | "portable-missing" => true,
+        "missing-transport" => device == Device::Pump,
+        "both" => matches!(device, Device::Mouse | Device::Headset),
+        _ => case == device.id(),
+    }
+}
+
+fn check_fixture(case: &str) {
+    for device in Device::ALL {
+        let enabled = selected(case, device);
+        assert_eq!(device.enabled(), enabled, "{case}: {device:?}");
+        let available = enabled
+            && (device == Device::Ram
+                || !matches!(case, "missing" | "swapped" | "portable-missing"));
+        let result = device.module();
+        assert_eq!(result.is_ok(), available, "{case}: {device:?}");
+        if !available {
+            continue;
+        }
+        let module = result.unwrap();
+        match device {
+            Device::Keyboard => {
+                let actual = super::keyboard::layout().unwrap();
+                let expected = super::keyboard::fixture();
+                assert_eq!(actual, expected);
+            }
+            Device::Mouse | Device::Headset => {
+                let magic = if device == Device::Mouse {
+                    b"RLNAGA01"
+                } else {
+                    b"RLINEHS1"
+                };
+                let mut identity = [0; 8];
+                assert_eq!(module.call(0, &[], &mut identity).unwrap(), 8);
+                assert_eq!(&identity, magic);
+                assert!(module.call(0, &[], &mut [0; 7]).is_err());
+                assert!(module.call(u32::MAX, &[], &mut []).is_err());
+            }
+            Device::Pump => {
+                super::aio::manifest().unwrap();
+            }
+            Device::Ram => assert!(matches!(module.0, Backend::Ram)),
+            _ => {}
+        }
+        // Never invoke these functions: even a probe can open hardware.
+        if let Backend::Library(lib) = &module.0 {
+            match device {
+                Device::Keyboard => {
+                    lib.entry(c"redline_keyboard_v1").unwrap();
+                }
+                Device::Firefly => {
+                    lib.entry(c"redline_firefly_v1").unwrap();
+                }
+                _ => {
+                    lib.entry(c"redline_backend_v1").unwrap();
+                }
+            }
+        }
+    }
+    for feature in [Device::Cooling, Device::Pump] {
+        let available = selected(case, feature)
+            && !matches!(
+                case,
+                "missing" | "swapped" | "portable-missing" | "missing-transport"
+            );
+        assert_eq!(
+            feature.commander_transport().is_ok(),
+            available,
+            "{case}: {feature:?}"
+        );
+    }
+    if selected(case, Device::Mouse) && !matches!(case, "missing" | "swapped" | "portable-missing")
+    {
+        assert_eq!(crate::devices::naga_raw_id().unwrap(), "VID_1532&PID_0067");
+    } else {
+        assert!(crate::devices::naga_raw_id().is_err());
+    }
+}
+
 #[test]
-#[ignore = "requires freshly built Astra DLLs, calls offline identity only"]
+#[ignore = "requires freshly built Astra DLLs, calls only offline identity and layout"]
 fn astra_selection() {
     if let Ok(case) = env::var(PROBE) {
-        for (device, _, magic) in DEVICES {
-            let omitted = case == "neither"
-                || (case == "mouse" && device != Device::Mouse)
-                || (case == "headset" && device != Device::Headset);
-            assert_eq!(device.enabled(), !omitted);
-            let result = device.module();
-            if omitted || case == "missing" {
-                assert!(result.is_err(), "{case}: {device:?} unexpectedly available");
-                continue;
-            }
-            let module = result.unwrap();
-            let mut identity = [0; 8];
-            assert_eq!(module.call(0, &[], &mut identity).unwrap(), 8);
-            assert_eq!(&identity == magic, case != "swapped");
-            assert!(module.call(0, &[], &mut [0; 7]).is_err());
-            assert!(module.call(u32::MAX, &[], &mut []).is_err());
-        }
-        if matches!(case.as_str(), "missing" | "swapped" | "headset" | "neither") {
-            assert!(crate::devices::naga_raw_id().is_err());
-        } else {
-            assert_eq!(crate::devices::naga_raw_id().unwrap(), "VID_1532&PID_0067");
-        }
-        return;
+        return check_fixture(&case);
     }
 
     let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
-    let source = target.join("astra/beta/Hardware");
-    let root = target
-        .join("validation/astra")
-        .join(format!("module-check-{}", std::process::id()));
+    let validation = target.join("validation/astra");
+    fs::create_dir_all(&validation).unwrap();
+    let source = if env::var_os("REDLINE_TEST_SPLIT").is_some() {
+        validation.join("split/modules")
+    } else {
+        target.join("astra/beta/Hardware")
+    };
+    let root = validation.join(format!("module-check-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let test = root.join("module-check.exe");
     fs::copy(env::current_exe().unwrap(), &test).unwrap();
     for case in [
-        "portable", "both", "mouse", "headset", "neither", "missing", "swapped",
-    ] {
+        "portable",
+        "all",
+        "both",
+        "neither",
+        "missing",
+        "swapped",
+        "portable-missing",
+        "missing-transport",
+    ]
+    .into_iter()
+    .chain(Device::ALL.map(Device::id))
+    {
         let dir = root.join("Hardware");
         fs::create_dir(&dir).unwrap();
-        if case != "portable" {
+        if !case.starts_with("portable") {
             fs::write(dir.join("catalog-v1"), "1").unwrap();
-        }
-        for (i, (device, file, _)) in DEVICES.iter().enumerate() {
-            if case == device.id() || matches!(case, "both" | "missing" | "swapped") {
+            for device in Device::ALL
+                .into_iter()
+                .filter(|&device| selected(case, device))
+            {
                 fs::write(dir.join(format!("{}.module", device.id())), device.id()).unwrap();
             }
-            // Leave DLLs present even for deselected devices to check marker precedence.
-            if case != "missing" {
-                let input = if case == "swapped" {
-                    DEVICES[1 - i].1
-                } else {
-                    *file
-                };
-                fs::copy(source.join(input), dir.join(file)).unwrap();
+        }
+        for (i, device) in DLLS.into_iter().enumerate() {
+            // Leave DLLs present for deselected devices to check marker precedence.
+            if matches!(case, "missing" | "portable-missing")
+                || (device == Device::Cooling && case == "missing-transport")
+                || (case == "pump" && !matches!(device, Device::Pump | Device::Cooling))
+                || (case == "cooling" && device != Device::Cooling)
+            {
+                continue;
             }
+            let file = device.binary().unwrap().0;
+            let input = if case == "swapped" {
+                DLLS[(i + 1) % DLLS.len()].binary().unwrap().0
+            } else {
+                file
+            };
+            fs::copy(source.join(input), dir.join(file)).unwrap();
         }
         let output = Command::new(&test)
             .args([

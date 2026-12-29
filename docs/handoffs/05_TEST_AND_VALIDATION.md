@@ -207,7 +207,7 @@ if ($LASTEXITCODE) { throw 'Offline tests failed' }
 git diff --check
 if ($LASTEXITCODE) { throw 'Review whitespace changes' }
 .\build-astra.ps1
-# Only use the two DLLs just built from reviewed source. Never run every ignored test.
+# Only use the seven DLLs just built from reviewed source. Never run every ignored test.
 cargo +stable-x86_64-pc-windows-gnu test --offline --locked -p redline --bin redline -- --ignored --exact hardware::isolation::astra_selection
 if ($LASTEXITCODE) { throw 'Module isolation checks failed' }
 ```
@@ -216,11 +216,15 @@ Keep `target/validation/astra` for scratch work. The candidate is under
 `target/astra/beta`. Never overwrite the daily release or target/release. The .no-startup-sync
 marker does not isolate hardware or storage. Do not launch the editor.
 
-The isolated selection test copies the Rust test harness and the two freshly
-built DLLs into temporary fixtures under target/validation/astra. It covers
-portable, both selected, mouse only, headset only, neither, missing DLLs and
-swapped DLLs. It calls only offline identity and rejection paths. Do not
-substitute externally supplied files.
+The selection test copies the Rust test harness and seven reviewed DLLs into
+temporary fixtures. Its 16 cases cover every single selection, all, neither,
+mouse plus headset, portable, missing files, swapped roles and the shared
+Commander dependency. It only checks role, symbols, metadata and rejection.
+For a source-only check without publishing beta, skip build-astra.ps1.
+Build the locked offline workspace in target/validation/astra/split with
+--release, stage the seven DLLs under split/modules using the package names,
+and set REDLINE_TEST_SPLIT=1 for the exact ignored test above. Clear the
+variable before validating a beta. Never substitute external files.
 
 ### Packaging and release checks
 

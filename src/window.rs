@@ -1,8 +1,7 @@
 use super::{
-    format_color, hardware, lighting_interface, load_profile, modules, parse_color, save_profile,
-    startup, Profile, Result, DEVICES,
+    format_color, hardware, load_profile, modules, parse_color, save_profile,
+    startup, Profile, Result,
 };
-use hidapi::HidApi;
 use std::{
     cell::{Cell, OnceCell, RefCell},
     io,
@@ -1386,52 +1385,26 @@ fn scan_devices() -> ScanOutcome {
         let _ = ram.call(3, &[], &mut [0; 4]);
     }
     let mut initial_dpi = None;
-    for (index, &(vid, pid, _)) in DEVICES[..4].iter().enumerate() {
-        if !hardware::Device::LIGHTING[index].enabled() {
+    use hardware::Device;
+    for (index, device) in Device::LIGHTING.into_iter().enumerate() {
+        if !device.enabled() {
             continue;
         }
-        let module = match pid {
-            0x19af => hardware::aura::open().and_then(|board| board.topology()).map(|topology| {
+        let result = match device {
+            Device::Aura => hardware::aura::open().and_then(|board| board.topology()).map(|topology| {
                 header_count = topology.headers;
                 detected = topology.connected;
-                Some(())
             }),
-            0x0067 => crate::devices::detect_naga().map(|dpi| { initial_dpi = dpi; Some(()) }),
-            0x0c04 => hardware::firefly::dispatch(None),
-            0x1b49 => hardware::keyboard::dispatch(0, &[]).map(Some),
-            _ => Ok(None),
+            Device::Mouse => crate::devices::detect_naga().map(|dpi| initial_dpi = dpi),
+            Device::Firefly => hardware::firefly::dispatch(None),
+            Device::Keyboard => hardware::keyboard::dispatch(0, &[]),
+            _ => continue,
         };
-        match module {
-            Ok(Some(())) => {
-                statuses[index] = Some("Ready".into());
-                continue;
-            }
-            Err(error) => {
-                let status = if error.to_string().contains("disconnected") { "Disconnected" } else { "Unavailable" };
-                statuses[index] = Some(status.into());
-                continue;
-            }
-            Ok(None) => {}
-        }
-        // Only legacy backends need a host enumeration.
-        let Ok(api) = HidApi::new() else {
-            statuses[index] = Some("Unavailable".into());
-            continue;
-        };
-        let mut matches = api.device_list().filter(|device| {
-            device.vendor_id() == vid
-                && device.product_id() == pid
-                && lighting_interface(pid, device)
-        });
-        let status = match (matches.next(), matches.next()) {
-            (Some(info), None) => match info.open_device(&api) {
-                Ok(_) => "Ready",
-                Err(_) => "Unavailable",
-            },
-            (Some(_), Some(_)) => "Multiple matches",
-            _ => "Disconnected",
-        };
-        statuses[index] = Some(status.into());
+        statuses[index] = Some(match result {
+            Ok(()) => "Ready",
+            Err(error) if error.to_string().contains("disconnected") => "Disconnected",
+            Err(_) => "Unavailable",
+        }.into());
     }
     ScanOutcome {
         initial_dpi,

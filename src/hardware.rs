@@ -48,16 +48,24 @@ impl Device {
         if !self.enabled() {
             return Err(format!("The {} module was omitted during setup.", self.id()).into());
         }
-        let file = match self {
-            Self::Aura => "RedlineAura.dll",
-            Self::Ram => return Ok(Module(Backend::Ram)),
-            Self::Headset => "RedlineHeadset.dll",
-            Self::Mouse => "RedlineNaga.dll",
-            Self::Pump => "RedlineAio.dll",
-            Self::Cooling => "RedlineCommander.dll",
-            _ => return Err("This device uses an earlier module interface.".into()),
-        };
-        open_module(file)
+        if self == Self::Ram {
+            return Ok(Module(Backend::Ram));
+        }
+        open_module(self)
+    }
+
+    #[cfg(windows)]
+    fn binary(self) -> Option<(&'static str, &'static [u8; 8])> {
+        Some(match self {
+            Self::Aura => ("RedlineAura.dll", b"aura____"),
+            Self::Pump => ("RedlineAio.dll", b"pump____"),
+            Self::Cooling => ("RedlineCommander.dll", b"cooling_"),
+            Self::Keyboard => ("RedlineKeyboard.dll", b"keyboard"),
+            Self::Mouse => ("RedlineNaga.dll", b"mouse___"),
+            Self::Firefly => ("RedlineFirefly.dll", b"mousepad"),
+            Self::Headset => ("RedlineHeadset.dll", b"headset_"),
+            Self::Ram => return None,
+        })
     }
 
     #[cfg(windows)]
@@ -65,14 +73,14 @@ impl Device {
         if !matches!(self, Self::Pump | Self::Cooling) || !self.enabled() {
             return Err("The corresponding Commander feature was omitted during setup.".into());
         }
-        open_module("RedlineCommander.dll")
+        // Pump-only installs include the transport without enabling the Cooling page.
+        open_module(Self::Cooling)
     }
 }
 
 #[cfg(windows)]
-fn open_module(file: &str) -> crate::Result<Module> {
-    let library = loader::Library::load(file, false)?.ok_or("Device module is missing.")?;
-    Ok(Module(Backend::Library(library)))
+fn open_module(device: Device) -> crate::Result<Module> {
+    Ok(Module(Backend::Library(loader::Library::load(device)?)))
 }
 
 #[cfg(windows)]
@@ -127,8 +135,6 @@ static SELECTION: OnceLock<Selection> = OnceLock::new();
 
 struct Selection {
     enabled: u8,
-    #[cfg(windows)]
-    managed: bool,
 }
 
 impl Selection {
@@ -139,37 +145,32 @@ impl Selection {
     fn at(folder: Option<&std::path::Path>) -> Self {
         // An incomplete installation is not a portable copy. A corrupt
         // catalog must never silently turn on every hardware path at login.
-        let selected = folder.and_then(|dir| Self::read_selection(dir).ok()).unwrap_or((true, 0));
-        let (_managed, enabled) = selected;
-        Self {
-            enabled,
-            #[cfg(windows)]
-            managed: _managed,
-        }
+        let enabled = folder.and_then(|dir| Self::read_selection(dir).ok()).unwrap_or(0);
+        Self { enabled }
     }
 
-    fn read_selection(dir: &std::path::Path) -> std::io::Result<(bool, u8)> {
+    fn read_selection(dir: &std::path::Path) -> std::io::Result<u8> {
         use std::{fs, io::ErrorKind};
         let catalog = dir.join("catalog-v1");
         if !catalog.try_exists()? {
             let entries = match fs::read_dir(dir) {
                 Ok(entries) => entries,
-                Err(error) if error.kind() == ErrorKind::NotFound => return Ok((false, u8::MAX)),
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(u8::MAX),
                 Err(error) => return Err(error),
             };
             for entry in entries {
                 let name = entry?.file_name().to_string_lossy().to_ascii_lowercase();
                 if name.ends_with(".module") || name.starts_with("catalog-") {
-                    return Ok((true, 0));
+                    return Ok(0);
                 }
             }
-            return Ok((false, u8::MAX));
+            return Ok(u8::MAX);
         }
         fn matches_marker(path: &std::path::Path, expected: &str) -> std::io::Result<bool> {
             let meta = fs::symlink_metadata(path)?;
             Ok(meta.is_file() && meta.len() <= 64 && fs::read_to_string(path)?.trim() == expected)
         }
-        if !matches_marker(&catalog, "1")? { return Ok((true, 0)); }
+        if !matches_marker(&catalog, "1")? { return Ok(0); }
         let mut enabled = 0;
         for device in Device::ALL {
             let marker = dir.join(format!("{}.module", device.id()));
@@ -177,7 +178,7 @@ impl Selection {
                 enabled |= 1 << device as u8;
             }
         }
-        Ok((true, enabled))
+        Ok(enabled)
     }
 }
 
@@ -226,7 +227,7 @@ pub fn print_inventory() {
 #[cfg(windows)]
 mod loader {
     pub(super) type Entry = unsafe extern "system" fn() -> isize;
-    use super::{module_directory, SELECTION, Selection};
+    use super::{module_directory, Device};
     use crate::Result;
     use std::{ffi::CStr, os::windows::ffi::OsStrExt, ptr::null_mut};
     use windows_sys::Win32::{Foundation::{FreeLibrary, HMODULE}, System::LibraryLoader::{
@@ -242,11 +243,9 @@ mod loader {
     }
 
     impl Library {
-        pub(super) fn load(file: &str, allow_legacy: bool) -> Result<Option<Self>> {
+        pub(super) fn load(device: Device) -> Result<Self> {
+            let (file, expected) = device.binary().ok_or("Built-in device has no DLL.")?;
             let path = module_directory().ok_or("Could not locate the hardware modules.")?.join(file);
-            if allow_legacy && !path.try_exists()? && !SELECTION.get_or_init(Selection::installed).managed {
-                return Ok(None);
-            }
             let path: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
             let library = unsafe { LoadLibraryExW(
                 path.as_ptr(), null_mut(),
@@ -255,7 +254,17 @@ mod loader {
             if library.is_null() {
                 return Err(format!("{file} could not be loaded. {}", std::io::Error::last_os_error()).into());
             }
-            Ok(Some(Self(library)))
+            let library = Self(library);
+            // Operation numbers overlap across devices. Refuse old or misplaced
+            // binaries before resolving any protocol or UI function.
+            type Role = unsafe extern "C" fn() -> u64;
+            let role = library.entry(c"redline_module_role_v1")
+                .map_err(|_| format!("{file} needs a matching Redline release."))?;
+            let identify = unsafe { std::mem::transmute::<Entry, Role>(role) };
+            if unsafe { identify() }.to_le_bytes() != *expected {
+                return Err(format!("{file} belongs to a different device.").into());
+            }
+            Ok(library)
         }
         pub(super) fn entry(&self, name: &CStr) -> Result<Entry> {
             unsafe { GetProcAddress(self.0, name.as_ptr().cast()) }
@@ -277,42 +286,22 @@ pub mod firefly {
     use super::loader::{self, Library};
     use crate::{Color, Result};
 
-    pub fn dispatch(color: Option<Color>) -> Result<Option<()>> {
+    static REPORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    pub fn dispatch(color: Option<Color>) -> Result<()> {
         if !super::Device::Firefly.enabled() {
             return Err("The mousepad module was omitted during setup.".into());
         }
         type Backend = unsafe extern "C" fn(u32, u32, *mut u8, u32) -> u32;
-        let Some(library) = Library::load("RedlineFirefly.dll", true)? else {
-            return Ok(None);
-        };
+        let _transaction = REPORTS.lock().map_err(|_| "Mousepad report access was interrupted.")?;
+        let library = Library::load(super::Device::Firefly)?;
         let call = unsafe { std::mem::transmute::<loader::Entry, Backend>(library.entry(c"redline_firefly_v1")?) };
         let rgb = u32::from_le_bytes(color.map_or([0; 4], |[red, green, blue]| [red, green, blue, 0]));
         let mut message = [0; 256];
         let status = unsafe { call(u32::from(color.is_some()), rgb, message.as_mut_ptr(), message.len() as u32) };
-        loader::result(status, &message)?;
-        Ok(Some(()))
+        loader::result(status, &message)
     }
 }
 
 #[cfg(windows)]
-pub mod keyboard {
-    use super::{loader::{self, Library}, Device};
-    use crate::Result;
-    use std::sync::Mutex;
-
-    static REPORTS: Mutex<()> = Mutex::new(());
-
-    pub fn dispatch(operation: u32, bytes: &[u8]) -> Result<()> {
-        if !Device::Keyboard.enabled() {
-            return Err("The keyboard module was omitted during setup.".into());
-        }
-        let _transaction = REPORTS.lock().map_err(|_| "Keyboard report access was interrupted.")?;
-        type Backend = unsafe extern "C" fn(u32, *const u8, u32, *mut u8, u32) -> u32;
-        let library = Library::load("RedlineKeyboard.dll", false)?
-            .ok_or("The keyboard module is missing.")?;
-        let call = unsafe { std::mem::transmute::<loader::Entry, Backend>(library.entry(c"redline_keyboard_v1")?) };
-        let mut message = [0; 256];
-        let status = unsafe { call(operation, bytes.as_ptr(), bytes.len() as u32, message.as_mut_ptr(), message.len() as u32) };
-        loader::result(status, &message)
-    }
-}
+pub mod keyboard;

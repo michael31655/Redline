@@ -26,6 +26,11 @@ and [validation history](PROGRESS.md#validation-log) together. Use astra for
 [review follow-up](../audits/15-astra.md) from merged main 28476f4.
 Do not publish over the working release.
 
+[Keyboard and module isolation](PROGRESS.md#keyboard-and-module-isolation)
+is a source-only checkpoint. The daily and wireless EQ beta are unchanged.
+Build the EXE and DLLs as a set. A missing or mismatched DLL disables that
+backend, including portable Firefly. Wireless EQ remains first next session.
+
 ## Current state
 
 - **RAM.** The separate Rust crate links into the executable. Editor preview

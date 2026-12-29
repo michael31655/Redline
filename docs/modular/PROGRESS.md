@@ -49,13 +49,28 @@ The host intentionally keeps shared services and common controls.
 | Motherboard | Aura discovery, topology and lighting writes | Model-specific page choices remain in the host. Verify remaining headers and boot behavior. |
 | Mouse | Naga HID commands, device sessions and readback | The host still compiles model data and owns remap UI and recovery. Verify DPI and remaps. |
 | Headset | Virtuoso HID, battery and LED session | The host includes device-specific UI and audio matching. Test wireless EQ and physical mute first. |
-| Keyboard | K70 protocol and hardware DLL | Older interface. Move keyboard-specific layout and mapping out of the host. |
-| Mousepad | Firefly protocol and hardware DLL | Older interface. A legacy portable copy can still fall back to host code. |
+| Keyboard | K70 protocol, LED addresses, key geometry and labels | Frozen HID export. Host renders generic grid and retains the 144-slot profile format. Test physical mapping. |
+| Mousepad | Firefly detection and lighting exclusively in the DLL on Windows | Frozen HID export. Verify live color and reconnect. Host retains model artwork and inventory. |
 | RAM | Separate source crate for inventory, editor and presets | The executable links it directly. No physical output until the dedicated driver is ready. |
 
 See [module contracts](CONTRACT.md) and
 [replacement steps](MODULE_GUIDE.md). For supported replacements, distinguish
 a change to model data from a change to the host or shared transport.
+
+## Keyboard and module isolation
+
+The source-only build in target/validation/astra/split passed 262 offline
+tests, all-target Windows GNU Clippy with warnings denied, and the separate
+16-case [selection check](../handoffs/05_TEST_AND_VALIDATION.md#offline-validation).
+The grid test used compact and wide offscreen windows. The DLL test compared
+all 112 keys with the source fixture. No live device checks, Setup, playback,
+daily promotion or beta replacement. The wireless EQ candidate remains first
+for the next session. Roll back by restoring a complete matching folder.
+
+The new host checks each DLL role before dispatch. D6 remains in effect for
+the legacy hardware commands. Keyboard op 32 adds read-only layout metadata.
+Windows lighting scan and apply route through logical devices. A portable
+copy without the Firefly DLL cannot control a mousepad through host code.
 
 ## Task board
 

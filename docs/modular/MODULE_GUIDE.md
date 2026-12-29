@@ -9,6 +9,29 @@ When changing the module catalog, update the expected feature mapping in
 `verify-astra.ps1`. Run it against the regular Astra MSI and portable ZIP.
 Check an upgrade with that module added and removed in a test VM before release.
 
+## Replace a keyboard with a compatible layout
+
+1. Keep the keyboard role tag and the existing 144-slot RGB wire format.
+   Update hardware/keyboard/src/protocol.rs for verified identity, reports and
+   firmware return. Never guess at a firmware command.
+2. Change hardware/keyboard/src/layout.rs for name, positions, compact
+   legends and slot mapping. See the [layout contract](CONTRACT.md#keyboard-editor-descriptor).
+   Keep the same slot meanings for saved profiles. For incompatible models
+   add profile ownership or migration before permitting a write.
+3. Update the installer catalog and inventory captions. The host grid handles
+   DPI, marquee selection, shortcuts, accessibility and color editing.
+4. Update fixture expectations in src/hardware/keyboard.rs and the grid test.
+   Run [offline validation](../handoffs/05_TEST_AND_VALIDATION.md#offline-validation)
+   with all matching modules. Confirm physical mapping and firmware return
+   separately after permission.
+
+Example prompt for a compatible keyboard replacement
+
+> Work on astra in isolated validation. Start from the K70 layout contract.
+> Replace only the verified keyboard model and protocol. Keep old presets safe,
+> prove omitted and swapped DLL behavior, compare compact and wide key grids,
+> and document what still needs physical testing. Leave daily and beta intact.
+
 ## Worked example: replace the AIO RGB module
 
 The current Capellix XT AIO is a separate optional `RedlineAio.dll`. The AIO

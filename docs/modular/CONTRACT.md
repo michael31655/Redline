@@ -37,7 +37,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 | Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1 (§12) |
 | AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
 | Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (exists since 2026-12-15 — ops in §10) |
-| Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1`   | legacy |
+| Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1` and `redline_backend_v1` | frozen HID plus layout op 32 |
 | Firefly        | `RedlineFirefly.dll`    | `redline_firefly_v1`    | legacy |
 
 The Pump choice includes the optional AIO model DLL and the shared Commander transport. Cooling alone needs the Commander transport. Aura operations are topology (0), runtime RGB (1), legacy firmware snapshot
@@ -52,6 +52,18 @@ The current host uses 0, 1, 6, and 7. Op 7 takes empty input and returns the
 Redline. Op 6 takes that identity as input and no output, and verifies identity,
 firmware, and topology before one lighting-settings commit. The original
 empty-input op 6 is retained for compatibility. Aura UI stays host-side. [Module guide](MODULE_GUIDE.md#motherboard-module)
+
+### Role check before dispatch
+
+Every packaged DLL exports C function redline_module_role_v1() returning
+a u64. Its little-endian bytes must match the eight ASCII bytes listed
+in Device::binary in src/hardware.rs. export_role! emits a constant.
+The loader releases a missing-role or wrong-role DLL before dispatch.
+Never probe hardware for identity here. Op 0 can access hardware in some
+modules. This check catches packaging mistakes after LoadLibrary and
+provides no authentication of untrusted code. Keep the whole release together.
+Pump-only selection authorizes the cooling transport role, independently
+of the Cooling feature. Built-in RAM never loads a library.
 
 ## 4. v1 backend ABI (`hardware/backend.rs`, `export_backend!`)
 
@@ -78,7 +90,22 @@ int redline_backend_v1(uint32_t operation,
   2 firmware playback (`hardware/keyboard/src/lib.rs`).
 - Firefly: `redline_firefly_v1(present, rgb, message, capacity) -> u32`
   (`src/hardware.rs`).
-- Neither migrates to v1 without an explicit approved task (decision D6).
+- The two HID command tables remain frozen (decision D6). Windows Firefly
+  needs a matching DLL even in portable mode. Non-Windows uses the same
+  protocol source directly.
+
+### Keyboard editor descriptor
+
+Keyboard backend op 32 takes no input and returns at most 4096 bytes.
+It never touches HID. Version 1 starts with byte 1, model string, key
+count (1 to 144), then keys in tab order. Each key has one slot byte,
+four little-endian u16 values (left, top, width, height), full label,
+compact width threshold byte, and compact label. Strings are byte-length
+prefixed UTF-8, 64 bytes maximum for model, 16 for each label. Slots
+must be unique in 0 to 143. Rectangles must fit a 1128 by 273 canvas,
+have positive area and never intersect. Reject extra or incomplete data.
+The host owns copied values and releases the DLL after reading. No wire
+pointers or layout data are kept in the tray.
 
 ## 6. Threading
 

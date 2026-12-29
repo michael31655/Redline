@@ -6,6 +6,7 @@
 
 #[path = "../../backend.rs"]
 mod backend;
+export_role!(b"cooling_");
 mod attachments;
 mod plan;
 mod session;

@@ -1,5 +1,6 @@
 #[path = "../../backend.rs"]
 mod backend;
+export_role!(b"headset_");
 mod device;
 mod identity;
 mod wire;

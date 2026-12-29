@@ -1,3 +1,15 @@
+// Compatibility check for trusted, packaged DLLs. No HID access or allocation.
+// Keep this independent of the command table. Even op 0 can open a device.
+#[macro_export]
+macro_rules! export_role {
+    ($tag:literal) => {
+        #[no_mangle]
+        pub extern "C" fn redline_module_role_v1() -> u64 {
+            u64::from_le_bytes(*$tag)
+        }
+    };
+}
+
 // The host owns every buffer. Successful calls return the number of output
 // bytes and failures return -1 with a message in the caller's error buffer.
 #[macro_export]

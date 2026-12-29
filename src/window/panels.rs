@@ -62,140 +62,9 @@ const KEYBOARD_DESIGN_WIDTH: i32 = 1164;
 const KEYBOARD_CARD_MARGIN: i32 = 8;
 const KEYBOARD_FOOTER_HEIGHT: i32 = 164;
 
-// NXP LED addresses for the K70 RGB MK.2 ANSI layout.
-const ROWS: &[&[(&str, usize)]] = &[
-    &[
-        ("Profile", 0x7d),
-        ("Light", 0x89),
-        ("Lock", 8),
-        ("Mute", 0x14),
-        ("Stop", 0x20),
-        ("Prev", 0x2c),
-        ("Play", 0x38),
-        ("Next", 0x44),
-    ],
-    &[
-        ("Esc", 0),
-        ("F1", 0xc),
-        ("F2", 0x18),
-        ("F3", 0x24),
-        ("F4", 0x30),
-        ("F5", 0x3c),
-        ("F6", 0x48),
-        ("F7", 0x54),
-        ("F8", 0x60),
-        ("F9", 0x6c),
-        ("F10", 0x78),
-        ("F11", 0x84),
-        ("F12", 6),
-        ("PrtSc", 0x12),
-        ("ScrLk", 0x1e),
-        ("Pause", 0x2a),
-    ],
-    &[
-        ("`", 1),
-        ("1", 0xd),
-        ("2", 0x19),
-        ("3", 0x25),
-        ("4", 0x31),
-        ("5", 0x3d),
-        ("6", 0x49),
-        ("7", 0x55),
-        ("8", 0x61),
-        ("9", 0x6d),
-        ("0", 0x79),
-        ("-", 0x85),
-        ("=", 7),
-        ("Bksp", 0x1f),
-        ("Ins", 0x36),
-        ("Home", 0x42),
-        ("PgUp", 0x4e),
-        ("Num", 0x50),
-        ("N/", 0x5c),
-        ("N*", 0x68),
-        ("N-", 0x74),
-    ],
-    &[
-        ("Tab", 2),
-        ("Q", 0xe),
-        ("W", 0x1a),
-        ("E", 0x26),
-        ("R", 0x32),
-        ("T", 0x3e),
-        ("Y", 0x4a),
-        ("U", 0x56),
-        ("I", 0x62),
-        ("O", 0x6e),
-        ("P", 0x7a),
-        ("[", 0x86),
-        ("]", 0x5a),
-        ("\\", 0x66),
-        ("Del", 0x2b),
-        ("End", 0x37),
-        ("PgDn", 0x43),
-        ("N7", 9),
-        ("N8", 0x15),
-        ("N9", 0x21),
-        ("N+", 0x80),
-    ],
-    &[
-        ("Caps", 3),
-        ("A", 0xf),
-        ("S", 0x1b),
-        ("D", 0x27),
-        ("F", 0x33),
-        ("G", 0x3f),
-        ("H", 0x4b),
-        ("J", 0x57),
-        ("K", 0x63),
-        ("L", 0x6f),
-        (";", 0x7b),
-        ("'", 0x87),
-        ("Enter", 0x7e),
-        ("N4", 0x39),
-        ("N5", 0x45),
-        ("N6", 0x51),
-    ],
-    &[
-        ("LShift", 4),
-        ("Z", 0x1c),
-        ("X", 0x28),
-        ("C", 0x34),
-        ("V", 0x40),
-        ("B", 0x4c),
-        ("N", 0x58),
-        ("M", 0x64),
-        (",", 0x70),
-        (".", 0x7c),
-        ("/", 0x88),
-        ("RShift", 0x4f),
-        ("Up", 0x67),
-        ("N1", 0x5d),
-        ("N2", 0x69),
-        ("N3", 0x75),
-        ("NEnt", 0x8c),
-    ],
-    &[
-        ("LCtrl", 5),
-        ("LWin", 0x11),
-        ("LAlt", 0x1d),
-        ("Space", 0x35),
-        ("RAlt", 0x59),
-        ("RWin", 0x65),
-        ("Menu", 0x71),
-        ("RCtrl", 0x5b),
-        ("Left", 0x73),
-        ("Down", 0x7f),
-        ("Right", 0x8b),
-        ("N0", 0x81),
-        ("N.", 0x8d),
-    ],
-];
-
 struct KeyButton {
     window: HWND,
-    name: &'static str,
-    slot: usize,
+    spec: crate::hardware::keyboard::Key,
     original: RECT,
     bounds: RECT,
 }
@@ -381,7 +250,7 @@ pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
         unsafe { select_panel(viewport, DASHBOARD_ID) };
         return Ok(());
     }
-    let titles = ["K70 keyboard profiles", "Naga Trinity DPI", "Macros"];
+    let titles = ["Keyboard profiles", "Naga Trinity DPI", "Macros"];
     let index = kind - KEYBOARD;
     let existing = unsafe { GetDlgItem(viewport, kind as i32) };
     let active = if existing.is_null() {
@@ -811,11 +680,15 @@ fn selector(window: HWND, bounds: [i32; 4]) -> HWND {
 }
 
 fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> {
+    build_keyboard_page(window, base, colors, crate::hardware::keyboard::layout()?)
+}
+
+fn build_keyboard_page(window: HWND, base: Color, colors: KeyColors, model: crate::hardware::keyboard::Layout) -> Result<Panel> {
     let title = label(window, "KEYBOARD", [HEADER_X, HEADER_Y, 280, 48]);
     appearance::title(title);
     let subtitle = caption(
         window,
-        "Corsair K70 RGB MK.2",
+        &model.name,
         [HEADER_X, CAPTION_Y, 280, 21],
         appearance::LABEL_MUTED,
     );
@@ -843,50 +716,46 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
         WS_VISIBLE,
         Some(key_grid_proc),
     )?;
-    let mut keys = Vec::new();
-    for (row, layout) in ROWS.iter().enumerate() {
-        let mut x = 24;
-        for (column, &(name, led)) in layout.iter().enumerate() {
-            let (next, width, height) = key_bounds(row, column, name, x);
-            let y = 193 + row as i32 * 37;
-            let height = height - if height == 73 { 4 } else { 2 };
-            let key = unsafe {
-                CreateWindowExW(
-                    WS_EX_TRANSPARENT,
-                    windows_sys::core::w!("BUTTON"),
-                    wide(name).as_ptr(),
-                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32,
-                    next - KEY_GRID.left,
-                    y - KEY_GRID.top,
-                    width,
-                    height,
-                    grid,
-                    (KEY_BASE + led) as _,
-                    GetModuleHandleW(null()),
-                    null(),
-                )
-            };
-            if key.is_null() {
-                return Err(io::Error::last_os_error().into());
-            }
-            if unsafe { SetWindowSubclass(key, Some(key_mouse), 1, window as usize) } == 0 {
-                return Err(io::Error::other("Could not attach keyboard input").into());
-            }
-            let bounds = RECT {
-                left: next,
-                top: y,
-                right: next + width,
-                bottom: y + height,
-            };
-            keys.push(KeyButton {
-                window: key,
-                name,
-                slot: led,
-                original: bounds,
-                bounds,
-            });
-            x = next + width + 4;
+    let mut keys = Vec::with_capacity(model.keys.len());
+    for entry in model.keys {
+        let [left, top, width, height] = entry.rect;
+        let next = KEY_GRID.left + left;
+        let y = KEY_GRID.top + top;
+        let led = entry.slot;
+        let key = unsafe {
+            CreateWindowExW(
+                WS_EX_TRANSPARENT,
+                windows_sys::core::w!("BUTTON"),
+                wide(&entry.label).as_ptr(),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW as u32,
+                next - KEY_GRID.left,
+                y - KEY_GRID.top,
+                width,
+                height,
+                grid,
+                (KEY_BASE + led) as _,
+                GetModuleHandleW(null()),
+                null(),
+            )
+        };
+        if key.is_null() {
+            return Err(io::Error::last_os_error().into());
         }
+        if unsafe { SetWindowSubclass(key, Some(key_mouse), 1, window as usize) } == 0 {
+            return Err(io::Error::other("Could not attach keyboard input").into());
+        }
+        let bounds = RECT {
+            left: next,
+            top: y,
+            right: next + width,
+            bottom: y + height,
+        };
+        keys.push(KeyButton {
+            window: key,
+            spec: entry,
+            original: bounds,
+            bounds,
+        });
     }
     // The initial layout pass positions both cards against the actual grid.
     let heading = |title| caption(window, title, [0, 0, 260, 20], appearance::LABEL_CARD_HEADING);
@@ -927,47 +796,6 @@ fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> 
             status,
         })),
     })
-}
-
-fn key_bounds(row: usize, column: usize, name: &str, x: i32) -> (i32, i32, i32) {
-    let nav_start = [usize::MAX, 13, 14, 14, usize::MAX, 12, 8][row];
-    let pad_start = [usize::MAX, usize::MAX, 17, 17, 13, 13, 11][row];
-    let start = if column >= pad_start {
-        940 + (column - pad_start) as i32 * 49
-    } else if row == 5 && column == nav_start {
-        824
-    } else if column >= nav_start {
-        775 + (column - nav_start) as i32 * 49
-    } else {
-        match (row, column) {
-            (0, 3) => 776,
-            (1, 1) => 111,
-            (1, 5) | (1, 9) => x + 14,
-            _ => x,
-        }
-    };
-    let width = match (row, name) {
-        (0, "Profile") => 108,
-        (0, "Light" | "Lock") => 68,
-        (0, _) => 67,
-        (2, "Bksp") => 94,
-        (3, "Tab" | "\\") => 69,
-        (4, "Caps") => 81,
-        (4, "Enter") => 106,
-        (5, "LShift") => 97,
-        (5, "RShift") => 136,
-        (6, "Space") => 305,
-        (6, "N0") => 94,
-        (6, "N.") => return (1038, 45, 34),
-        (6, "LCtrl" | "LWin" | "LAlt" | "RAlt" | "RWin" | "Menu" | "RCtrl") => 55,
-        _ => 45,
-    };
-    let height = if matches!(name, "N+" | "NEnt") {
-        73
-    } else {
-        34
-    };
-    (start, width, height)
 }
 
 fn mouse_page(window: HWND) -> Panel {
@@ -1161,7 +989,7 @@ impl Keyboard {
     }
 }
 
-fn draw_key(dc: HDC, bounds: RECT, name: &str, color: Color, selected: bool, focused: bool) {
+fn draw_key(dc: HDC, bounds: RECT, key: &crate::hardware::keyboard::Key, color: Color, selected: bool, focused: bool) {
     let [r, g, b] = color;
     let (x, y) = (bounds.left, bounds.top);
     let width = bounds.right - x;
@@ -1177,32 +1005,7 @@ fn draw_key(dc: HDC, bounds: RECT, name: &str, color: Color, selected: bool, foc
     if color != [0; 3] && width > 10 {
         appearance::block(dc, [x + 5, y + height - 5, width - 10, 2], accent);
     }
-    let label = if name == "Menu" && width < 42 {
-        "≡"
-    } else if width < 34 {
-        match name {
-            "Light" => "Lt",
-            "Lock" => "Lk",
-            "PrtSc" => "PS",
-            "ScrLk" => "SL",
-            "Pause" => "P",
-            "PgUp" => "PU",
-            "PgDn" => "PD",
-            "Home" => "Hm",
-            "Left" => "←",
-            "Right" => "→",
-            "Up" => "↑",
-            "Down" => "↓",
-            "Num" => "NL",
-            "NEnt" => "↵",
-            "LCtrl" | "RCtrl" => "Ctl",
-            "LWin" | "RWin" => "Win",
-            "LAlt" | "RAlt" => "Alt",
-            _ => name,
-        }
-    } else {
-        name
-    };
+    let label = if width < i32::from(key.compact_below) { &key.short } else { &key.label };
     appearance::draw_text(
         dc,
         [x + 1, y, width - 2, height - 3],
@@ -1340,9 +1143,9 @@ impl Keyboard {
                     draw_key(
                         target,
                         bounds,
-                        key.name,
-                        self.colors[key.slot],
-                        self.selected[key.slot],
+                        &key.spec,
+                        self.colors[key.spec.slot],
+                        self.selected[key.spec.slot],
                         focused == key.window,
                     );
                 }
@@ -1433,7 +1236,7 @@ impl Keyboard {
             return;
         }
         for key in &self.keys {
-            if self.selected[key.slot] != selected[key.slot] {
+            if self.selected[key.spec.slot] != selected[key.spec.slot] {
                 let bounds = grid_key(key.bounds, self.layout.grid());
                 unsafe { InvalidateRect(self.grid, &bounds, 0) };
             }
@@ -1475,7 +1278,7 @@ impl Keyboard {
                     && bounds.top < region.bottom
                     && bounds.bottom > region.top
                 {
-                    selected[key.slot] = true;
+                    selected[key.spec.slot] = true;
                 }
             }
         } else if let Some(key) = self
@@ -1483,7 +1286,7 @@ impl Keyboard {
             .iter()
             .find(|key| contains(key.bounds, drag.origin))
         {
-            selected[key.slot] = !drag.additive || !drag.original[key.slot];
+            selected[key.spec.slot] = !drag.additive || !drag.original[key.spec.slot];
         }
         self.select(selected);
     }
@@ -1562,8 +1365,10 @@ mod resize_tests {
     #[test]
     fn compact_keyboard_leaves_room_for_the_profile_legend() {
         let layout = KeyboardLayout::new(632, 552);
-        let (left, width, height) = key_bounds(0, 0, "Profile", 24);
-        let key = layout.key(RECT { left, top: 193, right: left + width, bottom: 193 + height });
+        let model = crate::hardware::keyboard::fixture();
+        let [x, y, width, height] = model.keys[0].rect;
+        let (left, top) = (x + KEY_GRID.left, y + KEY_GRID.top);
+        let key = layout.key(RECT { left, top, right: left + width, bottom: top + height });
         assert!(key.right - key.left >= 50);
     }
 
@@ -1601,13 +1406,13 @@ mod resize_tests {
             let panel = child(
                 root,
                 "RgbToolPanel",
-                "K70 keyboard profiles",
+                "Keyboard profiles",
                 KEYBOARD as i32,
                 WS_CLIPCHILDREN,
                 Some(panel_proc),
             )
             .unwrap();
-            let page = keyboard_page(panel, base, [base; KEY_COUNT]).unwrap();
+            let page = build_keyboard_page(panel, base, [base; KEY_COUNT], crate::hardware::keyboard::fixture()).unwrap();
             PANELS.with(|panels| panels.borrow_mut().push(page));
             let grid = GetDlgItem(panel, KEY_GRID_ID);
             let profile = GetDlgItem(grid, (KEY_BASE + 0x7d) as i32);

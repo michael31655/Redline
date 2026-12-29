@@ -1,5 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-use hidapi::{DeviceInfo, HidApi, HidDevice};
+use hidapi::HidApi;
 use std::{env, error::Error, io, process::ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -20,8 +20,9 @@ mod modules;
 mod aura;
 #[cfg(windows)]
 use hardware::aura;
-#[path = "../hardware/razer.rs"]
-mod razer;
+#[cfg(not(windows))]
+#[path = "../hardware/firefly/src/protocol.rs"]
+mod firefly;
 mod settings;
 #[cfg(windows)]
 #[cfg_attr(not(test), allow(dead_code))]
@@ -243,40 +244,32 @@ fn startup(_: bool) -> Result<()> {
 fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, String> {
     let brightness = lighting_brightness();
     let scaled = profile.map(|color| color.map(|color| dim_color(color, brightness)));
-    let api = std::cell::OnceCell::new();
     let mut messages = Vec::new();
     let mut failed = false;
-    for (index, &(vid, pid, name)) in DEVICES[..4].iter().enumerate() {
-        if !hardware::Device::LIGHTING[index].enabled() {
+    use hardware::Device;
+    for (index, device) in Device::LIGHTING.into_iter().enumerate() {
+        let name = DEVICES[index].2;
+        if !device.enabled() {
             continue;
         }
         let color = profile[index];
         if color.is_none() && (index != 0 || profile[4..].iter().all(Option::is_none)) {
             continue;
         }
-        let legacy = || -> Result<()> {
-            let api = api.get_or_init(|| HidApi::new().map_err(|error| error.to_string()))
-                .as_ref().map_err(Clone::clone)?;
-            let mut candidates = api.device_list().filter(|entry| {
-                entry.vendor_id() == vid && entry.product_id() == pid && lighting_interface(pid, entry)
-            });
-            match (candidates.next(), candidates.next()) {
-                (Some(info), None) => info
-                    .open_device(api)
-                    .map_err(Into::into)
-                    .and_then(|device| apply_firefly_legacy(&device, scaled[index].expect("selected Razer device has a color"))),
-                (None, _) => Err("lighting interface unavailable".into()),
-                _ => Err("multiple lighting interfaces matched".into()),
-            }
-        };
-        let result = match pid {
+        let result = match device {
             #[cfg(windows)]
-            0x19af => aura::open().and_then(|board| board.apply(scaled, counts)),
+            Device::Aura => aura::open().and_then(|board| board.apply(scaled, counts)),
             #[cfg(not(windows))]
-            0x19af => aura::identify().and_then(|(device, _)| aura::apply_aura(&device, scaled, counts)),
-            0x0067 => devices::light_naga(scaled[index].expect("selected Naga has a color")),
-            0x0c04 => apply_firefly(scaled[index].expect("selected Firefly has a color"), legacy),
-            0x1b49 => devices::write_keys(&[color.expect("selected keyboard has a color"); devices::KEY_COUNT]),
+            Device::Aura => aura::identify().and_then(|(device, _)| aura::apply_aura(&device, scaled, counts)),
+            Device::Mouse => devices::light_naga(scaled[index].expect("selected mouse has a color")),
+            #[cfg(windows)]
+            Device::Firefly => hardware::firefly::dispatch(scaled[index]),
+            #[cfg(not(windows))]
+            Device::Firefly => {
+                let [r, g, b] = scaled[index].expect("selected mousepad has a color");
+                firefly::call(1, [r, g, b, 0])
+            }
+            Device::Keyboard => devices::write_keys(&[color.expect("selected keyboard has a color"); devices::KEY_COUNT]),
             _ => Err("Unknown lighting device".into()),
         };
         match result {
@@ -295,39 +288,11 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
     }
 }
 
-fn apply_firefly(color: Color, legacy: impl FnOnce() -> Result<()>) -> Result<()> {
-    #[cfg(windows)]
-    if hardware::firefly::dispatch(Some(color))?.is_some() {
-        return Ok(());
-    }
-    #[cfg(not(windows))]
-    let _ = color;
-    legacy()
-}
-
-fn lighting_interface(pid: u16, info: &DeviceInfo) -> bool {
-    let interface = info.interface_number();
-    let usage = (info.usage_page(), info.usage());
-    match pid {
-        0x0c04 => interface == 0 && usage == (1, 2),
-        _ => false,
-    }
-}
-
 static RAZER_REPORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn lock_razer_reports() -> Result<std::sync::MutexGuard<'static, ()>> {
     RAZER_REPORT_LOCK.lock().map_err(|_| "Razer report access was interrupted.".into())
 }
-
-
-
-fn apply_firefly_legacy(device: &HidDevice, [r,g,b]: Color) -> Result<()> {
-    let _reports = lock_razer_reports()?;
-    razer::exchange(device, 0x3f, 0x0f, 2, &[1, 0, 1, 0, 0, 1, r, g, b])?;
-    Ok(())
-}
-
 fn profile_path() -> Result<std::path::PathBuf> {
     Ok(settings::directory()?.join(settings::LIGHTING_PROFILE))
 }

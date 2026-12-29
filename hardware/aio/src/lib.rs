@@ -2,6 +2,7 @@
 // hardware session. This DLL defines the replaceable AIO side of that contract.
 #[path = "../../backend.rs"]
 mod backend;
+export_role!(b"pump____");
 
 const LAYOUTS: [u8; 2] = [29, 24];
 const COMMANDER: u8 = 1;

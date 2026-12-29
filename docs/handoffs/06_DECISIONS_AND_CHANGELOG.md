@@ -2,6 +2,12 @@
 
 ## Current Astra milestones
 
+- [Module isolation](../modular/PROGRESS.md#keyboard-and-module-isolation)
+  adds a hardware-free role check before command dispatch in every DLL.
+  The K70 map and compact labels now come from the module. A missing Firefly
+  DLL no longer triggers Windows HID fallback. Both older HID exports
+  retain their original command contracts.
+
 - The owner deferred the [wireless test](05_TEST_AND_VALIDATION.md#wireless-eq-first)
   during a call. It is first next session. The regular package verifier
   checked eight override paths and 30 expected registry entries for the

@@ -20,6 +20,10 @@ Recheck desktop alignment while shrinking the window. The [release record](../au
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 
+The [offline module checkpoint](../modular/PROGRESS.md#keyboard-and-module-isolation)
+is newer than the staged EQ candidate. Never mix its EXE or DLLs into the
+owner-approved build. No live commands or installation were part of this check.
+
 The latest [editor pass](../audits/15-astra.md#editor-pass) is ready for owner review.
 Keep desktop appearance, real input latency, tray memory and hardware acceptance open.
 Use [the UI guide](01_UI_DESIGN_SYSTEM.md) for the current colors, dimensions and interaction rules.

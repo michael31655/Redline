@@ -1,5 +1,24 @@
+#[path = "../../backend.rs"]
+mod backend;
+export_role!(b"keyboard");
+mod layout;
 mod protocol;
 use protocol::{open, Result, FRAME_LEN};
+
+// Layout metadata is separate from the frozen probe/write/playback interface.
+fn metadata(op: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
+    if op != 32 || !input.is_empty() {
+        return Err("Unknown keyboard metadata request.".into());
+    }
+    let layout = layout::encode();
+    output
+        .get_mut(..layout.len())
+        .ok_or("Keyboard layout buffer too small.")?
+        .copy_from_slice(&layout);
+    Ok(layout.len())
+}
+
+export_backend!(metadata);
 
 fn execute(operation: u32, input: &[u8]) -> Result<()> {
     match (operation, input) {
@@ -56,4 +75,16 @@ pub unsafe extern "C" fn redline_keyboard_v1(
 fn rejects_unknown_operations_and_incomplete_frames_without_opening_a_device() {
     assert!(execute(3, &[]).is_err());
     assert!(execute(1, &[0; FRAME_LEN - 1]).is_err());
+}
+
+#[test]
+fn layout_query_is_hardware_free_and_bounded() {
+    let mut out = [0; 4096];
+    let size = metadata(32, &[], &mut out).unwrap();
+    assert_eq!(&out[..size], layout::encode());
+    assert!(metadata(32, &[], &mut out[..size - 1]).is_err());
+    assert!(metadata(32, &[1], &mut out).is_err());
+    for op in [0, 1, 2, u32::MAX] {
+        assert!(metadata(op, &[], &mut out).is_err());
+    }
 }

@@ -1,5 +1,6 @@
 #[path = "../../backend.rs"]
 mod backend;
+export_role!(b"aura____");
 mod protocol;
 
 use protocol::{Result, Profile};
