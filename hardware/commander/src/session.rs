@@ -224,9 +224,7 @@ fn run(
     if stop.load(Ordering::Acquire) {
         return Ok(());
     }
-    let mut duty = [60; 6];
-    let mut stalled = [0; 6];
-    let mut connected = [false; 6];
+    let mut guard = FanGuard::new();
     let mut last_color = None;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         wire::query(&device, &[1, 3, 0, 2], None)?;
@@ -240,22 +238,7 @@ fn run(
             }
             let sample = controller.sensors(&device)?;
             let current_plan = *plan.lock().map_err(|_| BUSY)?;
-            let next = demands(current_plan, sample, duty)?;
-            for index in 0..6 {
-                if connected[index] && sample[index].is_none() {
-                    return Err(UNHEALTHY);
-                }
-                connected[index] = sample[index].is_some();
-                if sample[index] == Some(0) && next[index].is_some_and(|value| value > 0) {
-                    stalled[index] += 1;
-                    if stalled[index] >= 4 {
-                        return Err(UNHEALTHY);
-                    }
-                } else {
-                    stalled[index] = 0;
-                }
-                duty[index] = next[index].unwrap_or(60);
-            }
+            let next = guard.step(current_plan, sample)?;
             if stop.load(Ordering::Acquire) {
                 return Ok(());
             }
@@ -315,4 +298,66 @@ fn run(
         return Err(STOP_FAILED);
     }
     result.unwrap_or(Err("Commander control ended unexpectedly."))
+}
+struct FanGuard {
+    duty: [u8; 6],
+    stalled: [u8; 6],
+    connected: [bool; 6],
+}
+
+impl FanGuard {
+    fn new() -> Self {
+        Self { duty: [60; 6], stalled: [0; 6], connected: [false; 6] }
+    }
+
+    fn step(&mut self, current_plan: Plan, sample: wire::Sample) -> Result<[Option<u8>; 6], &'static str> {
+        let next = demands(current_plan, sample, self.duty)?;
+        for index in 0..6 {
+            if self.connected[index] && sample[index].is_none() {
+                return Err(UNHEALTHY);
+            }
+            self.connected[index] = sample[index].is_some();
+            if sample[index] == Some(0) && next[index].is_some_and(|value| value > 0) {
+                self.stalled[index] += 1;
+                if self.stalled[index] >= 4 {
+                    return Err(UNHEALTHY);
+                }
+            } else {
+                self.stalled[index] = 0;
+            }
+            self.duty[index] = next[index].unwrap_or(60);
+        }
+        Ok(next)
+    }
+}
+
+#[test]
+fn guard_rejects_loss_stalls_and_bad_sensors_and_enforces_thermal_floor() {
+    let mut plan = Plan { presets: [4; 6], fixed_percent: 35, ..Plan::default() };
+    let mut sample = [Some(850); 8];
+    sample[7] = Some(300);
+    let mut guard = FanGuard::new();
+    assert_eq!(guard.step(plan, sample).unwrap(), [Some(35); 6]);
+    for index in 0..8 {
+        let mut lost = sample;
+        lost[index] = None;
+        assert_eq!(guard.step(plan, lost), Err(UNHEALTHY));
+    }
+    for temp in [450, 490, 800] {
+        sample[7] = Some(temp);
+        assert_eq!(guard.step(plan, sample).unwrap(), [Some(100); 6]);
+    }
+    sample[7] = Some(801);
+    assert_eq!(guard.step(plan, sample), Err(UNHEALTHY));
+    sample[7] = Some(290);
+    sample[0] = Some(0);
+    plan.presets[0] = 6;
+    for _ in 0..5 { assert_eq!(guard.step(plan, sample).unwrap()[0], Some(0)); }
+    plan.presets[0] = 4;
+    for _ in 0..3 { assert!(guard.step(plan, sample).is_ok()); }
+    sample[0] = Some(800);
+    assert!(guard.step(plan, sample).is_ok());
+    sample[0] = Some(0);
+    for _ in 0..3 { assert!(guard.step(plan, sample).is_ok()); }
+    assert_eq!(guard.step(plan, sample), Err(UNHEALTHY));
 }

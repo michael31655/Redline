@@ -2,6 +2,8 @@
 
 ## Current Astra milestones
 
+- **1. Reliability and recovery** Batch recovery now attempts every rollback. Added delayed startup and fan guard simulations. [Evidence](../audits/16-offline-hardening.md)
+
 - **Cooling and inventory cleanup.** Retired the host editor, duplicate
   history, scan mailbox and proof-of-concept file write. Commander owns
   the sole page. Shared plan validation protects startup and saves.

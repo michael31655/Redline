@@ -1,5 +1,7 @@
 # 00_MASTER_HANDOFF.md
 
+**Source after the module split.** Read the [offline hardening log](../audits/16-offline-hardening.md) before resuming. No live acceptance or promotion is implied.
+
 ## Current scope on astra
 
 The owner uses Astra daily. Only update the launch directory after Redline

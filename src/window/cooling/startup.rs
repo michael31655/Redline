@@ -51,6 +51,25 @@ fn matching_plan(
     Ok(saved_keys.contains(&candidate.0).then_some(candidate))
 }
 
+fn discover(
+    keys: &[String],
+    mut scan: impl FnMut() -> Result<Vec<sensors::Source>, String>,
+    mut wait: impl FnMut(),
+) -> Discovery {
+    for pass in 0..5 {
+        if pass != 0 { wait(); }
+        match scan() {
+            Ok(sources) => match matching_plan(sources, keys)? {
+                Some(found) => return Ok(Some(found)),
+                None => continue,
+            },
+            Err(error) if pass == 4 => return Err(error),
+            Err(_) => continue,
+        }
+    }
+    Ok(None)
+}
+
 pub(in crate::window) fn request(window: HWND) {
     if !ENABLED_FOR_RUN.get() || sensors::active() || super::waiting() || !Device::Cooling.enabled()
         || PENDING.with_borrow(Option::is_some)
@@ -65,20 +84,11 @@ pub(in crate::window) fn request(window: HWND) {
     let (send, receive) = mpsc::channel();
     let owner = window as usize;
     let worker = std::thread::Builder::new().name("redline-cooling-startup".into()).spawn(move || {
-        let mut result = Ok(None);
-        for pass in 0..5 {
-            if pass != 0 {
-                std::thread::sleep(Duration::from_millis(1200));
-            }
-            result = match sensors::detect(Device::Cooling) {
-                Ok(sources) => matching_plan(sources, &saved_keys),
-                Err(_) if pass < 4 => continue,
-                Err(error) => Err(error.to_string()),
-            };
-            if !matches!(result, Ok(None)) {
-                break;
-            }
-        }
+        let result = discover(
+            &saved_keys,
+            || sensors::detect(Device::Cooling).map_err(|error| error.to_string()),
+            || std::thread::sleep(Duration::from_millis(1200)),
+        );
         if send.send(result).is_ok() {
             unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
         }
@@ -92,7 +102,11 @@ pub(in crate::window) fn request(window: HWND) {
 
 pub(in crate::window) fn complete(window: HWND) {
     let result = PENDING.with_borrow_mut(|slot| {
-        let result = slot.as_ref()?.try_recv().ok()?;
+        let result = match slot.as_ref()?.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => Err("Cooling discovery stopped.".into()),
+        };
         slot.take();
         Some(result)
     });
@@ -131,6 +145,21 @@ mod tests {
             key: key.into(),
             controller: Some(sensors::Controller { path: CString::new(key).unwrap(), pump }),
         }
+    }
+
+    #[test]
+    fn startup_retries_delayed_discovery_and_stops_on_ambiguity() {
+        let keys = ["A".to_string()];
+        let mut replies = [Err("busy".into()), Ok(vec![]), Ok(vec![source("A", true)])].into_iter();
+        let mut delays = 0;
+        let result = discover(&keys, || replies.next().unwrap(), || delays += 1);
+        assert_eq!(result.unwrap().unwrap().0, "A");
+        assert_eq!(delays, 2);
+        let mut attempts = 0;
+        assert!(discover(&keys, || { attempts += 1; Ok(vec![]) }, || {}).unwrap().is_none());
+        assert_eq!(attempts, 5);
+        assert!(discover(&keys, || Ok(vec![source("A", true), source("B", true)]), || panic!()).is_err());
+        assert!(discover(&keys, || Err("offline".into()), || {}).is_err());
     }
 
     #[test]

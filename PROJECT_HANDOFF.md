@@ -1,5 +1,7 @@
 # Redline project handoff
 
+**Current source.** See the [offline hardening log](docs/audits/16-offline-hardening.md) for changes after the modular split. The deployed build and staged wireless EQ beta remain separate.
+
 **First task next session — wireless EQ and physical mute.** The owner
 deferred the live test during a call. Wait for the owner to be ready and
 outside a call. Setup has not run. Use the [test sequence](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first)

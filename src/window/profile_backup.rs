@@ -128,16 +128,32 @@ fn replace(path: &Path, data: Option<&[u8]>) -> Result<()> {
 }
 
 fn update_files(dir: &Path, names: &[&str], before: &Snapshot, after: &Snapshot) -> Result<()> {
+    update_batch(names, before, after, |name, data| replace(&dir.join(name), data))
+}
+
+fn update_batch(
+    names: &[&str],
+    before: &Snapshot,
+    after: &Snapshot,
+    mut apply: impl FnMut(&str, Option<&[u8]>) -> Result<()>,
+) -> Result<()> {
+    if names.len() != before.len() || names.len() != after.len() {
+        return Err("Incomplete profile batch.".into());
+    }
     let mut changed: Vec<usize> = Vec::new();
     for (i, (previous, next)) in before.iter().zip(after).enumerate() {
         if previous == next {
             continue;
         }
-        if let Err(error) = replace(&dir.join(names[i]), next.as_deref()) {
+        if let Err(error) = apply(names[i], next.as_deref()) {
+            let mut failures = Vec::new();
             for j in changed.into_iter().rev() {
-                replace(&dir.join(names[j]), before[j].as_deref()).map_err(|rollback| {
-                    format!("Save failed: {error}. Recovery failed: {rollback}")
-                })?;
+                if let Err(rollback) = apply(names[j], before[j].as_deref()) {
+                    failures.push(format!("{} ({rollback})", names[j]));
+                }
+            }
+            if !failures.is_empty() {
+                return Err(format!("Save failed: {error}. Could not recover {}", failures.join(", ")).into());
             }
             return Err(error);
         }
@@ -704,6 +720,32 @@ pub(super) fn choose_import(window: super::HWND) -> Result<Option<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_rollback_does_not_abandon_other_settings() {
+        let before = vec![None, Some(vec![2]), Some(vec![3]), None];
+        let after = vec![Some(vec![8]); 4];
+        let names = ["a", "b", "c", "d"];
+        for failure in 0..4 {
+            let mut state = before.clone();
+            assert!(update_batch(&names, &before, &after, |name, data| {
+                let i = names.iter().position(|v| *v == name).unwrap();
+                if i == failure { return Err("interrupted".into()); }
+                state[i] = data.map(Vec::from);
+                Ok(())
+            }).is_err());
+            assert_eq!(state, before);
+        }
+        let mut order = Vec::new();
+        let error = update_batch(&names, &before, &after, |name, _| {
+            order.push(name.to_owned());
+            if (4..=6).contains(&order.len()) { return Err("blocked".into()); }
+            Ok(())
+        }).unwrap_err().to_string();
+        assert_eq!(order, ["a", "b", "c", "d", "c", "b", "a"]);
+        assert!(error.contains("c (blocked)") && error.contains("b (blocked)"));
+        assert!(update_batch(&names[..3], &before, &after, |_, _| panic!()).is_err());
+    }
 
     #[test]
     fn full_editor_save_checks_original_files_before_drafts_are_written() {
