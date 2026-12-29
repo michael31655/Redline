@@ -16,7 +16,9 @@ reads on workers and never reset a selection when a reading arrives.
 The common footer, navigation and picker lifecycle remain host-owned.
 
 Astra now separates Virtuoso HID in `hardware/headset/` from Windows audio, EQ and consent.
-It also separates Naga HID in `hardware/naga/` from the host bridge and recovery in `hardware/naga.rs`.
+The Naga DLL owns HID plus [model and recovery rules](../modular/CONTRACT.md#offline-mouse-operations).
+The host bridge in `hardware/naga.rs` owns file I/O, serial matching,
+transaction ordering and rollback. Shared controls consume the descriptor.
 
 The shared picker contract lives in `hardware/color_control.rs`. Naga map
 metadata lives in `hardware/naga/src/button_map.rs` and ships in the

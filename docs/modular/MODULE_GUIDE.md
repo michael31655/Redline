@@ -243,13 +243,17 @@ firmware takeover or RGB writes on live hardware.
 
 Use [the v1 contract](CONTRACT.md#12-naga) for the hardware boundary and
 [offline validation](../handoffs/05_TEST_AND_VALIDATION.md#offline-validation)
-for the 16 selection fixtures. The host still supplies model-specific UI
-and profile formats. A new device with different capabilities may need new
-host controls and a configuration migration.
+for the 16 selection fixtures. The host supplies common UI and storage. The
+[mouse checkpoint](PROGRESS.md#astra-mouse-checkpoint) covers a single
+selectable model using the current slot and packet sizes. Keep the mouse
+and mousepad independent. A new device with different capabilities may
+need new host controls and a configuration migration.
 
 - **Mouse replacement prompt.** “Inspect hardware/naga/src/protocol.rs and
-  wire.rs. For a new device implement its own button_map.rs and art.rs
-  with offline ops 12 and 13. Keep picker IDs and map IDs consistent.
+  wire.rs. Implement model.rs for limits, defaults, allowed controls,
+  stage packing and recovery validation. Provide offline operations 14
+  through 21. Match the model to raw input op 11. Implement button_map.rs
+  and art.rs for ops 12 and 13. Keep picker IDs and map IDs consistent.
   Check narrow and wide layouts and compare the actual DLL output to
   reviewed reference frames. Add a separate module for the new device. Limit discovery to its
   exact interface. Expose its raw input identity. Keep its serial-bound

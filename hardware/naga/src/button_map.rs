@@ -1,4 +1,4 @@
-use super::wire::{naga_assignable, DEFAULT_DPI_PAIR};
+use super::model::{naga_assignable, DEFAULT_DPI_PAIR};
 
 const PLATES: [(u8, usize); 3] = [(4, 2), (0x50, 7), (0x40, 12)];
 

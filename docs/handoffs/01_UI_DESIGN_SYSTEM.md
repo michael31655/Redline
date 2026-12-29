@@ -41,6 +41,13 @@ Both pages use one editor-owned bitmap. No USB calls or DLL loading during
 paint. Update the [module contract](../modular/CONTRACT.md#12-naga) when
 changing the preview canvas or wire format.
 
+Use the [mouse descriptor](../modular/CONTRACT.md#offline-mouse-operations)
+for model captions, DPI range, count choices and initial values. Keep the
+slider, text validation and fine drag on the same range. Render only the
+chosen rows. The hidden editor fixture also checks a three-stage model.
+On missing mouse metadata, route to the pad if installed or show the
+unavailable lighting page without a swatch or enabled Save button.
+
 The Naga lighting preview keeps a top-down view. The photographed thumb
 legends belong on the grip with wheel and palm logo tinted by the same draft.
 Do not add a floating keypad or flat screen-space digits. Hot Keys → Top

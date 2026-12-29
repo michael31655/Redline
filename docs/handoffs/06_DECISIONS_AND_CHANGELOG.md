@@ -2,6 +2,12 @@
 
 ## Current Astra milestones
 
+- **Mouse source split verified.** Moved device-specific DPI, button,
+  stage packing and recovery packet rules to the Naga DLL. Keep the
+  [matching build](05_TEST_AND_VALIDATION.md#mouse-module-offline-checks)
+  together. The 297 offline tests, 16 selection cases and strict Clippy
+  passed. Physical startup and controls remain untested on this revision.
+
 - **Mousepad source split verified.** Firefly now provides USB identity,
   labels and preview geometry alongside its existing HID operations.
   [Offline checks](05_TEST_AND_VALIDATION.md#mousepad-offline-checks) passed

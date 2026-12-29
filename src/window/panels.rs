@@ -246,7 +246,8 @@ pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
         unsafe { select_panel(viewport, DASHBOARD_ID) };
         return Ok(());
     }
-    let titles = ["Keyboard profiles", "Naga Trinity DPI", "Macros"];
+    let mouse = if kind == MOUSE { Some(devices::mouse_model()?) } else { None };
+    let titles = ["Keyboard profiles", "Mouse DPI", "Macros"];
     let index = kind - KEYBOARD;
     let existing = unsafe { GetDlgItem(viewport, kind as i32) };
     let active = if existing.is_null() {
@@ -266,7 +267,7 @@ pub fn show(owner: HWND, kind: usize, base: Color) -> Result<()> {
                     return Err(error);
                 }
             },
-            MOUSE => mouse_page(window),
+            MOUSE => mouse_page(window, mouse.expect("mouse model checked before panel creation")),
             MACROS => macro_page(window),
             _ => unreachable!(),
         };
@@ -785,11 +786,11 @@ fn build_keyboard_page(window: HWND, base: Color, colors: KeyColors, model: crat
     })
 }
 
-fn mouse_page(window: HWND) -> Panel {
+fn mouse_page(window: HWND, model: &devices::MouseModel) -> Panel {
     Panel {
         window,
         status: null_mut(),
-        page: Page::Mouse(Box::new(naga::MousePage::new(window))),
+        page: Page::Mouse(Box::new(naga::MousePage::new(window, model))),
     }
 }
 

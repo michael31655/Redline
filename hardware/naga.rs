@@ -4,7 +4,14 @@ use std::{fs, io};
 #[path = "naga/src/wire.rs"]
 mod wire;
 use wire::*;
-pub use wire::{DPI_SLOTS, MAX_DPI, MIN_DPI};
+pub use wire::DPI_SLOTS;
+#[cfg(any(test, not(windows)))]
+#[path = "naga/src/model.rs"]
+mod model;
+#[path = "naga/src/descriptor.rs"]
+mod descriptor;
+pub use descriptor::{mouse_model, MouseModel};
+use descriptor::plan;
 #[path = "naga/src/profiles.rs"]
 mod profiles;
 pub use profiles::{parse_dpi, DpiProfiles};
@@ -41,8 +48,9 @@ impl Backend {
         };
         let mut magic = [0; 8];
         if backend.call(IDENTIFY, &[], &mut magic)? != magic.len() || &magic != MAGIC {
-            return Err("Incompatible Naga module".into());
+            return Err("Incompatible mouse module".into());
         }
+        descriptor::verify(&backend)?;
         Ok(backend)
     }
 
@@ -117,13 +125,8 @@ impl Drop for Mouse {
 
 #[cfg(windows)]
 pub fn naga_raw_id() -> Result<String> {
-    let mut data = [0; 4];
-    if Backend::load()?.call(RAW_ID, &[], &mut data)? != data.len() {
-        return Err("Invalid mouse identity".into());
-    }
-    let [a, b, c, d] = data;
-    let (vid, pid) = (u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d]));
-    Ok(format!("VID_{vid:04X}&PID_{pid:04X}"))
+    let model = mouse_model()?;
+    Ok(format!("VID_{:04X}&PID_{:04X}",model.vendor,model.product))
 }
 
 #[cfg(windows)]
@@ -174,9 +177,9 @@ pub fn apply_dpi_if([x, y]: [u16; 2], current: impl Fn() -> bool) -> Result<bool
     if !current() {
         return Ok(false);
     }
-    if !valid_axes(x, y) {
-        return Err("DPI must be between 100 and 16000".into());
-    }
+    let model = mouse_model()?;
+    model.validate(x)?;
+    model.validate(y)?;
     let mouse = Mouse::open()?;
     let _report = crate::lock_razer_reports()?;
     if !current() {
@@ -224,7 +227,7 @@ impl DpiProfiles {
     }
 
     pub fn save(&self) -> Result<()> {
-        self.current()?;
+        self.validate_for(mouse_model()?)?;
         put_file(DPI_PROFILE_FILE, &self.encode())
     }
 }
@@ -232,7 +235,7 @@ impl DpiProfiles {
 pub fn probe_naga_onboard() -> Result<()> {
     let mouse = Mouse::open()?;
     let _report = crate::lock_razer_reports()?;
-    println!("DPI up mapping: {:02x?}", &naga_binding(&mouse, 1, 0x0b)?[..8]);
+    println!("DPI up mapping: {:02x?}", &naga_binding(&mouse, 1, mouse_model()?.pair.1)?[..8]);
     println!("Stored DPI stages: {:02x?}", naga_stages(&mouse)?);
     Ok(())
 }
@@ -294,7 +297,7 @@ impl NagaOnboard {
     fn deserialize(text: &str) -> Result<Self> {
         let hex = text.trim().as_bytes();
         if hex.len() != 156 || !hex.iter().all(u8::is_ascii_hexdigit) {
-            return Err("Invalid Naga onboard backup".into());
+            return Err("Invalid mouse onboard backup".into());
         }
         let bytes: Vec<u8> = hex
             .as_chunks::<2>().0.iter()
@@ -310,20 +313,10 @@ impl NagaOnboard {
     }
 
     fn validate(&self) -> Result<()> {
-        let Self { stages, bindings } = self;
-        if !valid_stages(stages)
-            || bindings.iter().enumerate().any(|(i, data)| {
-                data[0] != if i < 2 { 2 } else { 1 }
-                    || !naga_assignable(data[1])
-                    || data[2] != 0
-                    || data[4] > 5
-            })
-            || bindings[0][1] != bindings[2][1]
-            || bindings[1][1] != bindings[3][1]
-            || bindings[0][1] == bindings[1][1]
-        {
-            return Err("Invalid Naga onboard backup".into());
-        }
+        let mut data = [0; 78];
+        data[..38].copy_from_slice(&self.stages);
+        data[38..].copy_from_slice(self.bindings.as_flattened());
+        plan::<0>(CHECK_SNAPSHOT, &data)?;
         Ok(())
     }
 }
@@ -348,9 +341,15 @@ fn replacement_file() -> Result<Option<(String, Vec<Replacement>)>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
+    decode_replacements(&file).map(Some)
+}
+
+#[cfg(windows)]
+fn decode_replacements(file: &str) -> Result<(String, Vec<Replacement>)> {
     let mut lines = file.lines();
     if lines.next() != Some("NAGAR1") { return Err("Unrecognized mouse recovery file".into()); }
     let serial = lines.next().filter(|serial| !serial.trim().is_empty()).ok_or("Missing mouse identity")?;
+    let model = mouse_model()?;
     let mut entries: Vec<Replacement> = Vec::new();
     for line in lines {
         let fields: Vec<_> = line.split('\t').collect();
@@ -360,11 +359,11 @@ fn replacement_file() -> Result<Option<(String, Vec<Replacement>)>> {
         let source = source.parse::<u8>()?;
         let key = key.parse::<u8>()?;
         let original_code = original_code.parse::<u32>()?;
-        if !naga_assignable(source) || key >= 12 || original_code == 0
+        if !model.assignable(source) || key >= model.markers || original_code == 0
             || entries.iter().any(|entry| entry.source == source || entry.key == key) {
             return Err("Invalid or repeated mouse replacement".into());
         }
-        let decode = |data: &str, slot| -> Result<[u8; 10]> {
+        let decode = |data: &str| -> Result<[u8; 10]> {
             if data.len() != 20 || !data.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err("Invalid mouse recovery packet".into());
             }
@@ -372,28 +371,28 @@ fn replacement_file() -> Result<Option<(String, Vec<Replacement>)>> {
             for (byte, chunk) in original.iter_mut().zip(data.as_bytes().as_chunks::<2>().0) {
                 *byte = u8::from_str_radix(std::str::from_utf8(chunk)?, 16)?;
             }
-            if original[..3] != [slot, source, 0] || original[4] > 5 {
-                return Err("Invalid mouse recovery packet".into());
-            }
             Ok(original)
         };
-        entries.push(Replacement { source, key, original_code, original: [decode(first, 2)?, decode(second, 1)?] });
+        let original = [decode(first)?, decode(second)?];
+        entries.push(Replacement { source, key, original_code, original });
     }
-    Ok(Some((serial.to_owned(), entries)))
+    validate_replacements(&entries)?;
+    Ok((serial.to_owned(), entries))
 }
 
 #[cfg(windows)]
 pub fn active_replacements() -> Result<Vec<Replacement>> {
     let Some((serial, entries)) = replacement_file()? else { return Ok(Vec::new()) };
     let mouse = Mouse::open()?;
-    if naga_serial(&mouse)? != serial { return Err("Mouse replacement belongs to a different Naga".into()); }
+    if naga_serial(&mouse)? != serial { return Err("Mouse replacement belongs to a different mouse".into()); }
     Ok(entries)
 }
 
 #[cfg(windows)]
 pub fn replace_naga_button(source: u8, key: u8, original_code: u32) -> Result<()> {
     let _transaction = crate::lock_razer_reports()?;
-    if !naga_assignable(source) || key >= 12 || original_code == 0 {
+    let model = mouse_model()?;
+    if !model.assignable(source) || key >= model.markers || original_code == 0 {
         return Err("Choose a supported mouse button.".into());
     }
     let mouse = Mouse::open()?;
@@ -409,22 +408,24 @@ pub fn replace_naga_button(source: u8, key: u8, original_code: u32) -> Result<()
         Err(error) => return Err(error.into()),
     }
     let old = [naga_binding(&mouse, 2, source)?, naga_binding(&mouse, 1, source)?];
+    let replacement = Replacement { source, key, original_code, original: old };
+    validate_replacements(&[replacement])?;
+    let converted = marker_bindings(source, key)?;
     let prior = replacement_file()?;
     let mut entries = match &prior {
         Some((device, entries)) if device == &serial => entries.clone(),
         Some(_) => return Err("The replacement recovery file belongs to another mouse.".into()),
         None => Vec::new(),
     };
-    let existing = entries.iter().find(|entry| entry.source == source || entry.key == key);
+    let existing = entries.iter().find(|entry| entry.source == source || entry.key == key || entry.original_code == original_code);
     if existing.is_some_and(|entry| (entry.source, entry.key, entry.original_code) != (source, key, original_code)) {
         return Err("This button or trigger already has a different replacement.".into());
     }
     let updated = existing.is_none();
     if updated {
-        entries.push(Replacement { source, key, original_code, original: old });
+        entries.push(replacement);
         save_replacements(&serial, &entries)?;
     }
-    let converted = marker_bindings(source, key);
     if let Err(error) = write_naga_bindings(&mouse, &converted) {
         write_naga_bindings(&mouse, &old).map_err(|rollback| format!(
             "{error}. Rollback could not be verified: {rollback}. The recovery file was kept."
@@ -441,18 +442,36 @@ pub fn replace_naga_button(source: u8, key: u8, original_code: u32) -> Result<()
 }
 
 #[cfg(windows)]
-fn marker_bindings(source: u8, key: u8) -> [[u8; 10]; 2] {
-    [2, 1].map(|slot| [slot, source, 0, 2, 2, 0, 0x68 + key, 0, 0, 0])
+fn validate_replacements(entries: &[Replacement]) -> Result<()> {
+    if entries.is_empty() || entries.len() > usize::from(MAX_MARKERS) {
+        return Err("Invalid number of mouse replacements".into());
+    }
+    let mut data = [[0; 22]; MAX_MARKERS as usize];
+    for (bytes, entry) in data.iter_mut().zip(entries) {
+        bytes[..2].copy_from_slice(&[entry.source, entry.key]);
+        bytes[2..].copy_from_slice(entry.original.as_flattened());
+    }
+    plan::<0>(CHECK_REPLACEMENT, data[..entries.len()].as_flattened())?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn marker_bindings(source: u8, key: u8) -> Result<[[u8; 10]; 2]> {
+    Ok(plan::<20>(MARKER, &[source, key])?.as_chunks::<10>().0.try_into()?)
+}
+
+fn pair_bindings(previous: u8, next: u8) -> Result<[[u8; 10]; 4]> {
+    Ok(plan::<40>(DPI_PAIR, &[previous, next])?.as_chunks::<10>().0.try_into()?)
 }
 
 #[cfg(all(windows, test))]
 #[test]
 fn replacement_writes_the_same_reserved_key_to_both_mouse_slots() {
-    assert_eq!(marker_bindings(0x40, 0), [
+    assert_eq!(marker_bindings(0x40, 0).unwrap(), [
         [2, 0x40, 0, 2, 2, 0, 0x68, 0, 0, 0],
         [1, 0x40, 0, 2, 2, 0, 0x68, 0, 0, 0],
     ]);
-    assert_eq!(marker_bindings(0x4b, 11)[1][6], 0x73);
+    assert_eq!(marker_bindings(0x4b, 11).unwrap()[1][6], 0x73);
 }
 
 #[cfg(windows)]
@@ -480,10 +499,12 @@ pub fn restore_naga_replacements() -> Result<bool> {
     let Some((serial, entries)) = replacement_file()? else { return Ok(false) };
     let mouse = Mouse::open()?;
     if naga_serial(&mouse)? != serial { return Err("The replacement recovery file belongs to another mouse.".into()); }
-    let mut current = Vec::new();
-    for entry in &entries {
-        current.extend([naga_binding(&mouse, 2, entry.source)?, naga_binding(&mouse, 1, entry.source)?]);
+    let mut rollback = entries.clone();
+    for entry in &mut rollback {
+        entry.original = [naga_binding(&mouse, 2, entry.source)?, naga_binding(&mouse, 1, entry.source)?];
     }
+    validate_replacements(&rollback)?;
+    let current: Vec<_> = rollback.into_iter().flat_map(|entry| entry.original).collect();
     let desired: Vec<_> = entries.iter().flat_map(|entry| entry.original).collect();
     if let Err(error) = write_naga_bindings(&mouse, &desired) {
         write_naga_bindings(&mouse, &current).map_err(|rollback| format!(
@@ -515,7 +536,10 @@ fn onboard_dpi_device_locked() -> Result<Option<Mouse>> {
     let backup = read_naga_backup(&saved, &naga_serial(&mouse)?)?;
     let previous = naga_binding(&mouse, 1, backup.bindings[0][1])?;
     let next = naga_binding(&mouse, 1, backup.bindings[1][1])?;
-    if previous[3..6] == [6, 1, 2] && next[3..6] == [6, 1, 1] {
+    let mut data = [0; 22];
+    data[..2].copy_from_slice(&[backup.bindings[0][1], backup.bindings[1][1]]);
+    data[2..].copy_from_slice([previous, next].as_flattened());
+    if plan::<1>(CHECK_PAIR, &data)? == [1] {
         Ok(Some(mouse))
     } else {
         Ok(None)
@@ -543,7 +567,8 @@ fn read_naga_backup(text: &str, serial: &str) -> Result<NagaOnboard> {
 
 pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Result<()> {
     let _transaction = crate::lock_razer_reports()?;
-    if previous == next || !naga_assignable(previous) || !naga_assignable(next) {
+    let model = mouse_model()?;
+    if previous == next || !model.assignable(previous) || !model.assignable(next) {
         return Err("Choose two different physical buttons".into());
     }
     #[cfg(windows)]
@@ -557,6 +582,8 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
     let mouse = Mouse::open()?;
     let serial = naga_serial(&mouse)?;
     let old = NagaOnboard::snapshot(&mouse, previous, next)?;
+    let config = NagaOnboard { stages: naga_dpi_stages(profiles)?, bindings: pair_bindings(previous, next)? };
+    config.validate()?;
     let path = profile_path()?.with_file_name(NAGA_BACKUP);
     match fs::read_to_string(&path) {
         Ok(backup) => {
@@ -574,11 +601,6 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
         }
         Err(error) => return Err(error.into()),
     }
-    let mut config = old;
-    config.stages = naga_dpi_stages(profiles)?;
-    for (index, binding) in config.bindings.iter_mut().enumerate() {
-        binding[3..].copy_from_slice(&[6, 1, if index % 2 == 0 { 2 } else { 1 }, 0, 0, 0, 0]);
-    }
     if let Err(error) = naga_write(&mouse, &config) {
         return match naga_write(&mouse, &old) {
             Ok(()) => Err(format!("{error}. The prior onboard settings were restored.").into()),
@@ -590,6 +612,7 @@ pub fn set_naga_dpi_only(previous: u8, next: u8, profiles: DpiProfiles) -> Resul
 
 #[cfg(windows)]
 pub fn apply_saved_naga_dpi(profiles: DpiProfiles) -> Result<()> {
+    profiles.validate_for(mouse_model()?)?;
     let dpi = profiles.current()?;
     if !profile_path()?.with_file_name(NAGA_BACKUP).try_exists()? {
         return apply_dpi([dpi; 2]);
@@ -599,7 +622,7 @@ pub fn apply_saved_naga_dpi(profiles: DpiProfiles) -> Result<()> {
         return Err("The onboard DPI buttons changed. Reapply the DPI-only pair to update them.".into());
     };
     let previous = naga_stages(&mouse)?;
-    if !valid_stages(&previous) {
+    if plan::<0>(CHECK_STAGES, &previous).is_err() {
         return Err("Cannot update DPI safely. The previous stages cannot be restored.".into());
     }
     let requested = naga_dpi_stages(profiles)?;
@@ -709,5 +732,62 @@ pub fn verify_preview() {
         render_fixture(color, &mut expected).unwrap();
         preview.render(color, &mut actual).unwrap();
         assert!(expected == actual, "Preview mismatch for {color:?}");
+    }
+}
+
+#[cfg(all(test, windows))]
+pub fn verify_mouse_rules() {
+    let model = mouse_model().unwrap();
+    assert_eq!(model.name, "Razer Naga Trinity");
+    assert_eq!(model.pair, (0x0c, 0x0b));
+    assert_eq!((model.min, model.max, model.markers), (100, 16000, 12));
+    let profiles = DpiProfiles::parse("2\n1\n800\n\n1234\n9000\n16000\ncount=3").unwrap();
+    let stages = naga_dpi_stages(profiles).unwrap();
+    assert_eq!(&stages[..3], &[1, 2, 2]);
+    assert_eq!(&stages[10..15], &[2, 4, 210, 4, 210]);
+    assert!(plan::<0>(CHECK_STAGES, &stages).is_ok());
+    assert!(plan::<0>(CHECK_STAGES, &[0; 38]).is_err());
+    let (down, up) = model.pair;
+    let bindings = pair_bindings(down, up).unwrap();
+    assert!(pair_bindings(down, down).is_err());
+    assert!(pair_bindings(1, up).is_err());
+    let mut snapshot = NagaOnboard { stages, bindings };
+    let backup = format!("NAGA2\nmouse-A\n{}", snapshot.serialize());
+    assert!(read_naga_backup(&backup, "mouse-A").is_ok());
+    assert!(read_naga_backup(&backup, "mouse-B").is_err());
+    snapshot.bindings[2][1] = 3;
+    assert!(snapshot.validate().is_err());
+    let mut pair = [0; 22];
+    pair[..2].copy_from_slice(&[down, up]);
+    pair[2..].copy_from_slice(bindings[2..].as_flattened());
+    assert_eq!(plan::<1>(CHECK_PAIR, &pair).unwrap(), [1]);
+    pair[7] = 1;
+    assert_eq!(plan::<1>(CHECK_PAIR, &pair).unwrap(), [0]);
+    let markers = marker_bindings(0x40, 11).unwrap();
+    assert_eq!(markers[0][6], 0x73);
+    assert!(marker_bindings(0x40, 12).is_err());
+    assert!(marker_bindings(1, 0).is_err());
+    let entry = Replacement { source: 0x40, key: 11, original_code: 4, original: markers };
+    validate_replacements(&[entry]).unwrap();
+    assert!(validate_replacements(&[Replacement { source: 3, ..entry }]).is_err());
+}
+
+#[test]
+#[cfg(windows)]
+fn offline_mouse_plans_and_recovery_are_consistent() {
+    verify_mouse_rules();
+    let record = "64\t1\t4\t02400002020068000000\t01400002020068000000";
+    let backup = format!("NAGAR1\nmouse-A\n{record}");
+    assert_eq!(decode_replacements(&backup).unwrap().1.len(), 1);
+    for broken in [
+        format!("{backup}\n{record}"),
+        backup.replace("014000", "014100"),
+        backup.replace("024000", "014000"),
+        backup.replace("02020068", "02060068"),
+        backup.replace("64\t1", "64\t12"),
+        "NAGAR1\nmouse-A\n".into(),
+    ] {
+        assert_ne!(broken, backup);
+        assert!(decode_replacements(&broken).is_err());
     }
 }

@@ -13,6 +13,12 @@ until calls, sessions and cleanup have finished.
 | `redline_keyboard_v1` | C ABI. Empty input for probe or firmware playback. A color write requires a full 144-key RGB frame. Zero means success, one means failure. |
 | `redline_firefly_v1` | C ABI. The RGB value is passed by value. Operation 0 opens the interface. Operation 1 sets a solid color. Zero means success, one means failure. |
 
+For the Naga DLL, offline inspection uses identity op 0 and ops 11 through
+21. Check the mouse role before dispatch. Ops 14 through 21 describe the
+model or prepare and validate bytes. None authorizes a write. Never open a
+session with op 1 in an offline review. Keep serial, backup, readback and
+rollback checks on the same physical session for live work.
+
 For the Firefly DLL, offline inspection uses only `redline_backend_v1`
 operation 32 with empty input and 512 bytes of output space. The separate
 `redline_firefly_v1` operation 0 opens a physical device even though it

@@ -47,13 +47,20 @@ Wireless EQ remains the first live test when the owner is ready.
 
 ## Astra mouse checkpoint
 
-Naga is selectable in Setup and included in the portable ZIP. The DLL owns
-HID, top callouts, side plates, physical choices, preview art and pixel
-rendering. Windows input, control construction, profile handling and recovery
-remain in the host. Verify live colors, DPI readback, remaps and restoration
-only after permission.
+**Current source.** The selectable Naga DLL now owns USB identity, model name,
+competing app, DPI limits and defaults, allowed sources, trigger capacity,
+map, artwork, packet planning and recovery validation. The host retains
+Windows input, common controls, file storage, serial matching and rollback.
+See the [contract](CONTRACT.md#12-naga) for compatibility limits. An older
+DLL missing the description cannot start an HID session with this host.
+Deploy and roll back the EXE and DLLs together.
 
-The source-only release under target/validation/astra/split passed 270
+The isolated release passed 297 offline tests, strict Clippy and the
+independent 16-case [selection and planning checks](../handoffs/05_TEST_AND_VALIDATION.md#mouse-module-offline-checks).
+No device or package was changed. Live DPI, remaps, restoration, RGB and
+startup replay await approval. Wireless EQ and physical mute remain first.
+
+**Earlier artwork milestone.** The source-only release under target/validation/astra/split passed 270
 offline tests, Clippy with warnings denied and the separate 16-case DLL
 fixture. All four reference colors matched the earlier full-frame renderer.
 The mouse DLL rendered the same bytes as the fixture. All three original
@@ -92,7 +99,7 @@ The host intentionally keeps shared services and common controls.
 | Commander | Cooling page, plans, telemetry and fan control | Host fallback and startup coordination remain. Verify cold boot and remaining fan modes. |
 | AIO pump | Replaceable RGB model, zones and layout | Uses the shared Commander connection. Other transports need support. Verify startup replay. |
 | Motherboard | Discovery, writes, [editor zones and status](#motherboard-editor) | Shared rendering, fixed profile capacity and setup tracking remain in the host. Verify physical headers 1 and 2, omission and boot behavior. |
-| Mouse | Naga HID, button maps, DPI pair choices and artwork | Host retains Win32 controls, stage limits, profile handling and recovery. Verify DPI and remaps. |
+| Mouse | [Naga identity, DPI rules, assignments, packet recovery checks, HID, maps and artwork](#astra-mouse-checkpoint) | Offline split verified. Host owns shared controls, Windows input and recovery transactions. Verify DPI, remaps, lighting, startup and restore live. |
 | Headset | Virtuoso HID, battery and LED session | The host includes device-specific UI and audio matching. Test wireless EQ and physical mute first. |
 | Keyboard | K70 protocol, LED addresses, key geometry and labels | Frozen HID export. Host renders generic grid and retains the 144-slot profile format. Test physical mapping. |
 | Mousepad | [Firefly discovery, solid RGB, identity, labels and preview layers](#mousepad-editor) | Offline split verified. Host owns shared controls, rendering, setup selection and single-color profile storage. Physical color, startup and reconnect checks pending. |

@@ -2,6 +2,12 @@
 
 ## Astra editor lifecycle
 
+Keep only the small, validated mouse descriptor and its bytes for the
+process lifetime. Compare the bytes and raw identity on backend loads.
+A module change requires restart. Avoid loading a DLL per text edit,
+drag event or replacement backup row. Validate originals as one batch.
+The descriptor cache owns no session, device handle or preview bitmap.
+
 Mousepad metadata is read once per editor and owned by `LightingLayout`.
 Release the DLL after the query. Redraw using only the cached layers and
 draft color. Let the editor drop those layers on close. Live probes and

@@ -193,6 +193,31 @@ check Ctrl-click, cancellation followed by a late release, and a replacement
 drag with Shift alone. Before the fix the first Ctrl-drag lost both DIMM 1
 LEDs. Real pointer capture and physical lighting are outside this test.
 
+## Mouse module offline checks
+
+The source-only release, all 297 offline workspace tests and all-target
+Clippy with warnings denied passed. The separate 16-case selection test
+used freshly built Windows DLLs under `target/validation/astra/split`.
+Use the [source-only instructions](#offline-validation) and skip publishing.
+The test process uses the DLL for the isolated mouse plans. Ordinary unit
+tests use compiled fixtures. No HID session is required.
+
+- Check a mouse-only directory with no other device DLL, pad-only,
+  missing, omitted and swapped modules. Compare raw identity, model,
+  map, artwork, stage bytes and serial-bound backup fixtures. Reject
+  invalid model lengths, ranges, slots, sources and assignment records.
+- Check every possible one-byte source and each trigger index including
+  the first invalid one. Exercise empty slots, mirrored DPI, changed
+  readback, damaged recovery files, unchanged stages and rollback failure.
+- Run the hidden panel tests with the five-stage model and a simulated
+  200 to 6000 DPI model with three stages. Verify row visibility, typing,
+  slider position, range, Ctrl+A, active row and Shift-drag.
+- Pending with permission only. Package the matching EXE and DLLs. Verify
+  sign-in and device reconnect with saved colors and enabled DPI, then
+  physical switching, notification, remaps, button suppression and restore.
+  Check serial and backups before any onboard write. Verify omission
+  in a disposable install. Do not replace the staged wireless EQ package.
+
 ## Mousepad offline checks
 
 The isolated Windows GNU release and strict all-target Clippy passed.
@@ -265,7 +290,7 @@ marker does not isolate hardware or storage. Do not launch the editor.
 The selection test copies the Rust test harness and seven reviewed DLLs into
 temporary fixtures. Its 16 cases cover every single selection, all, neither,
 mouse plus headset, portable, missing files, swapped roles and the shared
-Commander dependency. It checks roles, symbols, metadata, preview pixels and rejection without opening hardware.
+Commander dependency. It checks roles, symbols, metadata, preview pixels, mouse recovery plans and rejection without opening hardware.
 For a source-only check without publishing beta, skip build-astra.ps1.
 Build the locked offline workspace in target/validation/astra/split with
 --release, stage the seven DLLs under split/modules using the package names,

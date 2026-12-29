@@ -6,6 +6,14 @@ offline builds and an isolated LOCALAPPDATA marker. The owner authorized
 the wireless headset test below. Keep all other devices and setup out of
 scope. Do not repeat live tests without authorization.
 
+## Mouse source verification
+
+The [Naga source checkpoint](../modular/PROGRESS.md#astra-mouse-checkpoint)
+builds on `93e6bf5`. The isolated locked release passed with 297 offline
+tests, the separate 16-case DLL check and all-target Clippy with warnings
+denied. See [coverage and pending hardware checks](../handoffs/05_TEST_AND_VALIDATION.md#mouse-module-offline-checks).
+No Setup, hardware session, audio changes, beta staging or daily update.
+
 ## Mousepad source verification
 
 The [mousepad split](../modular/PROGRESS.md#mousepad-editor) builds on

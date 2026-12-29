@@ -429,11 +429,14 @@ The DLL owns interface selection, packets, retries and readback. Keep it
 loaded for the entire session, including the DPI monitor. No OS handle crosses
 the boundary. See hardware/naga/src/wire.rs and protocol.rs.
 
-- The host compiles the offline profile model and stage packer from
-  `hardware/naga/src/profiles.rs`. Keep file I/O and transaction locking
-  in the host bridge. Host and DLL share the axis limits and stage validator
-  from `wire.rs`. Check that the old stage snapshot passes the same validation
-  as a restore before updating onboard DPI. No ABI change.
+- The Windows host compiles `hardware/naga/src/profiles.rs` for file parsing,
+  slot selection and cycling. The DLL alone compiles the model-specific
+  rules in `hardware/naga/src/model.rs` in production Windows builds.
+  `descriptor.rs` decodes and caches the model. `wire.rs` fixes capacities
+  and operation numbers. The host supports up to five DPI stages, 12
+  replacement triggers, four local binding profiles, ten top callouts and
+  three side plates of up to 12 targets. A different feature set or recovery
+  format can require an ABI revision. Keep recovery storage model-specific.
 - `apply_saved_naga_dpi` in the host uses volatile DPI alone when no
   onboard backup exists. A backup requires matching serial and button
   assignments. Keep the report lock and the same session through read,
@@ -457,6 +460,36 @@ the boundary. See hardware/naga/src/wire.rs and protocol.rs.
   is exactly 15,488 bytes per strip (22 rows). It never opens a device or
   locks the session table. Cache a completed bitmap only for the open
   editor. Never keep an extra module reference after the view closes.
+
+### Offline mouse operations
+
+Operations 14 through 21 take no session token and never enumerate USB.
+Op 14 is required along with the original identity operations. Keep the
+host and DLL matched. An older build does not support these queries.
+
+| Op | Input | Output |
+|---|---|---|
+| 14 | Empty | Exactly 128 bytes of caller capacity. Returns the used description length. |
+| 15 | Count, zero-based active index and five LE u16 DPI values. Zero means unused. | 38 device bytes. Compact holes and mirror both axes. Reject a missing active value. |
+| 16 | 38 stage bytes | Empty on a restorable stage snapshot. |
+| 17 | 38 stage bytes followed by four ten-byte bindings | Empty on valid recovery data. Previous, next in slot 2 then slot 1, with matching distinct sources. |
+| 18 | Previous and next source bytes | 40 bytes of DPI pair assignments in snapshot order. |
+| 19 | Source and zero-based replacement key | 20 bytes of trigger assignments for slots 2 and 1. |
+| 20 | One to twelve 22-byte records, each with source, key and two original bindings | Empty on valid originals. Host also checks duplicate sources and keys before restore. |
+| 21 | Previous, next and two slot-1 readbacks | One byte. 1 means the pair still matches. 0 means changed. Malformed data fails. |
+
+Op 14 starts with six bytes for version 1, supported stage count, initial
+index, trigger capacity, default previous and next sources. Nine LE u16s
+hold VID, PID, minimum, maximum and five defaults. The packed Windows slider
+range requires 1 through 32767. Next come 32 bytes of source bits, low bit
+first per byte, then two byte-length-prefixed UTF-8 labels for model and
+competing app, limited to 48 and 22 bytes. No trailing bytes. Match VID/PID
+to op 11. Require op 12 choices to cover exactly the allowed mask, with the
+default pair first. Require the same descriptor across later module loads.
+A missing map alone still permits DPI editing. Missing or incompatible
+model data blocks mouse control and leaves the mousepad reachable.
+
+### Mouse hardware session
 
 - Op 1 opens one matching interface and returns an opaque eight-byte session.
   Prefix all subsequent requests with that token. Op 2 releases it.

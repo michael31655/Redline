@@ -105,6 +105,15 @@ the page discards the proposal.
 
 ## Mouse (`src/window/panels/naga.rs`)
 
+- **Current source.** The mouse DLL supplies the DPI range, stage defaults,
+  supported source IDs, default DPI pair, reserved key capacity and packet
+  validation. Preserve hidden slots and the existing profile file names.
+  Validate all stored values before saving. With Mouse omitted, parse
+  stored values within the slider capacity for profile portability. Do
+  not activate them without a matching module. Validate recovery and
+  rollback bindings before attempting writes. Host file storage, physical
+  serial matching, software assignments and rollback remain shared duties.
+
 - In beta, DPI Save and apply checks for external profile edits, saves the
   profile and DPI preset, then applies on a worker. A failure stops the
   remaining steps. The local file can succeed while the preset or device
@@ -219,7 +228,7 @@ the page discards the proposal.
 
 - AIO, Aura, Commander, Firefly, Headset, Naga and Keyboard use seven DLLs. Keep missing
   hardware paths inactive, surface actionable failures, and preserve unrelated
-  modules. The RAM editor links directly into the EXE. Mouse profile recovery, raw input,
+  modules. The RAM editor links directly into the EXE. Mouse recovery file handling, raw input,
   Windows audio and explicit mic consent remain host-side. Both Naga and
   Virtuoso HID require their matching DLLs even in portable mode. Firmware
   owns mute by default. Headset → Device → Hide active mic LED changes the

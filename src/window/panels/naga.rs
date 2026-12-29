@@ -669,8 +669,9 @@ fn profiles() -> Result<DpiProfiles> {
         Some(profiles) => profiles,
         None => {
             let legacy = devices::load_dpi().ok();
-            DpiProfiles::defaults(
-                legacy.map(|[dpi, _]| dpi).or_else(|| DETECTED_DPI.get()).unwrap_or(4500),
+            DpiProfiles::from_model(
+                devices::mouse_model()?,
+                legacy.map(|[dpi, _]| dpi).or_else(|| DETECTED_DPI.get()),
                 legacy.is_some(),
             )
         }
@@ -860,8 +861,9 @@ impl ButtonView {
         if existing.is_none() && INPUT_STATE.with(|state| state.borrow().replacements.iter().any(|entry| entry.original_code == original)) {
             return Err("Another replaced button uses the same original input. Restore the mouse before changing plates.".into());
         }
-        let key = existing.map(|entry| entry.key).or_else(|| (0..12).find(|&key| INPUT_STATE.with(|state| state.borrow().replacements.iter().all(|entry| entry.key != key))))
-            .ok_or("All 12 replacement triggers are in use.")?;
+        let capacity = devices::mouse_model()?.markers;
+        let key = existing.map(|entry| entry.key).or_else(|| (0..capacity).find(|&key| INPUT_STATE.with(|state| state.borrow().replacements.iter().all(|entry| entry.key != key))))
+            .ok_or("All replacement triggers are in use.")?;
         self.save()?;
         if existing.is_none() && !reserve_marker(root, key) {
             return Err("Windows could not reserve the replacement trigger.".into());
@@ -1018,15 +1020,15 @@ pub struct MousePage {
 }
 
 impl MousePage {
-    pub fn new(window: HWND) -> Self {
-        Self::with_map(window, devices::naga_button_map().unwrap_or_default())
+    pub fn new(window: HWND, model: &devices::MouseModel) -> Self {
+        Self::with_map(window, devices::naga_button_map().unwrap_or_default(), model)
     }
 
-    fn with_map(window: HWND, map: devices::ButtonMap) -> Self {
+    fn with_map(window: HWND, map: devices::ButtonMap, model: &devices::MouseModel) -> Self {
         appearance::title(label(window, "MOUSE", [super::HEADER_X, super::HEADER_Y, 600, 48]));
         caption(
             window,
-            "Razer Naga Trinity",
+            &model.name,
             [super::HEADER_X, super::CAPTION_Y, 600, 21],
             appearance::LABEL_MUTED,
         );
@@ -1040,7 +1042,7 @@ impl MousePage {
         let defaults = config
             .as_ref()
             .copied()
-            .unwrap_or_else(|_| DpiProfiles::defaults(4500, false));
+            .unwrap_or_else(|_| DpiProfiles::from_model(model, None, false));
         unsafe {
             InitCommonControlsEx(&INITCOMMONCONTROLSEX {
                 dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
@@ -1088,16 +1090,16 @@ impl MousePage {
             unsafe {
                 SetWindowSubclass(field, Some(dpi_field_proc), 3, 0);
                 SetWindowSubclass(slider, Some(dpi_slider_proc), 3, 0);
-                let range = ((devices::MAX_DPI as isize) << 16) | devices::MIN_DPI as isize;
+                let range = ((model.max as isize) << 16) | model.min as isize;
                 SendMessageW(slider, TBM_SETRANGE, 0, range);
                 SendMessageW(slider, TBM_SETLINESIZE, 0, 1);
                 SendMessageW(slider, TBM_SETPAGESIZE, 0, 50);
             }
-            position_dpi(slider, defaults.slots[index].unwrap_or(devices::MIN_DPI));
+            position_dpi(slider, defaults.slots[index].unwrap_or(model.min));
             [name, field, slider]
         });
         let count = combo_id(window, [535, 195, 100, 170],
-            (1..=DPI_SLOTS).map(|count| count.to_string()), DPI_COUNT);
+            (1..=model.count).map(|count| count.to_string()), DPI_COUNT);
         let active_label = label(window, "Active profile", [28, 479, 125, 26]);
         let active = combo_id(
             window,
@@ -1117,8 +1119,10 @@ impl MousePage {
             SendMessageW(count, CB_SETCURSEL, defaults.count - 1, 0);
             SendMessageW(startup, BM_SETCHECK, usize::from(defaults.startup), 0);
         }
+        let number = |dpi: u16| if dpi < 1000 { dpi.to_string() } else { format!("{},{:03}", dpi / 1000, dpi % 1000) };
+        let range = format!("{} \u{2013} {}", number(model.min), number(model.max));
         dpi_controls.extend([
-            caption(window, "100 – 16,000", [290, 202, 108, 24], appearance::LABEL_CARD_MUTED),
+            caption(window, &range, [290, 202, 108, 24], appearance::LABEL_CARD_MUTED),
             caption(window, "Profile count", [405, 202, 123, 24], appearance::LABEL_CARD_MUTED),
             count,
             active_label,
@@ -1335,7 +1339,7 @@ impl MousePage {
     }
 
     fn profile_count(&self) -> usize {
-        choose(self.count, CB_GETCURSEL).map_or(DPI_SLOTS, |index| index + 1)
+        choose(self.count, CB_GETCURSEL).map_or_else(|| choose(self.count, CB_GETCOUNT).unwrap_or(1).clamp(1, DPI_SLOTS), |index| index + 1)
     }
 
     fn show_dpi_rows(&self) {
@@ -1674,7 +1678,7 @@ impl MousePage {
                 self.buttons.learning.set(true);
                 set_text(
                     self.buttons.status,
-                    "Press the Naga button you want to identify.",
+                    "Press the mouse button you want to identify.",
                 );
             }
             REPLACE_INPUT => self.buttons.replace_input(self.window)?,
@@ -1696,7 +1700,7 @@ impl MousePage {
                     self.onboard_status,
                     &result.map_or_else(
                         |error| error.to_string(),
-                        |_| "Naga verified both DPI-only buttons.".into(),
+                        |_| "Mouse verified both DPI-only buttons.".into(),
                     ),
                 );
             }
@@ -1941,8 +1945,9 @@ impl DpiDrag {
     fn value_at(&mut self, x: i32, previous: i32, fine: bool) -> u16 {
         let delta = x - self.last_x;
         self.last_x = x;
-        let low = i32::from(devices::MIN_DPI);
-        let high = i32::from(devices::MAX_DPI);
+        let Ok(model) = devices::mouse_model() else { return previous as u16 };
+        let low = i32::from(model.min);
+        let high = i32::from(model.max);
         if fine || delta == 0 {
             return (previous + delta).clamp(low, high) as u16;
         }
@@ -2020,7 +2025,7 @@ pub fn sync_dpi_editor(window: HWND, id: usize) {
         let input = text(field);
         if let Some(value) = devices::parse_dpi(&input)
             .ok()
-            .or_else(|| input.is_empty().then_some(devices::MIN_DPI))
+            .or_else(|| if input.is_empty() { devices::mouse_model().ok().map(|m| m.min) } else { None })
         {
             if unsafe { SendMessageW(slider, TBM_GETPOS, 0, 0) } != value as isize {
                 position_dpi(slider, value);
@@ -2301,7 +2306,7 @@ fn top_controls_show_the_lighting_draft_and_keep_all_anchors() {
         CONTROLS.with(|slot| slot.replace(Some(controls)));
         let window = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
             WS_CHILD, 0, 0, 710, 725, root, null_mut(), null_mut(), null_mut());
-        let mut page = MousePage::with_map(window, devices::naga_map_fixture());
+        let mut page = MousePage::with_map(window, devices::naga_map_fixture(), devices::mouse_model().unwrap());
         page.buttons_tab = true;
         SendMessageW(page.map_view, CB_SETCURSEL, 0, 0);
         let screen = GetDC(root);
@@ -2343,7 +2348,7 @@ fn all_side_plate_controls_fit_and_scale_with_the_assignment_drawer() {
     unsafe {
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
             WS_POPUP, 0, 0, 710, 725, null_mut(), null_mut(), null_mut(), null_mut());
-        let mut page = MousePage::with_map(root, devices::naga_map_fixture());
+        let mut page = MousePage::with_map(root, devices::naga_map_fixture(), devices::mouse_model().unwrap());
         super::scale::capture_children(root);
         page.buttons_tab = true;
         for view in [3, 2, 1, 3] {
@@ -2386,7 +2391,7 @@ fn dpi_editor_shows_only_the_selected_number_of_profiles_without_a_button_map() 
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
             WS_POPUP, 0, 0, 700, 720, null_mut(), null_mut(), null_mut(), null_mut());
         assert!(!root.is_null());
-        let mut page = MousePage::with_map(root, devices::ButtonMap::default());
+        let mut page = MousePage::with_map(root, devices::ButtonMap::default(), devices::mouse_model().unwrap());
         assert_eq!(IsWindowEnabled(page.map_view), 0);
         assert_eq!(IsWindowEnabled(GetDlgItem(root, DPI_ONLY as i32)), 0);
         assert_eq!(IsWindowEnabled(GetDlgItem(root, REPLACE_INPUT as i32)), 0);
@@ -2415,4 +2420,35 @@ fn dpi_editor_shows_only_the_selected_number_of_profiles_without_a_button_map() 
         DestroyWindow(root);
         clear_view();
     }
+}
+
+#[test]
+fn replacement_mouse_editor_uses_module_dpi_range_and_capacity() {
+    use windows_sys::Win32::UI::Controls::{TBM_GETRANGEMAX, TBM_GETRANGEMIN};
+    let mut model = devices::mouse_model().unwrap().clone();
+    model.count = 3;
+    model.min = 200;
+    model.max = 6000;
+    model.initial = 1;
+    model.defaults = [400, 1500, 3000, 0, 0];
+    let draft = DpiProfiles::from_model(&model, None, false);
+    INPUT_STATE.with_borrow_mut(|state| state.profiles = Some(draft));
+    unsafe {
+        let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
+            WS_POPUP, 0, 0, 700, 720, null_mut(), null_mut(), null_mut(), null_mut());
+        assert!(!root.is_null());
+        let page = MousePage::with_map(root, devices::ButtonMap::default(), &model);
+        assert_eq!(choose(page.count, CB_GETCOUNT), Some(3));
+        assert_eq!(page.profile_count(), 3);
+        assert_eq!(choose(page.active, CB_GETCURSEL), Some(1));
+        for (index, [_, field, slider]) in page.dpi_rows.into_iter().enumerate() {
+            assert_eq!(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0), 200);
+            assert_eq!(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0), 6000);
+            assert_eq!(GetWindowLongW(field, GWL_STYLE) as u32 & WS_VISIBLE != 0, index < 3);
+            if index < 3 { assert_eq!(text(field), model.defaults[index].to_string()); }
+        }
+        DestroyWindow(root);
+        clear_view();
+    }
+    INPUT_STATE.with_borrow_mut(|state| state.profiles = None);
 }

@@ -47,7 +47,10 @@ The [motherboard editor](../modular/PROGRESS.md#motherboard-editor) now
 gets zone definitions and per-zone detection from Aura. This is source-only work
 after the staged beta. Use a matching EXE and DLL. No changes to boot behavior.
 
-The [Naga editor update](../modular/PROGRESS.md#astra-mouse-checkpoint) follows the keyboard split. The [offline module checkpoint](../modular/PROGRESS.md#keyboard-and-module-isolation)
+The [mouse module checkpoint](../modular/PROGRESS.md#astra-mouse-checkpoint) passed
+[offline validation](05_TEST_AND_VALIDATION.md#mouse-module-offline-checks) after
+the mousepad split. Model rules, assignment packets and recovery checks now
+ship with the mouse DLL. The matching source build
 is newer than the staged EQ candidate. Never mix its EXE or DLLs into the
 owner-approved build. No live commands or installation were part of this check.
 
@@ -163,7 +166,7 @@ returned on power-on and Restart before Windows. See the
   (tray via `Shell_NotifyIconW`), `game_profiles`, `profile_backup`, `dpi_toast`,
   `fields`, module bridges `ram_bridge` + `commander_bridge`) and hardware DLLs in
   `hardware/{aio,aura,commander,firefly,keyboard,naga,headset}` loaded on demand by absolute path.
-  The RAM editor links into the host. Naga owns mouse HID. The headset DLL owns Virtuoso HID.
+  The RAM editor links into the host. Naga owns mouse HID, device rules and packet validation. The headset DLL owns Virtuoso HID.
   The host owns backups, Windows input, audio endpoints and user consent.
   Check [the ABI](../modular/CONTRACT.md#13-headset) before replacing either DLL.
 - Storage uses the Windows Documents known folder or a marked Local AppData

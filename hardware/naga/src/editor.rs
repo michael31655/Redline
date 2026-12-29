@@ -1,7 +1,4 @@
-use super::{
-    wire::{naga_assignable, BUTTON_MAP, DEFAULT_DPI_PAIR},
-    Backend, Result,
-};
+use super::{mouse_model, wire::BUTTON_MAP, Backend, Result};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct ButtonMap {
@@ -80,6 +77,7 @@ impl Reader<'_> {
 }
 
 fn decode(data: &[u8]) -> Result<ButtonMap> {
+    let model = mouse_model()?;
     let mut input = Reader(data);
     let [version, top] = input.take()?;
     if version != 1 || !(1..=10).contains(&top) {
@@ -88,7 +86,8 @@ fn decode(data: &[u8]) -> Result<ButtonMap> {
     let mut map = ButtonMap::default();
     let mut assigned = [false; 256];
     let mut assign = |source: u8| -> Result<()> {
-        if !naga_assignable(source) || std::mem::replace(&mut assigned[usize::from(source)], true) {
+        if !model.assignable(source) || std::mem::replace(&mut assigned[usize::from(source)], true)
+        {
             return Err(INVALID.into());
         }
         Ok(())
@@ -171,13 +170,14 @@ fn decode(data: &[u8]) -> Result<ButtonMap> {
     let mut offered = [false; 256];
     for _ in 0..choices {
         let id = input.byte()?;
-        if !naga_assignable(id) || std::mem::replace(&mut offered[usize::from(id)], true) {
+        if !model.assignable(id) || std::mem::replace(&mut offered[usize::from(id)], true) {
             return Err(INVALID.into());
         }
         map.choices.push((id, input.label()?));
     }
-    if (map.choices[0].0, map.choices[1].0) != DEFAULT_DPI_PAIR
+    if (map.choices[0].0, map.choices[1].0) != model.pair
         || !input.0.is_empty()
+        || (1..=u8::MAX).any(|id| model.assignable(id) != offered[id as usize])
         || assigned
             .iter()
             .zip(offered)

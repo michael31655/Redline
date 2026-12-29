@@ -400,6 +400,22 @@ fn initial_page_honors_every_module_selection_on_open_and_reopen() {
     }
 }
 
+fn mouse_landing(available: bool, pad_installed: bool) -> usize {
+    match (available, pad_installed) {
+        (true, _) => MOUSE,
+        (false, true) => MOUSEPAD,
+        (false, false) => MOUSE_LIGHTING,
+    }
+}
+
+#[test]
+fn unavailable_mouse_does_not_block_mousepad() {
+    assert_eq!(mouse_landing(true, true), MOUSE);
+    assert_eq!(mouse_landing(false, true), MOUSEPAD);
+    assert_eq!(mouse_landing(false, false), MOUSE_LIGHTING);
+    assert!(!LightingLayout::default().scope(MOUSE_LIGHTING).contains(&true));
+}
+
 fn page_installed(page: usize) -> bool {
     use hardware::Device;
     if let Some((_, device)) = system_pages().into_iter().find(|&(candidate, _)| candidate == page) {
@@ -721,7 +737,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             | headset::DEVICE | headset::DEVICE_TAB | headset::AUDIO | headset::LIGHTING | headset::EQ | led_pages::RAM | led_pages::PUMP) => {
             let page = match w & 0xffff {
                 LIGHTING => initial_page(hardware::Device::enabled),
-                MOUSE if !page_installed(MOUSE) && page_installed(MOUSEPAD) => MOUSEPAD,
+                MOUSE => CONTROLS.with_borrow(|view| view.as_ref().map_or(MOUSE, |controls| {
+                    mouse_landing(controls.lighting.mouse.is_some(), page_installed(MOUSEPAD))
+                })),
                 SYSTEM_LIGHTING_TAB => LIGHTING,
                 game_profiles::BACK => background::SETTINGS_ID,
                 headset::DEVICE_TAB => headset::DEVICE,
@@ -1256,7 +1274,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
 }
 
 fn footer_available(page: usize) -> bool {
-    if matches!(page, LIGHTING | MOUSEPAD) {
+    if matches!(page, LIGHTING | MOUSEPAD | MOUSE_LIGHTING) {
         return CONTROLS.with(|slot| slot.try_borrow().is_ok_and(|view| {
             view.as_ref().is_some_and(|controls| controls.lighting.scope(page).contains(&true))
         }));
@@ -1386,7 +1404,12 @@ impl Controls {
         } else {
             None
         };
-        Self::with_lighting(owner, LightingLayout { board, pad })
+        let mouse = if hardware::Device::Mouse.enabled() {
+            crate::devices::mouse_model().map_err(|error| crate::settings::log("mouse-layout", &error.to_string())).ok()
+        } else {
+            None
+        };
+        Self::with_lighting(owner, LightingLayout { board, pad, mouse })
     }
 
     fn with_lighting(owner: HWND, lighting: LightingLayout) -> Result<Self> {
@@ -1482,10 +1505,13 @@ impl Controls {
 
         for (label, id, [x, y, width, height]) in panels::naga::MOUSE_TABS {
             let target = if matches!(id, panels::naga::DPI_TAB | panels::naga::BUTTONS_TAB) { MOUSE } else { id };
-            if !page_installed(target) {
+            if !page_installed(target) || (target == MOUSE && lighting.mouse.is_none()) {
                 continue;
             }
-            let x = if !page_installed(MOUSE) { 30 } else { x };
+            let x = if lighting.mouse.is_none() {
+                let position = usize::from(target == MOUSEPAD && page_installed(MOUSE_LIGHTING));
+                panels::naga::MOUSE_TABS[position].2[0]
+            } else { x };
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x + panels::SIDEBAR_WIDTH, y, width, height], id), Group::MouseLighting));
         }
         if let Some((heading, y)) = lighting.heading() {
@@ -1617,7 +1643,11 @@ impl Controls {
             COOLING => ("COOLING", "Monitor live sensors and apply fan presets."),
             led_pages::RAM => ("RAM LIGHTING", "Select LEDs on any of the four DIMM slots."),
             led_pages::PUMP => ("PUMP LIGHTING", "Set a color for individual LEDs or select a group."),
-            MOUSE_LIGHTING => ("MOUSE", "Set the mouse lighting color."),
+            MOUSE_LIGHTING => ("MOUSE", if self.lighting.mouse.is_some() {
+                "Set the mouse lighting color."
+            } else {
+                "Mouse module unavailable. Check the matching module and reopen Redline."
+            }),
             MOUSEPAD => ("MOUSE", self.lighting.pad.as_ref().map_or(
                 "Mousepad module unavailable. Check the matching module and reopen Redline.",
                 |pad| pad.detail.as_str(),
@@ -1752,7 +1782,7 @@ impl Controls {
         let page = active_page();
         let board = self.lighting.board.as_ref().filter(|_| page == LIGHTING);
         let owner = match page {
-            MOUSE_LIGHTING => Some("Synapse"),
+            MOUSE_LIGHTING => self.lighting.mouse.map(|model| model.owner.as_str()),
             MOUSEPAD => self.lighting.pad.as_ref().map(|pad| pad.owner.as_str()),
             _ => board.map(|layout| layout.owner.as_str()),
         };
@@ -1993,6 +2023,7 @@ fn paint_dashboard(dc: HDC) {
         CONTROLS.with(|stored| {
             if let Ok(controls) = stored.try_borrow() {
                 if let Some(view) = controls.as_ref() {
+                    if page == MOUSE_LIGHTING && view.lighting.mouse.is_none() { return; }
                     let index = if page == MOUSEPAD { 3 } else { 2 };
                     let color = parse_color(&text(view.colors[index])).ok();
                     let pad = if page == MOUSEPAD {
@@ -2136,7 +2167,7 @@ pub(crate) fn check_mousepad_only() {
     assert!(page_installed(MOUSEPAD));
     assert!(!page_installed(MOUSE));
     assert!(navigation().any(|(_, page)| page == MOUSE));
-    let lighting = LightingLayout { board: None, pad: Some(hardware::firefly::layout().unwrap()) };
+    let lighting = LightingLayout { board: None, pad: Some(hardware::firefly::layout().unwrap()), mouse: None };
     assert_eq!(lighting.scope(MOUSEPAD), [false, false, false, true, false, false, false]);
 }
 
@@ -2151,7 +2182,7 @@ fn mousepad_editor_uses_only_its_own_slot_and_disables_missing_layout() {
             let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null(), WS_POPUP,
                 0, 0, 1204, 772, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             assert!(!root.is_null());
-            let controls = Controls::with_lighting(root, LightingLayout { board: None, pad }).unwrap();
+            let controls = Controls::with_lighting(root, LightingLayout { board: None, pad, mouse: None }).unwrap();
             ACTIVE_PAGE.set(MOUSEPAD);
             controls.set_page(MOUSEPAD);
             assert_eq!(text(controls.caption).contains("test mat"), available);
@@ -2339,6 +2370,9 @@ fn resize_paint_smoke() {
         assert_eq!(IsWindowEnabled(footer), 0, "missing pad layout must disable Save");
         panels::show(root, MOUSE_LIGHTING, [255, 0, 0]).unwrap();
         panels::layout(root, MOUSE_LIGHTING);
+        assert_eq!(IsWindowEnabled(footer), 0, "missing mouse layout must disable Save");
+        panels::show(root, headset::EQ, [255, 0, 0]).unwrap();
+        panels::layout(root, headset::EQ);
         assert_ne!(IsWindowEnabled(footer), 0, "another page must re-enable Save");
         panels::show(root, LIGHTING, [255, 0, 0]).unwrap();
         relayout(root);

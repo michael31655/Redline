@@ -7,17 +7,22 @@ pub(super) type Scope = [bool; 7];
 pub(super) struct LightingLayout {
     pub board: Option<Layout>,
     pub pad: Option<crate::hardware::firefly::Layout>,
+    pub mouse: Option<&'static crate::devices::MouseModel>,
 }
 
 impl LightingLayout {
     #[cfg(test)]
     pub fn fixture(board: Option<Layout>) -> Self {
-        Self { board, pad: Some(crate::hardware::firefly::fixture()) }
+        Self {
+            board,
+            pad: Some(crate::hardware::firefly::fixture()),
+            mouse: Some(crate::devices::mouse_model().unwrap()),
+        }
     }
 
     pub fn labels(&self, slot: usize) -> Option<(&str, &str)> {
         let name = match slot {
-            2 => "Razer Naga Trinity",
+            2 => self.mouse?.name.as_str(),
             3 => self.pad.as_ref()?.name.as_str(),
             _ => {
                 let zone = self

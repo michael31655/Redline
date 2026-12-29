@@ -65,6 +65,12 @@ fn check_fixture(case: &str) {
                     let map = crate::devices::naga_button_map().unwrap();
                     assert_eq!(map, crate::devices::naga_map_fixture());
                     crate::devices::verify_preview();
+                    crate::devices::verify_mouse_rules();
+                    assert!(module.call(14, &[], &mut [0; 127]).is_err());
+                    assert!(module.call(14, &[1], &mut [0; 128]).is_err());
+                    for op in 15..=21 {
+                        assert!(module.call(op, &[], &mut []).is_err());
+                    }
                 }
                 let magic = if device == Device::Mouse {
                     b"RLNAGA01"
@@ -117,11 +123,15 @@ fn check_fixture(case: &str) {
         assert_eq!(crate::devices::naga_raw_id().unwrap(), "VID_1532&PID_0067");
     } else {
         assert!(crate::devices::naga_raw_id().is_err());
+        assert!(crate::devices::mouse_model().is_err());
+        if !selected(case, Device::Mouse) {
+            assert!(crate::devices::DpiProfiles::parse("0\n1\n800\n1800\n4500\n9000\n16000").is_ok());
+        }
     }
 }
 
 #[test]
-#[ignore = "requires freshly built Astra DLLs, calls only offline identity and layout"]
+#[ignore = "requires freshly built Astra DLLs, calls only offline identity, layout and profile planning"]
 fn astra_selection() {
     if let Ok(case) = env::var(PROBE) {
         return check_fixture(&case);
@@ -169,6 +179,7 @@ fn astra_selection() {
                 || (case == "pump" && !matches!(device, Device::Pump | Device::Cooling))
                 || (case == "cooling" && device != Device::Cooling)
                 || (case == "firefly" && device != Device::Firefly)
+                || (case == "mouse" && device != Device::Mouse)
             {
                 continue;
             }

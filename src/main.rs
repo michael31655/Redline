@@ -47,10 +47,9 @@ mod headset_identity;
 #[path = "../hardware/aura/src/identity.rs"]
 mod aura_identity;
 
-const DEVICES: [(u16, u16, &str); 6] = [
+const DEVICES: [(u16, u16, &str); 5] = [
     aura_identity::INVENTORY,
     (0x1b1c, 0x1b49, "Corsair K70 RGB MK.2"),
-    (0x1532, 0x0067, "Razer Naga Trinity"),
     (0x1b1c, 0x0c32, "Corsair Commander ST"),
     (
         headset_identity::CORSAIR,
@@ -124,9 +123,11 @@ fn run() -> Result<()> {
             let mousepad = pad.as_ref().map(|m| (m.vendor, m.product, m.name.as_str()));
             #[cfg(not(windows))]
             let mousepad = Some(model::INVENTORY);
+            let mouse = devices::mouse_model().ok().map(|m| (m.vendor, m.product, m.name.as_str()));
             for info in api.device_list() {
                 if let Some((vid, pid, name)) = DEVICES
                     .into_iter()
+                    .chain(mouse)
                     .chain(mousepad)
                     .find(|&(vid, pid, _)| (vid, pid) == (info.vendor_id(), info.product_id()))
                 {
@@ -407,7 +408,7 @@ fn apply_saved_settings(mut profile: Profile, counts: [u8; 3], apply_dpi: bool) 
             }),
         ),
         (
-            "Naga DPI",
+            "Mouse DPI",
             (if apply_dpi && hardware::Device::Mouse.enabled() { optional_setting(devices::load_dpi()) } else { Ok(None) }).and_then(|dpi| {
                 let Some(dpi) = dpi else { return Ok(false) };
                 devices::apply_dpi(dpi)?;

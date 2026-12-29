@@ -17,8 +17,7 @@ struct Session {
 static SESSIONS: Mutex<[Option<Session>; 8]> = Mutex::new([const { None }; 8]);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-const VID: u16 = 0x1532;
-const PID: u16 = 0x0067;
+use super::model::{naga_assignable, valid_axes, valid_batch, valid_stages, PID, VID};
 
 fn open() -> Result<HidDevice> {
     let api = HidApi::new()?;
@@ -35,20 +34,6 @@ fn open() -> Result<HidDevice> {
     }
 }
 
-fn valid_batch(data: &[u8]) -> bool {
-    let (entries, rest) = data.as_chunks::<10>();
-    !entries.is_empty()
-        && rest.is_empty()
-        && data.len() <= MAX_BATCH
-        && entries.iter().enumerate().all(|(i, e)| {
-            (1..=2).contains(&e[0])
-                && naga_assignable(e[1])
-                && e[2] == 0
-                && e[4] <= 5
-                && !entries[..i].iter().any(|prev| prev[..2] == e[..2])
-        })
-}
-
 pub fn dispatch(op: u32, input: &[u8], out: &mut [u8]) -> Result<usize> {
     if op == IDENTIFY && input.is_empty() && out.len() == 8 {
         out.copy_from_slice(MAGIC);
@@ -58,6 +43,9 @@ pub fn dispatch(op: u32, input: &[u8], out: &mut [u8]) -> Result<usize> {
         out[..2].copy_from_slice(&VID.to_le_bytes());
         out[2..].copy_from_slice(&PID.to_le_bytes());
         return Ok(4);
+    }
+    if (MODEL..=CHECK_PAIR).contains(&op) {
+        return super::model::plan(op, input, out).map_err(Into::into);
     }
     if op == PREVIEW {
         return super::art::render(input, out).map_err(Into::into);
