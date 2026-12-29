@@ -1,23 +1,28 @@
 # Redline project handoff
 
+**First task next session — wireless EQ and physical mute.** The owner
+deferred the live test during a call. Wait for the owner to be ready and
+outside a call. Setup has not run. Use the [test sequence](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first)
+with regular Setup from the staged `d2d6b3f` package. Leave the daily
+release in place. Do not launch another interactive copy alongside it.
+
 **Current Astra daily build.** The owner tested and approved `7c11489`.
 Hide active mic LED persists after Save and apply and resumes on wireless
 reconnect. Copied the approved beta unchanged to `target/astra/release`.
 All nine files and the previous daily backup in
 `target/astra/backup-20261228-112535` were verified. See the
-[release record](docs/audits/15-astra.md#daily-astra-update). No new
-headset testing is pending unless a problem recurs.
+[release record](docs/audits/15-astra.md#daily-astra-update). The LED persistence fix is accepted. Verify physical mute again during EQ testing.
 
 **Current beta.** [Wireless EQ restore](docs/audits/15-astra.md#wireless-eq-restore-beta)
 is staged in `target/astra/beta`. The approved read-only check found an active
 wireless output and an enabled parametric preset. No playback engine was
 installed. The portable executable alone cannot filter Windows playback.
-Wait for approval to install the matching Setup and test the actual sound.
+The next live step is the headset-only installation and listening check.
 Keep the approved `7c11489` daily build and audio settings unchanged.
 
 ## Current work order
 
-1. Wireless headset EQ, including USB fallback and the shared playback preset.
+1. Install the headset audio engine, verify audible wireless EQ and test physical mute and unmute. Check USB fallback separately if available.
 2. Verify DPI typing, saving and physical switching in beta.
    See [desktop checks](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
 3. Check UI consistency, resizing, Mobo Lighting, color buttons and mouse maps.
@@ -115,9 +120,9 @@ the owner requests testing. [Current fixes and checks](docs/audits/15-astra.md)
 
 ## Pending implementation
 
-Finish the private audio installer first, then finish the independently installable hardware modules. Push source and handoff updates after each verified milestone. Keep private installer artifacts, third-party binaries, personal hardware inventory, and device recovery data out of GitHub. Leave iCUE, Synapse, Armoury Crate, and their startup settings alone.
+Follow the [current work order](#current-work-order). Test the regular headset package first. Private installer validation is separate. Push source and handoff updates after each verified milestone. Keep private installer artifacts, third-party binaries, personal hardware inventory, and device recovery data out of GitHub. Leave iCUE, Synapse, Armoury Crate, and their startup settings alone.
 
-### Private audio installer first
+### Private audio installer validation
 
 - [x] Add a local private Setup build with the upstream Equalizer APO playback engine and its five dependency DLLs. The bundle excludes the upstream editors and Device Selector and registers the post-mix playback class and a separate Redline mic-boost class. The regular package retains its Rust playback and capture effects.
 - [x] Add Virtuoso SE playback-only binding and a journal of slots Redline claims. Setup tries to bind when the output is present. **Save and apply** can connect it later and asks Windows permission before writing the protected engine configuration. The helper reparses the bounded EQ values and rechecks the playback endpoint.
@@ -278,6 +283,8 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 - [ ] **Deferred.** Once visible runtime colors are saved, verify whether the temporary Off handoff keeps boot dark without another memory commit. The user's clean reset removed the previous test colors. Check physical headers 1 and 2 if devices are connected there.
 
 ## Hardware modules and installer
+
+See the [current replacement boundaries](docs/modular/PROGRESS.md#replacement-status) for what ships separately and what still requires a host change.
 
 Keep common settings, tray, input, and editor code in the Rust executable. Give each hardware family its own discovery and protocol implementation. Preserve existing profile formats, device recovery files, and Windows endpoint IDs when changing a backend.
 

@@ -1,26 +1,36 @@
 # 05_TEST_AND_VALIDATION.md
 
-Check Mouse → Lighting, then Hot Keys → Top controls with and without the
-assignment drawer. Match the wheel, thumb digits and logo color before
-saving, after Cancel, and after reopening. Verify the nine callouts still
-target their controls.
-
 ## Wireless EQ first
 
-Use the [beta evidence](../audits/15-astra.md#wireless-eq-restore-beta) and keep
-the daily release untouched. Wait for explicit permission before opening
-the app, running endpoint diagnostics or installing a package. Never run
-both Redline copies together. Test outside calls.
+**Top priority next session.** The owner requested installation and testing
+and then deferred both during a call. Confirm readiness before any live step.
+The read-only baseline saw wireless playback and microphone endpoints, an
+enabled parametric preset and no installed engine. No Setup, audio playback
+or button test ran. Keep the daily build and startup entries unchanged.
 
-The owner approved the read-only diagnostic. It identified wireless playback
-with no EQ engine installed. No Setup or listening test has run. With separate
-approval, test matching regular Setup first with the headset selected. Setup
-can also attach the mic boost component. Verify that a missing headset does
-not block installation, a missing settings file is provisioned and invalid
-registration or unsafe settings permissions stop preparation. Check automatic
-restore on first launch before saving manually. An unlinked output can require
-an explicit Save and apply. If effects are off, report the Windows setting
-without changing it. Private Setup has its own consent and policy requirements.
+- Use the [regular Setup and beta hashes](../audits/15-astra.md#wireless-eq-restore-beta)
+  for `d2d6b3f`. The matching installer is
+  `target/validation/astra/eq-restore-0eb70c4/target/astra/setup/Redline-Setup.exe`.
+  The directory suffix is the earlier staging checkpoint. Never substitute a
+  daily, private or newly rebuilt package without validating its identity.
+- Before installation, note the current playback route, levels, mute state,
+  saved curve and LED preference. With the owner outside calls, ask for two
+  physical button presses spaced a few seconds apart. Verify the Windows
+  wireless mic mute flag toggles and returns to its original value. Do not
+  record audio or force mute. Repeat after setup and after the EQ comparison.
+- Select **only the Virtuoso SE headset**. The other seven hardware choices
+  default to selected. Use regular Setup, avoid restart and automatic launch,
+  and leave Windows audio protection, default devices and startup alone.
+  The headset feature also registers the microphone boost effect. Keep boost
+  at zero. Verify installed files, feature selection and binding separately.
+- Keep the daily process running unless the owner agrees to exit it. Never
+  start a second interactive instance. Use only the standalone diagnostic
+  while the daily app is open. Defer interactive beta checks until a clean
+  tray exit. Verify automatic restore before the first manual save.
+- Stop if the physical button stops working. Restore the original settings
+  and report what changed before attempting repairs. Do not restart audio
+  services or change Windows enhancements to force a pass. Test unavailable
+  hardware, broken registration, permissions and uninstall in isolation.
 
 1. Start with USB unplugged and the receiver connected. Record the current
    output and EQ. Run `check-headset-eq` on the approved test build.
@@ -40,6 +50,28 @@ without changing it. Private Setup has its own consent and policy requirements.
    unchanged. Restore the original EQ. Test the native and private packages
    separately in a test environment. No software installation is implied by
    approval for playback testing.
+
+### Offline installer verification
+
+Run from the repository root. This only inspects existing files. Check the
+package and beta hashes against the release record before any live test.
+
+```powershell
+$package = 'target/validation/astra/eq-restore-0eb70c4/target/astra'
+$approved = '5331C2FE35943C1EDEE9AFC4928C2D18D860FAB338A767DAE1A745A49D92BDD8'
+.\verify-astra.ps1 -PackageRoot $package -ExpectedSetupHash $approved
+```
+
+The verifier checks the eight opt-outs, audio registration, helper identity,
+action order, cleanup rows, bundle and portable ZIP. It cannot establish
+which features a live installation actually selected or how Windows sounds.
+
+## Mouse preview checks
+
+Check Mouse → Lighting, then Hot Keys → Top controls with and without the
+assignment drawer. Match the wheel, thumb digits and logo color before
+saving, after Cancel, and after reopening. Verify the nine callouts still
+target their controls.
 
 ## Headset regression checks
 

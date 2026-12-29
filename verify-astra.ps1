@@ -1,8 +1,16 @@
 # Read-only acceptance checks for the regular Astra installer and portable ZIP.
 # No app launch, MSI execution, hardware calls or profile access.
+param(
+    [string] $PackageRoot = (Join-Path $PSScriptRoot 'target/astra'),
+    [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $ExpectedSetupHash
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$base = Join-Path $PSScriptRoot 'target/astra'
+$base = (Resolve-Path -LiteralPath $PackageRoot).ProviderPath
+$setupPath = Join-Path $base 'setup/Redline-Setup.exe'
+if ($ExpectedSetupHash -and (Get-FileHash -LiteralPath $setupPath).Hash -ne $ExpectedSetupHash) {
+    throw 'Setup differs from the approved candidate.'
+}
 $build = Join-Path $base 'setup/build'
 $msi = Join-Path $build 'Redline.msi'
 $installer = New-Object -ComObject WindowsInstaller.Installer
@@ -65,14 +73,52 @@ foreach ($step in 'InstallInitialize','RemoveExistingProducts','DetachAudio','Re
     $last = $order[$step]
 }
 if ($order.MigrateFeatureStates) { throw 'An upgrade could override the selected features.' }
-$registry = Read-InstallerPairs 'SELECT Name,Value FROM Registry'
+# Inspect MSI rows, never the live registry. The regular package must not
+# add startup entries, change protected audio policy or register private EQ.
 $exe = (Get-FileHash -LiteralPath "$base/release/Redline.exe").Hash
-if ($registry -cnotcontains "HelperHash=$exe") { throw 'MSI identifies a different executable.' }
+$audioKey = 'SOFTWARE\Redline\Audio'
+$expectedRegistry = @(
+    "AudioLibraryComponent|2|$audioKey|HelperHash|$exe",
+    "AudioLibraryComponent|2|$audioKey|WriterSid|[UserSID]"
+)
+$effects = @{
+    Playback = @('{D4C85F81-DA92-4E13-93AD-3C06F86A91B5}', 'Redline Headset EQ')
+    Capture = @('{E4A6C11D-B153-4768-B76C-103661643FC5}', 'Redline Mic Boost')
+}
+foreach ($effect in $effects.Keys) {
+    $class, $title = $effects[$effect]
+    $prefix = "AudioRegistration$effect|2|SOFTWARE\Classes"
+    $server = "$prefix\CLSID\$class\InprocServer32"
+    $engine = "$prefix\AudioEngine\AudioProcessingObjects\$class"
+    $expectedRegistry += "$server||[#AudioLibrary]", "$server|ThreadingModel|Both"
+    $expectedRegistry += @(
+        "FriendlyName|$title", 'Copyright|Redline',
+        'APOInterface0|{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}',
+        'MajorVersion|#1', 'MinorVersion|#0', 'Flags|#15',
+        'MinInputConnections|#1', 'MaxInputConnections|#1',
+        'MinOutputConnections|#1', 'MaxOutputConnections|#1',
+        'MaxInstances|#-1', 'NumAPOInterfaces|#1'
+    ) | ForEach-Object { "$engine|$_" }
+}
+$view = $database.OpenView('SELECT Component_,Root,`Key`,Name,Value FROM Registry')
+$registry = try {
+    [void]$view.Execute()
+    while ($row = $view.Fetch()) {
+        ($row.StringData(1), $row.StringData(2), $row.StringData(3), $row.StringData(4), $row.StringData(5)) -join '|'
+    }
+} finally { [void]$view.Close() }
+Assert-Contents 'Regular audio registration' $expectedRegistry $registry
+$cleanup = Read-InstallerPairs 'SELECT FileName,InstallMode FROM RemoveFile'
+Assert-Contents 'Uninstall-only cleanup' @(
+    'playback-eq.bin=2','playback-parametric-v1.bin=2','capture-boost.bin=2'
+) ($cleanup | ForEach-Object { $_ -replace '^[^|]*[|]','' })
 
 $pdb = [IO.Compression.ZipFile]::OpenRead("$build/Redline-Setup.wixpdb")
 try {
     $reader = [IO.StreamReader]::new($pdb.GetEntry('wix-burndata.xml').Open())
     try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    $reader = [IO.StreamReader]::new($pdb.GetEntry('wix-badata.xml').Open())
+    try { [xml]$bootstrapper = $reader.ReadToEnd() } finally { $reader.Dispose() }
 } finally { $pdb.Dispose() }
 $packages = $manifest.SelectNodes("//*[local-name()='Chain']/*[substring(local-name(),string-length(local-name())-6)='Package']")
 $embedded = $manifest.SelectSingleNode("//*[local-name()='Payload' and @FilePath='Redline.msi']")
@@ -99,7 +145,15 @@ try {
     $actual = [BitConverter]::ToString($sha.ComputeHash($setup, $setup.Length - $size, $size)).Replace('-', '')
 } finally { $sha.Dispose() }
 if ($actual -ne $container.Hash) { throw 'Published Setup payload differs from the WiX build manifest.' }
+# Verify the whole path from command-line opt-out to the MSI feature.
+$overrides = $bootstrapper.SelectNodes("//*[local-name()='WixStdbaOverridableVariable']")
+Assert-Contents 'Hardware overrides' ($devices | ForEach-Object { "Module_$_" }) ($overrides | ForEach-Object { $_.GetAttribute('Name') })
+Assert-Contents 'Default feature levels' (@('Redline=1') + @($devices | ForEach-Object { "Device_$_=1" })) (Read-InstallerPairs 'SELECT Feature,Level FROM Feature')
 foreach ($device in $devices) {
+    $variable = $manifest.SelectSingleNode("//*[local-name()='Variable' and @Id='Module_$device']")
+    if ($variable.Type -cne 'numeric' -or $variable.Value -cne '1') {
+        throw "Unexpected Setup selection default for $device"
+    }
     $key = 'MODULE_' + $device.ToUpperInvariant()
     $entry = $packages[0].SelectSingleNode("*[local-name()='MsiProperty' and @Id='$key']")
     $condition = "Device_$device=" + $key + ' = "0"'
@@ -119,5 +173,5 @@ try {
         if ($hash -ne (Get-FileHash -LiteralPath $source).Hash) { throw "Stale ZIP entry: $path" }
     }
 } finally { $archive.Dispose() }
-"Passed: $($devices.Count) choices, $($files.Count) MSI files, audio actions, upgrade ordering, WiX manifest, published Setup payload and $($paths.Count) ZIP entries."
+"Passed: $($devices.Count) overridable choices, $($files.Count) MSI files, $($registry.Count) registry rows, uninstall cleanup, audio actions, upgrade ordering, WiX manifest, published Setup payload and $($paths.Count) ZIP entries."
 Get-FileHash -LiteralPath "$base/release/Redline.exe","$base/portable-test/Redline-portable-test.zip","$base/setup/Redline-Setup.exe"

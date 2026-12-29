@@ -16,8 +16,10 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 The headset feature includes its own HID DLL and the existing audio payload.
 The DLL owns status, device settings and the optional wireless LED session.
-The [wireless EQ beta](../audits/15-astra.md#wireless-eq-beta) changes
-render routing in the host. Verify sound on the receiver first.
+The [wireless EQ beta](../audits/15-astra.md#wireless-eq-restore-beta) restores
+the saved native curve for a verified, linked output. Installation, wireless
+sound and physical mute are [first next session](../handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first)
+once the owner is ready outside a call.
 Firmware owns mute by default. The receiver probe is read-only. Keep the
 wireless EQ issue open until tested with USB disconnected.
 
@@ -33,6 +35,27 @@ colors, DPI readback, remaps and restore only after permission.
 - Main includes the earlier modular work at `28476f4`. The predecessor branch was retired.
 - During this pass use [isolated validation](../audits/15-astra.md).
   Do not publish over target/release or touch live devices.
+
+## Replacement status
+
+Astra has eight choices in Setup, seven hardware DLLs and one built-in RAM
+crate. A selectable backend alone does not meet the [completion criteria](../../PROJECT_HANDOFF.md#module-completion-requirement).
+The host intentionally keeps shared services and common controls.
+
+| Device | Already separate | Remaining work |
+|---|---|---|
+| Commander | Cooling page, plans, telemetry and fan control | Host fallback and startup coordination remain. Verify cold boot and remaining fan modes. |
+| AIO pump | Replaceable RGB model, zones and layout | Uses the shared Commander connection. Other transports need support. Verify startup replay. |
+| Motherboard | Aura discovery, topology and lighting writes | Model-specific page choices remain in the host. Verify remaining headers and boot behavior. |
+| Mouse | Naga HID commands, device sessions and readback | The host still compiles model data and owns remap UI and recovery. Verify DPI and remaps. |
+| Headset | Virtuoso HID, battery and LED session | The host includes device-specific UI and audio matching. Test wireless EQ and physical mute first. |
+| Keyboard | K70 protocol and hardware DLL | Older interface. Move keyboard-specific layout and mapping out of the host. |
+| Mousepad | Firefly protocol and hardware DLL | Older interface. A legacy portable copy can still fall back to host code. |
+| RAM | Separate source crate for inventory, editor and presets | The executable links it directly. No physical output until the dedicated driver is ready. |
+
+See [module contracts](CONTRACT.md) and
+[replacement steps](MODULE_GUIDE.md). For supported replacements, distinguish
+a change to model data from a change to the host or shared transport.
 
 ## Task board
 
@@ -51,7 +74,7 @@ colors, DPI readback, remaps and restore only after permission.
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
 | 11 | Motherboard module | **Live isolation and shutdown retention passed** for the logo and header 3. Both power-on and Restart showed rainbow before Windows. Physical checks for headers 1 and 2 remain open. |
-| 12 | RAM Lighting page port (D16) | **Done.** Page + scan + ops 3/14–30 in `RedlineRam.dll`; host bridge, `led_pages.rs` pump-only strip and op-3 apply validation landed. Committed in 677cca1. The single-process build passed 137 tests and the module UI and AIO checks. Standard-session hardware access remains blocked. |
+| 12 | RAM Lighting page port (D16) | **Superseded.** The DLL at `677cca1` was retired. Astra links the RAM crate into the executable and gates its page with the RAM marker. [Current RAM scope](RAM_MODULE_REPORT.md) covers inventory and local presets only. |
 
 ## Decision log
 

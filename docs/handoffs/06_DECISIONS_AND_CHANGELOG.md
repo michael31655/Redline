@@ -2,6 +2,13 @@
 
 ## Current Astra milestones
 
+- The owner deferred the [wireless test](05_TEST_AND_VALIDATION.md#wireless-eq-first)
+  during a call. It is first next session. The regular package verifier
+  checked eight override paths and 30 expected registry entries for the
+  staged beta, and rejected a mismatched expected hash. Setup did not run.
+  [Replacement status](../modular/PROGRESS.md#replacement-status) separates
+  the seven shipped hardware DLLs from built-in RAM and remaining host work.
+
 - [Wireless EQ restore](../audits/15-astra.md#wireless-eq-restore-beta)
   adds a required Setup preparation check and automatic restore for an
   already linked native engine. The read-only check found wireless playback

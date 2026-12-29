@@ -10,7 +10,10 @@ major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-updat
 in `7c11489`. This is now the daily release. Keep future changes in beta
 until separately approved. [Wireless EQ](../audits/15-astra.md#wireless-eq-restore-beta)
 is first. The wireless output was detected with no installed playback engine.
-A matching installer and an audible wireless check still need approval. Follow the
+The owner deferred installation and live testing to the next session while
+on a call. Resume only when the owner is ready. Start with the
+[headset-only installation and physical mute check](05_TEST_AND_VALIDATION.md#wireless-eq-first).
+Do not replace the daily release or change startup. Follow the
 [work order](../../PROJECT_HANDOFF.md#current-work-order). DPI typing and
 [save timing](../audits/15-astra.md#background-dpi-save) come next.
 Recheck desktop alignment while shrinking the window. The [release record](../audits/15-astra.md#daily-astra-update)
