@@ -11,6 +11,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
     Graphics::Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_INVALIDATE},
+    System::SystemServices::MK_CONTROL,
     UI::{
         Controls::{DRAWITEMSTRUCT, ODT_BUTTON},
         WindowsAndMessaging::{GetDlgItem, GetParent, WM_APP},
@@ -31,6 +32,12 @@ pub struct Bridge {
 
 impl Bridge {
     pub fn new(dashboard: HWND) -> Option<Self> {
+        let bridge = Self::create(dashboard)?;
+        bridge.seed();
+        Some(bridge)
+    }
+
+    fn create(dashboard: HWND) -> Option<Self> {
         let module = crate::hardware::Device::Ram.module().ok()?;
         let mut meta = vec![0u8; 24];
         if module.call(14, &4u32.to_le_bytes(), &mut meta).ok()? != 17 {
@@ -58,15 +65,13 @@ impl Bridge {
         for id in 0x1040..=0x105D {
             super::fields::install(unsafe { GetDlgItem(dashboard, id) }, "BUTTON", 0);
         }
-        let bridge = Self {
+        Some(Self {
             module,
             handle,
             page_id,
             dashboard,
             dirty: Rc::default(),
-        };
-        bridge.seed();
-        Some(bridge)
+        })
     }
 
     fn call(&self, operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
@@ -254,7 +259,7 @@ impl Bridge {
         let percent = super::panels::scale::percent(self.dashboard);
         let mut input = self.base();
         input.extend_from_slice(&percent.to_le_bytes());
-        input.push(u8::from(w & 8 != 0));
+        input.push((w & MK_CONTROL as WPARAM) as u8);
         input.extend_from_slice(&(i32::from(l as i16)).to_le_bytes());
         input.extend_from_slice(&(i32::from((l >> 16) as i16)).to_le_bytes());
         let mut output = [0u8; 1];
@@ -350,4 +355,80 @@ fn picker_preview_and_cancel_preserve_leds_outside_the_selection() {
     assert_eq!(preview[..6], [[0, 0, 255]; 6]);
     assert_eq!(preview[6..], original[6..]);
     assert_eq!(picker_frame(original, selected, None), original);
+}
+
+#[test]
+fn ram_ctrl_drag_adds_to_selection_across_scales() {
+    use super::panels::{scale, SIDEBAR_WIDTH};
+    use windows_sys::Win32::{
+        Foundation::{POINT, RECT},
+        Graphics::Gdi::MapWindowPoints,
+        System::SystemServices::{MK_LBUTTON, MK_SHIFT},
+        UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, GetWindowRect, WS_POPUP},
+    };
+
+    struct TestPage(HWND);
+    impl Drop for TestPage {
+        fn drop(&mut self) {
+            scale::forget(self.0);
+            unsafe { DestroyWindow(self.0) };
+            scale::release_fonts();
+        }
+    }
+
+    let dashboard = unsafe {
+        CreateWindowExW(
+            0, windows_sys::core::w!("STATIC"), null(), WS_POPUP, 0, 0, 1400, 900,
+            null_mut(), null_mut(), null_mut(), null(),
+        )
+    };
+    assert!(!dashboard.is_null());
+    let _page = TestPage(dashboard);
+    let bridge = Bridge::create(dashboard).unwrap();
+    scale::capture_children(dashboard);
+    let center = |index: i32| {
+        let mut rect = RECT::default();
+        unsafe {
+            let led = GetDlgItem(dashboard, 0x1040 + index);
+            assert_ne!(GetWindowRect(led, &mut rect), 0);
+            let mut point = POINT {
+                x: (rect.left + rect.right) / 2,
+                y: (rect.top + rect.bottom) / 2,
+            };
+            MapWindowPoints(null_mut(), dashboard, &mut point, 1);
+            ((point.y << 16) | point.x) as LPARAM
+        }
+    };
+    let selected = || bridge.export_frame().unwrap().0;
+    let plain = MK_LBUTTON as WPARAM;
+    let ctrl = (MK_LBUTTON | MK_CONTROL) as WPARAM;
+    for percent in [100, 67, 125] {
+        scale::layout(dashboard, percent, SIDEBAR_WIDTH, &[]);
+        assert_eq!(scale::percent(dashboard), percent);
+
+        assert!(bridge.pointer_down(plain, center(0)));
+        assert!(bridge.pointer_move(center(1), true));
+        assert_eq!(selected(), 0b11);
+
+        assert!(bridge.pointer_down(ctrl, center(23)));
+        assert!(bridge.pointer_move(center(20), false));
+        assert_eq!(selected(), 0b11 | (0b1111 << 20), "Ctrl-drag at {percent}%");
+        assert!(bridge.pointer_move(center(22), true));
+        assert_eq!(selected(), 0b11 | (0b11 << 22));
+
+        assert!(bridge.pointer_down(ctrl, center(0)));
+        assert!(bridge.pointer_move(center(0), true));
+        assert_eq!(selected(), 0b10 | (0b11 << 22));
+
+        assert!(bridge.pointer_down(ctrl, center(6)));
+        assert!(bridge.pointer_move(center(7), false));
+        bridge.cancel_drag();
+        let at_cancel = selected();
+        assert!(!bridge.pointer_move(center(13), true));
+        assert_eq!(selected(), at_cancel);
+
+        assert!(bridge.pointer_down(plain | MK_SHIFT as WPARAM, center(12)));
+        assert!(bridge.pointer_move(center(14), true));
+        assert_eq!(selected(), 0b111 << 12);
+    }
 }

@@ -225,7 +225,8 @@ committed.
   even when empty. A 4-pixel marquee threshold distinguishes clicks from
   drags. Clamp to the scaled map, preserve the initial selection for Ctrl,
   cancel on lost capture or hide, and paint the marquee after restoring
-  the host transform. Check the [modifier mismatch](02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up).
+  the host transform. Preserve `MK_CONTROL` as a mask through op 26.
+  Keep the [bridge regression test](05_TEST_AND_VALIDATION.md#ram-editor-selection).
   Cache only the four inventory states. Op 17 updates labels without
   replacing a draft. Picker callbacks hold their own module reference.
   Require both local writes before reporting success. Timer 950 belongs to

@@ -45,7 +45,7 @@ fully acknowledged DIMMs. A failed DIMM may have changed partially.
 Never retry implicitly or fall back to another device.
 
 See the [editor handoff](../handoffs/07_MODULE_SPLIT_STRATEGY.md#replacement-rules)
-and [Ctrl selection issue](../handoffs/02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up).
+and [verified Ctrl-drag fix](../handoffs/02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up).
 
 ## Restoring physical output
 

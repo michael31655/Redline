@@ -10,7 +10,7 @@ use windows_sys::Win32::{
         RDW_ALLCHILDREN, RDW_INVALIDATE, TRANSPARENT, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX,
         DT_SINGLELINE, DT_VCENTER,
     },
-    System::SystemServices::{SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX},
+    System::SystemServices::{MK_CONTROL, SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX},
     UI::{
         Input::KeyboardAndMouse::SetFocus,
         Shell::{DefSubclassProc, SetWindowSubclass},
@@ -996,7 +996,7 @@ pub unsafe fn drag_begin(handle: u64, percent: i32, modifiers: u8, x: i32, y: i3
     page.drag = Some(Drag {
         origin,
         original: page.editor.selected,
-        additive: modifiers & 8 != 0,
+        additive: modifiers & MK_CONTROL as u8 != 0,
         marquee: None,
     });
     1

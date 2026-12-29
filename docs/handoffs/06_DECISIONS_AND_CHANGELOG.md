@@ -2,6 +2,13 @@
 
 ## Current Astra milestones
 
+- **RAM Ctrl-drag fixed in source.** Forward the Windows Ctrl mask (8)
+  instead of converting it to 1. The [regression test](05_TEST_AND_VALIDATION.md#ram-editor-selection)
+  failed before the fix and passed afterward. The isolated release built,
+  283 offline tests passed, the independent 16-case DLL selection check
+  passed and Clippy passed with warnings denied. No deployment, hardware
+  checks or audio changes.
+
 - **Source documentation policy.** Keep technical rationale and exceptions in
   [the handoffs](00_MASTER_HANDOFF.md#maintenance-notes). Removed 1,283 Rust
   comment lines or tails, 17 PowerShell comment lines and three XML comments
@@ -9,8 +16,8 @@
   directly from Markdown. The packaging script now validates a single
   processing instruction for the device list. Preserve literal configuration
   markers, generated lockfile headers, license assets and externally visible
-  strings. The [RAM Ctrl discrepancy](02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up)
-  remains open.
+  strings. This review identified the [RAM Ctrl discrepancy](02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up)
+  resolved in the following milestone.
 - **Offline evidence.** Compiler tokens matched in all 94 Rust sources
   excluding documentation. All eight PowerShell scripts and six XML or WiX
   files parsed. Regular and private checkbox substitution fixtures matched

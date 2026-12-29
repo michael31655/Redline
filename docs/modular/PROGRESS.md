@@ -70,6 +70,10 @@ collects design and recovery constraints by subsystem. The source-only
 cleanup after `f10102d` passed the [offline checks](../handoffs/06_DECISIONS_AND_CHANGELOG.md#current-astra-milestones).
 No module changed acceptance status. Preserve the wireless EQ test order.
 
+The [RAM editor selection fix](../handoffs/05_TEST_AND_VALIDATION.md#ram-editor-selection)
+passed offline after `2ab047a`. RAM remains preset-only. The daily release
+and staged wireless EQ beta are unchanged.
+
 ## Ground rules
 
 - Use the [verified `astra` checkout](../../PROJECT_HANDOFF.md#starting-a-session).

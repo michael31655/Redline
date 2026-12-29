@@ -29,7 +29,7 @@ for lookup. Line numbers in historical reports predate source cleanup.
 | Working on | Read before editing |
 |---|---|
 | Page geometry, native fields, icon sizes or mouse art | [Drawing and input](01_UI_DESIGN_SYSTEM.md#drawing-and-input) |
-| Pending fixes, including RAM Ctrl selection | [Open follow-up](02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up) |
+| RAM selection and Ctrl-drag | [Verified fix](02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up) and [regression test](05_TEST_AND_VALIDATION.md#ram-editor-selection) |
 | Tray, workers, refresh or audio settings | [Lifecycle rules](03_PERFORMANCE_AND_LIFECYCLE.md#lifecycle-rules) |
 | Profile safety, hotkeys, physical mute or wireless EQ | [State and recovery](04_FEATURE_BEHAVIOR.md#state-and-recovery) |
 | Validation and installer packaging | [Release safeguards](05_TEST_AND_VALIDATION.md#release-safeguards) |

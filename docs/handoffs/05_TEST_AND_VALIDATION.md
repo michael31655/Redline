@@ -179,6 +179,20 @@ still requires owner approval.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
+## RAM editor selection
+
+Run `window::ram_bridge::ram_ctrl_drag_adds_to_selection_across_scales`
+in the isolated host tests. The hidden page uses actual LED button bounds
+and the real bridge for ops 26, 27 and 28. It skips loading a profile and
+never requests slot inventory or sends system input.
+
+At 100%, 67% and 125% scale, plain-drag two LEDs on DIMM 1. Ctrl-drag four
+on DIMM 4 in reverse. The exported selection must contain all six LEDs.
+Shrink the drag to two and release. Both original LEDs must remain. Also
+check Ctrl-click, cancellation followed by a late release, and a replacement
+drag with Shift alone. Before the fix the first Ctrl-drag lost both DIMM 1
+LEDs. Real pointer capture and physical lighting are outside this test.
+
 ## Motherboard offline checks
 
 - In the workspace suite, keep the real controller probe ignored. Simulate

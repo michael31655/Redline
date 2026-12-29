@@ -83,6 +83,10 @@ the page discards the proposal.
 
 - The built-in hardware/ram crate owns four six-LED cards, drag selection,
   slot groups, the color preview and the SMBIOS inventory.
+- Plain drag replaces the LED selection. Hold Ctrl when starting a drag to
+  add to the selection present at mouse-down. Shrinking the rectangle drops
+  newly covered LEDs that leave it while keeping the original selection.
+  Clicking one LED toggles it.
 - The bridge owns the shared picker and the unchanged ram-leds.txt format.
   **Save preset** confirms both local writes. No hardware output, approval
   helper or physical preview. The RGB core runs in offline tests only. [RAM report](../modular/RAM_MODULE_REPORT.md)
