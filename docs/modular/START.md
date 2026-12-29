@@ -39,7 +39,9 @@ backend, including portable Firefly. Wireless EQ remains first next session.
 - **Presets.** Startup fills missing presets and preserves existing files.
   Empty-folder, one-missing-file, and legacy-backup checks passed.
   [Preset audit](../audits/12-preset-creation.md)
-- **Motherboard.** The Aura DLL owns hardware access. Logo and header 3
+- **Motherboard.** The [Aura editor](PROGRESS.md#motherboard-editor) now supplies
+  the zone list, picker labels and status along with hardware access. Use a
+  matching DLL and EXE for the next candidate. Logo and header 3
   runtime colors were verified independently. The isolated normal-bank Off
   test held dark through boot, but the automatic build only kept shutdown
   dark. Power-on and Restart still showed rainbow before Windows.

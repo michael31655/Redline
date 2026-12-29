@@ -279,6 +279,14 @@ Use color commits the draft. Cancel restores the prior preview. A mixed LED
 selection has no single chip color. Never use a shared hidden edit for Pump or RAM.
 Mouse and Mousepad render the draft without querying the device.
 
+Mobo Lighting builds cards from the [board description](../modular/CONTRACT.md#motherboard-editor).
+Place the logo first if present. Center one to three header cards in the
+module's order. Omit the heading when there are no headers. Preserve the
+140×46 swatches and move the header group up when no logo is present.
+Discovery updates status in place. Never rearrange cards when a strip reports
+Unknown. Without a valid description, show the inline explanation and disable
+the shared Save button only on this page.
+
 Page-top tab/nav rows (UI-STD-003, commit `18e1aad`): the system row (Mobo
 Lighting, Pump lighting, RAM lighting, Cooling), the mouse tabs (DPI, Hot Keys,
 Lighting, Mousepad), and the headset tabs (Device, Audio, Lighting, EQ) all use

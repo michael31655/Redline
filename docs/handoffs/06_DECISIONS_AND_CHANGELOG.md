@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- [Motherboard editor](../modular/PROGRESS.md#motherboard-editor) reads
+  zone metadata without opening a controller. Discovery reports logo and
+  header status independently. The existing shared profile and runtime
+  offsets are preserved. No deployment or live checks.
+
 - [Naga UI data](../modular/PROGRESS.md#astra-mouse-checkpoint) now comes
   from the mouse DLL. Hot Keys and Lighting share its preview. The optimized
   host no longer embeds the three Trinity art files. No live input tests.

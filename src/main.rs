@@ -38,8 +38,11 @@ mod window;
 #[path = "../hardware/headset/src/identity.rs"]
 mod headset_identity;
 
+#[path = "../hardware/aura/src/identity.rs"]
+mod aura_identity;
+
 const DEVICES: [(u16, u16, &str); 7] = [
-    (0x0b05, 0x19af, "ASUS Aura"),
+    aura_identity::INVENTORY,
     (0x1b1c, 0x1b49, "Corsair K70 RGB MK.2"),
     (0x1532, 0x0067, "Razer Naga Trinity"),
     (0x1532, 0x0c04, "Razer Firefly V2"),

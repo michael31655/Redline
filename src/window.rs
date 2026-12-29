@@ -37,6 +37,8 @@ mod game_profiles;
 mod headset;
 pub(crate) mod led_pages;
 mod lighting_stage;
+mod lighting_layout;
+use lighting_layout::{LightingLayout, Scope};
 pub(crate) mod appearance;
 pub(crate) use headset::{
     apply_private_audio, attach_installed_audio, prepare_installed_audio, check_headset_audio, check_headset_eq, check_receiver, detach_installed_audio, detach_private_audio,
@@ -81,14 +83,22 @@ static SCAN_RESULT: Mutex<Option<ScanOutcome>> = Mutex::new(None);
 struct ScanOutcome {
     initial_dpi: Option<u16>,
     statuses: [Option<String>; 4],
-    header_count: u8,
-    detected: [bool; 3],
+    board: Option<[hardware::aura::Status; 4]>,
     owners: String,
 }
+impl ScanOutcome {
+    fn status(&self, slot: usize) -> Option<&str> {
+        match slot {
+            0 => self.board.map(|states| states[0].label()).or(self.statuses[0].as_deref()),
+            4..=6 => Some(self.board.map_or("Unavailable", |states| states[slot - 3].label())),
+            _ => self.statuses.get(slot)?.as_deref(),
+        }
+    }
+}
+
 const SYSTEM_LIGHTING_TAB: usize = 176;
 const HEX_CONTROL: usize = 150;
 const PICK_COLOR: usize = 180;
-const MOBO_LIGHTING_DETAIL: &str = "Set the motherboard logo and ARGB colors Redline applies in Windows.";
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const RESIZE_TIMER: usize = 945;
@@ -189,76 +199,8 @@ fn save_apply_command(page: usize) -> Option<usize> {
     })
 }
 
-const TILE_ORIGINS: [(i32, i32); 7] = [
-    (247, 187), (247, 187), (247, 187), (247, 187),
-    (247, 403), (489, 403), (731, 403),
-];
-const NAMES: [&str; 7] = [
-    "ASUS motherboard logo",
-    "Corsair K70 RGB MK.2",
-    "Razer Naga Trinity",
-    "Razer Firefly V2",
-    "ARGB header 1",
-    "ARGB header 2",
-    "ARGB header 3",
-];
-
-struct LightingTile {
-    card: [i32; 4],
-    name: [i32; 4],
-    preview: [i32; 4],
-    status: [i32; 4],
-}
-
-impl LightingTile {
-    fn at(index: usize) -> Self {
-        let (x, y) = TILE_ORIGINS[index];
-        if index < 4 {
-            Self {
-                card: [x, y, 713, 129],
-                name: [x + 72, y + 28, 399, 30],
-                status: [x + 72, y + 67, 290, 30],
-                preview: appearance::color_rect(x + 548, y + 41),
-            }
-        } else {
-            Self {
-                card: [x, y, 229, 150],
-                name: [x + 18, y + 14, 193, 27],
-                status: [x + 18, y + 45, 193, 28],
-                preview: appearance::color_rect(x + (229 - appearance::COLOR_WIDTH) / 2, y + 86),
-            }
-        }
-    }
-}
-
-#[test]
-fn lighting_controls_stay_inside_aligned_cards_at_compact_scales() {
-    for scale in [55, 65, 75, 85, 100] {
-        let bounds = |[x,y,w,h]: [i32;4]| {
-            [x, y, x+w, y+h].map(|n| (n * scale + 50) / 100)
-        };
-        for index in 0..TILE_ORIGINS.len() {
-            let tile = LightingTile::at(index);
-            assert_eq!(&tile.preview[2..], &[140, 46]);
-            let [left, top, right, bottom] = bounds(tile.card);
-            let mut prior: Vec<[i32; 4]> = Vec::new();
-            for rect in [tile.name, tile.status, tile.preview] {
-                let [x,y,r,b] = bounds(rect);
-                assert!(x > left && r < right && y > top && b < bottom);
-                for &[x0,y0,r0,b0] in &prior {
-                    assert!(x >= r0 || y >= b0 || x0 >= r || y0 >= b);
-                }
-                prior.push([x,y,r,b]);
-            }
-        }
-    }
-    let logo = LightingTile::at(0);
-    assert_eq!(logo.card, LightingTile::at(2).card);
-    assert_eq!(logo.preview, LightingTile::at(3).preview);
-    assert_eq!(logo.card[0] + logo.card[2], LightingTile::at(6).card[0] + 229);
-}
-
 struct Controls {
+    lighting: LightingLayout,
     colors: [HWND; 7],
     availability: [HWND; 7],
     startup: HWND,
@@ -315,8 +257,9 @@ fn tile_visible(page: usize, index: usize) -> bool {
 }
 
 fn merge_lighting_page(
-    saved: Result<(Profile, [u8; 3])>, opened: Option<Profile>, page: usize, draft: Profile,
+    saved: Result<(Profile, [u8; 3])>, opened: Option<Profile>, scope: Scope, draft: Profile,
 ) -> Result<(Profile, [u8; 3])> {
+    if !scope.contains(&true) { return Err("No lighting zones are available on this page.".into()); }
     let opened = opened.ok_or("Lighting was unreadable when the editor opened. Reload it before saving.")?;
     let (mut profile, counts) = match saved {
         Ok(pair) => pair,
@@ -326,7 +269,7 @@ fn merge_lighting_page(
         Err(error) => return Err(format!("Could not read the existing lighting profile. It was kept. {error}").into()),
     };
     for (index, color) in profile.iter_mut().enumerate() {
-        if tile_visible(page, index) {
+        if scope[index] {
             // Permit a retry if the runtime file was saved but preset export failed.
             if *color != opened[index] && *color != draft[index] {
                 return Err("These lighting settings changed outside the editor. Reopen it before saving.".into());
@@ -340,35 +283,76 @@ fn merge_lighting_page(
 #[cfg(test)]
 #[test]
 fn lighting_page_save_preserves_existing_profile_on_read_errors() {
+    let scope = LightingLayout::new(None).scope(MOUSEPAD);
     let mut draft = [None; 7];
     draft[3] = Some([20, 30, 40]);
     let missing = io::Error::from(io::ErrorKind::NotFound);
-    let first = merge_lighting_page(Err(missing.into()), Some([None; 7]), MOUSEPAD, draft).unwrap();
+    let first = merge_lighting_page(Err(missing.into()), Some([None; 7]), scope, draft).unwrap();
     assert_eq!(first, (draft, crate::settings::DEFAULT_HEADER_COUNTS));
 
     let mut existing = [Some([1, 2, 3]); 7];
     let mut opened = existing;
     opened[0] = None;
-    let updated = merge_lighting_page(Ok((existing, [12, 34, 56])), Some(opened), MOUSEPAD, draft).unwrap();
+    let updated = merge_lighting_page(Ok((existing, [12, 34, 56])), Some(opened), scope, draft).unwrap();
     existing[3] = draft[3];
     assert_eq!(updated, (existing, [12, 34, 56]));
-    assert_eq!(merge_lighting_page(Ok(updated), Some(opened), MOUSEPAD, draft).unwrap(), updated);
+    assert_eq!(merge_lighting_page(Ok(updated), Some(opened), scope, draft).unwrap(), updated);
 
     let invalid = super::decode_lighting("#FF0000\nbad color");
-    assert!(merge_lighting_page(invalid, Some(opened), MOUSEPAD, draft).is_err());
+    assert!(merge_lighting_page(invalid, Some(opened), scope, draft).is_err());
     let denied = io::Error::from(io::ErrorKind::PermissionDenied);
-    assert!(merge_lighting_page(Err(denied.into()), Some(opened), MOUSEPAD, draft).is_err());
+    assert!(merge_lighting_page(Err(denied.into()), Some(opened), scope, draft).is_err());
+}
+
+#[test]
+fn board_draft_only_merges_advertised_slots() {
+    let layout = LightingLayout::new(Some(hardware::aura::fixture(&[6, 0])));
+    let scope = layout.scope(LIGHTING);
+    let saved = std::array::from_fn(|slot| Some([slot as u8; 3]));
+    let counts = [4, 8, 16];
+    let mut opened = saved;
+    opened[4] = None; // A different writer updated a hidden output.
+    let draft = [Some([77; 3]); 7];
+    let mut expected = saved;
+    expected[0] = draft[0];
+    expected[6] = draft[6];
+    let merge = |scope, prior| merge_lighting_page(Ok((saved, counts)), Some(prior), scope, draft);
+    assert_eq!(merge(scope, opened).unwrap(), (expected, counts));
+    assert!(merge(LightingLayout::new(None).scope(LIGHTING), opened).is_err());
+    opened[6] = None;
+    assert!(merge(scope, opened).is_err());
+}
+
+#[test]
+fn board_status_follows_profile_slots_independently_of_controller_presence() {
+    use hardware::aura::Status::*;
+    let mut scan = ScanOutcome {
+        initial_dpi: None,
+        statuses: [Some("Ready".into()), None, Some("Mouse".into()), None],
+        board: Some([Unavailable, Unknown, Unavailable, Connected]),
+        owners: String::new(),
+    };
+    assert_eq!(scan.status(0), Some("Unavailable"));
+    assert_eq!(scan.status(2), Some("Mouse"));
+    assert_eq!(scan.status(4), Some("Unknown"));
+    assert_eq!(scan.status(5), Some("Unavailable"));
+    assert_eq!(scan.status(6), Some("Connected"));
+    scan.board = None;
+    scan.statuses[0] = Some("Disconnected".into());
+    assert_eq!(scan.status(0), Some("Disconnected"));
+    assert_eq!(scan.status(6), Some("Unavailable"));
 }
 
 #[test]
 fn stale_lighting_drafts_cannot_replace_repaired_deleted_or_changed_files() {
+    let scope = LightingLayout::new(None).scope(MOUSEPAD);
     let opened = Some([Some([10; 3]); 7]);
     let changed = ([Some([20; 3]); 7], [12, 34, 56]);
     let draft = [Some([30; 3]); 7];
     let missing = io::Error::from(io::ErrorKind::NotFound);
-    assert!(merge_lighting_page(Err(missing.into()), opened, MOUSEPAD, draft).is_err());
-    assert!(merge_lighting_page(Ok(changed), opened, MOUSEPAD, draft).is_err());
-    assert!(merge_lighting_page(Ok(changed), None, MOUSEPAD, draft).is_err());
+    assert!(merge_lighting_page(Err(missing.into()), opened, scope, draft).is_err());
+    assert!(merge_lighting_page(Ok(changed), opened, scope, draft).is_err());
+    assert!(merge_lighting_page(Ok(changed), None, scope, draft).is_err());
 }
 
 fn is_editor_page(page: usize) -> bool {
@@ -1175,10 +1159,14 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 return 0;
             }
             let field = unsafe { GetDlgItem(GetParent(swatch), (HEX_CONTROL + index) as i32) };
-            let counts = CONTROLS.with_borrow(|stored| stored.as_ref().map(|view| view.counts.get()));
-            if let Some(counts) = counts {
+            let target = CONTROLS.with_borrow(|stored| {
+                let view = stored.as_ref()?;
+                let (_, name) = view.lighting.labels(index)?;
+                (view.colors[index] == field && !field.is_null()).then(|| (view.counts.get(), name.to_owned()))
+            });
+            if let Some((counts, name)) = target {
                 let original = parse_color(&text(field)).ok();
-                color_picker::open(window, field, NAMES[index], color_picker::Callbacks {
+                color_picker::open(window, field, &name, color_picker::Callbacks {
                     preview: Box::new(move |color| preview_tile(index, color, counts)),
                     finish: Box::new(move |choice| {
                         unsafe { InvalidateRect(swatch, null(), 0) };
@@ -1297,6 +1285,11 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
 }
 
 fn footer_available(page: usize) -> bool {
+    if page == LIGHTING {
+        return CONTROLS.with(|slot| slot.try_borrow().is_ok_and(|view| {
+            view.as_ref().is_some_and(|controls| controls.lighting.board.is_some())
+        }));
+    }
     if !led_pages::is_page(page) { return true; }
     CONTROLS.with(|stored| stored.try_borrow().is_ok_and(|view| view.as_ref().is_some_and(|view| {
         if page == led_pages::RAM { view.ram().is_some() } else { view.leds.pump_available() }
@@ -1378,8 +1371,7 @@ fn release_controls(window: HWND) {
 
 fn scan_devices() -> ScanOutcome {
     let mut statuses: [Option<String>; 4] = [const { None }; 4];
-    let mut header_count = 0u8;
-    let mut detected = [false; 3];
+    let mut board = None;
     // Static inventory is read on this worker, never by a page paint or click.
     if let Ok(ram) = hardware::Device::Ram.module() {
         let _ = ram.call(3, &[], &mut [0; 4]);
@@ -1391,9 +1383,8 @@ fn scan_devices() -> ScanOutcome {
             continue;
         }
         let result = match device {
-            Device::Aura => hardware::aura::open().and_then(|board| board.topology()).map(|topology| {
-                header_count = topology.headers;
-                detected = topology.connected;
+            Device::Aura => hardware::aura::open().and_then(|module| module.status()).map(|states| {
+                board = Some(states);
             }),
             Device::Mouse => crate::devices::detect_naga().map(|dpi| initial_dpi = dpi),
             Device::Firefly => hardware::firefly::dispatch(None),
@@ -1409,14 +1400,22 @@ fn scan_devices() -> ScanOutcome {
     ScanOutcome {
         initial_dpi,
         statuses,
-        header_count,
-        detected,
+        board,
         owners: background::competing_apps(),
     }
 }
 
 impl Controls {
     fn new(owner: HWND) -> Result<Self> {
+        let board = if hardware::Device::Aura.enabled() {
+            hardware::aura::layout().map_err(|error| crate::settings::log("board-layout", &error.to_string())).ok()
+        } else {
+            None
+        };
+        Self::with_lighting(owner, LightingLayout::new(board))
+    }
+
+    fn with_lighting(owner: HWND, lighting: LightingLayout) -> Result<Self> {
         let window = panels::create_dashboard(owner)?;
         let saved = load_profile();
         let (profile, counts) = saved.as_ref().copied().unwrap_or(([None; 7], crate::settings::DEFAULT_HEADER_COUNTS));
@@ -1515,24 +1514,28 @@ impl Controls {
             let x = if !page_installed(MOUSE) { 30 } else { x };
             groups.push((control(window, "BUTTON", label, WS_TABSTOP, [x + panels::SIDEBAR_WIDTH, y, width, height], id), Group::MouseLighting));
         }
-        groups.push((control(window, "STATIC", "ARGB headers", 0,
-            [247, 348, 460, 30], appearance::LABEL_SECTION), Group::SystemLighting));
+        if let Some((heading, y)) = lighting.heading() {
+            groups.push((control(window, "STATIC", heading, 0,
+                [247, y, 460, 30], appearance::LABEL_SECTION), Group::SystemLighting));
+        }
         SETTINGS_TIPS.set(appearance::hover_tips(window, &tooltips));
-        for (index, name) in NAMES.into_iter().enumerate() {
-            let tile = LightingTile::at(index);
-            let group = Group::Tile(index);
-            groups.push((control(
-                window,
-                "STATIC",
-                if index == 0 { "Motherboard logo" } else { name },
-                SS_ENDELLIPSIS | SS_NOPREFIX | SS_CENTERIMAGE,
-                tile.name,
-                appearance::LABEL_CARD_HEADING,
-            ), group));
+        for index in 0..profile.len() {
+            // Keep the profile backing fields, including slots absent on this board.
             let field = control(window, "EDIT", &format_color(profile[index]), 0,
                 [0, 0, 0, 0], HEX_CONTROL + index);
             colors[index] = field;
             unsafe { ShowWindow(field, SW_HIDE) };
+            let Some((caption, name)) = lighting.labels(index) else { continue };
+            let Some(tile) = lighting.tile(index) else { continue };
+            let group = Group::Tile(index);
+            groups.push((control(
+                window,
+                "STATIC",
+                caption,
+                SS_ENDELLIPSIS | SS_NOPREFIX | SS_CENTERIMAGE,
+                tile.name,
+                appearance::LABEL_CARD_HEADING,
+            ), group));
             groups.push((control(window, "BUTTON", &format!("Choose color for {name}"), WS_TABSTOP, tile.preview, PICK_COLOR + index), group));
             availability[index] = control(
                 window,
@@ -1584,6 +1587,7 @@ impl Controls {
         let leds = led_pages::Controls::new(window);
         panels::scale::capture_children(window);
         Ok(Self {
+            lighting,
             colors,
             availability,
             startup,
@@ -1650,7 +1654,10 @@ impl Controls {
             headset::AUDIO => ("HEADSET", "Corsair Virtuoso SE"),
             headset::LIGHTING => ("HEADSET", "Corsair Virtuoso SE"),
             headset::EQ => ("HEADSET", "Corsair Virtuoso SE"),
-            _ => ("MOBO LIGHTING", MOBO_LIGHTING_DETAIL),
+            _ => ("MOBO LIGHTING", self.lighting.board.as_ref().map_or(
+                "Motherboard module unavailable. Check the matching module and reopen Redline.",
+                |board| board.detail.as_str(),
+            )),
         };
         if !is_editor_page(page) && !(headset::is_page(page) && previous.is_some_and(headset::is_page)) {
             set_text(self.title, title);
@@ -1764,22 +1771,12 @@ impl Controls {
                 bridge.update_inventory();
             }
         }
-        for (index, status) in outcome.statuses.iter().enumerate() {
-            if let Some(status) = status {
-                set_text(self.availability[index], status);
-                unsafe { InvalidateRect(self.availability[index], null(), 1) };
+        for (slot, &field) in self.availability.iter().enumerate() {
+            if field.is_null() { continue; }
+            if let Some(status) = outcome.status(slot) {
+                set_text(field, status);
+                unsafe { InvalidateRect(field, null(), 1) };
             }
-        }
-        for (index, field) in self.availability[4..].iter().enumerate() {
-            let status = if index >= usize::from(outcome.header_count) {
-                "Unavailable"
-            } else if outcome.detected[index] {
-                "Connected"
-            } else {
-                "Unknown"
-            };
-            set_text(*field, status);
-            unsafe { InvalidateRect(*field, null(), 1) };
         }
         self.update_summary(&outcome);
         self.last_scan.replace(Some((Instant::now(), outcome)));
@@ -1787,17 +1784,17 @@ impl Controls {
 
     fn update_summary(&self, outcome: &ScanOutcome) {
         let page = active_page();
-        let relevant: Vec<_> = outcome.owners.split(", ").filter(|owner| {
-            matches!((page, *owner), (LIGHTING, "Aura") | (MOUSE_LIGHTING | MOUSEPAD, "Synapse"))
-        }).collect();
-        let summary = if !relevant.is_empty() {
-            format!("{} is running and may overwrite this lighting.", relevant.join(", "))
-        } else if page != LIGHTING {
-            String::new()
-        } else if outcome.header_count > 0 {
-            "Connected means Aura reported an attached device. Unknown can include older strips.".into()
+        let board = self.lighting.board.as_ref().filter(|_| page == LIGHTING);
+        let owner = match page {
+            MOUSE_LIGHTING | MOUSEPAD => Some("Synapse"),
+            _ => board.map(|layout| layout.owner.as_str()),
+        };
+        let summary = if let Some(name) = owner.filter(|name| outcome.owners.split(", ").any(|owner| owner == *name)) {
+            format!("{name} is running and may overwrite this lighting.")
+        } else if let Some(layout) = board {
+            if outcome.board.is_some() { layout.hint.clone() } else { layout.unavailable.clone() }
         } else {
-            "ASUS Aura lighting interface is unavailable.".into()
+            String::new()
         };
         set_text(self.summary, &summary);
         unsafe { InvalidateRect(self.summary, null(), 1) };
@@ -1805,12 +1802,13 @@ impl Controls {
     fn editor_colors(&self, page: Option<usize>) -> Result<Profile> {
         let mut profile = [None; 7];
         for (index, field) in self.colors.into_iter().enumerate() {
-            if page.is_some_and(|page| !tile_visible(page, index)) {
+            if page.is_some_and(|page| !tile_visible(page, index) || self.lighting.labels(index).is_none()) {
                 continue;
             }
             let input = text(field);
             if !input.is_empty() {
-                profile[index] = Some(parse_color(&input).map_err(|error| format!("{}: {error}", NAMES[index]))?);
+                let name = self.lighting.labels(index).map_or("Saved lighting", |(_, name)| name);
+                profile[index] = Some(parse_color(&input).map_err(|error| format!("{name}: {error}"))?);
             }
         }
         Ok(profile)
@@ -1818,20 +1816,22 @@ impl Controls {
 
     fn save_lighting(&self, window: HWND) -> Result<()> {
         let page = active_page();
+        let scope = self.lighting.scope(page);
+        if !scope.contains(&true) { return Err("This lighting module is unavailable.".into()); }
         let draft = self.editor_colors(Some(page))?;
         let opened = self.opened_colors.get();
         let revision = save_revision();
         work::editor(window, move || {
             use profile_backup::Section;
             color_picker::settle();
-            let (profile, counts) = merge_lighting_page(load_profile(), opened, page, draft)?;
+            let (profile, counts) = merge_lighting_page(load_profile(), opened, scope, draft)?;
             save_profile(profile, counts)?;
             profile_backup::save_section(match page {
                 MOUSE_LIGHTING => Section::MouseLight,
                 MOUSEPAD => Section::Mousepad,
                 _ => Section::System,
             })?;
-            let selected = std::array::from_fn(|index| if tile_visible(page, index) { profile[index] } else { None });
+            let selected = std::array::from_fn(|index| if scope[index] { profile[index] } else { None });
             let note = match super::apply(selected, counts) {
                 Ok(_) if selected.iter().any(Option::is_some) => "Lighting saved and applied.",
                 Ok(_) => "Lighting saved.",
@@ -1848,7 +1848,7 @@ impl Controls {
                         view.counts.set(counts);
                         if let Some(mut opened) = view.opened_colors.get() {
                             for (i, value) in opened.iter_mut().enumerate() {
-                                if tile_visible(page, i) { *value = draft[i]; }
+                                if scope[i] { *value = draft[i]; }
                             }
                             view.opened_colors.set(Some(opened));
                         }
@@ -2038,15 +2038,19 @@ fn paint_dashboard(dc: HDC) {
         });
     }
     appearance::block(dc, [247, 625, 713, 1], appearance::OUTLINE);
-    for index in 0..TILE_ORIGINS.len() {
-        if !tile_visible(page, index) { continue; }
-        let tile = LightingTile::at(index);
-        let [x, y, _, _] = tile.card;
-        appearance::card(dc, tile.card);
-        if index < 4 {
-            appearance::device_icon(dc, x + 23, y + 32, index);
+    CONTROLS.with(|stored| {
+        let Ok(controls) = stored.try_borrow() else { return };
+        let Some(view) = controls.as_ref() else { return };
+        for index in 0..view.colors.len() {
+            if !tile_visible(page, index) { continue; }
+            let Some(tile) = view.lighting.tile(index) else { continue };
+            let [x, y, _, _] = tile.card;
+            appearance::card(dc, tile.card);
+            if index < 4 {
+                appearance::device_icon(dc, x + 23, y + 32, index);
+            }
         }
-    }
+    });
 }
 
 fn relayout(window: HWND) {
@@ -2163,6 +2167,37 @@ unsafe fn load_app_icon(
 
 #[cfg(test)]
 #[test]
+fn missing_and_partial_boards_expose_only_supported_swatch_controls() {
+    // Use static test windows only. Never call show_page, which schedules device discovery.
+    for board in [None, Some(hardware::aura::fixture(&[6, 4]))] {
+        let available = board.is_some();
+        unsafe {
+            let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null(), WS_POPUP,
+                0, 0, 1204, 772, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!root.is_null());
+            let controls = Controls::with_lighting(root, LightingLayout::new(board)).unwrap();
+            ACTIVE_PAGE.set(LIGHTING);
+            controls.set_page(LIGHTING);
+            for slot in 0..7 {
+                let swatch = GetDlgItem(controls.dashboard, (PICK_COLOR + slot) as i32);
+                let active = available && matches!(slot, 4 | 6);
+                assert_eq!(!swatch.is_null() && GetWindowLongW(swatch, GWL_STYLE) as u32 & WS_VISIBLE != 0, active);
+                assert!(!controls.colors[slot].is_null());
+            }
+            CONTROLS.with(|slot| slot.replace(Some(controls)));
+            panels::show(root, LIGHTING, [0; 3]).unwrap();
+            panels::layout(root, LIGHTING);
+            let footer = GetDlgItem(root, SAVE_APPLY as i32);
+            assert!(!footer.is_null());
+            assert_eq!(IsWindowEnabled(footer) != 0, available);
+            assert!(footer_available(MOUSE_LIGHTING) && footer_available(MOUSEPAD));
+            release_controls(root);
+            DestroyWindow(root);
+        }
+    }
+}
+
+#[test]
 fn warm_navigation_preserves_drafts_and_releases_stage() {
     use windows_sys::Win32::Graphics::Gdi::*;
     // No production window procedure, startup hooks, hardware scan, or message pump.
@@ -2171,7 +2206,7 @@ fn warm_navigation_preserves_drafts_and_releases_stage() {
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null(), WS_POPUP | WS_CLIPCHILDREN,
             0, 0, 1204, 772, null_mut(), null_mut(), GetModuleHandleW(null()), null());
         assert!(!root.is_null());
-        let controls = Controls::new(root).unwrap();
+        let controls = Controls::with_lighting(root, LightingLayout::new(Some(hardware::aura::fixture(&[0, 4, 5, 6])))).unwrap();
         let dashboard = controls.dashboard;
         let viewport = GetParent(dashboard);
         assert_eq!(GetDlgItem(root, panels::VIEWPORT_ID), viewport);
@@ -2209,9 +2244,9 @@ fn warm_navigation_preserves_drafts_and_releases_stage() {
                 let percent = panels::scale::percent(dashboard);
                 let px = |v| (v * percent + 50) / 100;
                 let origin = panels::SIDEBAR_WIDTH;
-                for index in 0..TILE_ORIGINS.len() {
+                for index in 0..7 {
                     if !tile_visible(page, index) { continue; }
-                    let [x, y, _, _] = LightingTile::at(index).preview;
+                    let [x, y, _, _] = CONTROLS.with_borrow(|slot| slot.as_ref().unwrap().lighting.tile(index).unwrap().preview);
                     let picker = GetDlgItem(dashboard, (PICK_COLOR + index) as i32);
                     let mut rect = windows_sys::Win32::Foundation::RECT::default();
                     assert_ne!(GetWindowRect(picker, &mut rect), 0);
@@ -2285,8 +2320,13 @@ fn resize_paint_smoke() {
         assert!(!footer.is_null());
         assert_eq!(IsWindowEnabled(footer), 0, "missing RAM bridge must disable Save");
         panels::show(root, LIGHTING, [255, 0, 0]).unwrap();
-        relayout(root);
+        panels::layout(root, LIGHTING);
+        assert_eq!(IsWindowEnabled(footer), 0, "missing board layout must disable Save");
+        panels::show(root, MOUSEPAD, [255, 0, 0]).unwrap();
+        panels::layout(root, MOUSEPAD);
         assert_ne!(IsWindowEnabled(footer), 0, "another page must re-enable Save");
+        panels::show(root, LIGHTING, [255, 0, 0]).unwrap();
+        relayout(root);
 
         let screen = GetDC(root);
         let dc = CreateCompatibleDC(screen);
@@ -2548,9 +2588,12 @@ fn check_commander_dashboard() -> Result<()> {
                 ACTIVE_PAGE.set(LIGHTING);
                 controls.set_page(LIGHTING);
                 let is_shown = |control: HWND| GetWindowLongW(control, GWL_STYLE) as u32 & WS_VISIBLE != 0;
-                if ![0, 4, 5, 6].into_iter().all(|index| {
+                let scope = controls.lighting.scope(LIGHTING);
+                if !(0..7).all(|index| {
                     let swatch = GetDlgItem(dashboard, (PICK_COLOR + index) as i32);
-                    !controls.colors[index].is_null() && is_shown(swatch) && IsWindowEnabled(swatch) != 0
+                    if !scope[index] { return swatch.is_null() || !is_shown(swatch); }
+                    !controls.colors[index].is_null() && !swatch.is_null()
+                        && is_shown(swatch) && IsWindowEnabled(swatch) != 0
                 }) || !GetDlgItem(dashboard, 187).is_null() || !GetDlgItem(dashboard, 195).is_null() {
                     return Err("Mobo Lighting did not show a single runtime editor".into());
                 }

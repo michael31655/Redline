@@ -6,6 +6,17 @@ offline builds and an isolated LOCALAPPDATA marker. The owner authorized
 the wireless headset test below. Keep all other devices and setup out of
 scope. Do not repeat live tests without authorization.
 
+## Motherboard source verification
+
+The [editor checkpoint](../modular/PROGRESS.md#motherboard-editor) builds on
+`f48152b` under `target/validation/astra/split`. Locked offline release build
+passed. The workspace suite passed 282 tests with no failures.
+Nine tests were ignored and one RAM inventory test was filtered out. The separate `hardware::isolation::astra_selection` test
+passed all 16 configurations with newly built DLLs. Clippy passed with
+warnings denied. Use the [offline procedure](../handoffs/05_TEST_AND_VALIDATION.md#motherboard-offline-checks).
+The test covered simulated status and actual DLL metadata. No physical
+device, daily release, staged wireless EQ beta or audio settings were changed.
+
 ## Daily Astra update
 
 ### Wireless EQ restore beta

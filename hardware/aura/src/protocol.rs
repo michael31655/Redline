@@ -7,8 +7,9 @@ const LOGO_DIRECT_CHANNEL: u8 = 4;
 
 pub(crate) fn identify() -> Result<(HidDevice, u64)> {
     let api = HidApi::new()?;
+    let (vendor, product, _) = crate::aura_identity::INVENTORY;
     let mut devices = api.device_list().filter(|info| {
-        info.vendor_id() == 0x0b05 && info.product_id() == 0x19af &&
+        info.vendor_id() == vendor && info.product_id() == product &&
         info.interface_number() == 2 && (info.usage_page(), info.usage()) == (0xff72, 0x00a1)
     });
     let device = devices.next().ok_or("Aura controller disconnected.")?;
@@ -230,6 +231,10 @@ fn aura_version(device: &HidDevice) -> Result<Vec<u8>> {
 
 pub(crate) fn aura_topology_unlocked(device: &HidDevice) -> Result<AuraTopology> {
     let payload = aura_reply(device, 0xb0, 0x30)?;
+    decode_topology(&payload)
+}
+
+fn decode_topology(payload: &[u8]) -> Result<AuraTopology> {
     if payload.len() < 63 || payload[5] > 4 {
         return Err("Aura controller did not return a usable topology".into());
     }
@@ -248,6 +253,48 @@ pub(crate) fn aura_topology_unlocked(device: &HidDevice) -> Result<AuraTopology>
         onboard: config[0x1b].min(120),
         connected,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn topology_requires_a_complete_report_and_positive_gen2_evidence() {
+    let mut reply = [0; 63];
+    reply[5] = 3;
+    reply[30] = 2;
+    for len in 0..reply.len() {
+        assert!(decode_topology(&reply[..len]).is_err());
+    }
+    for index in 0..3 {
+        for (enabled, generation, count, expected) in [
+            (0, 2, 1, false), (1, 1, 1, false), (1, 2, 0, false),
+            (1, 2, 1, true), (1, 2, 7, true), (1, 2, 8, false),
+        ] {
+            let mut report = reply;
+            report[6 + index * 6] = enabled;
+            report[7 + index * 6] = generation;
+            report[35 + index] = count;
+            let topology = decode_topology(&report).unwrap();
+            assert_eq!((topology.headers, topology.onboard), (3, 2));
+            assert_eq!(topology.connected, std::array::from_fn(|i| i == index && expected));
+            report[5] = index as u8;
+            assert_eq!(decode_topology(&report).unwrap().connected, [false; 3]);
+        }
+    }
+    reply[5] = 5;
+    assert!(decode_topology(&reply).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn each_ar32_output_routes_only_its_own_color_and_led_count() {
+    let board = AuraTopology { headers: 3, onboard: 2, connected: [false; 3] };
+    for (slot, effect, direct, count) in [(0, 0, 4, 2), (4, 1, 0, 9), (5, 2, 1, 18), (6, 3, 2, 27)] {
+        let mut profile = [None; 7];
+        let color = [slot as u8, 50, 123];
+        profile[slot] = Some(color);
+        let map = board.channels(b"AULA3-AR32-0309").unwrap();
+        assert_eq!(board.zones(map, profile, [9, 18, 27]), [(effect, direct, count, color)]);
+    }
 }
 
 #[cfg(test)]

@@ -23,6 +23,28 @@ once the owner is ready outside a call.
 Firmware owns mute by default. The receiver probe is read-only. Keep the
 wireless EQ issue open until tested with USB disconnected.
 
+## Motherboard editor
+
+The Aura DLL supplies the [board description and status](CONTRACT.md#motherboard-editor).
+It decides which zones are offered, their names and which status to report.
+The shared editor lays out those zones and merges only their profile slots.
+The inventory command and controller checks share one USB identity in the
+board crate. The EXE still compiles the inventory label and ID, handles
+profile storage, owns the shared picker and records dark-boot setup. Keep
+the DLL and EXE paired. Setup selection and the seven-slot format are unchanged.
+
+An isolated release passed 282 offline workspace tests, the separate 16-case
+DLL check and Clippy with warnings denied. The board checks cover truncated
+reports, Gen 2 evidence, 80 combinations of simulated topology, individual
+color routing, unavailable editors, partial layouts, resize and save scope.
+Only op 8 ran against the compiled Aura DLL in the selection test.
+No live motherboard or firmware operations were requested.
+
+Next physical checks still include headers 1 and 2, preview and saved replay,
+and real installer omission. The automatic build still showed rainbow before
+Windows on power-on and Restart. No change to that policy was attempted.
+Wireless EQ remains the first live test when the owner is ready.
+
 ## Astra mouse checkpoint
 
 Naga is selectable in Setup and included in the portable ZIP. The DLL owns
@@ -58,7 +80,7 @@ The host intentionally keeps shared services and common controls.
 |---|---|---|
 | Commander | Cooling page, plans, telemetry and fan control | Host fallback and startup coordination remain. Verify cold boot and remaining fan modes. |
 | AIO pump | Replaceable RGB model, zones and layout | Uses the shared Commander connection. Other transports need support. Verify startup replay. |
-| Motherboard | Aura discovery, topology and lighting writes | Model-specific page choices remain in the host. Verify remaining headers and boot behavior. |
+| Motherboard | Discovery, writes, [editor zones and status](#motherboard-editor) | Shared rendering, fixed profile capacity and setup tracking remain in the host. Verify physical headers 1 and 2, omission and boot behavior. |
 | Mouse | Naga HID, button maps, DPI pair choices and artwork | Host retains Win32 controls, stage limits, profile handling and recovery. Verify DPI and remaps. |
 | Headset | Virtuoso HID, battery and LED session | The host includes device-specific UI and audio matching. Test wireless EQ and physical mute first. |
 | Keyboard | K70 protocol, LED addresses, key geometry and labels | Frozen HID export. Host renders generic grid and retains the 144-slot profile format. Test physical mapping. |

@@ -179,6 +179,18 @@ still requires owner approval.
 
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
+## Motherboard offline checks
+
+- In the workspace suite, keep the real controller probe ignored. Simulate
+  short replies, missing onboard LEDs, each header and ambiguous Gen 2
+  counts. Verify effect and direct channels separately using synthetic data.
+- Exercise missing, reordered and partial layouts in the host. Confirm Save
+  is disabled without a valid board layout, mouse and pad remain usable,
+  and hidden colors and counts survive an unrelated edit.
+- In the isolated DLL check, test only op 8 against the built board DLL.
+  Never use a valid op 9 request or the CLI list command as an offline test.
+  Keep [physical acceptance](#deferred-desktop-and-hardware-acceptance) separate.
+
 ## Offline validation
 
 Use [Astra evidence](../audits/15-astra.md) for current test totals and known

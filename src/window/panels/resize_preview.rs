@@ -313,6 +313,7 @@ fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
         let field = cooling.resize_fixture();
         app::CONTROLS.with(|controls| {
             controls.replace(Some(app::Controls {
+                lighting: app::LightingLayout::new(None),
                 colors: [null_mut(); 7],
                 availability: [null_mut(); 7],
                 startup: null_mut(),

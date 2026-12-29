@@ -75,7 +75,8 @@ remain available when the AIO editor is omitted.
 ## Motherboard module
 
 The existing `aura` installer choice includes `RedlineAura.dll`. The DLL owns
-USB identity, topology, runtime RGB packets, and one-time dark-boot configuration.
+USB identity, topology, runtime RGB packets, one-time dark-boot configuration,
+editor zones, device wording and per-zone status interpretation.
 The host wrapper serializes requests. Mobo Lighting uses the host's controls,
 shared picker, and profile storage.
 
@@ -83,13 +84,20 @@ shared picker, and profile storage.
 |---|---|
 | `hardware/aura/src/lib.rs`, `hardware/aura/src/protocol.rs` | ABI dispatch, supported identities, logo and header addressing, firmware transaction |
 | `src/hardware/aura.rs` | Typed host calls and report serialization |
-| `src/window.rs` | Mobo Lighting runtime controls and detection display |
+| `hardware/aura/src/identity.rs` | USB product identity shared with the read-only CLI inventory |
+| `hardware/aura/src/editor.rs` | Stable zone slots, captions, header order and presence decisions |
+| `src/hardware/aura/editor.rs` | Bounded host decoder for [ops 8 and 9](CONTRACT.md#motherboard-editor) |
+| `src/window/lighting_layout.rs`, `src/window.rs` | Common cards, draft scope, discovery worker and page save |
 | `src/modules.rs`, `src/hardware.rs`, `hardware/catalog.txt` | Tab routing, module gating, installer entry |
 | `package-installer.ps1`, `installer/redline.wxs`, `package-portable-test.ps1` | Setup feature and portable payload |
 
-Start with the user's feedback. Trace the affected control across the boundary
-before deciding whether any UI should move. Preserve existing profiles and keep
-effect-selection and direct-RGB IDs separate. Confirm the logo and each ARGB
+For a replacement, update the identity and exact HID interface filters first.
+Declare supported zones in `ZONES`. Leave absent slots unused. A fourth header
+or another logo needs a versioned profile and editor contract. Never borrow a
+mouse, keyboard or mousepad slot. Implement status from documented evidence.
+Keep op 8 independent of discovery and use synthetic topology in tests.
+Preserve existing profiles and keep effect-selection and direct-RGB IDs
+separate. Confirm the logo and each ARGB
 header can change independently. Use **Connected** only for a positive topology
 report. Verify live preview, save, sign-in replay, and the omitted-module path.
 For firmware `AULA3-AR32-0309` with three headers and two onboard LEDs, the
@@ -151,8 +159,10 @@ referenced by Pump only. Use the same release DLLs in the portable package.
 **Review or replace the motherboard module**
 
 > Use the latest Mobo Lighting feedback and this guide. Trace host and DLL
-> ownership. Verify runtime logo and ARGB identity, keep firmware settings
-> separate, and check isolation with the Aura feature omitted. Record the
+> ownership. Start with identity.rs, editor.rs and protocol.rs under hardware/aura/src.
+> Check ops 8 and 9 against CONTRACT.md. Test a missing logo and reordered
+> headers offline, preserve saved slot IDs and keep firmware settings
+> separate. Check isolation with the Aura feature omitted. Record the
 > remaining physical tests explicitly.
 
 **Review before a milestone**

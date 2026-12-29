@@ -47,11 +47,40 @@ layout followed by a capability byte (bit 0 logo, bit 1 header 3). Op 5 takes
 that 11-byte token, a one-byte selected-zone mask, and logo and header RGB
 triples. It revalidates the token and writes the selected shutdown-bank
 reports before a single commit. Operations 2–5 remain for older hosts.
-The current host uses 0, 1, 6, and 7. Op 7 takes empty input and returns the
+The current host uses 0 (CLI), 1, 6, 7, 8 and 9. Op 7 takes empty input and returns the
 8-byte controller identity. The host records each completed setup in its settings folder, outside the shareable preset data and calls op 6 automatically for a controller that is new to
 Redline. Op 6 takes that identity as input and no output, and verifies identity,
 firmware, and topology before one lighting-settings commit. The original
-empty-input op 6 is retained for compatibility. Aura UI stays host-side. [Module guide](MODULE_GUIDE.md#motherboard-module)
+empty-input op 6 is retained for compatibility.
+
+### Motherboard editor
+
+The DLL declares its zones. The host constructs the shared Win32 controls.
+Keep the EXE and DLL together. An older DLL without op 8 leaves Mobo Lighting
+unavailable for editing. No fallback guesses which zones exist.
+
+- **Op 8** takes empty input and returns a bounded, hardware-free description.
+  The host offers 512 bytes and reads exactly the returned length. First two
+  bytes are version 1 and zone count (1–4). Each string starts with its byte
+  count (u8) followed by UTF-8. The fields in order are page detail (96 bytes
+  max), heading (32), competing app token (24), detection hint (112) and
+  unavailable message (96). Each zone has one profile slot byte, a caption
+  (24) and a picker title (48). Reject invalid or blank strings, controls,
+  duplicate slots, duplicate captions or titles, trailing data and truncation.
+  Slot 0 is the optional logo. Slots 4–6 are headers 1–3. Order controls
+  header placement only. The assignment of profile slots never changes.
+- **Op 9** takes empty input and exactly four output bytes. This is a real
+  controller query, restricted to discovery on the report worker. Position
+  0 is logo, positions 1–3 are physical headers in order. Zero means
+  unavailable, 1 means Ready (logo only), 2 means Unknown and 3 means
+  Connected (headers only). Other combinations invalidate the whole reply.
+  A zero Gen 2 count does not establish absence of a Gen 1 strip.
+- **Op 1** retains its 25-byte payload and existing color offsets. The host
+  clears all non-board masks and colors. The DLL independently restricts
+  decoding to described slots and skips empty requests. Profile merges
+  retain unadvertised zones, separate device settings and LED counts.
+
+See the [module guide](MODULE_GUIDE.md#motherboard-module) before replacing a board.
 
 ### Role check before dispatch
 

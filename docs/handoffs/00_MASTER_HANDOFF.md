@@ -20,6 +20,10 @@ Recheck desktop alignment while shrinking the window. The [release record](../au
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 
+The [motherboard editor](../modular/PROGRESS.md#motherboard-editor) now
+gets zone definitions and per-zone detection from Aura. This is source-only work
+after the staged beta. Use a matching EXE and DLL. No changes to boot behavior.
+
 The [Naga editor update](../modular/PROGRESS.md#astra-mouse-checkpoint) follows the keyboard split. The [offline module checkpoint](../modular/PROGRESS.md#keyboard-and-module-isolation)
 is newer than the staged EQ candidate. Never mix its EXE or DLLs into the
 owner-approved build. No live commands or installation were part of this check.

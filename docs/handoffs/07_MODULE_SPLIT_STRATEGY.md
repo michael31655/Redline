@@ -3,7 +3,10 @@
 **Current source.** All seven DLLs identify their role before dispatch. The K70
 DLL supplies the complete key map. Firefly requires its DLL on Windows even
 for portable builds. See [current ownership](../modular/PROGRESS.md#replacement-status).
-The legacy inventory and earlier suggestions below are historical.
+The Aura DLL now supplies [board zones and status](../modular/CONTRACT.md#motherboard-editor).
+A replacement can omit or reorder headers within the existing slot budget
+without changing shared controls. Profile format and setup tracking remain
+in the host. The legacy inventory and earlier suggestions below are historical.
 
 Use the [Astra editor contract](../modular/CONTRACT.md) for UI changes.
 Module page creation must work before scan completion. Keep inventory

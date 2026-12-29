@@ -59,12 +59,17 @@ Current Astra behavior is described below. Prior observations and layout coordin
 
 ## Mobo Lighting
 
-- The Aura DLL owns hardware operations. The host owns the editor and its normal
-  profile lifecycle. The page edits runtime colors. The former firmware-logo
-  save action was removed. Redline attempts dark-boot setup on verified
+- The Aura DLL owns hardware operations and describes the available controls.
+  Redline draws them and saves only the advertised board slots (0 for the logo,
+  4–6 for headers). Hidden colors and LED counts survive a page save. A missing
+  or incompatible description disables the board editor and its Save button.
+  The page edits runtime colors. The former firmware-logo save action was
+  removed. Redline attempts dark-boot setup on verified
   firmware. [Observed behavior](../modular/MODULE_GUIDE.md#motherboard-module).
-- Use **Connected** only when topology reports an attached device. Ambiguous
-  occupancy shows **Unknown**. Physical header isolation remains a live test.
+- A responding controller alone cannot make the logo **Ready**. Require onboard
+  LEDs. Show **Unavailable** for unsupported outputs. Use **Connected** only on
+  positive Gen 2 detection. Ambiguous occupancy shows **Unknown**. Physical
+  checks for headers 1 and 2 remain open.
 
 ## LED selection and saved settings
 

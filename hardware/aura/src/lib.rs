@@ -1,6 +1,9 @@
 #[path = "../../backend.rs"]
 mod backend;
 export_role!(b"aura____");
+#[path = "identity.rs"]
+mod aura_identity;
+mod editor;
 mod protocol;
 
 use protocol::{Result, Profile};
@@ -16,9 +19,13 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
         (1, [present, h0, h1, h2, bytes @ ..], []) if bytes.len() == 21 && [*h0, *h1, *h2].into_iter().all(|count| count <= 120) => {
             let colors: Profile = std::array::from_fn(|index| {
                 let offset = index * 3;
-                (present & (1 << index) != 0).then(|| [bytes[offset], bytes[offset + 1], bytes[offset + 2]])
+                (editor::supports(index) && present & (1 << index) != 0).then(|| [bytes[offset], bytes[offset + 1], bytes[offset + 2]])
             });
-            protocol::apply_aura(&protocol::identify()?.0, colors, [*h0, *h1, *h2])?;
+            // Older hosts can send a full shared profile. Do not even open
+            // a controller for a request containing only other devices.
+            if colors.iter().any(Option::is_some) {
+                protocol::apply_aura(&protocol::identify()?.0, colors, [*h0, *h1, *h2])?;
+            }
             Ok(0)
         }
         (2, [], data) if data.len() == 10 => {
@@ -56,6 +63,12 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
         (7, [], data) if data.len() == 8 => {
             data.copy_from_slice(&protocol::identify()?.1.to_le_bytes());
             Ok(8)
+        }
+        (8, [], data) => editor::describe(data),
+        (9, [], data) if data.len() == 4 => {
+            let topology = protocol::aura_topology(&protocol::identify()?.0)?;
+            data.copy_from_slice(&editor::status(&topology));
+            Ok(4)
         }
         _ => Err("Unsupported Aura command or invalid request length.".into()),
     }

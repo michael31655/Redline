@@ -33,10 +33,23 @@ fn check_fixture(case: &str) {
         let result = device.module();
         assert_eq!(result.is_ok(), available, "{case}: {device:?}");
         if !available {
+            if device == Device::Aura {
+                assert!(super::aura::layout().is_err(), "{case}: unexpected board layout");
+            }
             continue;
         }
         let module = result.unwrap();
         match device {
+            Device::Aura => {
+                // Operation 8 only. Even a well-formed status request opens hardware.
+                let layout = super::aura::layout().unwrap();
+                assert_eq!(layout.zones.iter().map(|z| z.slot).collect::<Vec<_>>(), [0, 4, 5, 6]);
+                assert_eq!(layout.zones[3].caption, "ARGB header 3");
+                assert_eq!(layout.zones[0].picker, "ASUS motherboard logo");
+                assert_eq!(layout.owner, "Aura");
+                assert!(module.call(8, &[], &mut [0; 2]).is_err());
+                assert!(module.call(8, &[1], &mut [0; 512]).is_err());
+            }
             Device::Keyboard => {
                 let actual = super::keyboard::layout().unwrap();
                 let expected = super::keyboard::fixture();

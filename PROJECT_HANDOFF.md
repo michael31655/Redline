@@ -20,7 +20,8 @@ installed. The portable executable alone cannot filter Windows playback.
 The next live step is the headset-only installation and listening check.
 Keep the approved `7c11489` daily build and audio settings unchanged.
 
-**Source ahead of beta.** [Naga maps and artwork](docs/modular/PROGRESS.md#astra-mouse-checkpoint) and [keyboard layout and module checks](docs/modular/PROGRESS.md#keyboard-and-module-isolation)
+**Source ahead of beta.** [Motherboard zones and status](docs/modular/PROGRESS.md#motherboard-editor),
+[Naga maps and artwork](docs/modular/PROGRESS.md#astra-mouse-checkpoint) and [keyboard layout and module checks](docs/modular/PROGRESS.md#keyboard-and-module-isolation)
 passed offline under target/validation/astra/split. Keep EXE and DLLs together.
 Daily and wireless EQ beta are unchanged. Keep the staged headset test first.
 
@@ -145,7 +146,8 @@ ABI and package checks, and example tasks.
 
 The Commander DLL owns the current controller session. The AIO RGB editor is independently replaceable through its own module. Commander owns attached-fan control and telemetry and reports attachment RGB counts. Cooling refreshes sensors automatically while its page is visible, including with iCUE closed. Each temporary firmware-mode read verifies the return to firmware, and its live history continues as new samples arrive. See [modular START](docs/modular/START.md).
 
-- [ ] Finish Mobo Lighting verification on physical headers 1 and 2 and with Aura omitted. Logo and header 3 runtime isolation passed. Shutdown retention for the logo passed in the app. Custom pre-Windows color remains unsupported by the tested sequence.
+- [x] Verify Aura editor selection, missing or mismatched DLLs, partial board layouts and scoped saves offline. Use the [matching board module](docs/modular/CONTRACT.md#motherboard-editor).
+- [ ] Finish Mobo Lighting verification on physical headers 1 and 2 and in an installation with Aura omitted. Logo and header 3 runtime isolation passed. Shutdown retention for the logo passed in the app. Custom pre-Windows color remains unsupported by the tested sequence.
 - [ ] Verify each installer choice physically controls which module, driver, and audio payloads land on disk. Test a minimal installation, repair, upgrade, uninstall, and the complete portable folder. Use `list-modules` and inspect actual files. Measure installed size, tray memory, idle CPU, and memory after reopening and closing the editor.
 
 ### Queued headset UI and hardware work
