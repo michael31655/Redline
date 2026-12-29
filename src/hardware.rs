@@ -151,7 +151,13 @@ impl Selection {
         }
         fn matches_marker(path: &std::path::Path, expected: &str) -> std::io::Result<bool> {
             let meta = fs::symlink_metadata(path)?;
-            Ok(meta.is_file() && meta.len() <= 64 && fs::read_to_string(path)?.trim() == expected)
+            if !meta.is_file() || meta.len() > 64 {
+                return Ok(false);
+            }
+            use std::io::Read;
+            let mut text = String::new();
+            fs::File::open(path)?.take(65).read_to_string(&mut text)?;
+            Ok(text.len() <= 64 && text.trim() == expected)
         }
         if !matches_marker(&catalog, "1")? { return Ok(0); }
         let mut enabled = 0;
@@ -216,7 +222,7 @@ mod loader {
     use crate::Result;
     use std::{ffi::CStr, os::windows::ffi::OsStrExt, ptr::null_mut};
     use windows_sys::Win32::{Foundation::{FreeLibrary, HMODULE}, System::LibraryLoader::{
-        GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+        GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
     }};
 
     pub(super) struct Library(HMODULE);
@@ -227,14 +233,48 @@ mod loader {
         }
     }
 
+    fn checked_path(folder: &std::path::Path, file: &str) -> Result<std::path::PathBuf> {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        let path = folder.join(file);
+        let dir = std::fs::symlink_metadata(folder)?;
+        if !dir.is_dir() || dir.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err("Hardware must be a local directory without redirection.".into());
+        }
+        let binary = std::fs::symlink_metadata(&path)?;
+        if !binary.is_file() || binary.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || binary.len() == 0
+        {
+            return Err(format!("Invalid hardware module file: {file}").into());
+        }
+        Ok(path)
+    }
+
+    #[test]
+    fn module_preflight_requires_a_regular_nonempty_file() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/validation/astra")
+            .join(format!("module-path-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(checked_path(&folder, ".").is_err());
+        let file = folder.join("fixture.dll");
+        std::fs::write(&file, []).unwrap();
+        assert!(checked_path(&folder, "fixture.dll").is_err());
+        std::fs::write(&file, b"fixture").unwrap();
+        assert_eq!(checked_path(&folder, "fixture.dll").unwrap(), file);
+        std::fs::remove_file(file).unwrap();
+        assert!(checked_path(&folder, "fixture.dll").is_err());
+        std::fs::remove_dir(folder).unwrap();
+    }
+
     impl Library {
         pub(super) fn load(device: Device) -> Result<Self> {
             let (file, expected) = device.binary();
-            let path = module_directory().ok_or("Could not locate the hardware modules.")?.join(file);
+            let folder = module_directory().ok_or("Could not locate the hardware modules.")?;
+            let path = checked_path(&folder, file)?;
             let path: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
             let library = unsafe { LoadLibraryExW(
                 path.as_ptr(), null_mut(),
-                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
             ) };
             if library.is_null() {
                 return Err(format!("{file} could not be loaded. {}", std::io::Error::last_os_error()).into());

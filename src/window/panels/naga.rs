@@ -9,7 +9,7 @@ use crate::{
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    io,
     mem::size_of,
     ptr::null_mut,
     rc::Rc,
@@ -82,7 +82,7 @@ struct BindingProfiles {
 impl BindingProfiles {
     fn read() -> Result<Self> {
         let path = profile_path()?.with_file_name(BINDINGS_FILE);
-        let content = match fs::read_to_string(path) {
+        let content = match crate::settings::read_setting(path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(error) => return Err(error.into()),

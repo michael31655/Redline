@@ -44,13 +44,13 @@ thread_local! {
     static STATE: RefCell<Runtime> = RefCell::new(Runtime::default());
 }
 
-fn executable(name: &str) -> Result<String> {
+pub(super) fn executable(name: &str) -> Result<String> {
     let name = name.trim().to_lowercase();
     if name.len() <= 4
         || name.len() > 260
         || !name.ends_with(".exe")
         || name.chars().any(|ch| {
-            ch.is_control() || matches!(ch, '\\' | '/' | ':' | '"' | '<' | '>' | '|' | '?' | '*')
+            ch.is_control() || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\\' | '/' | ':' | '"' | '<' | '>' | '|' | '?' | '*')
         })
     {
         return Err("Invalid game or app executable name.".into());
@@ -121,7 +121,7 @@ fn encode(rules: &BTreeMap<String, Rule>) -> String {
 
 pub(super) fn reload() {
     let result =
-        profile_path().and_then(|path| match fs::read_to_string(path.with_file_name(FILE)) {
+        profile_path().and_then(|path| match crate::settings::read_setting(path.with_file_name(FILE)) {
             Ok(file) => decode(&file),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
             Err(error) => Err(error.into()),

@@ -196,6 +196,32 @@ fn path_error(task: &str, path: &Path, source: io::Error) -> io::Error {
     )
 }
 
+pub(crate) const MAX_PROFILE_BYTES: usize = 2 * 1024 * 1024;
+
+#[cfg(windows)]
+pub(crate) fn read_setting(path: impl AsRef<Path>) -> io::Result<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    fs::File::open(path)?.take(MAX_PROFILE_BYTES as u64 + 1).read_to_string(&mut text)?;
+    if text.len() > MAX_PROFILE_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Setting exceeds the profile size limit."));
+    }
+    Ok(text)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn automation_files_obey_the_backup_limit() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/validation/astra");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("bounded-{}.txt", std::process::id()));
+    fs::write(&path, vec![b'a'; MAX_PROFILE_BYTES]).unwrap();
+    assert_eq!(read_setting(&path).unwrap().len(), MAX_PROFILE_BYTES);
+    fs::write(&path, vec![b'a'; MAX_PROFILE_BYTES + 1]).unwrap();
+    assert_eq!(read_setting(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    fs::remove_file(path).unwrap();
+}
+
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     write_settings(path, data, true)
 }

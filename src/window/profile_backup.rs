@@ -25,7 +25,7 @@ const LEGACY_V8_MAGIC: &[u8] = b"RGBTOOL\x08";
 const LEGACY_V8_FILE_COUNT: usize = 23;
 const MAGIC: &[u8] = b"RGBTOOL\x09";
 const SAVED: &str = "Saved Profile.redline";
-const MAX_FILE: usize = 2 * 1024 * 1024;
+const MAX_FILE: usize = crate::settings::MAX_PROFILE_BYTES;
 
 type Snapshot = Vec<Option<Vec<u8>>>;
 

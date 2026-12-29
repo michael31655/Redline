@@ -217,7 +217,7 @@ fn load_plans() -> BTreeMap<String, Plan> {
     let Ok(path) = crate::profile_path() else {
         return BTreeMap::new();
     };
-    checked_plans(std::fs::read_to_string(path.with_file_name(PLAN_FILE))).unwrap_or_default()
+    checked_plans(crate::settings::read_setting(path.with_file_name(PLAN_FILE))).unwrap_or_default()
 }
 
 fn checked_plans(file: std::io::Result<String>) -> crate::Result<BTreeMap<String, Plan>> {
@@ -594,7 +594,7 @@ impl Controls {
     fn persist_plan(&self, plan: Plan) -> crate::Result<()> {
         let key = self.key.borrow().clone().ok_or("Select a cooling unit")?;
         let path = crate::profile_path()?.with_file_name(PLAN_FILE);
-        let mut plans = checked_plans(std::fs::read_to_string(path))?;
+        let mut plans = checked_plans(crate::settings::read_setting(path))?;
         plans.insert(key, plan);
         crate::devices::put_file(PLAN_FILE, &encode_plans(&plans))?;
         self.plans.replace(plans);

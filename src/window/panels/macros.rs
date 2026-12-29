@@ -3,7 +3,7 @@ use crate::{devices::put_file, profile_path, Result};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet, VecDeque},
-    fs, io,
+    io,
     mem::size_of,
     ptr::null_mut,
     time::{Duration, Instant},
@@ -74,18 +74,18 @@ struct Definition {
 impl Definition {
     fn parse(name: &str, shortcut: &str, script: &str, game: &str) -> Result<Self> {
         let name = name.trim();
-        if name.is_empty() || name.contains(['\t', '\r', '\n']) {
-            return Err("Enter a macro name on one line".into());
+        if name.is_empty() || name.chars().any(|c| c.is_control()
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+            || shortcut.contains('\0') || script.contains('\0')
+        {
+            return Err("Use a single-line macro name and valid text.".into());
         }
         let shortcut = shortcut.trim();
-        let game = game.trim().to_lowercase();
-        if !game.is_empty()
-            && (!game.ends_with(".exe") || game.contains(['\\', '/', ':', '\t', '\r', '\n']))
-        {
-            return Err(
-                "Enter the game executable name, such as game.exe, or leave it blank".into(),
-            );
-        }
+        let game = if game.trim().is_empty() {
+            String::new()
+        } else {
+            super::super::game_profiles::executable(game)?
+        };
         let hotkey = (!shortcut.is_empty())
             .then(|| parse_hotkey(shortcut))
             .transpose()?;
@@ -350,7 +350,7 @@ pub(crate) fn retry_shortcuts(window: HWND) {
 
 fn read_definitions() -> Result<Vec<Definition>> {
     let path = profile_path()?;
-    match fs::read_to_string(path.with_file_name(FILE)) {
+    match crate::settings::read_setting(path.with_file_name(FILE)) {
         Ok(content) => {
             let mut triggers = Triggers::default();
             content.lines().map(|line| {
@@ -360,7 +360,7 @@ fn read_definitions() -> Result<Vec<Definition>> {
             }).collect()
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let old = match fs::read_to_string(path.with_file_name("macros.txt")) {
+            let old = match crate::settings::read_setting(path.with_file_name("macros.txt")) {
                 Ok(text) => text,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
                 Err(error) => return Err(error.into()),
@@ -373,7 +373,7 @@ fn read_definitions() -> Result<Vec<Definition>> {
 }
 
 fn parse_definition(line: &str) -> Result<Definition> {
-    let fields: Vec<_> = line.split('\t').collect();
+    let fields: Vec<_> = line.splitn(6, '\t').collect();
     match fields.as_slice() {
         [name, shortcut, script] => Definition::parse(name, shortcut, &unescape(script)?, ""),
         [name, shortcut, game, script] => {
@@ -547,6 +547,9 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
+            if file.len() > crate::settings::MAX_PROFILE_BYTES {
+                return Err("Macros exceed the profile size limit.".into());
+            }
             put_file(FILE, &file)
         })();
         if let Err(error) = result {
@@ -1433,6 +1436,17 @@ mod tests {
         assert!(super::matches_chord(key, chord | super::MOD_NOREPEAT as isize));
         assert!(!super::matches_chord(parse_hotkey("A").unwrap(), chord));
         assert!(!super::matches_chord(parse_hotkey("Ctrl+B").unwrap(), chord));
+    }
+
+    #[test]
+    fn imported_macros_reject_hidden_labels_and_invalid_programs() {
+        for file in [
+            "a\0b\tF5\t\tkey A", "a\u{202e}b\tF5\t\tkey A",
+            "a\tF5\t*.exe\tkey A", "a\tF5\t.exe\tkey A", "a\tF5\t\ttext a\0b",
+        ] {
+            assert!(super::parse_definition(file).is_err());
+        }
+        assert_eq!(super::parse_definition("a\tF5\tMy Game.EXE\tkey A").unwrap().game, "my game.exe");
     }
 
     #[test]
