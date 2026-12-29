@@ -26,8 +26,20 @@ wireless EQ issue open until tested with USB disconnected.
 ## Astra mouse checkpoint
 
 Naga is selectable in Setup and included in the portable ZIP. The DLL owns
-HID and the host owns Windows input and the recovery workflow. Verify actual
-colors, DPI readback, remaps and restore only after permission.
+HID, top callouts, side plates, physical choices, preview art and pixel
+rendering. Windows input, control construction, profile handling and recovery
+remain in the host. Verify live colors, DPI readback, remaps and restoration
+only after permission.
+
+The source-only release under target/validation/astra/split passed 270
+offline tests, Clippy with warnings denied and the separate 16-case DLL
+fixture. All four reference colors matched the earlier full-frame renderer.
+The mouse DLL rendered the same bytes as the fixture. All three original
+assets were found only in the DLL when comparing it with the EXE. Moving
+the artwork reduced the optimized EXE from 2,819,584 to 2,627,072 bytes.
+The DLL grew from 325,632 to 519,168 bytes. The combined increase was
+1 KiB. These are file sizes, not memory measurements. Daily and beta
+remain unchanged. Wireless EQ is still the first live test next session.
 
 ## Ground rules
 
@@ -47,7 +59,7 @@ The host intentionally keeps shared services and common controls.
 | Commander | Cooling page, plans, telemetry and fan control | Host fallback and startup coordination remain. Verify cold boot and remaining fan modes. |
 | AIO pump | Replaceable RGB model, zones and layout | Uses the shared Commander connection. Other transports need support. Verify startup replay. |
 | Motherboard | Aura discovery, topology and lighting writes | Model-specific page choices remain in the host. Verify remaining headers and boot behavior. |
-| Mouse | Naga HID commands, device sessions and readback | The host still compiles model data and owns remap UI and recovery. Verify DPI and remaps. |
+| Mouse | Naga HID, button maps, DPI pair choices and artwork | Host retains Win32 controls, stage limits, profile handling and recovery. Verify DPI and remaps. |
 | Headset | Virtuoso HID, battery and LED session | The host includes device-specific UI and audio matching. Test wireless EQ and physical mute first. |
 | Keyboard | K70 protocol, LED addresses, key geometry and labels | Frozen HID export. Host renders generic grid and retains the 144-slot profile format. Test physical mapping. |
 | Mousepad | Firefly detection and lighting exclusively in the DLL on Windows | Frozen HID export. Verify live color and reconnect. Host retains model artwork and inventory. |

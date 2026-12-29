@@ -219,7 +219,7 @@ marker does not isolate hardware or storage. Do not launch the editor.
 The selection test copies the Rust test harness and seven reviewed DLLs into
 temporary fixtures. Its 16 cases cover every single selection, all, neither,
 mouse plus headset, portable, missing files, swapped roles and the shared
-Commander dependency. It only checks role, symbols, metadata and rejection.
+Commander dependency. It checks roles, symbols, metadata, preview pixels and rejection without opening hardware.
 For a source-only check without publishing beta, skip build-astra.ps1.
 Build the locked offline workspace in target/validation/astra/split with
 --release, stage the seven DLLs under split/modules using the package names,

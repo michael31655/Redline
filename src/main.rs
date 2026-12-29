@@ -293,6 +293,7 @@ static RAZER_REPORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn lock_razer_reports() -> Result<std::sync::MutexGuard<'static, ()>> {
     RAZER_REPORT_LOCK.lock().map_err(|_| "Razer report access was interrupted.".into())
 }
+
 fn profile_path() -> Result<std::path::PathBuf> {
     Ok(settings::directory()?.join(settings::LIGHTING_PROFILE))
 }

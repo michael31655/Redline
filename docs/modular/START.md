@@ -57,7 +57,7 @@ backend, including portable Firefly. Wireless EQ remains first next session.
   the built-in page. Setup and the ZIP omit PawnIO and the RAM DLL. Clean installation and hardware acceptance
   remain in the [official checklist](../../PROJECT_HANDOFF.md#official-test-checklist).
 
-- **Mouse and headset.** Both HID backends are selectable. Preserve host profile
+- **Mouse and headset.** Both HID backends are selectable. The [mouse module](PROGRESS.md#astra-mouse-checkpoint) owns map data and artwork. Preserve host profile
   recovery and Windows audio. See [Naga](CONTRACT.md#12-naga) and
   [Virtuoso](CONTRACT.md#13-headset). Offline selection passed, including
   omitted, swapped and missing modules. See the [audit](../audits/15-astra.md#daily-astra-update) for live coverage.

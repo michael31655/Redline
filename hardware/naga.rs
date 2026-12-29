@@ -9,9 +9,21 @@ pub use wire::{DPI_SLOTS, MAX_DPI, MIN_DPI};
 mod profiles;
 pub use profiles::{parse_dpi, DpiProfiles};
 use profiles::naga_dpi_stages;
+#[cfg(windows)]
+pub use wire::{PREVIEW_HEIGHT, PREVIEW_WIDTH};
+#[cfg(any(test, not(windows)))]
+#[path = "naga/src/art.rs"]
+mod art;
+#[cfg(any(test, not(windows)))]
 #[path = "naga/src/button_map.rs"]
 mod button_map;
-pub use button_map::{naga_map_source, naga_physical_buttons, naga_plate_count};
+#[cfg(windows)]
+#[path = "naga/src/editor.rs"]
+mod editor;
+#[cfg(windows)]
+pub use editor::{naga_button_map, ButtonMap};
+#[cfg(all(windows, test))]
+pub use editor::fixture as naga_map_fixture;
 #[cfg(not(windows))]
 #[path = "naga/src/protocol.rs"]
 mod protocol;
@@ -39,6 +51,31 @@ impl Backend {
         return self.module.call(op, data, output);
         #[cfg(not(windows))]
         protocol::dispatch(op, data, output)
+    }
+}
+
+// UI lifetime only. This backend never requests a physical mouse session.
+#[cfg(windows)]
+pub struct MousePreview {
+    backend: Backend,
+}
+
+#[cfg(windows)]
+impl MousePreview {
+    pub fn load() -> Result<Self> {
+        Ok(Self { backend: Backend::load()? })
+    }
+
+    pub fn render(&self, [r, g, b]: [u8; 3], pixels: &mut [u8]) -> Result<()> {
+        if pixels.len() != (PREVIEW_WIDTH * PREVIEW_HEIGHT * 4) as usize {
+            return Err("Invalid mouse preview size".into());
+        }
+        for (index, strip) in pixels.as_chunks_mut::<STRIP_BYTES>().0.iter_mut().enumerate() {
+            let request = [index as u8, r, g, b];
+            let count = self.backend.call(PREVIEW, &request, strip)?;
+            if count != STRIP_BYTES { return Err("Incomplete mouse preview".into()); }
+        }
+        Ok(())
     }
 }
 
@@ -664,4 +701,24 @@ fn onboard_recovery_requires_same_serial_and_a_valid_snapshot() {
     assert_eq!(recovered.serialize(), snapshot.serialize());
     assert!(read_naga_backup(&file, "other").is_err());
     assert!(read_naga_backup(&file[..file.len() - 2], "sample").is_err());
+}
+
+#[cfg(all(test, windows))]
+pub fn render_fixture([r, g, b]: [u8; 3], pixels: &mut [u8]) -> Result<()> {
+    for (index, strip) in pixels.as_chunks_mut::<STRIP_BYTES>().0.iter_mut().enumerate() {
+        art::render(&[index as u8, r, g, b], strip)?;
+    }
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+pub fn verify_preview() {
+    let preview = MousePreview::load().unwrap();
+    let mut expected = vec![0; (PREVIEW_WIDTH * PREVIEW_HEIGHT * 4) as usize];
+    let mut actual = expected.clone();
+    for color in [[9, 125, 212], [254, 10, 47], [0; 3], [255; 3]] {
+        render_fixture(color, &mut expected).unwrap();
+        preview.render(color, &mut actual).unwrap();
+        assert!(expected == actual, "Preview mismatch for {color:?}");
+    }
 }

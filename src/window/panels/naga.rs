@@ -69,30 +69,6 @@ pub(super) const DPI_STARTUP: usize = DPI_INDICATOR + 1;
 const TBM_GETPOS: u32 = WM_USER;
 pub const DPI_FIELDS: std::ops::Range<usize> = DPI_FIELD..DPI_FIELD + DPI_SLOTS;
 
-const TOP: [(&str, Option<u32>); 9] = [
-    ("Left click", Some(1)),
-    ("Right click", Some(2)),
-    ("Wheel click", Some(3)),
-    ("Scroll up", Some(6)),
-    ("Scroll down", Some(7)),
-    ("Tilt left", Some(8)),
-    ("Tilt right", Some(9)),
-    ("DPI up", None),
-    ("DPI down", None),
-];
-
-// Each callout has a side, a row, and a point on the rendered mouse.
-const CALLOUTS: [(bool, i32, i32, i32); TOP.len()] = [
-    (false, 0, 52, 51),
-    (true, 0, 123, 51),
-    (false, 1, 88, 61),
-    (true, 1, 88, 43),
-    (true, 3, 88, 79),
-    (false, 2, 78, 64),
-    (true, 2, 99, 64),
-    (false, 3, 88, 100),
-    (true, 4, 88, 119),
-];
 const MOUSE_TOP: i32 = 269;
 
 type Bindings = BTreeMap<u32, Action>;
@@ -846,6 +822,7 @@ fn combo_id(
 
 #[derive(Clone)]
 struct ButtonView {
+    map: Rc<devices::ButtonMap>,
     pick: HWND,
     action: HWND,
     shortcut: HWND,
@@ -881,7 +858,7 @@ fn discovery_keeps_the_same_buttons_draft_and_ignores_background_learning() {
 impl ButtonView {
     fn replace_input(&self, window: HWND) -> Result<()> {
         let (view, index) = self.target.get().ok_or("Select the physical control on the button map first.")?;
-        let source = devices::naga_map_source(view, index)
+        let source = self.map.source(view, index)
             .ok_or("Select a side button, wheel click, or wheel tilt. The DPI pair has its own controls.")?;
         if self.learning.get() { return Err("Identify the side button first.".into()); }
         let original = self.chosen().ok_or("Identify this button before replacing its input.")?;
@@ -989,7 +966,7 @@ impl ButtonView {
             || self
                 .target
                 .get()
-                .is_some_and(|(view, index)| view == 0 && index >= 7)
+                .is_some_and(|(view, index)| view == 0 && self.map.top.get(index).is_none_or(|entry| entry.code.is_none()))
         {
             return Err("Select an identified input before saving an assignment".into());
         }
@@ -1051,6 +1028,11 @@ pub struct MousePage {
 
 impl MousePage {
     pub fn new(window: HWND) -> Self {
+        // Load metadata once per editor, never from paint, resize or input events.
+        Self::with_map(window, devices::naga_button_map().unwrap_or_default())
+    }
+
+    fn with_map(window: HWND, map: devices::ButtonMap) -> Self {
         appearance::title(label(window, "MOUSE", [super::HEADER_X, super::HEADER_Y, 600, 48]));
         caption(
             window,
@@ -1167,16 +1149,13 @@ impl MousePage {
         dpi_controls.push(status);
         DPI_VIEW.with(|view| view.replace(Some((active, status))));
 
+        let map = Rc::new(map);
         let map_view = combo_id(
             window,
             [42, 230, 181, 167],
-            [
-                "Top controls",
-                "2-button side plate",
-                "7-button side plate",
-                "12-button side plate",
-            ]
-            .map(String::from),
+            std::iter::once("Top controls".to_owned()).chain(
+                map.plates.iter().map(|plate| format!("{}-button side plate", plate.len()))
+            ),
             MAP_VIEW,
         );
         let hotspots = std::array::from_fn(|index| {
@@ -1224,7 +1203,7 @@ impl MousePage {
             [28, 538, 638, 30],
             appearance::LABEL_MUTED,
         );
-        let physical = devices::naga_physical_buttons();
+        let physical = &map.choices;
         let onboard = [[28, 606, 184, 270], [225, 606, 184, 270]].map(|bounds| {
             combo(
                 window,
@@ -1292,7 +1271,15 @@ impl MousePage {
                 [28, 681, 445, 42], appearance::LABEL_MUTED),
         ];
         button_controls.extend(hotspots);
+        if map.top.is_empty() {
+            set_text(button_status, "Button map unavailable. Check the matching mouse module.");
+            for field in [map_view, onboard[0], onboard[1], unsafe { GetDlgItem(window, DPI_ONLY as i32) },
+                          unsafe { GetDlgItem(window, REPLACE_INPUT as i32) }] {
+                if !field.is_null() { unsafe { EnableWindow(field, 0) }; }
+            }
+        }
         let buttons = ButtonView {
+            map,
             pick,
             action,
             shortcut,
@@ -1423,7 +1410,7 @@ impl MousePage {
             return Vec::new();
         }
         let view = choose(self.map_view, CB_GETCURSEL).unwrap_or(0);
-        let count = devices::naga_plate_count(view).unwrap_or(TOP.len());
+        let count = self.buttons.map.count(view);
         self.hotspots[..count].iter().enumerate().map(|(index, &button)| {
             let bounds = if view == 0 {
                 self.callout_bounds(index)
@@ -1453,7 +1440,7 @@ impl MousePage {
             let visible = index < positions.len();
             if visible {
                 let title = if view == 0 {
-                    TOP[index].0.to_owned()
+                    self.buttons.map.top[index].label.clone()
                 } else {
                     (index + 1).to_string()
                 };
@@ -1490,7 +1477,8 @@ impl MousePage {
     }
 
     fn callout_bounds(&self, index: usize) -> [i32; 4] {
-        let (right, row, _, _) = CALLOUTS[index];
+        let item = &self.buttons.map.top[index];
+        let (right, row) = (item.right, item.row);
         let x = match (self.assignment_open, right) {
             (false, false) => 86,
             (false, true) => 494,
@@ -1502,7 +1490,7 @@ impl MousePage {
 
     fn anchor(&self, index: usize) -> POINT {
         let [x, y, width, height] = self.photo_bounds();
-        let (_, _, px, py) = CALLOUTS[index];
+        let [px, py] = self.buttons.map.top[index].anchor;
         POINT {
             x: x + px * width / mouse_art::WIDTH,
             y: y + py * height / mouse_art::HEIGHT,
@@ -1515,26 +1503,9 @@ impl MousePage {
     }
 
     fn side_button_bounds(&self, view: usize, index: usize) -> [i32; 4] {
-        let [left, top, width, height] = self.plate();
-        let (cx, cy) = (left + width / 2, top + height / 2);
-        match view {
-            1 => [cx - 115 + 120 * index as i32, cy - 26, 110, 52],
-            2 => {
-                let turn = index as f32 * std::f32::consts::TAU / 7.0;
-                [
-                    cx - 25 + (turn.sin() * 96.0).round() as i32,
-                    cy - 19 - (turn.cos() * 81.0).round() as i32,
-                    50,
-                    38,
-                ]
-            }
-            _ => [
-                cx - 112 + 78 * (index % 3) as i32,
-                cy - 95 + 50 * (index / 3) as i32,
-                68,
-                40,
-            ],
-        }
+        let [left, top, _, _] = self.plate();
+        let [x, y, w, h] = self.buttons.map.plates[view - 1][index].rect;
+        [left + x, top + y, w, h]
     }
 
     pub fn pick_picture(&mut self, point: POINT) -> bool {
@@ -1545,7 +1516,7 @@ impl MousePage {
         if !(x..x + w).contains(&point.x) || !(y..y + h).contains(&point.y) {
             return false;
         }
-        let nearest = (0..TOP.len())
+        let nearest = (0..self.buttons.map.top.len())
             .map(|index| {
                 let anchor = self.anchor(index);
                 let distance = (point.x - anchor.x).pow(2) + (point.y - anchor.y).pow(2);
@@ -1561,17 +1532,19 @@ impl MousePage {
     }
 
     fn map_button(&mut self, index: usize) {
-        self.assignment_open = true;
         let view = choose(self.map_view, CB_GETCURSEL).unwrap_or(0);
+        if index >= self.buttons.map.count(view) { return; }
+        self.assignment_open = true;
         let target = (view, index);
         self.buttons.target.set(Some(target));
         self.buttons.learning.set(false);
-        let known = match view {
-            0 => TOP.get(index).and_then(|(_, code)| *code),
-            1 => (index < 2).then_some(4 + index as u32),
-            _ => self.buttons.identified.borrow().get(&target).copied(),
+        let known = if view == 0 {
+            self.buttons.map.top[index].code
+        } else {
+            self.buttons.map.plates[view - 1][index].code
+                .or_else(|| self.buttons.identified.borrow().get(&target).copied())
         };
-        let source = devices::naga_map_source(view, index);
+        let source = self.buttons.map.source(view, index);
         let known = source.and_then(|source| INPUT_STATE.with(|state| state.borrow().replacements.iter()
             .find(|entry| entry.source == source).map(|entry| entry.original_code))).or(known);
         if let Some(code) = known {
@@ -1585,7 +1558,7 @@ impl MousePage {
             self.buttons.show_binding();
             set_text(
                 self.buttons.input_name,
-                TOP.get(index).map_or("DPI control", |entry| entry.0),
+                &self.buttons.map.top[index].label,
             );
             set_text(
                 self.buttons.status,
@@ -1721,7 +1694,7 @@ impl MousePage {
             }
             REPLACE_INPUT => self.buttons.replace_input(self.window)?,
             DPI_ONLY => {
-                let choices = devices::naga_physical_buttons();
+                let choices = &self.buttons.map.choices;
                 let sources = self.onboard.map(|control| {
                     choose(control, CB_GETCURSEL)
                         .and_then(|index| choices.get(index))
@@ -1802,7 +1775,7 @@ impl MousePage {
                     .get()
                     .filter(|&(view, _)| view == 0)
                     .map(|(_, index)| index);
-                for index in (0..TOP.len())
+                for index in (0..self.buttons.map.top.len())
                     .filter(|&index| Some(index) != active)
                     .chain(active)
                 {
@@ -1817,11 +1790,11 @@ impl MousePage {
                     18,
                 );
                 let cx = self.map_center();
-                let view = choose(self.map_view, CB_GETCURSEL);
-                if view == Some(2) {
+                let count = self.buttons.map.count(choose(self.map_view, CB_GETCURSEL).unwrap_or(0));
+                if count == 7 {
                     appearance::beveled(dc, [cx - 36, 355, 72, 72], appearance::FIELD, appearance::OUTLINE, 21);
                     appearance::slashes(dc, cx - 10, 386, 3, appearance::NAV_SELECTED_FILL, appearance::FIELD);
-                } else if view == Some(1) {
+                } else if count == 2 {
                     for y in [332, 446] {
                         appearance::block(dc, [cx - 95, y, 190, 1], appearance::OUTLINE);
                     }
@@ -1848,7 +1821,7 @@ impl MousePage {
     }
 
     fn draw_callout(&self, dc: HDC, index: usize, active: bool) {
-        let (right, _, _, _) = CALLOUTS[index];
+        let right = self.buttons.map.top[index].right;
         let [x, y, width, height] = self.callout_bounds(index);
         let end_x = if right { x - 5 } else { x + width + 5 };
         let end_y = y + height / 2;
@@ -2366,7 +2339,7 @@ fn top_controls_show_the_lighting_draft_and_keep_all_anchors() {
         CONTROLS.with(|slot| slot.replace(Some(controls)));
         let window = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
             WS_CHILD, 0, 0, 710, 725, root, null_mut(), null_mut(), null_mut());
-        let mut page = MousePage::new(window);
+        let mut page = MousePage::with_map(window, devices::naga_map_fixture());
         page.buttons_tab = true;
         SendMessageW(page.map_view, CB_SETCURSEL, 0, 0);
         let screen = GetDC(root);
@@ -2377,7 +2350,8 @@ fn top_controls_show_the_lighting_draft_and_keep_all_anchors() {
         for open in [false, true] {
             page.assignment_open = open;
             let [x, y, width, height] = page.photo_bounds();
-            for i in 0..TOP.len() {
+            assert_eq!(page.buttons.map.top.len(), 9);
+            for i in 0..page.buttons.map.top.len() {
                 let a = page.anchor(i);
                 assert!(a.x > x && a.x < x + width && a.y > y && a.y < y + height);
             }
@@ -2407,7 +2381,7 @@ fn all_side_plate_controls_fit_and_scale_with_the_assignment_drawer() {
     unsafe {
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
             WS_POPUP, 0, 0, 710, 725, null_mut(), null_mut(), null_mut(), null_mut());
-        let mut page = MousePage::new(root);
+        let mut page = MousePage::with_map(root, devices::naga_map_fixture());
         super::scale::capture_children(root);
         page.buttons_tab = true;
         for view in [3, 2, 1, 3] {
@@ -2444,13 +2418,20 @@ fn all_side_plate_controls_fit_and_scale_with_the_assignment_drawer() {
 
 #[cfg(test)]
 #[test]
-fn dpi_editor_shows_only_the_selected_number_of_profiles() {
+fn dpi_editor_shows_only_the_selected_number_of_profiles_without_a_button_map() {
     INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(DpiProfiles::defaults(4500, false)));
     unsafe {
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
             WS_POPUP, 0, 0, 700, 720, null_mut(), null_mut(), null_mut(), null_mut());
         assert!(!root.is_null());
-        let page = MousePage::new(root);
+        let mut page = MousePage::with_map(root, devices::ButtonMap::default());
+        assert_eq!(IsWindowEnabled(page.map_view), 0);
+        assert_eq!(IsWindowEnabled(GetDlgItem(root, DPI_ONLY as i32)), 0);
+        assert_eq!(IsWindowEnabled(GetDlgItem(root, REPLACE_INPUT as i32)), 0);
+        assert_eq!(IsWindowEnabled(page.dpi_rows[0][1]), 1);
+        page.map_button(0);
+        assert!(!page.assignment_open);
+        assert!(page.buttons.target.get().is_none());
         for count in [3, 1, 4, 2, 5] {
             SendMessageW(page.count, CB_SETCURSEL, count - 1, 0);
             page.update_dpi_count(4);

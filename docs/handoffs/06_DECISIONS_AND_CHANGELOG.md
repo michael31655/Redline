@@ -2,6 +2,10 @@
 
 ## Current Astra milestones
 
+- [Naga UI data](../modular/PROGRESS.md#astra-mouse-checkpoint) now comes
+  from the mouse DLL. Hot Keys and Lighting share its preview. The optimized
+  host no longer embeds the three Trinity art files. No live input tests.
+
 - [Module isolation](../modular/PROGRESS.md#keyboard-and-module-isolation)
   adds a hardware-free role check before command dispatch in every DLL.
   The K70 map and compact labels now come from the module. A missing Firefly

@@ -36,6 +36,11 @@ signing off. Use the named symbols when dated line references drift.
 | Resizing | Work from unscaled design bounds every time. Apply one transform, round dimensions consistently and verify native control bounds against drawn surfaces. |
 | Release review | Exercise 704×510, 1204×772, tall and wide layouts, then shrink and grow repeatedly. Check text, focus, keyboard navigation, hover, disabled states and a tray reopen. |
 
+Keep the Naga maps, photo, masks, and pixel rendering in the mouse module.
+Both pages use one editor-owned bitmap. No USB calls or DLL loading during
+paint. Update the [module contract](../modular/CONTRACT.md#12-naga) when
+changing the preview canvas or wire format.
+
 The Naga lighting preview keeps a top-down view. The photographed thumb
 legends belong on the grip with wheel and palm logo tinted by the same draft.
 Do not add a floating keypad or flat screen-space digits. Hot Keys → Top

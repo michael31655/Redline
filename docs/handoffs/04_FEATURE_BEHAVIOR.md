@@ -127,7 +127,7 @@ the page discards the proposal.
   paint DC is already viewport-relative — never add `SIDEBAR_WIDTH`); card top 187;
   map-view combo + "Detected inputs" row 229..259; photo `MOUSE_TOP` 269 (269..521);
   five callout rows base 274 (274..488); card bottom 527.
-- The Trinity bridge owns the physical target IDs and DPI picker order in
+- The Trinity DLL supplies physical target IDs and DPI picker order from
   `hardware/naga/src/button_map.rs`. The 2-, 7- and 12-key views share a
   centered stage in both drawer states. Lighting and Hot Keys share
   the RGB wheel, actual grip engravings and palm logo as one preview.

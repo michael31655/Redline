@@ -20,7 +20,7 @@ installed. The portable executable alone cannot filter Windows playback.
 The next live step is the headset-only installation and listening check.
 Keep the approved `7c11489` daily build and audio settings unchanged.
 
-**Source ahead of beta.** [Keyboard layout and module checks](docs/modular/PROGRESS.md#keyboard-and-module-isolation)
+**Source ahead of beta.** [Naga maps and artwork](docs/modular/PROGRESS.md#astra-mouse-checkpoint) and [keyboard layout and module checks](docs/modular/PROGRESS.md#keyboard-and-module-isolation)
 passed offline under target/validation/astra/split. Keep EXE and DLLs together.
 Daily and wireless EQ beta are unchanged. Keep the staged headset test first.
 

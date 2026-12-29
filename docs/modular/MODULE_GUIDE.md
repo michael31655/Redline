@@ -171,12 +171,15 @@ firmware takeover or RGB writes on live hardware.
 
 Use [the v1 contract](CONTRACT.md#12-naga) for the hardware boundary and
 [offline validation](../handoffs/05_TEST_AND_VALIDATION.md#offline-validation)
-for the seven selection fixtures. The host still supplies model-specific UI
+for the 16 selection fixtures. The host still supplies model-specific UI
 and profile formats. A new device with different capabilities may need new
 host controls and a configuration migration.
 
 - **Mouse replacement prompt.** “Inspect hardware/naga/src/protocol.rs and
-  wire.rs. Add a separate module for the new device. Limit discovery to its
+  wire.rs. For a new device implement its own button_map.rs and art.rs
+  with offline ops 12 and 13. Keep picker IDs and map IDs consistent.
+  Check narrow and wide layouts and compare the actual DLL output to
+  reviewed reference frames. Add a separate module for the new device. Limit discovery to its
   exact interface. Expose its raw input identity. Keep its serial-bound
   recovery files separate from Naga backups. Test every changed report with
   fixtures, reject unsupported slots before writes, and exercise a failed

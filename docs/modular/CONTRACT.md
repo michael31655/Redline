@@ -380,6 +380,23 @@ the boundary. See hardware/naga/src/wire.rs and protocol.rs.
   On changed stages, attempt to restore the previous snapshot on a write
   or activation failure. This does not undo a saved profile file.
 - Offline ops 0 and 11 return RLNAGA01 and the raw-input VID/PID as two LE u16s.
+- Op 12 is a hardware-free editor query with empty input and a 2048-byte
+  host buffer. Version 1 has a byte version and top count followed by each
+  callout (right flag, row, anchor X and Y, input code, physical source,
+  label). Zero input or source means unavailable. Then a plate count and
+  each plate's key count followed by records of source, known input or zero,
+  and four LE u16 coordinates (left, top, width, height) inside 282 by 232.
+  A count and list of source/label pairs define the onboard picker order.
+  Counts and IDs are bytes. Labels have a byte length and at most 48 UTF-8
+  bytes. Reject conflicting sources, invalid rectangles, unexpected DPI
+  defaults and trailing data. Missing maps leave the software DPI editor
+  available and disable map-dependent onboard writes.
+- Op 13 renders a 176 by 264 top-down premultiplied BGRA image in 12
+  strips. Input is four bytes (zero-based strip index, R, G, B). Output
+  is exactly 15,488 bytes per strip (22 rows). It never opens a device or
+  locks the session table. Cache a completed bitmap only for the open
+  editor. Never keep an extra module reference after the view closes.
+
 - Op 1 opens one matching interface and returns an opaque eight-byte session.
   Prefix all subsequent requests with that token. Op 2 releases it.
 - Op 3 returns a UTF-8 serial into a 512-byte buffer. Read the serial before

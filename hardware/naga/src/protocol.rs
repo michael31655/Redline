@@ -61,6 +61,17 @@ pub fn dispatch(op: u32, input: &[u8], out: &mut [u8]) -> Result<usize> {
         out[2..].copy_from_slice(&PID.to_le_bytes());
         return Ok(4);
     }
+    if op == PREVIEW {
+        return super::art::render(input, out).map_err(Into::into);
+    }
+    if op == BUTTON_MAP {
+        if !input.is_empty() {
+            return Err("Unexpected mouse map payload".into());
+        }
+        let bytes = super::button_map::encode();
+        out.get_mut(..bytes.len()).ok_or("Mouse map buffer too small")?.copy_from_slice(&bytes);
+        return Ok(bytes.len());
+    }
     let mut sessions = SESSIONS.lock().map_err(|_| "Naga session interrupted")?;
     if op == OPEN && input.is_empty() && out.len() == 8 {
         let slot = sessions
@@ -242,6 +253,11 @@ mod tests {
         let mut identity = [0; 4];
         assert_eq!(dispatch(RAW_ID, &[], &mut identity).unwrap(), 4);
         assert_eq!(identity, [0x32, 0x15, 0x67, 0]);
+        let mut map = [0; 2048];
+        let len = dispatch(BUTTON_MAP, &[], &mut map).unwrap();
+        assert_eq!(&map[..len], super::super::button_map::encode());
+        assert!(dispatch(BUTTON_MAP, &[], &mut map[..len - 1]).is_err());
+        assert!(dispatch(BUTTON_MAP, &[0; 8], &mut map).is_err());
         assert!(dispatch(OPEN, &[], &mut []).is_err());
         for op in CLOSE..=SET_BINDINGS {
             assert!(dispatch(op, &[0; 8], &mut []).is_err());

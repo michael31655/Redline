@@ -43,6 +43,11 @@ fn check_fixture(case: &str) {
                 assert_eq!(actual, expected);
             }
             Device::Mouse | Device::Headset => {
+                if device == Device::Mouse {
+                    let map = crate::devices::naga_button_map().unwrap();
+                    assert_eq!(map, crate::devices::naga_map_fixture());
+                    crate::devices::verify_preview();
+                }
                 let magic = if device == Device::Mouse {
                     b"RLNAGA01"
                 } else {

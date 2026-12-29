@@ -14,8 +14,9 @@ Astra now separates Virtuoso HID in `hardware/headset/` from Windows audio, EQ a
 It also separates Naga HID in `hardware/naga/` from the host bridge and recovery in `hardware/naga.rs`.
 
 The shared picker contract lives in `hardware/color_control.rs`. Naga map
-metadata lives in `hardware/naga/src/button_map.rs` and is compiled into the
-host bridge. The host still owns Win32 rendering and the DLL validates writes.
+metadata lives in `hardware/naga/src/button_map.rs` and ships in the
+mouse DLL along with the preview renderer. The host decodes the map,
+owns Win32 controls and caches the resulting bitmap. The DLL validates writes.
 Do not describe this as complete removal of hardware-specific UI from the host.
 For the next headset, change the USB identity constants in
 `hardware/headset/src/identity.rs` and the Windows model rules in
