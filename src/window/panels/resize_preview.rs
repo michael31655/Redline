@@ -307,8 +307,12 @@ pub(crate) fn check_cooling_resize() {
         assert!(!root.is_null());
         let dashboard = super::create_dashboard(root).unwrap();
         let module = crate::hardware::Device::Cooling.module().unwrap();
-        app::check_module_ui_lifecycle(&module, dashboard as usize, app::COOLING as u32).unwrap();
-        assert!(GetDlgItem(dashboard, 0x1010).is_null());
+        for _ in 0..12 {
+            app::check_module_ui_lifecycle(&module, dashboard as usize, app::COOLING as u32).unwrap();
+            for id in 0x1010..=0x1037 {
+                assert!(GetDlgItem(dashboard, id).is_null(), "orphaned control {id}");
+            }
+        }
         let cooling = app::cooling::Controls::new(dashboard);
         let bridge = app::commander_bridge::Bridge::new(dashboard).unwrap();
         let plan = [4, 4, 4, 4, 4, 4, 25, 40, 35, 65, 45, 100, 35, 1000];

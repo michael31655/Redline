@@ -2,7 +2,8 @@ use super::{appearance, button, caption, control, edit, label, set_text, text, w
 use crate::{devices::put_file, profile_path, Result};
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
+    rc::Rc,
     io,
     mem::size_of,
     ptr::null_mut,
@@ -66,7 +67,7 @@ struct Definition {
     shortcut: String,
     script: String,
     hotkey: Option<Hotkey>,
-    steps: Vec<Step>,
+    steps: Rc<[Step]>,
     game: String,
     repeat: bool,
 }
@@ -97,7 +98,7 @@ impl Definition {
             shortcut: shortcut.into(),
             script: script.into(),
             hotkey,
-            steps: sequence(script)?,
+            steps: sequence(script)?.into(),
             game,
             repeat: false,
         })
@@ -105,13 +106,14 @@ impl Definition {
 }
 
 struct Pending {
-    steps: VecDeque<Step>,
+    steps: Rc<[Step]>,
+    cursor: usize,
     trigger: Option<u16>,
     foreground: HWND,
     release_deadline: Instant,
     resume: Instant,
     held: Vec<(u32, u32, INPUT)>,
-    repeat: Option<(Hold, Vec<Step>)>,
+    repeat: Option<Hold>,
 }
 
 impl Drop for Pending {
@@ -657,16 +659,17 @@ pub fn trigger_named(window: HWND, name: &str, held_button: Option<u32>) -> Resu
     })
 }
 
-fn pending(steps: &[Step], trigger: Option<u16>, hold: Option<Hold>) -> Pending {
+fn pending(steps: &Rc<[Step]>, trigger: Option<u16>, hold: Option<Hold>) -> Pending {
     let now = Instant::now();
     Pending {
-        steps: steps.iter().cloned().collect(),
+        steps: Rc::clone(steps),
+        cursor: 0,
         trigger: if hold.is_some() { None } else { trigger },
         foreground: unsafe { GetForegroundWindow() },
         release_deadline: now + Duration::from_secs(2),
         resume: now,
         held: Vec::new(),
-        repeat: hold.map(|hold| (hold, steps.to_vec())),
+        repeat: hold,
     }
 }
 
@@ -692,7 +695,7 @@ fn run_steps(pending: &mut Pending) -> bool {
     if current.is_null() || current != pending.foreground {
         return false;
     }
-    if pending.repeat.as_ref().is_some_and(|(hold, _)| !hold.is_down()) {
+    if pending.repeat.as_ref().is_some_and(|hold| !hold.is_down()) {
         return false;
     }
     let now = Instant::now();
@@ -709,10 +712,11 @@ fn run_steps(pending: &mut Pending) -> bool {
         return true;
     }
     for _ in 0..32 {
-        let Some(step) = pending.steps.pop_front() else { break };
+        let Some(step) = pending.steps.get(pending.cursor) else { break };
+        pending.cursor += 1;
         match step {
             Step::Delay(delay) if !delay.is_zero() => {
-                pending.resume = Instant::now() + delay;
+                pending.resume = Instant::now() + *delay;
                 return true;
             }
             Step::Delay(_) => {}
@@ -736,12 +740,10 @@ fn run_steps(pending: &mut Pending) -> bool {
             }
         }
     }
-    if !pending.steps.is_empty() { return true; }
+    if pending.cursor < pending.steps.len() { return true; }
     if pending.repeat.is_some() {
         pending.release_held();
-        if let Some((_, steps)) = &pending.repeat {
-            pending.steps.extend(steps.iter().cloned());
-        }
+        pending.cursor = 0;
         pending.resume = Instant::now() + Duration::from_millis(25);
         return true;
     }
@@ -1487,12 +1489,24 @@ mod tests {
 
     #[test]
     fn legacy_and_explicit_shortcuts_keep_their_key_events() {
-        for steps in [sequence("key Ctrl+C").unwrap(), super::parse_legacy(0, "keys:Ctrl+C").unwrap().steps] {
+        for steps in [sequence("key Ctrl+C").unwrap(), super::parse_legacy(0, "keys:Ctrl+C").unwrap().steps.to_vec()] {
             let [Step::Input(events)] = steps.as_slice() else { panic!("expected one chord") };
             let keys: Vec<_> = events.iter().map(|e| unsafe {e.Anonymous.ki.wVk}).collect();
             assert_eq!(keys, [super::VK_CONTROL, 67, 67, super::VK_CONTROL]);
         }
         assert!(super::compile_shortcut("").is_err());
+    }
+
+    #[test]
+    fn editing_a_macro_list_shares_compiled_inputs_and_releases_them_on_drop() {
+        let entry = super::parse_definition("Hold\tF8\t\tkey A\\nwait 15\trepeat").unwrap();
+        let steps = super::Rc::downgrade(&entry.steps);
+        let draft = entry.clone();
+        assert!(super::Rc::ptr_eq(&entry.steps, &draft.steps));
+        drop(entry);
+        assert_eq!(steps.strong_count(), 1);
+        drop(draft);
+        assert!(steps.upgrade().is_none());
     }
 
     #[test]

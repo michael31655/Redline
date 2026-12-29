@@ -341,15 +341,20 @@ impl Controls {
     }
 
     fn set_sensor_status(&self, message: &str) {
-        self.sensor_status.replace(message.to_owned());
+        let mut status = self.sensor_status.borrow_mut();
+        if status.as_str() != message {
+            status.clear();
+            status.push_str(message);
+        }
     }
 
     fn pause_monitor(&self) {
         self.monitor.replace(None);
     }
 
-    pub fn sensor_status(&self) -> String {
-        self.sensor_status.borrow().clone()
+    pub fn changed_status(&self, previous: &str) -> Option<String> {
+        let status = self.sensor_status.borrow();
+        (!status.is_empty() && status.as_str() != previous).then(|| status.clone())
     }
 
     fn record_sample(&self, sample: sensors::Sample) {
@@ -570,8 +575,9 @@ impl Controls {
     }
 
     pub fn module_reading(&self) -> (bool, bool, Option<(Instant, sensors::Sample)>) {
-        let controller = self.controller();
-        let active = controller.as_ref().is_some_and(sensors::matches);
+        let source = self.source.borrow();
+        let controller = source.as_ref().and_then(|source| source.controller.as_ref());
+        let active = controller.is_some_and(sensors::matches);
         let pump = controller.is_some_and(|controller| controller.pump);
         (pump, active, self.latest.get())
     }

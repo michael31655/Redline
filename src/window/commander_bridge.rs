@@ -19,6 +19,7 @@ pub struct Bridge {
     dashboard: HWND,
     imported: Cell<bool>,
     last_sample: Cell<Option<Instant>>,
+    last_flags: Cell<Option<u8>>,
     last_detail: RefCell<String>,
 }
 
@@ -66,6 +67,7 @@ impl Bridge {
             dashboard,
             imported: Cell::new(false),
             last_sample: Cell::new(None),
+            last_flags: Cell::new(None),
             last_detail: RefCell::new(String::new()),
         })
     }
@@ -93,23 +95,36 @@ impl Bridge {
     pub fn timer(&self, controls: &cooling::Controls) {
         let (pump, active, reading) = controls.module_reading();
         let reading = reading.filter(|(time, _)| Some(*time) != self.last_sample.get());
-        let mut input = self.base();
-        let flags = u8::from(pump)
-            | (u8::from(active) << 1)
-            | (u8::from(reading.is_some()) << 2);
-        input.push(flags);
-        if let Some((_, sample)) = reading {
-            for value in sample {
-                input.extend_from_slice(&value.unwrap_or(u16::MAX).to_le_bytes());
+        let flags = u8::from(pump) | (u8::from(active) << 1);
+        let changed = self.last_flags.get() != Some(flags);
+        if changed || reading.is_some() {
+            let mut input = [0u8; 25];
+            input[..8].copy_from_slice(&self.handle.to_le_bytes());
+            input[8] = flags;
+            let len = if let Some((_, sample)) = reading {
+                input[8] |= 4;
+                for (target, value) in input[9..].as_chunks_mut::<2>().0.iter_mut().zip(sample) {
+                    target.copy_from_slice(&value.unwrap_or(u16::MAX).to_le_bytes());
+                }
+                25
+            } else {
+                9
+            };
+            if self.call(17, &input[..len], &mut []).is_err() {
+                return;
             }
-        }
-        if self.call(17, &input, &mut []).is_ok() {
+            self.last_flags.set(Some(flags));
             if let Some((time, _)) = reading {
                 self.last_sample.set(Some(time));
             }
-            let detail = controls.sensor_status();
-            if !detail.is_empty() && (reading.is_some() || *self.last_detail.borrow() != detail) {
-                self.set_text(0, &detail);
+        }
+        let detail = if changed || reading.is_some() {
+            controls.changed_status("")
+        } else {
+            controls.changed_status(&self.last_detail.borrow())
+        };
+        if let Some(detail) = detail {
+            if self.set_text(0, &detail) {
                 self.last_detail.replace(detail);
             }
         }
@@ -141,6 +156,7 @@ impl Bridge {
         }
         let _ = self.show_with_flag(flag);
         self.last_detail.borrow_mut().clear();
+        self.last_flags.set(None);
         if visible && controls.hub_present() {
             self.timer(controls);
         } else if visible {
@@ -175,13 +191,13 @@ impl Bridge {
     }
 
     pub fn paint(&self, dc: u64, rect: [i32; 4]) -> bool {
-        let mut input = self.base();
-        input.extend_from_slice(&dc.to_le_bytes());
-        for value in rect {
-            input.extend_from_slice(&value.to_le_bytes());
+        let mut input = [0u8; 40];
+        input[..8].copy_from_slice(&self.handle.to_le_bytes());
+        input[8..16].copy_from_slice(&dc.to_le_bytes());
+        for (slot, value) in input[16..32].as_chunks_mut::<4>().0.iter_mut().zip(rect) {
+            slot.copy_from_slice(&value.to_le_bytes());
         }
-        input.extend_from_slice(&100i32.to_le_bytes());
-        input.extend_from_slice(&0i32.to_le_bytes());
+        input[32..36].copy_from_slice(&100i32.to_le_bytes());
         let mut output = [0u8; 1];
         self.call(21, &input, &mut output).is_ok() && output[0] != 0
     }
@@ -193,24 +209,25 @@ impl Bridge {
         {
             return false;
         }
-        let mut input = self.base();
-        input.extend_from_slice(&item.CtlID.to_le_bytes());
-        input.extend_from_slice(&item.itemAction.to_le_bytes());
+        let mut input = [0u8; 52];
+        input[..8].copy_from_slice(&self.handle.to_le_bytes());
+        input[8..12].copy_from_slice(&item.CtlID.to_le_bytes());
+        input[12..16].copy_from_slice(&item.itemAction.to_le_bytes());
         let state = item.itemState | if super::fields::hovered(item.hwndItem) {
             windows_sys::Win32::UI::Controls::ODS_HOTLIGHT
         } else { 0 };
-        input.extend_from_slice(&state.to_le_bytes());
+        input[16..20].copy_from_slice(&state.to_le_bytes());
         let rect = [
             item.rcItem.left,
             item.rcItem.top,
             item.rcItem.right,
             item.rcItem.bottom,
         ];
-        for value in rect {
-            input.extend_from_slice(&value.to_le_bytes());
+        for (slot, value) in input[20..36].as_chunks_mut::<4>().0.iter_mut().zip(rect) {
+            slot.copy_from_slice(&value.to_le_bytes());
         }
-        input.extend_from_slice(&(item.hDC as u64).to_le_bytes());
-        input.extend_from_slice(&(item.hwndItem as u64).to_le_bytes());
+        input[36..44].copy_from_slice(&(item.hDC as u64).to_le_bytes());
+        input[44..52].copy_from_slice(&(item.hwndItem as u64).to_le_bytes());
         let mut output = [0u8; 1];
         self.call(22, &input, &mut output).is_ok() && output[0] != 0
     }
@@ -260,13 +277,13 @@ impl Bridge {
         self.set_text(1, text);
     }
 
-    fn set_text(&self, slot: u8, text: &str) {
+    fn set_text(&self, slot: u8, text: &str) -> bool {
         let mut input = self.base();
         input.push(slot);
         input.extend_from_slice(&((text.len() + 1) as u32).to_le_bytes());
         input.extend_from_slice(text.as_bytes());
         input.push(0);
-        let _ = self.call(25, &input, &mut []);
+        self.call(25, &input, &mut []).is_ok()
     }
 }
 

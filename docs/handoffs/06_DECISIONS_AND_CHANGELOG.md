@@ -6,6 +6,8 @@
 
 - **2. Security** Tightened module loading and automation validation. Keep the Hardware directory local and free of reparse points. [Evidence](../audits/16-offline-hardening.md)
 
+- **3. Performance and lifecycle** Shared compiled macro steps and reduced Cooling refresh work. Repeated editor teardown passed. [Evidence](../audits/16-offline-hardening.md)
+
 - **Cooling and inventory cleanup.** Retired the host editor, duplicate
   history, scan mailbox and proof-of-concept file write. Commander owns
   the sole page. Shared plan validation protects startup and saves.
