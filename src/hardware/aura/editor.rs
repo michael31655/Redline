@@ -1,5 +1,3 @@
-//! Offline layout data is copied once per editor. Sensor status arrives
-//! independently on the existing discovery worker.
 use super::Device;
 use crate::Result;
 

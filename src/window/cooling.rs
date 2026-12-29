@@ -56,8 +56,6 @@ const FIXED_PERCENT: u8 = 4;
 const FIXED_RPM: u8 = 5;
 type Curve = [(u8, u8); 3];
 
-// These survive closing the editor to the tray. The DLL stays pinned until
-// the worker has verified firmware return and op 5 has joined it.
 thread_local! {
     static WAITING: RefCell<Option<(Controller, Plan)>> = const { RefCell::new(None) };
     static RETURNING: Cell<bool> = const { Cell::new(false) };
@@ -326,8 +324,6 @@ fn load_plans() -> BTreeMap<String, Plan> {
     parse_plans(&file)
 }
 
-// Startup may use a valid entry from a partially readable file. A save
-// must never turn that partial view into the new file for every controller.
 fn plans_for_save(file: std::io::Result<String>) -> crate::Result<BTreeMap<String, Plan>> {
     let text = match file {
         Ok(text) => text,
@@ -353,8 +349,6 @@ pub(super) fn valid_plans(file: &str) -> bool {
 }
 
 fn parse_plans(file: &str) -> BTreeMap<String, Plan> {
-    // Audit 10 nit: malformed lines are dropped, and duplicate keys collapse
-    // last-wins via the BTreeMap insert. Both are intentional leniency.
     file.lines()
         .filter_map(|line| {
             let (key, fields) = line.split_once('\t')?;
@@ -644,8 +638,6 @@ impl Controls {
         if visible {
             self.load_saved_plans();
             if self.monitor.borrow().is_some() {
-                // Re-opened: the sensor worker and history stayed alive, so only
-                // the chart timer needs restarting.
                 unsafe { SetTimer(self.window, TIMER, 400, None) };
             } else if !self.sources.borrow().is_empty() {
                 self.show_source();
@@ -653,8 +645,6 @@ impl Controls {
                 self.detect_async();
             }
         } else {
-            // Leaving the page pauses chart refresh only; polling and history
-            // survive so re-opening shows data immediately.
             unsafe { KillTimer(self.window, TIMER) };
         }
         self.show_planner(visible);
@@ -748,7 +738,6 @@ impl Controls {
             return;
         }
         if waiting() || RETURNING.get() || sensors::finished() {
-            // The root timer owns all transitions, including when hidden.
             return;
         }
         if let Some(snapshot) = sensors::collect_snapshot(false) {
@@ -770,8 +759,6 @@ impl Controls {
         if snapshot_pending() {
             return;
         }
-        // Discovery may complete after the passive monitor was created.
-        // Never let that stale reader hide the controller worker's live RPM.
         if sensors::active() && self.monitor.borrow().is_some() {
             self.pause_monitor();
         }
@@ -867,8 +854,6 @@ impl Controls {
             if unsafe { SetTimer(root, SESSION_TIMER, 100, None) } == 0 {
                 return Err("Could not schedule firmware verification.".into());
             }
-            // An older module may not implement the request-only operation.
-            // In that case retain the original blocking, verified stop.
             if sensors::request_stop().is_err() {
                 STARTING.set(false);
                 sensors::stop()?;
@@ -964,18 +949,12 @@ impl Controls {
         }
     }
 
-    /// HID enumeration takes ~0.5 s on a busy system, so it runs on a worker
-    /// thread and posts the result back (same pattern as the dashboard scan).
-    /// Public: the commander bridge keeps the hidden native page's detection
-    /// running so the module page gets its hub-presence hint (flag 2).
     pub fn detect_async(&self) {
         if DETECT_BUSY.swap(true, Ordering::AcqRel) {
             return;
         }
         let window = unsafe { GetAncestor(self.window, GA_ROOT) } as isize;
         std::thread::spawn(move || {
-            // Audit 09: DETECT_BUSY only clears via the posted SCAN_DONE, so a
-            // panic here would strand it. Contain the panic, release the guard.
             let sources = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 sensors::detect(crate::hardware::Device::Cooling).map_err(|error| error.to_string())
             })) {
@@ -1193,12 +1172,10 @@ impl Controls {
         self.persist_plan(self.current_plan()?)
     }
 
-    /// Hub-presence hint for the module bridge (`flag == 2` on `ui_show`).
     pub fn hub_present(&self) -> bool {
         self.has_hub.get()
     }
 
-    /// The currently selected unit's controller, for the module `RUN` op 4.
     pub fn scan_error(&self) -> Option<String> {
         self.scan_error.borrow().clone()
     }
@@ -1210,16 +1187,12 @@ impl Controls {
             .and_then(|source| source.controller.clone())
     }
 
-    /// Saved plan for the selected unit in plan-file value order, so the
-    /// bridge can seed the module page's draft (op 24) on first show.
     pub fn saved_plan_values(&self) -> Option<[u16; 14]> {
         let key = self.key.borrow().clone()?;
         let plan = *self.plans.borrow().get(&key)?;
         Some(plan_values(plan))
     }
 
-    /// Saves a plan exported by the module page (op 23): merges it into the
-    /// plan file under the selected unit's key, mirroring `save_plan`.
     pub fn module_reading(&self) -> (bool, bool, Option<(Instant, sensors::Sample)>) {
         let controller = self.controller();
         let active = controller.as_ref().is_some_and(sensors::matches);

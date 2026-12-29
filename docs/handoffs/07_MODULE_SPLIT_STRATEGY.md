@@ -104,9 +104,9 @@ modules, profiles, and installer features must need no changes. Concretely:
 - **One ABI.** Every module exports exactly `redline_backend_v1` via `export_backend!`. Retire
   both legacy entry points (keyboard/firefly migrate; keep legacy entries only during migration,
   remove when done).
-- **Per-module operation table.** Op 0 = identity/probe (read-only); higher ops = writes, each
-  documented in the crate's `lib.rs` doc comment (keyboard ops 0/1/2 are the model). Unknown ops
-  must fail without opening a device (`hardware/keyboard/src/lib.rs:56` test).
+- **Per-module operation table.** See the [active contract](../modular/CONTRACT.md).
+  Operation numbers are module-specific. Reject unknown operations before
+  opening a device. Keep identity checks separate from device probes.
 - **Versioning.** A contract change = bump the entry-point name (`redline_backend_v2`). The host
   resolves by name; an older DLL fails cleanly with "no compatible entry point"
   (`src/hardware.rs:168–171`).
@@ -196,3 +196,37 @@ entry; commit on branch `astra` (worktree) per `docs/modular/CONTRACT.md` §1; `
 
 Risks: pump RGB depends on the verified Commander software session; RAM is preset-only on Astra; headset pairing/recovery data must never be
 committed.
+
+## Replacement rules
+
+- Start with the [export safety requirements](08_MODULE_SAFETY.md). Reject
+  incomplete installations and corrupt catalogs. Check the role before
+  resolving any command. For a pump-only install include Commander transport
+  without enabling its Cooling page. The module table owns navigation, tab
+  order, glyphs and reserved IDs. Mobo tab 176 redirects to page 106.
+- Commander and RAM page IDs returned by creation are opaque 64-bit handles.
+  Use a live parent and writable output for creation. Use the returned page
+  only between creation and destruction. Treat HDC and item HWND values as
+  borrowed for one call. Use Win32 and per-page font registrations only on
+  the dashboard thread. Remove font registrations on destruction. Never
+  transfer window handles to the SMBIOS reader.
+- ShowWindow and text updates can request owner drawing synchronously. Use a
+  nonblocking registry lookup on reentry and yield to the host for redraw.
+  The host owns painting setup, double buffering, label colors and timers.
+  Pass identity scale and origin to op 21 when the host transform is active.
+  For op 22, use the raw item rectangle and a control-local DC. Let the host
+  draw foreign IDs. Assign owner-drawn IDs through `GWL_ID`.
+- Keep an ordered list of created children in sync with indexed accessors.
+  Commander groups the eight readings before eight options, six curve
+  fields, two fixed fields, action and labels. RAM groups slot labels,
+  status and headings before selection controls and the 24 LEDs.
+- The host gives RAM an empty NUL-terminated directory and imports 72 RGB
+  bytes through op 24. Exports add the selection mask. Slots remain editable
+  even when empty. A 4-pixel marquee threshold distinguishes clicks from
+  drags. Clamp to the scaled map, preserve the initial selection for Ctrl,
+  cancel on lost capture or hide, and paint the marquee after restoring
+  the host transform. Check the [modifier mismatch](02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up).
+  Cache only the four inventory states. Op 17 updates labels without
+  replacing a draft. Picker callbacks hold their own module reference.
+  Require both local writes before reporting success. Timer 950 belongs to
+  the pump alone.

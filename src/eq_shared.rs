@@ -93,7 +93,6 @@ extern "system" {
 }
 
 fn control_path(file: &str) -> io::Result<PathBuf> {
-    // FOLDERID_ProgramFiles. Only Setup can create the control files.
     const PROGRAM_FILES: [u32; 4] = [0x905e63b6, 0x494e_c1bf, 0xb765_9cb2, 0x1ad2_d332];
     let mut pointer = null_mut();
     if unsafe { SHGetKnownFolderPath(&PROGRAM_FILES, 0, null_mut(), &mut pointer) } < 0
@@ -138,8 +137,6 @@ fn unsafe_state() -> io::Error {
     )
 }
 
-// This module also builds inside the standalone APO, without windows-sys.
-// Verify the open file (not a second path lookup) before mapping either side.
 #[link(name = "advapi32")]
 extern "system" {
     fn RegGetValueW(
@@ -229,8 +226,6 @@ impl Descriptor {
         {
             return Err(unsafe_state());
         }
-        // SYSTEM and administrators own maintenance, Local Service reads.
-        // The installing account has data access, never directory or ACL rights.
         let text: Vec<_> = format!("D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;LS)(A;;FRFW;;;{sid})\0")
             .encode_utf16()
             .collect();
@@ -257,7 +252,6 @@ impl Descriptor {
         {
             return Err(unsafe_state());
         }
-        // Both descriptors come from Windows. ACL.AclSize is the second WORD.
         unsafe {
             let size = acl.cast::<u16>().add(1).read_unaligned() as usize;
             Ok(std::slice::from_raw_parts(acl.cast(), size))
@@ -292,8 +286,6 @@ impl Descriptor {
     }
 }
 
-// Called only by the installed Setup action. Never change permissions on
-// a pre-existing file. Repair and upgrade must not adopt another writer.
 #[allow(dead_code)]
 pub fn provision() -> io::Result<()> {
     #[repr(C)]
@@ -316,7 +308,6 @@ pub fn provision() -> io::Result<()> {
         let path = control_path(name)?;
         use std::os::windows::{ffi::OsStrExt, io::FromRawHandle};
         let name_wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
-        // GENERIC_READ | GENERIC_WRITE, exclusive, CREATE_NEW.
         let raw = unsafe {
             CreateFileW(
                 name_wide.as_ptr(),
@@ -348,7 +339,7 @@ fn open_control(name: &str, write: bool, size: usize) -> io::Result<fs::File> {
     let file = OpenOptions::new()
         .read(true)
         .write(write)
-        .custom_flags(0x00200000) // FILE_FLAG_OPEN_REPARSE_POINT
+        .custom_flags(0x00200000)
         .open(control_path(name)?)?;
     let metadata = file.metadata()?;
     if !metadata.is_file()
@@ -474,12 +465,9 @@ impl SharedParametric {
         bits: u64,
         setting: Option<Parametric>,
     ) -> io::Result<()> {
-        // Serialize publishers, including across account switches. The file
-        // handle releases the lock if the process ends mid-update.
         if unsafe { LockFile(file.as_raw_handle(), 0, 0, Mapping::<22>::BYTES as u32, 0) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        // Validate and map both controls before changing either one.
         let mapping: Mapping<22> = Mapping::map(file, true)?;
         let curve: Mapping<1> = Mapping::map(graphic, true)?;
         let (version, data) = mapping.words().split_first().unwrap();
@@ -551,7 +539,6 @@ fn mapped_playback_never_combines_two_revisions() {
         Some((17, Some(preset)))
     );
     assert_eq!(filters.read_change(&receiver, &mut seen), None);
-    // A writer stopped between updating the graphic value and its filters.
     let writing = Mapping::<22>::map(&bank, true).unwrap();
     writing.words()[0].store(seen + 1, Ordering::SeqCst);
     Mapping::<1>::map(&graphic, true).unwrap().words()[0].store(99, Ordering::SeqCst);

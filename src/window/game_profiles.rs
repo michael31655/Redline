@@ -171,8 +171,6 @@ fn apply_lighting(color: Color) -> Result<()> {
         .map_err(|error| error.into())
 }
 
-// Mouse bindings and cooler state live on the UI thread. Return DPI
-// readback to that thread as well, so the tray monitor keeps its version.
 #[derive(Default)]
 struct Applied {
     baseline: Option<[u16; 2]>,
@@ -261,7 +259,6 @@ fn record(desired: Option<Rule>, result: Applied) {
 pub(super) fn apply_pending(window: HWND) {
     unsafe { KillTimer(window, TIMER) };
     if super::work::busy() {
-        // Never accumulate foreground events. The next tick sees the newest rule.
         unsafe { SetTimer(window, TIMER, 100, None) };
         return;
     }
@@ -299,7 +296,6 @@ pub(super) fn restore_on_exit(window: HWND) {
     unsafe { KillTimer(window, TIMER) };
     let (previous, baseline) = STATE.with_borrow(|state| (state.applied, state.desktop_dpi));
     if previous.is_some() {
-        // The last worker has joined. Never let an older game overwrite desktop settings.
         report(super::panels::naga::select_game_slot(window, None));
         record(None, apply_devices(previous, None, baseline, false, false, super::dpi_toast::manual_change()));
     }

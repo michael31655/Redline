@@ -35,11 +35,9 @@ fn main() {
             u32::from_le_bytes(entry[12..16].try_into().expect("icon frame offset")) as usize;
         let id = index as u16 + 1;
         resource(&mut resources, 3, id, &icon[offset..offset + length]);
-        // LR_SHARED caches by name, so each size needs its own resource name.
         let mut exact = vec![0, 0, 1, 0, 1, 0];
         exact.extend(&entry[..12]);
         exact.extend(id.to_le_bytes());
-        // A zero ICO dimension encodes 256 pixels.
         let size = if entry[0] == 0 { 256 } else { u16::from(entry[0]) };
         assert!(entry[0] == entry[1] && !sizes.contains(&size));
         sizes.push(size);

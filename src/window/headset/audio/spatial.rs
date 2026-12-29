@@ -85,9 +85,6 @@ mod native {
     const SONIC: GUID = GUID::from_u128(0xb53d940c_b846_4831_9f76_d102b9b725a0);
     const NO_ENCODER: GUID = GUID::from_u128(0);
 
-    // This is the endpoint policy interface used by Windows Settings. The
-    // spatial methods and native layouts below were verified from Microsoft's
-    // public AudioSes and AudioHandlers symbols on x64 build 26300.
     #[repr(C)]
     struct Policy {
         unknown: Unknown,
@@ -208,8 +205,6 @@ mod native {
             let sonic = if count == 0 {
                 None
             } else {
-                // Every descriptor has the stride checked above. The OS
-                // allocates these as one contiguous COM-task allocation.
                 unsafe { std::slice::from_raw_parts(encoders, count as usize) }
                     .iter()
                     .find(|item| item.available != 0 && same_guid(item.guid, SONIC))
@@ -252,8 +247,6 @@ mod native {
             };
             settings.turn_on(&sonic);
         } else {
-            // A change in Windows Settings may have selected another
-            // provider since Redline displayed the switch.
             if before != State::Sonic {
                 return Ok(Some(before));
             }

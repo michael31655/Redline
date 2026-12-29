@@ -1,5 +1,3 @@
-# Isolated Astra builds. Never publish to the normal target\release folder.
-# Publish to the beta area by default. Promotion needs the owner's approval.
 param([switch]$PublishDaily)
 $ErrorActionPreference = 'Stop'
 $target = Join-Path $PSScriptRoot 'target'
@@ -42,15 +40,12 @@ if ($PublishDaily) {
     }
 }
 
-# Stage a complete set before switching directories. Keep any previous
-# candidate outside the launch folder so a failed copy cannot mix versions.
 $id = [guid]::NewGuid().ToString()
 $stage = Join-Path $astra "stage-$id"
 $previous = Join-Path $cache "prior-$id"
 [void](New-Item -ItemType Directory -Path "$stage\Hardware")
 [void](New-Item -ItemType File -Path "$stage\.no-startup-sync")
 function Copy-VerifiedAstraBinary($Name, $Destination) {
-    # Promote the exact reviewed files, even if the source tree changed.
     $source = if ($PublishDaily) { Join-Path $beta $Destination } else { Join-Path $cache "release\$Name" }
     $dest = Join-Path $stage $Destination
     Copy-Item -LiteralPath $source -Destination $dest

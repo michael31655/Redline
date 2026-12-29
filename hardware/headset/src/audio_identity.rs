@@ -1,5 +1,3 @@
-//! Model-specific audio interface and display-name fallback. Compiled
-//! into the Windows bridge, without COM, device handles or API calls.
 use crate::headset_identity::{CORSAIR, USB_HEADSET, WIRELESS_RECEIVER};
 
 pub(super) fn matches_endpoint(name: &str) -> bool {
@@ -109,8 +107,6 @@ fn headset_name_matches_only_the_target_model() {
     );
 }
 
-// Only render EQ accepts interface paths and hardware-ID lists. The
-// microphone's pinned transport rules remain unchanged.
 pub(super) fn playback_transport<'a>(
     ids: impl Iterator<Item = &'a str>,
     name: &str,

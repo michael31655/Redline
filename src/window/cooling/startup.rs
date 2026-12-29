@@ -34,7 +34,6 @@ pub(super) fn prefer_redline() {
 }
 
 pub(super) fn session_stopped() {
-    // A sensor or hardware failure shouldn't cause repeated automatic takeover.
     prefer_firmware();
 }
 
@@ -58,7 +57,6 @@ pub(in crate::window) fn request(window: HWND) {
     {
         return;
     }
-    // Avoid loading the DLL and starting a discovery worker when no plan exists.
     let saved_keys: Vec<_> = load_plans().into_keys().collect();
     if saved_keys.is_empty() {
         return;
@@ -103,7 +101,6 @@ pub(in crate::window) fn complete(window: HWND) {
     }
     match result {
         Some(Ok(Some((key, controller)))) => {
-            // An editor or preset import may have changed this while USB was enumerating.
             if let Some(plan) = load_plans().get(&key) {
                 match begin_session(window, &controller, *plan) {
                     Ok(()) => VERIFY_FIRST_UPDATE.set(true),
@@ -118,7 +115,6 @@ pub(in crate::window) fn complete(window: HWND) {
 }
 
 pub(super) fn observe() {
-    // The worker publishes telemetry only after a successful fan write.
     if VERIFY_FIRST_UPDATE.get() && sensors::latest().is_some_and(|reading| reading.is_ok()) {
         VERIFY_FIRST_UPDATE.set(false);
         crate::settings::log("cooling-startup", "Saved plan applied. Commander acknowledged the first fan update.");

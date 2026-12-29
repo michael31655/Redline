@@ -72,6 +72,43 @@ remain available when the AIO editor is omitted.
    untested cases in different sentences. Push the verified commit to the
    agreed branch using a normal push and compare the remote SHA.
 
+## Controller and page maintenance
+
+The [module lifecycle](../handoffs/07_MODULE_SPLIT_STRATEGY.md#replacement-rules)
+and [hardware exports](../handoffs/08_MODULE_SAFETY.md) cover UI handle
+lifetimes, reentrant drawing and buffer ownership.
+
+For Commander, preserve the following behavior across replacements.
+
+- `attachments.rs` reports counts without guessing models. A firmware
+  table that can be read says nothing about whether it runs or persists.
+  Inspect each selector independently. Bound waits for a passive reader
+  and never force a mode change after ownership has changed.
+- `session.rs` and `cooling/sensors.rs` share one controller session.
+  Signal stop, then join through op 5 before unloading. Keep the session
+  slot locked until the worker releases the device. On older modules use
+  the verified blocking stop. Keep cleanup on unwind. Failure to update
+  pump LEDs alone must not terminate cooling. Pump RGB uses the existing
+  transport without selecting a new pump speed. Channel zero is excluded
+  from fan writes.
+- `cooling/startup.rs` skips discovery when no saved plan exists. Recheck
+  the plan after enumeration and publish control readings only after a
+  successful write. Never loop automatic takeover after a sensor fault.
+  A readable entry can seed startup from a partially damaged file.
+  A save must preserve other controllers and refuse a partial rewrite.
+- The live session's cached topology and RPM take priority over earlier
+  passive samples. Forward each reading once and preserve presence on
+  read failure. Page navigation pauses chart refresh. It must not end
+  an active fan plan. Keep history for 60 seconds. Pump and coolant are
+  display-only. Never use their indices to address the six fan presets.
+- `plan.rs` stores six preset IDs, three temperature/duty pairs and an
+  optional fixed duty/RPM pair as 12 or 14 little-endian u16 values.
+  Seed the editor once and parse its current fields on export. In `demands`,
+  reject missing/out-of-range coolant, pump below 300 RPM or no fan data.
+  The normal minimum is 30%. Only Zero RPM at or below 30 °C may go lower.
+  The thermal floor rises from 40 °C to 100% at 45 °C, including fixed
+  modes. Treat these as current implementation limits for this model.
+
 ## Motherboard module
 
 The existing `aura` installer choice includes `RedlineAura.dll`. The DLL owns
@@ -100,6 +137,13 @@ Preserve existing profiles and keep effect-selection and direct-RGB IDs
 separate. Confirm the logo and each ARGB
 header can change independently. Use **Connected** only for a positive topology
 report. Verify live preview, save, sign-in replay, and the omitted-module path.
+Serialize setup and replay under the same report lock so the most recent
+preview wins. The tested Off preset uses the normal bank. Runtime direct
+RGB stays volatile. The legacy effect format uses a 16-bit onboard LED
+mask and a low-power flag for shutdown. The two-onboard-LED layout places
+one static color slot per header after those LEDs. Keep the OpenRGB Aura
+USB protocol reference separate from physical evidence on this board.
+
 For firmware `AULA3-AR32-0309` with three headers and two onboard LEDs, the
 verified logo path uses effect channel 0 and direct channel 4. Header 3 uses
 effect channel 3 and direct channel 2. Keep this controller-specific mapping

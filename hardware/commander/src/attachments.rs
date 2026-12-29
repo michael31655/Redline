@@ -28,7 +28,6 @@ impl Reading {
             field.copy_from_slice(&value.unwrap_or(u16::MAX).to_le_bytes());
         }
         for (index, field) in bytes[17..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
-            // The transport exposes counts. It does not infer attachment models.
             let count = rgb.map_or(RGB_UNKNOWN, |rgb| rgb.ports[index] as u16);
             field.copy_from_slice(&count.to_le_bytes());
         }
@@ -39,8 +38,6 @@ impl Reading {
 pub fn read(controller: &Controller, capture: u8) -> Result<[u8; REPLY_LEN], &'static str> {
     let mut access = ACCESS.try_lock();
     if capture != 0 {
-        // A passive read may still be finishing. Wait briefly
-        // for that read, with a deadline even if another session holds the lock.
         for _ in 0..8 {
             if !matches!(&access, Err(std::sync::TryLockError::WouldBlock)) {
                 break;
@@ -87,8 +84,6 @@ fn with_firmware_return<T>(
         }
         read()
     }));
-    // If the application owning the device changed during the read, leave it
-    // alone instead of forcing a mode change behind that application's back.
     if wire::icue_running() {
         return Err("iCUE opened during the snapshot. Check the controller in iCUE.");
     }
@@ -99,7 +94,6 @@ fn with_firmware_return<T>(
     result.unwrap_or(Err("The Commander snapshot ended unexpectedly. Firmware control returned."))
 }
 
-// These readers never enter a software-owned controller or write device settings.
 fn in_firmware_snapshot<T>(
     controller: &Controller,
     read: impl FnOnce(&HidDevice, [u8; 3]) -> Result<T, &'static str>,
@@ -147,8 +141,6 @@ pub fn firmware_fan_table(controller: &Controller) -> Result<[u8; FIRMWARE_TABLE
     })
 }
 
-/// Inspect both reported curve selectors. A type match is evidence of a readable
-/// table. Whether the controller executes or retains it is a separate check.
 pub fn firmware_curve_reports(controller: &Controller) -> Result<Vec<u8>, &'static str> {
     in_firmware_snapshot(controller, |device, version| {
         let identity = device.get_device_info().map_err(|_| BUSY)?;
@@ -179,8 +171,6 @@ pub fn firmware_curve_reports(controller: &Controller) -> Result<Vec<u8>, &'stat
                 Ok(())
             });
             if outcome.is_err() {
-                // An endpoint rejecting the read should not hide the other selector.
-                // The firmware return is verified by the outer snapshot guard.
                 report[1..].fill(0xff);
             }
             reports.extend(report);

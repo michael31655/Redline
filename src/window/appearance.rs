@@ -565,10 +565,7 @@ fn motherboard_icon(dc: HDC, ink: u32, x: i32, y: i32) {
     block(dc, [x + 16, y + 26, 13, 1], ink);
 }
 pub const SIDEBAR: u32 = rgb(5, 5, 6);
-/// Canonical y of the page-top button/tab row on every page that has one.
 pub const TAB_ROW_Y: i32 = 117;
-/// Canonical vertical gap between that row's bottom edge and the first
-/// content element below it (UI-STD-004, 2026-12-14).
 pub const TAB_CONTENT_GAP: i32 = 24;
 pub const SURFACE: u32 = rgb(13, 13, 13);
 pub const OUTLINE: u32 = rgb(40, 40, 40);
@@ -582,8 +579,6 @@ pub const LABEL_SECTION: usize = 905;
 pub const LABEL_STATUS: usize = 906;
 pub const LABEL_CARD_HEADING: usize = 907;
 
-// Design tokens (spec: docs/handoffs/01_UI_DESIGN_SYSTEM.md). Values are identical to
-// the literals they replace. Do not change a token value without a decision-log entry.
 pub const ACTION_PRIMARY: u32 = rgb(200, 30, 43);
 pub const ACTION_PRIMARY_HOVER: u32 = rgb(219, 37, 51);
 pub const ACTION_HOVER_FILL: u32 = rgb(37, 29, 32);
@@ -594,8 +589,6 @@ pub const ACTION_SECONDARY_PRESSED: u32 = rgb(45, 45, 45);
 pub const ACTION_SELECTED_FILL: u32 = rgb(52, 19, 22);
 pub const ACTION_SELECTED_EDGE: u32 = rgb(93, 42, 46);
 pub const ACTION_SELECTED_TEXT: u32 = rgb(255, 165, 172);
-// Keep large areas black. Reserve the saturated signal color for the one
-// current destination, with dark ink for readable small labels.
 pub const NAV_SELECTED_FILL: u32 = rgb(255, 58, 74);
 pub const NAV_SELECTED_EDGE: u32 = rgb(255, 92, 103);
 pub(super) const NAV_INK: u32 = rgb(14, 2, 5);
@@ -607,30 +600,17 @@ pub const COLOR_PRESSED: u32 = rgb(46, 27, 28);
 pub const SWATCH_EMPTY: u32 = rgb(30, 30, 30);
 pub const SWATCH_SLASH: u32 = rgb(113, 113, 113);
 pub const CHIP_EDGE: u32 = rgb(67, 67, 67);
-/// Destructive-action ink/edge (DS-002): red-on-dark without colliding with the
-/// primary red fill. Consumers: game-profile REMOVE, macro Delete, step Remove.
 pub const DESTRUCTIVE: u32 = rgb(203, 34, 49);
 
-// Cut-corner scale for `bevel_points` (the single geometry source of truth).
 pub const CUT_BUTTON: i32 = 7;
 pub const CUT_NAV: i32 = 10;
 pub const CUT_CARD: i32 = 12;
 
-/// Outline pen width for every control button (design spec 01 §4, 2026-12-14):
-/// all owner-drawn buttons (draw_button + the Choose-color button) stroke their
-/// edge with this width so the whole app matches — including the small
-/// DESTRUCTIVE Remove/Delete buttons on Macros that read as "thin" at 1px.
-/// Cards, nav, fields and swatches keep the 1px edge by default.
 pub const BUTTON_EDGE_WIDTH: i32 = 2;
 
-/// Canonical size of the single shared "Save and apply" button (Macros
-/// reference [510, 554, 151, 37]). Never scaled: it lives outside page
-/// panels so it keeps one size and font on every page.
 pub const SAVE_APPLY_SIZE: [i32; 2] = [151, 37];
-/// Distance from the window's right/bottom edges.
 pub const SAVE_APPLY_MARGIN: i32 = 24;
 
-/// Bottom-right anchored rect inside a client area of the given size.
 pub fn save_apply_rect(client: [i32; 2]) -> [i32; 4] {
     let [w, h] = SAVE_APPLY_SIZE;
     let m = SAVE_APPLY_MARGIN;
@@ -671,14 +651,11 @@ pub fn block(dc: HDC, bounds: [i32; 4], fill: u32) {
     }
 }
 
-// Rasterize each accent in one small stack buffer. Sampling the diagonal
-// halfway down each row gives quarter-pixel coverage for a 1:2 slope.
 fn accent_strip(dc: HDC, [x, y, w, h]: [i32; 4], pixel: impl Fn(i32, i32) -> u32) {
     let mut pixels = [0u32; 200];
     if w <= 0 || h <= 0 || w.saturating_mul(h) > pixels.len() as i32 { return; }
     for row in 0..h {
         for col in 0..w {
-            // Convert COLORREF to a top-down, 32-bit BGR bitmap.
             pixels[(row * w + col) as usize] = pixel(col, row).swap_bytes() >> 8;
         }
     }
@@ -709,8 +686,6 @@ fn accent_color(ink: u32, ground: u32, quarters: i32) -> u32 {
     rgb(mix(0), mix(8), mix(16))
 }
 
-// Distance from the first stripe in quarter pixels. Blend only the two
-// edges of each stroke, keeping the cores and the spaces between them crisp.
 fn stripe_coverage(offset: i32, width: i32, count: i32) -> i32 {
     let span = 4 * width;
     if offset < -4 || offset + 4 >= 2 * span * count { return 0; }
@@ -802,8 +777,6 @@ pub fn device_icon(dc: HDC, x: i32, y: i32, row: usize) {
     let glyph = ["\u{E950}", "\u{E765}", "\u{E962}", "\u{E7F4}", "\u{E943}"][row.min(4)];
     beveled(dc, [x, y, 32, 32], ACTION_SELECTED_FILL, ACTION_SELECTED_EDGE, 6);
     if row == 0 {
-        // Keep the glyph in the same logical coordinates as its tile. A
-        // window-origin shift would move it by unscaled device pixels.
         motherboard_icon(dc, ACCENT, x - 6, y - 5);
         return;
     }
@@ -949,19 +922,12 @@ pub fn color_button(
         CUT_BUTTON,
         BUTTON_EDGE_WIDTH,
     );
-    // Single standardized stacked layout: color chip on top, centered
-    // "Choose color" caption below. Every Choose color button in the app
-    // uses color_rect, including larger device cards.
     let label = if disabled { "Unavailable" } else { "Choose color" };
     let (_, line) = text_size(dc, label, font);
     let (chip, caption_y) = color_control::chip_layout(width, height, line);
     if let Some([r, g, b]) = color {
         beveled(dc, chip, rgb(r, g, b), CHIP_EDGE, 4);
     } else {
-        // Empty state keeps the exact same chip slot geometry as the colored
-        // chip (rect, radius, CHIP_EDGE outline) with the SWATCH_EMPTY fill;
-        // the "No color" text is the empty marker here (bare swatches in
-        // swatch()/color_preview() use the diagonal slash instead).
         beveled(dc, chip, SWATCH_EMPTY, CHIP_EDGE, 4);
         if !disabled {
             if chip[3] >= line {

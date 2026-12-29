@@ -1,5 +1,3 @@
-//! Local crash receipt. Keep it out of importable profiles. The file lock
-//! lasts exactly as long as the active session, including normal handback.
 use crate::{wire, Result};
 use std::{
     fs::{self, File, OpenOptions},
@@ -65,8 +63,6 @@ impl Lease {
     }
 
     fn begin_at(path: &Path, receiver: u64, boot: u64) -> Result<Self> {
-        // Only called after confirming firmware mode. An orphaned file
-        // can be retired here without changing anything on the headset.
         if let Some((old, _)) = Self::read(path)? {
             old.clear()?;
         }
@@ -117,7 +113,6 @@ impl Lease {
     }
 
     pub(super) fn clear(self) -> Result<()> {
-        // Windows file sharing permits deletion while the lock is held.
         let result = fs::remove_file(&self.path);
         drop(self.file);
         result.map_err(Into::into)
@@ -138,7 +133,7 @@ fn only_a_matching_abandoned_session_can_be_recovered() {
     let held = Lease::begin_at(&path, 11, 101).unwrap();
     assert!(Lease::matching(&path, 11, 101).is_err());
     assert!(Lease::begin_at(&path, 11, 101).is_err());
-    drop(held); // Simulate a killed process. The receipt survives but the lock does not.
+    drop(held);
     assert!(Lease::matching(&path, 12, 101).unwrap().is_none());
     assert!(Lease::matching(&path, 11, 105).unwrap().is_none());
     Lease::matching(&path, 11, 102)

@@ -1,5 +1,3 @@
-//! Opt-in Virtuoso SE wireless mic light. One session per connection. See Audit 15.
-//! The worker holds a single module session. The DLL owns both HID collections.
 use super::super::audio::WirelessMic;
 use super::{Status, WirelessSession};
 use crate::Result;
@@ -35,8 +33,6 @@ struct Update {
 }
 static SETTINGS: Mutex<Option<mpsc::SyncSender<Update>>> = Mutex::new(None);
 
-// Called from the settings worker only. Never borrow another HID handle
-// that could consume a physical button event during a property exchange.
 pub fn configure(brightness: Option<u32>, sleep: Option<(bool, u32)>) -> Result<()> {
     let (reply, result) = mpsc::channel();
     SETTINGS
@@ -153,9 +149,6 @@ pub fn finished() -> bool {
     })
 }
 
-// Apply each physical press once. An endpoint may already reflect
-// the press by the time the receiver report arrives. A simultaneous mute
-// always wins. Only a single, fresh button press can request an unmute.
 fn button_target(previous: bool, observed: bool, presses: u8) -> Option<bool> {
     match presses {
         0 => None,
@@ -172,8 +165,6 @@ fn competing_controller(name: &str) -> bool {
         | "headsetcontrol.exe")
 }
 
-// Recovery only hands control back. Starting a new session separately requires opt-in.
-// Keep capture pinned to the same wireless endpoint and never request unmute.
 pub(in crate::window::headset) fn recover() -> Result<()> {
     if !super::recovery_pending() || snapshot().is_some() {
         return Ok(());
@@ -229,8 +220,6 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
     if stop.load(Ordering::Acquire) {
         return session.restore();
     }
-    // Taking LED ownership is not a request to change Windows capture.
-    // Preserve a pre-existing mute without ever issuing an automatic unmute.
     let before = mic.muted()?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
         session.take()?;
@@ -294,8 +283,6 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Resu
     .unwrap_or_else(|_| Err("Microphone worker stopped unexpectedly.".into()));
     let muted = mic.muted().unwrap_or(true);
     if result.is_err() {
-        // Firmware recovery can take several USB timeouts. Request mute first
-        // and confirm it again after handback even if this first attempt fails.
         let _ = mic.set(true);
     }
     let restored = session.restore();
@@ -320,9 +307,6 @@ fn physical_mute_tracks_an_active_or_muted_session_without_double_toggling() {
     assert_eq!(button_target(false, false, 2), Some(true));
 }
 
-// Explicit live acceptance only. Run the isolated test copy beside a single
-// matching beta headset DLL with its own empty LOCALAPPDATA. The child exits
-// after confirmed takeover, skipping normal Drop to reproduce a killed app.
 #[cfg(test)]
 #[test]
 #[ignore = "live headset ownership test, requires owner consent and an isolated test executable"]
@@ -369,7 +353,6 @@ fn interrupted_wireless_session_returns_to_firmware() -> Result<()> {
     if !status.success() || !interrupted || super::recovery_pending() {
         return Err("Missing or uncleared ownership receipt.".into());
     }
-    // PREPARE requires mode 1. Dropping here does no mode writes.
     WirelessSession::prepare()?.restore()?;
     assert_eq!(mic.muted()?, before);
     println!("Verified initial firmware mode, takeover, abrupt child exit, recovery, firmware readback and unchanged Windows mute.");

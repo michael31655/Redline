@@ -658,7 +658,6 @@ thread_local! {
 }
 
 pub fn seed_dpi(dpi: Option<u16>) {
-    // A late scan must not change an open draft.
     DETECTED_DPI.set(dpi);
 }
 
@@ -680,9 +679,6 @@ fn profiles() -> Result<DpiProfiles> {
     Ok(profiles)
 }
 
-// Both physical buttons change the mouse onboard. Reflect that reading in
-// the runtime cursor so the next software shortcut starts on the right slot.
-// Never send it back to the device or write it over the sign-in preference.
 pub(in crate::window) fn observe_hardware_dpi(axes: [u16; 2]) {
     if let Ok(mut current) = profiles() {
         let slot = current.matching_slot(axes);
@@ -701,8 +697,6 @@ fn highlighted_profile(picker: HWND) -> Option<usize> {
     }
 }
 
-// The picker is also a draft control. A physical switch may select an
-// existing row, but must never expand the user's count or rewrite its fields.
 pub(in crate::window) fn refresh_dpi_view(select: Option<usize>) {
     let Some((picker, status)) = DPI_VIEW.with_borrow(|view| *view) else { return };
     let panel = unsafe { GetParent(picker) };
@@ -730,8 +724,6 @@ pub(in crate::window) fn refresh_dpi_view(select: Option<usize>) {
     }
     unsafe {
         InvalidateRect(panel, std::ptr::null(), 0);
-        // The panel clips its children. Repaint the names separately so
-        // the previous highlight disappears even without mouse movement.
         for id in DPI_NAMES.take(count) {
             let label = GetDlgItem(panel, id as i32);
             if !label.is_null() { InvalidateRect(label, std::ptr::null(), 0); }
@@ -890,7 +882,6 @@ impl ButtonView {
     }
 
     fn chosen(&self) -> Option<u32> {
-        // Device discovery can change BTreeSet ordering before the UI rebuilds.
         let index = choose(self.pick, LB_GETCURSEL)?;
         let code = unsafe { SendMessageW(self.pick, LB_GETITEMDATA, index, 0) };
         u32::try_from(code).ok().filter(|&code| code != 0)
@@ -1028,7 +1019,6 @@ pub struct MousePage {
 
 impl MousePage {
     pub fn new(window: HWND) -> Self {
-        // Load metadata once per editor, never from paint, resize or input events.
         Self::with_map(window, devices::naga_button_map().unwrap_or_default())
     }
 
@@ -1359,8 +1349,6 @@ impl MousePage {
             }
         }
         if !self.buttons_tab {
-            // A resize while Hot Keys was visible may have restored the original
-            // profile count's coordinates. Re-anchor on both count and tab changes.
             let moves = self.dpi_positions().map(|(control, bounds)| {
                 (control, super::scale::bounds(self.window, bounds))
             });
@@ -1498,7 +1486,6 @@ impl MousePage {
     }
 
     fn plate(&self) -> [i32; 4] {
-        // Fixed shared stage between the selector row and the card footer.
         [self.map_center() - 141, 275, 282, 232]
     }
 
@@ -1635,8 +1622,6 @@ impl MousePage {
         if dpi_saving() && matches!(command, REPLACE_INPUT | DPI_ONLY | RESTORE_ONBOARD | SAVE_DPI_SETTINGS) {
             return Err("Wait for the current DPI save to finish.".into());
         }
-        // Onboard writes require an explicit, visible Hot Keys action. Ignore
-        // stale button notifications after a tab change or drawer close.
         if matches!(command, REPLACE_INPUT | DPI_ONLY | RESTORE_ONBOARD)
             && (!self.buttons_tab
                 || (command == REPLACE_INPUT && !self.assignment_open)
@@ -1892,8 +1877,6 @@ fn dpi_box(index: usize) -> [i32; 4] {
     [160, 236 + index as i32 * 43, 112, 30]
 }
 
-// Native edits are inset so the panel can paint the cut corners. Treat a
-// click on that narrow frame as a click on the corresponding visible edit.
 pub(super) fn focus_dpi_border(panel: HWND, point: POINT) -> bool {
     for index in 0..DPI_SLOTS {
         let [x, y, width, height] = super::scale::bounds(panel, dpi_box(index));
@@ -1912,8 +1895,6 @@ pub(super) fn focus_dpi_border(panel: HWND, point: POINT) -> bool {
     false
 }
 
-// The first click replaces the old number. Further clicks keep native editing,
-// including precise caret placement, drag selection, paste and Ctrl+A.
 unsafe extern "system" fn dpi_field_proc(
     field: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize,
 ) -> LRESULT {
@@ -1932,8 +1913,6 @@ unsafe extern "system" fn dpi_field_proc(
             InvalidateRect(panel, &rect, 0);
             return result;
         }
-        // Centered native edits reserve a non-client inset. Route that
-        // inset to the edit too, including after a fractional rescale.
         if message == WM_NCHITTEST {
             let hit = DefSubclassProc(field, message, w, l);
             return if hit == HTBORDER as isize { HTCLIENT as isize } else { hit };
@@ -1965,7 +1944,6 @@ impl DpiDrag {
         let low = i32::from(devices::MIN_DPI);
         let high = i32::from(devices::MAX_DPI);
         if fine || delta == 0 {
-            // Do not quantize a typed value on a click or on button release.
             return (previous + delta).clamp(low, high) as u16;
         }
         let span = (self.right - self.left).max(1);
@@ -1978,8 +1956,6 @@ thread_local! {
     static DPI_DRAG: Cell<Option<(HWND, DpiDrag)>> = const { Cell::new(None) };
 }
 
-// Only intercept thumb drags. Native keyboard, wheel and track-click behavior
-// remains available, and the track always reports the real DPI to Windows.
 unsafe extern "system" fn dpi_slider_proc(
     slider: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize,
 ) -> LRESULT {
@@ -1997,7 +1973,6 @@ unsafe extern "system" fn dpi_slider_proc(
                 if GetCapture() == slider {
                     let drag = DpiDrag {
                         last_x: x,
-                        // Windows includes the thumb width in the rail bounds.
                         left: rail.left + (thumb.right - thumb.left) / 2,
                         right: rail.right - (thumb.right - thumb.left + 1) / 2,
                     };
@@ -2035,7 +2010,6 @@ unsafe extern "system" fn dpi_slider_proc(
 }
 
 fn position_dpi(slider: HWND, value: u16) {
-    // Typed edits move only the thumb. Every row shares the same scale.
     unsafe { SendMessageW(slider, TBM_SETPOS, 1, value as isize) };
 }
 
@@ -2048,7 +2022,6 @@ pub fn sync_dpi_editor(window: HWND, id: usize) {
             .ok()
             .or_else(|| input.is_empty().then_some(devices::MIN_DPI))
         {
-            // Do not echo an edit notification from a slider drag.
             if unsafe { SendMessageW(slider, TBM_GETPOS, 0, 0) } != value as isize {
                 position_dpi(slider, value);
             }
@@ -2116,7 +2089,6 @@ fn dpi_panel_tracks_onboard_switches_without_writing_or_losing_edits() {
             SendMessageW(label, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
             GetPixel(dc, 8, 14) == appearance::NAV_SELECTED_FILL
         };
-        // First sample establishes the baseline without popping a toast.
         assert!(!dpi_toast::observe([800; 2]));
         assert!(highlighted(0) && !highlighted(1));
         set_text(draft, "1723");
@@ -2154,8 +2126,6 @@ fn dpi_panel_tracks_onboard_switches_without_writing_or_losing_edits() {
 #[test]
 fn dpi_all_rows_keep_focus_selection_and_text_through_refresh_and_resize() {
     use windows_sys::Win32::{Graphics::Gdi::MapWindowPoints, UI::Controls::EM_GETSEL};
-    // Only private test windows. Do not bind raw input, write a profile or
-    // send system input when switching between the two mouse tabs.
     INPUT_STATE.with_borrow_mut(|state| {
         state.profiles = Some(DpiProfiles::defaults(4500, false));
         state.listening = true;
@@ -2193,8 +2163,6 @@ fn dpi_all_rows_keep_focus_selection_and_text_through_refresh_and_resize() {
                     };
                     click(POINT { x: x + 1, y: y + h / 2 });
                     click(POINT { x: x + w / 2, y: y + h / 2 });
-                    // A partially typed value must survive physical DPI updates
-                    // and a rescale without being overwritten by the trackbar.
                     for digit in b"12" { SendMessageW(field, WM_CHAR, *digit as usize, 1); }
                     assert_eq!(text(field), "12");
                     super::super::dpi_toast::observe([800; 2]);
@@ -2223,8 +2191,6 @@ fn dpi_panel_click_typing_and_slider_share_one_scale() {
     use windows_sys::Win32::{Foundation::RECT, UI::Controls::{TBM_GETRANGEMAX, TBM_GETRANGEMIN, TBM_GETTHUMBRECT}};
     INPUT_STATE.with(|state| state.borrow_mut().profiles = Some(DpiProfiles::defaults(4500, false)));
     unsafe {
-        // Use the actual panel procedure, child hit testing and EN_CHANGE path.
-        // No scanner, hardware operation, save or global input simulation.
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null_mut(),
             WS_POPUP, 0, 0, 1204, 772, null_mut(), null_mut(), null_mut(), null_mut());
         assert!(!root.is_null());
@@ -2257,16 +2223,12 @@ fn dpi_panel_click_typing_and_slider_share_one_scale() {
             let point = (edge.x & 0xffff) as isize | ((edge.y as isize) << 16);
             assert_eq!(SendMessageW(field, WM_NCHITTEST, 0, point), HTCLIENT as isize);
             click(216);
-            // Exercise normal dialog translation rather than injecting
-            // each digit directly into the edit's window procedure.
             let deliver = |message: &MSG| {
                 if IsDialogMessageW(root, message) == 0 {
                     TranslateMessage(message);
                     DispatchMessageW(message);
                 }
             };
-            // SetKeyboardState affects only this isolated test thread's
-            // message queue. There is no system input or global registration.
             let mut ctrl = [0u8; 256];
             ctrl[VK_CONTROL as usize] = 0x80;
             SendMessageW(field, EM_SETSEL, 1, 1);

@@ -34,8 +34,6 @@ pub(crate) fn initialize() {
 }
 
 impl Aura {
-    // All dispatches are serialized by the caller, including setup followed by
-    // replay of the running profile. A live preview must win over that replay.
     fn call<const N: usize>(&self, operation: u32, input: &[u8]) -> Result<[u8; N]> {
         let mut bytes = [0; N];
         if self.0.call(operation, input, &mut bytes)? != N {
@@ -109,8 +107,6 @@ impl Aura {
     }
 }
 
-// Retain the original wire positions without exposing the keyboard, mouse
-// or mousepad colors when startup applies several device profiles together.
 fn runtime_request(profile: Profile, counts: [u8; 3]) -> [u8; 25] {
     let mut input = [0; 25];
     input[1..4].copy_from_slice(&counts);

@@ -47,7 +47,6 @@ impl Installation {
     pub(super) fn apply(self, profile: Profile) -> Result<&'static str> {
         let _lock = CONFIG_LOCK.lock().map_err(|_| "Equalizer APO configuration is busy.")?;
         let outputs = if profile.enabled { Outputs::required()? } else { Outputs::default() };
-        // Redline can edit its filter block, never attach an external engine.
         outputs.verify(post_mix_bound).map_err(|error| format!(
             "EQ saved. {error} Check the post-mix selection in Equalizer APO."
         ))?;
@@ -66,8 +65,6 @@ impl Installation {
                 return Err("EQ saved. The Equalizer APO file changed during verification.".into());
             }
         }
-        // Bypass Redline's previous Windows playback effect if an earlier build
-        // attached it. The capture effect has a separate control channel.
         if Key::open(r"SOFTWARE\Redline\Audio", KEY_QUERY_VALUE)?.is_some() {
             SharedParametric::publish_playback(0, None)?;
         }
@@ -81,14 +78,11 @@ impl Installation {
     }
 }
 
-// Read only our marked block. Both the endpoint and the saved filters
-// must match. Ignore everything outside the block, including other apps.
 pub(super) fn matches_profile(config: &str, guid: &str, profile: Profile) -> bool {
     let mut lines = config.lines();
     if !lines.by_ref().any(|line| line == BEGIN) {
         return !profile.enabled && !config.lines().any(|line| line == END);
     }
-    // Bypass removes the entire managed block, including unknown scopes.
     if !profile.enabled || config.lines().filter(|line| *line == BEGIN).count() != 1
         || config.lines().filter(|line| *line == END).count() != 1 {
         return false;
@@ -100,7 +94,6 @@ pub(super) fn matches_profile(config: &str, guid: &str, profile: Profile) -> boo
     let ids: Vec<_> = scope.split(';').map(str::trim).map(str::to_owned).collect();
     if !ids.iter().any(|id| id.eq_ignore_ascii_case(guid)) { return false; }
     let Ok(expected) = update("", &ids, profile) else { return false };
-    // Compare after the scope so harmless variations in its spacing pass.
     let mut expected_lines = expected.lines().skip(2);
     for actual in lines {
         if Some(actual) != expected_lines.next() { return false; }

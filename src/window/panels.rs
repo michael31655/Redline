@@ -125,8 +125,6 @@ impl KeyboardLayout {
         self.grid().bottom + KEYBOARD_FOOTER_HEIGHT
     }
 
-    // Reserve the shell's Save and apply row even at minimum height. The
-    // same geometry drives the card backgrounds and their child controls.
     fn profile_cards(self) -> [[i32; 4]; 2] {
         let top = self.grid().bottom + 8;
         let margin = 18;
@@ -138,7 +136,6 @@ impl KeyboardLayout {
 
     fn key(self, source: RECT) -> RECT {
         let grid = self.grid();
-        // Leave a clickable gutter inside the grid at every window size.
         let horizontal = 28;
         let vertical = 18;
         let width = (grid.right - grid.left - 2 * horizontal).max(0);
@@ -167,7 +164,6 @@ thread_local! {
     static VIEWPORT: Cell<HWND> = const { Cell::new(null_mut()) };
 }
 
-// A direct child of the shell. Never share an ID with a navigation button.
 pub const VIEWPORT_ID: i32 = 1451;
 
 #[test]
@@ -298,7 +294,6 @@ unsafe fn select_panel(viewport: HWND, active: i32) {
     }
 }
 
-// IsWindowVisible also considers hidden ancestors, including during startup.
 fn shown_in_parent(window: HWND) -> bool {
     unsafe { GetWindowLongW(window, GWL_STYLE) as u32 & WS_VISIBLE != 0 }
 }
@@ -418,8 +413,6 @@ pub fn showing_resize_preview() -> bool {
     resize_preview::active()
 }
 
-/// Anchor the action to the shell so its paint and click messages reach the
-/// same window procedure regardless of which editor is in the viewport.
 fn save_apply(owner: HWND, page: usize, client: [i32; 2]) {
     let button = unsafe { GetDlgItem(owner, super::SAVE_APPLY as i32) };
     if super::save_apply_command(page).is_some() {
@@ -470,7 +463,6 @@ unsafe extern "system" fn viewport_proc(window: HWND, message: u32, w: WPARAM, l
     unsafe { DefWindowProcW(window, message, w, l) }
 }
 
-// Focus and double-click notifications must not reload the current draft.
 fn is_panel_action(id: usize, notification: usize) -> bool {
     match id {
         macros::PICK | macros::PICK_STEP | naga::BUTTON_PICK => notification == LBN_SELCHANGE as usize,
@@ -595,7 +587,6 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
         }
         WM_COMMAND if w == SAVE_KEY_SETTINGS => {
             save_keyboard(window);
-            // The footer confirms only on completion.
             0
         }
         WM_COMMAND if (naga::DPI_FIELDS.contains(&(w & 0xffff)) && w >> 16 == EN_CHANGE as usize)
@@ -619,7 +610,6 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
                     super::clear_saved(unsafe { GetAncestor(window, GA_ROOT) });
                 }
                 let result = panel.handle(w & 0xffff);
-                // The DPI worker owns success feedback after readback.
                 let saved = result.is_ok() && w & 0xffff != naga::SAVE_DPI_SETTINGS;
                 let detail = result.unwrap_or_else(|error| error.to_string());
                 if !detail.is_empty() && !panel.status.is_null() {
@@ -706,8 +696,6 @@ fn build_keyboard_page(window: HWND, base: Color, colors: KeyColors, model: crat
     button(window, "Choose color", appearance::color_rect(27, appearance::TAB_ROW_Y), PICK_KEY_COLOR);
     button(window, "Paint selection", [179, 123, 142, 34], PAINT_SELECTION);
     button(window, "Fill keyboard", [333, 123, 120, 34], FILL);
-    // The grid paints through its transparent native buttons. They retain
-    // tab order, accessible labels, and normal keyboard activation.
     let grid = child(
         window,
         "RedlineKeyGrid",
@@ -757,7 +745,6 @@ fn build_keyboard_page(window: HWND, base: Color, colors: KeyColors, model: crat
             bounds,
         });
     }
-    // The initial layout pass positions both cards against the actual grid.
     let heading = |title| caption(window, title, [0, 0, 260, 20], appearance::LABEL_CARD_HEADING);
     let hint = |text| caption(window, text, [0, 0, 260, 19], appearance::LABEL_CARD_MUTED);
     let local_label = heading("Local profiles");

@@ -363,3 +363,37 @@ not justified unless the HELP-002 migration proves this insufficient.
 - Battery artwork lives in src/window/battery_art.rs. Render at the tray pixel
   size. Keep the red terminal, charge-dependent fill and charging bolt.
 - DPI toast uses #FF0000 on #000000 with clipped corners. Keep the two-second timeout.
+
+## Drawing and input
+
+- `src/window/panels/scale.rs` uses design coordinates relative to the sidebar.
+  Reuse the published transform when registering a lazy module. Batch sibling
+  moves. Scale width and height independently of the rounded position. Cache
+  fonts for one layout pass, then publish the scale and release borrows before
+  messages can trigger paint. Lift the transform for text drawn at final
+  pixel size. A shifted device origin can displace a tile icon.
+- The keyboard grid and background cards must use the same bounds and keep
+  the corner drag gutter even at minimum size. Transparent key buttons retain
+  accessible names, focus order and keyboard activation. Reserve the footer
+  in every layout. The footer is a shell child. Only the active page owns its
+  command. Keep viewport and navigation IDs distinct.
+- In `fields.rs` preserve native caret, clipboard, selection and IME handling
+  when centering an edit. Forward Enter to the focused button. Use the real
+  thumb center for both vertical and horizontal tracks. Repaint hover changes
+  on boundary crossings. Keep the DPI field frame clickable at fractional
+  scales. The first click selects the value, later clicks place the caret.
+- Each picker owns its draft. Update the backing value before repainting the
+  swatch. Cancel restores the original frame. Use a stretched 32-bit scanline
+  for a continuous slider ramp. Keep the empty chip the same size as a filled
+  one. For accents, blend only diagonal edges and keep stroke centers sharp.
+- `build.rs` uses distinct resource names for each icon size because
+  `LR_SHARED` caches by name. Zero in an ICO width or height means 256.
+  Draw the battery at actual taskbar scale. Reserve the wordmark through
+  x=161 and use the same breakpoint in layout and paint.
+- `hardware/naga/src/art.rs` projects glowing number engravings onto the
+  existing keycaps. Preserve the right ring-finger rest, taper only the
+  thumb side, and skip antialiased shell edges. Rebuild tint from the
+  original top-down premultiplied BGRA pixels. Initialize the entire bitmap
+  before passing strips across the ABI. The coverage mask uses the
+  [Simple Icons 13.0.0 Razer mark](https://github.com/simple-icons/simple-icons/blob/13.0.0/icons/razer.svg).
+  The reference image checks use FNV-1a values from the full-frame renderer.

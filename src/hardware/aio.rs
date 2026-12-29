@@ -44,7 +44,6 @@ pub fn manifest() -> Result<Manifest> {
 }
 
 fn decode_manifest(data: &[u8]) -> Result<Manifest> {
-    // Version one uses the shared Commander transport (binding 1).
     let [1, 1, default, layout_count, legacy, id_len, rest @ ..] = data else {
         return Err(INVALID.into());
     };

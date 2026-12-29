@@ -1,5 +1,3 @@
-//! Explicit offline check for a freshly built, trusted Astra release. A new
-//! test process per case keeps the process-wide selection cache realistic.
 use super::{Backend, Device};
 use std::{env, fs, path::Path, process::Command};
 
@@ -41,7 +39,6 @@ fn check_fixture(case: &str) {
         let module = result.unwrap();
         match device {
             Device::Aura => {
-                // Operation 8 only. Even a well-formed status request opens hardware.
                 let layout = super::aura::layout().unwrap();
                 assert_eq!(layout.zones.iter().map(|z| z.slot).collect::<Vec<_>>(), [0, 4, 5, 6]);
                 assert_eq!(layout.zones[3].caption, "ARGB header 3");
@@ -78,7 +75,6 @@ fn check_fixture(case: &str) {
             Device::Ram => assert!(matches!(module.0, Backend::Ram)),
             _ => {}
         }
-        // Never invoke these functions: even a probe can open hardware.
         if let Backend::Library(lib) = &module.0 {
             match device {
                 Device::Keyboard => {
@@ -157,7 +153,6 @@ fn astra_selection() {
             }
         }
         for (i, device) in DLLS.into_iter().enumerate() {
-            // Leave DLLs present for deselected devices to check marker precedence.
             if matches!(case, "missing" | "portable-missing")
                 || (device == Device::Cooling && case == "missing-transport")
                 || (case == "pump" && !matches!(device, Device::Pump | Device::Cooling))

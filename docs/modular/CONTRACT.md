@@ -94,6 +94,10 @@ provides no authentication of untrusted code. Keep the whole release together.
 Pump-only selection authorizes the cooling transport role, independently
 of the Cooling feature. Built-in RAM never loads a library.
 
+Read the [shared hardware export preconditions](../handoffs/08_MODULE_SAFETY.md)
+before changing an export. That handoff is also the Rust documentation for
+the three unsafe entry points.
+
 ## 4. v1 backend ABI (`hardware/backend.rs`, `export_backend!`)
 
 ```c
@@ -436,6 +440,12 @@ the boundary. See hardware/naga/src/wire.rs and protocol.rs.
 - Test without hardware first. Only after approval verify DPI hotkeys and
   recovery with a known serial. Do not import another mouse's backups.
 
+The first two onboard picker entries are the previous/next physical DPI
+sources. Bind the map and pickers to one validated editor snapshot. They
+must agree even when discovery order changes. Stage readback gives axes,
+not an index. Keep the active stage in equality comparisons. A complete
+transaction uses one open interface. Never re-enumerate for rollback.
+
 ## 13. Headset
 
 The headset selection includes Hardware/RedlineHeadset.dll. The host bridge
@@ -454,7 +464,9 @@ sound stay with the host and audio components. No receiver pairing writes.
   outputs may remain in the shared Equalizer APO Device filter. Never bind
   a disconnected output. No HID ABI or preset format change.
 
-- See hardware/headset/src/wire.rs for field sizes. Op 0 returns RLINEHS1
+- See `hardware/headset/src/wire.rs` for IDs and `device/session.rs` for
+  packing. Validate capacities before opening devices or changing modes.
+  Multi-byte host integers are little-endian. Op 0 returns RLINEHS1
   without HID access. Ops 1–3 read receiver identity, battery and combined
   status. Op 4 applies brightness and sleep with readback and rollback.
   Op 5 determines the transport. Probe the receiver first and require a
@@ -483,6 +495,25 @@ sound stay with the host and audio components. No receiver pairing writes.
   firmware, never take control. An absent, locked or mismatched receipt
   does not authorize recovery. The check cannot prove which application
   controlled the headset after Redline exited.
+- Status is 11 bytes. The battery triple contains percent, charging and
+  wireless. Next come polling Hz as a two-byte integer (zero unknown),
+  three settings bytes (brightness, sleep enabled, minutes) and a receiver
+  triple (receiver identity state, USB identity state, link). Op 1 accepts
+  a one-byte link-check flag. Op 4 accepts the settings triple. Brightness
+  255 means omitted. Sleep 255 with zero minutes means omitted. Reject
+  empty edits. Convert Bragi polling enums to Hz before returning them.
+- The eight-byte token prefixes ops 31–36. Op 33 takes a wait flag and
+  returns press count followed by the battery triple. Op 34 takes muted
+  plus logo RGB. Op 35 takes the settings triple. Wait for at most one
+  event then drain already queued events. Preserve holds across polls.
+  Keep the command collection (report 1) separate from events (report 3).
+- Some receivers retain an RGB handle after handback. Only on explicit
+  open rejection with status 3 release RGB handle zero using count 1 and
+  reopen. A zero count releases nothing. Never retry an ambiguous timeout.
+  Even unacknowledged takeover can need handback. Arm recovery only after
+  confirmed takeover. Hold the receipt lock through handback. Once firmware
+  mode is verified an orphan can be retired without another mode write.
+  Keep fingerprints local and exclude pairing resources from diagnostics.
 - Battery input is in tenths of a percent. Convert it exactly once before
   encoding whole percentages. Only the optional software session handles
   the button. On failure request mute, attempt firmware return even after

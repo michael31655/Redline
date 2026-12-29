@@ -439,3 +439,40 @@ these historical entries record compilation only. Release staging needs its own 
   reappears, check `Get-ExecutionPolicy -List` first.
 - [Check the workspace](../../PROJECT_HANDOFF.md#starting-a-session) on `astra`. Keep the checkout outside
   OneDrive (sync locks corrupt `target/` deletes; MOTW triggers publisher prompts).
+
+## Release safeguards
+
+- Build complete sets in isolation. Keep the old candidate outside the launch
+  folder during a switch. Promote the exact reviewed beta files only after
+  approval and a full tray exit. Never rebuild during promotion.
+- `package-installer.ps1` requires exactly one `<?RedlineDevices?>` insertion
+  point in `installer/device-theme.xml`. Check the eight device controls
+  and the private variant's separate unsigned-audio choice. Generated output
+  must contain the controls and no remaining marker.
+- `PrepareAudio` must fail Setup for damaged registration or control files.
+  It never imports a user preset while elevated. `AttachAudio` runs at commit
+  after registration. An absent headset or occupied slot can be handled
+  later. Have an elevated helper resolve current endpoints itself. A caller
+  cannot supply arbitrary paths or choose a different target.
+- `verify-astra.ps1` reads installer and ZIP contents. Inspect MSI rows
+  without querying or changing live policy. Follow each opt-out from bundle
+  variable to MSI property and feature. The regular installer must leave
+  startup, private EQ registration and protected audio policy alone. The
+  current unsigned bundle ends at the attached container. A future signed
+  bundle needs certificate-table handling and signature verification.
+- For offline tests, start a fresh process per module selection. Leave DLLs
+  present in deselected cases to test marker precedence. Avoid the production
+  window procedure, `show_page`, raw input registration, device discovery
+  and real audio enumeration. Supply a real default Win32 procedure for
+  creation messages. Exercise edits through normal dialog translation and
+  private thread state. Render to a memory DC.
+- `scripts/capture_window.ps1` is a live desktop tool. With permission,
+  `-NavId 0` captures the current page, 103 selects Keyboard and 106 selects
+  Lighting. The script clicks the requested control and uses PrintWindow
+  with full-content rendering. Provide `-Out` for the PNG. Keep it out of
+  offline validation.
+- The interrupted mic test intentionally exits a child after takeover.
+  Run only with explicit live approval, the correct headset DLL and an
+  isolated empty local settings folder. Never run diagnostics beside an
+  active LED session. Verify audible wireless EQ and physical mute separately
+  from software-only curve measurements.

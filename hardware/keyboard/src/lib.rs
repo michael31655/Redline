@@ -5,7 +5,6 @@ mod layout;
 mod protocol;
 use protocol::{open, Result, FRAME_LEN};
 
-// Layout metadata is separate from the frozen probe/write/playback interface.
 fn metadata(op: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
     if op != 32 || !input.is_empty() {
         return Err("Unknown keyboard metadata request.".into());
@@ -31,12 +30,7 @@ fn execute(operation: u32, input: &[u8]) -> Result<()> {
     }
 }
 
-/// Probes, applies a 144-key RGB frame, or returns to firmware playback.
-///
-/// # Safety
-/// The host supplies a readable input or a null pointer for an empty request,
-/// and a writable error buffer for the stated capacity. Pointers are borrowed
-/// for this call only.
+#[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/handoffs/08_MODULE_SAFETY.md"))]
 #[no_mangle]
 pub unsafe extern "C" fn redline_keyboard_v1(
     operation: u32,

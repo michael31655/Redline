@@ -68,7 +68,6 @@ impl Coefficients {
     };
 
     fn from_filter(filter: Filter, rate: f64) -> Self {
-        // RBJ biquads. The shelf Q sets the slope at the center frequency.
         let omega = std::f64::consts::TAU * f64::from(filter.hz) / rate;
         let (sine, cosine) = omega.sin_cos();
         let alpha = sine / (2.0 * f64::from(filter.q));
@@ -358,7 +357,6 @@ pub struct MicGain {
 
 impl MicGain {
     fn multiplier(setting: u64) -> f32 {
-        // An invalid setting bypasses the boost.
         let values = [
             1.0,
             1.412_537_6,

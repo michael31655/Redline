@@ -1,7 +1,5 @@
-//! Offline Trinity control map. Only the model owns source order and positions.
 use super::wire::{naga_assignable, DEFAULT_DPI_PAIR};
 
-// View order follows the UI selector. These are physical IDs, not virtual keys.
 const PLATES: [(u8, usize); 3] = [(4, 2), (0x50, 7), (0x40, 12)];
 
 pub fn naga_plate_count(view: usize) -> Option<usize> {
@@ -20,7 +18,6 @@ pub fn naga_map_source(view: usize, index: usize) -> Option<u8> {
 }
 
 pub fn naga_physical_buttons() -> Vec<(u8, String)> {
-    // Keep the first two entries stable for the previous/next DPI defaults.
     let mut buttons = vec![
         (DEFAULT_DPI_PAIR.0, "DPI down".into()),
         (DEFAULT_DPI_PAIR.1, "DPI up".into()),
@@ -53,7 +50,6 @@ const TOP: [(&str, Option<u8>); 9] = [
     ("DPI down", None),
 ];
 
-// Each callout has a side, a row, and a point on the rendered mouse.
 const CALLOUTS: [(bool, u8, u8, u8); TOP.len()] = [
     (false, 0, 52, 51),
     (true, 0, 123, 51),

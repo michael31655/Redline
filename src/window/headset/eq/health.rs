@@ -1,5 +1,3 @@
-//! Read-only playback configuration checks. A linked profile does not
-//! establish that the current Windows audio stream is processing samples.
 use super::{
     check_registration, equalizer_apo, install_directory, linked, private_audio, Effect, Outputs,
     Profile, SharedCurve, SharedParametric, DLL,
@@ -88,8 +86,6 @@ fn matches_native(
     graphic: Curve,
     parametric: Option<crate::eq_parametric::Parametric>,
 ) -> bool {
-    // Mirror the native effect's precedence. A remaining parametric preset
-    // overrides the graphic curve, even if the latter matches the editor.
     let configured = parametric
         .map(Playback::Parametric)
         .unwrap_or(Playback::Graphic(graphic));
@@ -105,8 +101,6 @@ fn matches_native(
 
 pub(super) fn native_profile(profile: Profile) -> Result<bool> {
     let graphic = SharedCurve::reader(Effect::Playback)?;
-    // Stable sequence numbers are even. An odd sentinel distinguishes
-    // version zero (empty settings) from a concurrent update.
     let mut version = 1;
     let (bits, parametric) = SharedParametric::reader()?
         .read_change(&graphic, &mut version)
@@ -119,8 +113,6 @@ fn missing_engine<'a>(labels: impl Iterator<Item = &'a str>) -> Report {
     Report::problem(&format!("{routes} · {}", super::SETUP_REQUIRED))
 }
 
-// PKEY_AudioEndpoint_Disable_SysFx. Do not override a user's Windows
-// enhancements preference or treat a missing flag as proof of playback.
 fn effects_disabled(id: &str) -> Result<bool> {
     use windows_sys::Win32::System::Registry::{RegGetValueW, KEY_QUERY_VALUE, RRF_RT_REG_DWORD};
     let Some(key) = super::Key::open(&super::endpoint_key(Effect::Playback, id), KEY_QUERY_VALUE)?

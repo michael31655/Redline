@@ -1,8 +1,3 @@
-# Hands-free UI capture for agent review (no user screenshots needed).
-# Usage:  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\capture_window.ps1 -NavId 103 -Out $env:TEMP\cap.png
-# Clicks the nav button with the given command id (BM_CLICK via GetDlgItem), waits, then
-# PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT) captures the whole window to PNG.
-# Nav ids (src/window.rs): KEYBOARD=103, LIGHTING=106; -NavId 0 captures the current page.
 param([int]$NavId = 103, [string]$Out = (Join-Path $env:TEMP 'redline_cap.png'))
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"

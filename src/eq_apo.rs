@@ -1,4 +1,3 @@
-// Built as Redline's in-process Windows audio effect, separate from the editor.
 mod eq_dsp;
 mod eq_parametric;
 mod eq_shared;
@@ -27,7 +26,7 @@ const INVALID_CHANNELS: Hr = 0x887d0007u32 as i32;
 const ALREADY_LOCKED: Hr = 0x887d000au32 as i32;
 const BUFFER_VALID: u32 = 1;
 const BUFFER_SILENT: u32 = 2;
-const APO_FLAGS: u32 = 15; // In-place, matching channels, rate, and sample size.
+const APO_FLAGS: u32 = 15;
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -205,7 +204,6 @@ struct Object {
     references: AtomicU32,
     input_channels: AtomicU32,
     effect: Effect,
-    // Windows serializes the format/lock lifecycle against the real-time call.
     runtime: UnsafeCell<Option<Box<Runtime>>>,
 }
 
@@ -245,8 +243,6 @@ impl Processing {
                             .unwrap_or_else(|| Playback::Graphic(Curve::unpack(bits)));
                     }
                 }
-                // A previous change may still be crossfading. Retry the newest
-                // complete snapshot until the processor can accept it.
                 playback.processor.set_curve(playback.profile);
                 playback.processor.process(samples);
             }

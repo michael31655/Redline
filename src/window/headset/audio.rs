@@ -31,9 +31,6 @@ const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     pid: 14,
 };
 
-// Windows can expose the SE as a Slipstream Multi-Device Receiver. A
-// generic receiver name is insufficient, especially for microphone writes.
-// Prefer MMDevice's USB hardware ID, then its device interface path.
 const USB_HARDWARE_ID: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0x80f111c3_b103_42e1_afb6_db7a6fa8be1f),
     pid: 0,
@@ -45,8 +42,6 @@ const USB_INTERFACE: PROPERTYKEY = PROPERTYKEY {
 
 type Raw = *mut c_void;
 
-// windows-sys exposes the Core Audio functions and types but omits the COM
-// interfaces. Each table includes every earlier slot in the Windows SDK order.
 #[repr(C)]
 struct Unknown {
     query: usize,
@@ -189,8 +184,6 @@ fn property_text(properties: &Com, key: &PROPERTYKEY) -> Result<String> {
     property_strings(properties, key, false)
 }
 
-// Only playback identity accepts hardware ID lists. Keep single-string
-// semantics for endpoint names, volume, spatial audio and mic selection.
 fn property_strings(properties: &Com, key: &PROPERTYKEY, allow_list: bool) -> Result<String> {
     use windows_sys::Win32::System::Variant::VT_VECTOR;
     let mut value = PROPVARIANT::default();
@@ -235,7 +228,6 @@ fn identify_endpoint(endpoint: &Com) -> Result<Option<Option<bool>>> {
             return Ok(Some(Some(wireless)));
         }
         if id.to_ascii_uppercase().contains("VID_") {
-            // A conflicting hardware identity overrides a matching display name.
             return Ok(None);
         }
     }
@@ -249,7 +241,6 @@ fn endpoint(capture: bool) -> Result<Option<Com>> {
 
 fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Option<Com>> {
     choose_endpoint(enumerate(capture, DEVICE_STATE_ACTIVE, identify_endpoint)?, required_wireless, || {
-        // Never probe the device again while the mic session owns it.
         match super::mic_light::snapshot() {
             Some(status) => Ok(status.wireless),
             None => super::device::wireless(),
@@ -288,8 +279,6 @@ fn enumerate(
     Ok(found)
 }
 
-// Keep COM enumeration separate so connection changes can be exercised
-// without accessing audio devices. A pinned mic can never fall back to USB.
 fn choose_endpoint<T>(
     mut found: Vec<(T, Option<bool>)>,
     required_wireless: Option<bool>,
@@ -349,8 +338,6 @@ fn audio_tracks_dual_connections_in_either_enumeration_order() {
     }
 }
 
-// Hold the exact wireless capture interface for this session. Never fall
-// back to the default microphone or retarget a button press after a hotplug.
 pub(super) struct WirelessMic {
     volume: Com,
     _apartment: Apartment,

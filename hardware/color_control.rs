@@ -1,5 +1,3 @@
-//! Shared picker geometry for the host and isolated lighting modules.
-//! Design units are scaled once when positioning the native button.
 pub const COLOR_WIDTH: i32 = 140;
 pub const COLOR_HEIGHT: i32 = 46;
 

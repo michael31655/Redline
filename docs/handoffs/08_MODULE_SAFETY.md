@@ -1,0 +1,20 @@
+# Safety
+
+The caller owns every buffer passed to Redline's hardware exports. The
+module borrows each buffer only for the duration of the call. Use valid,
+non-overlapping regions. Input must be readable for the full stated length.
+Output and error storage must be writable for their declared capacities.
+Use a null pointer only with zero length. Keep the matching DLL loaded
+until calls, sessions and cleanup have finished.
+
+| Export | Calling convention and result |
+|---|---|
+| `redline_backend_v1` | C ABI. Input and output are each bounded to 16,384 bytes. Success returns the number of bytes produced. Failure returns -1. |
+| `redline_keyboard_v1` | C ABI. Empty input for probe or firmware playback. A color write requires a full 144-key RGB frame. Zero means success, one means failure. |
+| `redline_firefly_v1` | C ABI. The RGB value is passed by value. Operation 0 opens the interface. Operation 1 sets a solid color. Zero means success, one means failure. |
+
+When supplied, the error buffer holds a bounded NUL-terminated message on
+failure. Never rely on previous error bytes after a successful call. Check
+the hardware role before selecting a command. The same operation number
+can describe entirely different actions in two modules. Even probing a
+device can open a physical handle.

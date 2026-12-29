@@ -1,6 +1,3 @@
-// Commander wire protocol, ported verbatim from the host driver
-// (`src/window/cooling/sensors.rs` and `sensors/drive.rs`) so the module and
-// the pre-split host emit identical HID frames (CONTRACT §10).
 use hidapi::{HidApi, HidDevice};
 use std::{
     ffi::CString,
@@ -8,7 +5,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-// Six fan ports, followed by the pump and coolant (in tenths of a degree).
 pub type Sample = [Option<u16>; 8];
 pub type Reading = Result<Sample, &'static str>;
 
@@ -18,8 +14,6 @@ pub struct Controller {
     pub pump: bool,
 }
 
-// Private Commander handle. Passive sampling only opens sensor endpoints.
-// A separate, explicitly started session owns temporary fan control.
 pub const HANDLE: u8 = 0xed;
 pub static ACCESS: Mutex<()> = Mutex::new(());
 pub const BUSY: &str = "Controller busy or disconnected. Retrying…";
@@ -160,7 +154,6 @@ pub fn enumerate() -> Result<Vec<Entry>, &'static str> {
         sources.push(Entry {
             path: device.path().to_owned(),
             name: if suffix == 1 { name.into() } else { format!("{name} ({suffix})") },
-            // Preserve existing cooling-plans.txt keys.
             key: format!("{pid:04X}-{suffix}"),
             controller: pid != 0x0c10,
             pump: matches!(pid, 0x0c32 | 0x0c1c),
@@ -212,7 +205,6 @@ impl Controller {
     }
 }
 
-// Lighting and fan write path, ported from `sensors/drive.rs`.
 pub fn led_count(ports: &[u8]) -> Result<usize, &'static str> {
     if ports.is_empty() {
         return Err("Missing cooler LED topology.");
@@ -231,8 +223,6 @@ pub fn rgb_payload(mut colors: impl ExactSizeIterator<Item = [u8; 3]>) -> Vec<u8
     payload
 }
 
-// Commander Core color endpoint. It runs on the fan session's existing
-// connection and never changes ownership or the configured pump speed.
 pub fn set_lighting(device: &HidDevice, color: [u8; 3]) -> Result<(), &'static str> {
     let leds = led_count(&endpoint(device, 0x20, 0x0f)?)?;
     send_lighting(device, &rgb_payload(std::iter::repeat_n(color, leds)))
@@ -258,7 +248,6 @@ pub fn fan_command(duties: [Option<u8>; 6]) -> Vec<u8> {
     let mut command = vec![6, HANDLE, 0, 0, 0, 0, 7, 0, 0];
     for (index, duty) in duties.into_iter().enumerate() {
         if let Some(duty) = duty {
-            // Channel zero belongs to the pump and is always omitted.
             command.extend([index as u8 + 1, 0, duty, 0]);
             command[8] += 1;
         }

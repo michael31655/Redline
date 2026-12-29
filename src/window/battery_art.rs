@@ -1,4 +1,3 @@
-// Render at the actual taskbar scale, using the same clipped corners as navigation.
 pub fn pixel(percent: u8, charging: bool, size: usize, x: usize, y: usize) -> [u8; 4] {
     let mut sum = [0u32; 3];
     let mut hits = 0;

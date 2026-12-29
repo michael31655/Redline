@@ -255,7 +255,6 @@ impl Section {
             _ => &[],
         }
     }
-    // Indices in PROFILE_FILES are also the on-disk ordering of legacy backups.
     fn files(self) -> &'static [usize] {
         match self {
             Keyboard => &[1, 2, 3, 4, 12],
@@ -373,7 +372,6 @@ impl Preset {
         let count = section.colors().len() + usize::from(section == System) + section.files().len();
         let fields = read_entries(payload, count).or_else(|error| {
             if section == System {
-                // Old System presets may end with a shutdown color. Only restore runtime colors.
                 let mut previous = read_entries(payload, count + 1)?;
                 previous.pop();
                 Ok(previous)
@@ -446,13 +444,10 @@ pub(crate) fn ensure_presets(dir: &Path) -> Result<()> {
 
     let mut current = capture(dir)?;
     if missing.len() == SECTIONS.len() && (dir.join(SAVED).try_exists()? || dir.join("profile-backup.rgbtool").try_exists()?) {
-        // A whole-profile backup is the prior Load Profile source when no
-        // per-feature presets exist. Keep its entries when splitting it.
         for (slot, saved) in current.iter_mut().zip(legacy(dir)?) {
             *slot = saved;
         }
     }
-    // Validate every missing section before publishing the first starter file.
     let pending = missing.into_iter().map(|section| {
         Ok((section.filename(), export(section, &current)?))
     }).collect::<Result<Vec<_>>>()?;
@@ -489,8 +484,6 @@ fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
     Ok(folder)
 }
 
-// The editor can display fallback values after a failed read. Check the
-// original files before any open panel can replace them with its draft.
 pub(super) fn check_editor_inputs(dir: &Path, opened: Option<crate::Profile>) -> Result<[u8; 3]> {
     let current = capture(dir)?;
     let (colors, counts) = lighting(&current)?;
@@ -514,8 +507,6 @@ pub fn save_section(section: Section) -> Result<()> {
 }
 
 fn restore(dir: &Path, before: &Snapshot, after: &Snapshot) -> Result<()> {
-    // A repeated restore (including a shorter legacy set) must not discard
-    // the last useful recovery copy.
     if before.iter().zip(after).all(|(previous, next)| previous == next) {
         return Ok(());
     }
@@ -523,7 +514,6 @@ fn restore(dir: &Path, before: &Snapshot, after: &Snapshot) -> Result<()> {
     update_files(dir, FILES, before, after)
 }
 
-// Confirm the exact bytes reviewed. Never reopen an import after consent.
 pub(super) struct Restore {
     before: Snapshot,
     after: Snapshot,
@@ -616,8 +606,6 @@ fn prepare_load(dir: &Path) -> Result<Restore> {
         return Ok(Restore { before, after: legacy(dir)? });
     }
     let mut after = before.clone();
-    // A complete lighting set supplies every color and header count. Only
-    // partial restores need to decode and preserve the existing lighting.
     if SECTIONS.iter().filter(|section| !section.colors().is_empty())
         .all(|section| presets.iter().any(|preset| preset.section == *section))
     {
@@ -762,7 +750,6 @@ mod tests {
             assert!(save_sections(&dir, &[RamLighting]).is_err());
             assert_eq!(snapshot(), previous);
         }
-        // An unrelated, valid page remains independently savable.
         save_sections(&dir, &[System]).unwrap();
         assert_ne!(snapshot()[0], previous[0]);
         for section in SECTIONS {

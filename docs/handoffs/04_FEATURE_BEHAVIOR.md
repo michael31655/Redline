@@ -219,3 +219,92 @@ the page discards the proposal.
   status row reports whether control is active, waiting or paused.
   A saved choice never restores a mute or unmute value. Turning it off
   hands the button back to firmware. Save again to keep it off.
+
+## State and recovery
+
+### Files, preferences and keyboard shortcuts
+
+- `settings.rs` keeps one authoritative storage location even after a
+  redirected Documents folder returns. Diagnostics honor the fallback marker
+  without creating files, testing writes or migrating data. A legacy
+  `RgbTool` Run entry still counts as enabled. Only the owning instance
+  after successful window creation may repair an enabled, stale command.
+  `.no-startup-sync` suppresses automatic repair. Explicit settings writes
+  still remove the legacy entry.
+- `profile_backup.rs` keeps `PROFILE_FILES` in legacy backup order. Preserve
+  older whole-profile entries when splitting files. Validate all missing
+  sections before publishing any starter preset. Ignore a trailing legacy
+  shutdown color. Full lighting restores supply all colors and counts.
+  Partial restores must first read and merge the existing data. Never save
+  an unreadable draft's fallback values or replace the last useful recovery
+  copy with a repeated restore. Retry a failed export when the primary file
+  already matches the draft.
+- Bind consent to the exact bytes displayed. Discard pending review on
+  navigation or close. Never reopen a file after review to apply new bytes.
+  Importing a headset preset preserves local microphone consent.
+- `panels/macros.rs` validates the same names and chords on save, import and
+  startup. Snapshot occupied hotkey IDs once per registration. Temporarily
+  release only editing chords while a native DPI field has focus, including
+  Shift for layouts that require it on the number row. A queued hotkey must
+  never invoke a new assignment that reused its ID. Yield during long
+  zero-delay runs so Stop and foreground changes take effect. Only legacy
+  parsing treats `keys:` specially. Text steps send literal UTF-16.
+
+### Physical DPI and profile writes
+
+- `hardware/naga.rs` locks one verified open mouse from backup through
+  readback, activation or rollback. Validate that the existing snapshot is
+  restorable before any write. Reuse neither a new interface nor a different
+  mouse after disconnection. Equality includes the active stage. Skip
+  redundant onboard writes even if activation fails. The layer marker echoed
+  by a read is zero in a set report.
+- Match physical DPI only against a unique enabled stage. The first sample
+  seeds silently. Later ones update the active highlight and runtime cursor,
+  leaving the saved launch stage, visible row count and typed draft intact.
+  Suppress software-write echoes. Keep toast positioning in primary-display
+  work-area pixels. Re-anchor the visible rows on both count and tab changes.
+- A typed value moves the thumb without rounding. Account for thumb width
+  during drag. Preserve native wheel, keyboard and track clicks. Recheck
+  manual priority inside the hardware lock after a game change. Combine
+  successive shortcuts on the worker. If the file committed but a later
+  operation failed, advance the file baseline, repaint and report the
+  failure. Never show hardware success based on the file alone.
+
+### Headset and playback
+
+- `hardware/headset/src/device.rs` requires a real headset reply. A dormant
+  receiver or a charging cable can coexist with the active link. Only an
+  absent or disconnected wireless link permits wired fallback. Refuse
+  ambiguity. Treat missing battery information as inconclusive. Read every
+  old value before editing and include a failed write in rollback because
+  its acknowledgement may have been lost. Reference for the SE interface
+  and Bragi framing is [HeadsetControl PR 570](https://github.com/Sapd/HeadsetControl/pull/570).
+- Keep consent separate from current ownership. Drain a pre-suspend reader
+  before starting another and discard its stale reply. Confirm a current
+  wireless link, opt-in and idle reader at takeover. Pin the exact wireless
+  capture interface until handback. Never substitute the default or wired
+  microphone. Save only the tab's submitted settings and reconcile a newer
+  physical mute or editor change after worker completion.
+- In `mic_light.rs` a physical press may already have changed Windows mute.
+  Count it once. Concurrent mute takes priority. Only a single fresh physical
+  press may request unmute. Preserve existing mute through LED setup.
+  Recovery requests mute before handback and confirms it afterward, even
+  when the first request fails. Recovery alone grants no new session.
+- `audio.rs` keeps Windows SDK COM slots in order. A conflicting hardware ID
+  overrides a friendly name. Only playback routing accepts multi-string
+  identity lists. During mic ownership use the existing session. EQ checks
+  enumerate render devices independently. For spatial audio recheck the
+  provider before changes. The x64 layout was checked against AudioSes and
+  AudioHandlers symbols on build 26300. Free the contiguous descriptor
+  allocation once and revalidate the layout before extending OS support.
+- `eq/restore.rs` may update an existing verified native playback effect.
+  It never binds endpoints, elevates or opens capture. Skip unchanged
+  settings and give manual saves priority. Check wireless and USB
+  independently. Retain a disconnected device only when identifiable and
+  already bound. A linked preset or absent enhancement flag cannot prove
+  audible processing. Preserve the user's Windows enhancement preference.
+- For external Equalizer APO manage only the Redline block. Compare its
+  device scope and filters. Bypass removes the complete managed block,
+  including unknown scopes. Keep unrelated lines intact. Avoid stacking
+  native playback EQ with an external engine. Capture boost uses a separate
+  channel.

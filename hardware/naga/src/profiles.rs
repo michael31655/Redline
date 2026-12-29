@@ -1,5 +1,3 @@
-//! Naga profile model and stage packing, usable without a connected device.
-//! The host bridge supplies file I/O. The DLL independently validates writes.
 use super::wire::{valid_stages, DPI_SLOTS, MAX_DPI, MIN_DPI};
 use crate::Result;
 
@@ -96,8 +94,6 @@ impl DpiProfiles {
         self.slots.get(..self.count).unwrap_or(&[])
     }
 
-    // Readback provides axes, not a slot index. Never guess between two
-    // identical stages or match a disabled stage retained in the preset.
     pub fn matching_slot(&self, [x, y]: [u16; 2]) -> Option<usize> {
         if x != y {
             return None;

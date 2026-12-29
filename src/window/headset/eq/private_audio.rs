@@ -67,7 +67,6 @@ impl Engine {
         let token = if profile.enabled { active.token() } else { "-".to_string() };
         if active.needs_binding(journalled_binding)? || !config_equals(&self.config, &desired)? {
             request_elevation(&self.root, &token, profile, owner)?;
-            // Older installed helpers may still bind only one output.
             if profile.enabled { Outputs::required()?.check_token(&token)?; }
             active.verify(journalled_binding)?;
             if !config_equals(&self.config, &desired)? {
@@ -150,8 +149,6 @@ pub(crate) fn apply_elevated(guid: &str, encoded: &str) -> Result<()> {
     let engine = Engine::find()?.ok_or("The private Equalizer APO engine is not installed.")?;
     let _access = lock(&engine.root)?;
     let targets = if profile.enabled {
-        // Resolve again in this process. The caller's token never supplies
-        // a path or the list of outputs to modify.
         let active = Outputs::required()?;
         active.check_token(guid)?;
         active.attach(bind)?;

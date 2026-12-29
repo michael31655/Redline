@@ -1,7 +1,3 @@
-// RedlineCommander.dll — Pump + Cooling backend module (CONTRACT §3, §8, §10).
-// Wire frames are byte-identical to the pre-split host driver; the op table
-// below (hardware ops 0-13, module UI lifecycle ops 14-20 per D10) is
-// documented in docs/modular/CONTRACT.md §8/§10 and is additive (D2).
 #![cfg(windows)]
 
 #[path = "../../backend.rs"]
@@ -75,8 +71,6 @@ fn take(bytes: &[u8], len: usize) -> Result<(&[u8], &[u8]), &'static str> {
     Ok((&bytes[..len], &bytes[len..]))
 }
 
-// A little-endian u32 length followed by NUL-terminated path bytes, exactly
-// what op 1 hands the host, so paths round-trip without loss.
 fn nul_path(bytes: &[u8]) -> Result<(CString, &[u8]), &'static str> {
     let (len, rest) = read_u32(bytes)?;
     if len < 2 || len as usize > rest.len() {
@@ -102,8 +96,6 @@ fn controller_input(input: &[u8]) -> Result<(Controller, &[u8]), &'static str> {
 }
 
 fn rgb(bytes: &[u8]) -> Result<Vec<[u8; 3]>, &'static str> {
-    // Bound the allocation even for a malformed host frame. Physical
-    // topology is separately verified before any RGB transfer.
     let (pixels, trailing) = bytes.as_chunks::<3>();
     if !trailing.is_empty() || pixels.len() > 128 {
         return Err(INVALID);
@@ -114,7 +106,6 @@ fn rgb(bytes: &[u8]) -> Result<Vec<[u8; 3]>, &'static str> {
 fn sample_bytes(sample: wire::Sample) -> [u8; 16] {
     let mut bytes = [0; 16];
     for (slot, value) in sample.into_iter().enumerate() {
-        // 0xFFFF is unreachable: RPM <= 30000 and coolant <= 1000 are valid.
         bytes[slot * 2..][..2].copy_from_slice(&value.unwrap_or(u16::MAX).to_le_bytes());
     }
     bytes
@@ -307,8 +298,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             writer.done()
         }
         13 if input.is_empty() => {
-            // Topology cached by a running session; op 2 cannot answer then
-            // because passive reads are busy while the session holds ACCESS.
             let mut writer = Writer::new(output);
             match session::pump_hardware() {
                 None => writer.u8(0)?,
@@ -323,8 +312,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             writer.done()
         }
         14 => {
-            // Contract §8: module metadata. Input is the caller struct_size;
-            // output is page id, device bit, WM_APP and timer ids.
             let _ = read_u32(input)?;
             let mut writer = Writer::new(output);
             writer.u32(ui::PAGE_ID)?;
@@ -335,8 +322,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             writer.done()
         }
         15 => {
-            // ui_create: parent HWND as u64, profile directory (NUL-terminated
-            // UTF-8), opaque page handle out.
             let (hwnd, rest) = read_u64(input)?;
             let (len, rest) = read_u32(rest)?;
             if len > 512 {
@@ -360,7 +345,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             writer.done()
         }
         16 => {
-            // ui_show: page handle, page id, visibility flag.
             let (handle, rest) = read_u64(input)?;
             let (page, rest) = read_u32(rest)?;
             let (flag, rest) = match rest {
@@ -400,7 +384,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             Ok(0)
         }
         18 => {
-            // ui_command: page handle, WM_COMMAND id.
             let (handle, rest) = read_u64(input)?;
             let (command, rest) = read_u32(rest)?;
             if !rest.is_empty() {
@@ -413,7 +396,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             Ok(0)
         }
         19 => {
-            // ui_resize: page handle, client width, client height.
             let (handle, rest) = read_u64(input)?;
             let (width, rest) = read_i32(rest)?;
             let (height, rest) = read_i32(rest)?;
@@ -427,7 +409,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             Ok(0)
         }
         20 => {
-            // ui_destroy: page handle; the module closes its controls.
             let handle = read_handle(input)?;
             let code = unsafe { ui::destroy(handle) };
             if code != 0 {
@@ -436,8 +417,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             Ok(0)
         }
         21 => {
-            // ui_paint: page handle, hdc, client rect [x, y, width, height],
-            // percent, origin -> handled.
             let (handle, rest) = read_u64(input)?;
             let (hdc, rest) = read_u64(rest)?;
             let (rect, rest) = read_rect(rest)?;
@@ -455,9 +434,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             writer.done()
         }
         22 => {
-            // ui_paint_item: page handle, ctl id, item action, item state,
-            // item rect (raw rcItem), hdc, hwnd item -> handled (0 = the host
-            // draws its generic button).
             let (handle, rest) = read_u64(input)?;
             let (ctl, rest) = read_u32(rest)?;
             let (action, rest) = read_u32(rest)?;
@@ -477,9 +453,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             writer.done()
         }
         23 => {
-            // ui_export_plan: page handle -> u32 len + draft plan bytes,
-            // read from the EDIT controls (feeds host SAVE plan-file write,
-            // op 6 live update and RUN session start via op 4).
             let handle = read_handle(input)?;
             let bytes = unsafe { ui::export_plan(handle) }?;
             let mut writer = Writer::new(output);
@@ -488,8 +461,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             writer.done()
         }
         24 => {
-            // ui_import_plan: page handle + u32 len + plan bytes; seeds the
-            // draft (host source switch / saved-plan load).
             let (handle, rest) = read_u64(input)?;
             let (len, rest) = read_u32(rest)?;
             if len > 64 {
@@ -531,8 +502,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             reply.done()
         }
         25 => {
-            // ui_set_text: page handle, slot (0 detail, 1 message), u32 len +
-            // NUL-terminated UTF-8; pushes host status text into the labels.
             let (handle, rest) = read_u64(input)?;
             let (slot, rest) = match rest {
                 [slot, rest @ ..] => (*slot, rest),
@@ -572,7 +541,6 @@ mod tests {
 
     #[test]
     fn malformed_inputs_fail_without_touching_hardware() {
-        // Truncated and non-NUL-terminated paths are rejected up front.
         assert!(dispatch(2, &[5, 0, 0, 0, b'a'], &mut []).is_err());
         assert!(dispatch(3, &[], &mut []).is_err());
         assert!(dispatch(27, &[1, 0, 0, 0, 0, 1, 2], &mut [0; 31]).is_err());
@@ -605,8 +573,6 @@ mod tests {
 
     #[test]
     fn paint_ops_reject_malformed_input() {
-        // Op 21 truncated handle/rect, op 22 truncated handle, op 23 unknown
-        // page or truncated handle.
         assert!(dispatch(21, &[1, 2, 3], &mut [0; 8]).is_err());
         assert!(dispatch(22, &[1], &mut [0; 8]).is_err());
         assert!(dispatch(23, &[], &mut []).is_err());
@@ -616,7 +582,6 @@ mod tests {
 
     #[test]
     fn draft_ops_reject_malformed_input() {
-        // Op 24: truncated length, oversized plan, unknown page / bad bytes.
         assert!(dispatch(24, &[0; 8], &mut [0; 8]).is_err());
         let mut oversized = Vec::new();
         oversized.extend(0u64.to_le_bytes());
@@ -624,7 +589,6 @@ mod tests {
         oversized.extend([0u8; 65]);
         assert!(dispatch(24, &oversized, &mut [0; 8]).is_err());
         assert!(dispatch(24, &[0; 12], &mut [0; 8]).is_err());
-        // Op 25: missing slot/length, non-NUL-terminated text.
         assert!(dispatch(25, &[], &mut []).is_err());
         assert!(dispatch(25, &[0; 8], &mut []).is_err());
         assert!(dispatch(25, &[0; 9], &mut []).is_err());
@@ -647,7 +611,6 @@ mod tests {
         assert_eq!(output[..2], [0, 0]);
         assert_eq!(dispatch(13, &[], &mut output), Ok(1));
         assert_eq!(output[0], 0);
-        // Stopping without a session is a no-op; setting a color is ignored.
         assert_eq!(dispatch(30, &[], &mut []), Ok(0));
         assert!(dispatch(30, &[1], &mut []).is_err());
         assert!(dispatch(30, &[], &mut [0]).is_err());

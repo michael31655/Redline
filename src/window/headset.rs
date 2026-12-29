@@ -184,8 +184,6 @@ enum Request {
     Eq(eq::Profile),
 }
 
-// The UI remains editable while the worker is saving. Remember only what was
-// sent, so a late reply cannot discard a newer draft or another tab's edits.
 #[derive(Default)]
 struct Submitted {
     brightness: Option<u32>,
@@ -222,8 +220,6 @@ enum Reply {
 }
 
 impl Reply {
-    // An unavailable battery or a failed HID read cannot prove removal.
-    // Only a real transport response or verified receiver absence counts.
     fn link(&self) -> Option<device::Status> {
         match self {
             Self::State(state) if state.device.connected || state.receiver_missing => Some(state.device),
@@ -252,7 +248,6 @@ thread_local! {
     static FILLED_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
     static CONTROLS_EQ_PRESET: Cell<Option<usize>> = const { Cell::new(None) };
     static EQ_PREVIEW: Cell<Option<eq::Profile>> = const { Cell::new(None) };
-    // Keep only the current graph, and only after its first visible paint.
     static EQ_CURVE: RefCell<Option<Box<[f64; 81]>>> = const { RefCell::new(None) };
 }
 
@@ -274,7 +269,6 @@ fn collect() -> Report {
             }
             Err(error) => {
                 report.note = error.to_string();
-                // A verified receiver can remain attached with the headset off.
                 match device::receiver_status(false) {
                     Ok(receiver) => {
                         report.receiver_missing = receiver.receiver == PairingEndpoint::Missing;
@@ -404,15 +398,11 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     let (reply, save_page) = match task.receive.try_recv() {
         Ok(reply) => reply,
         Err(mpsc::TryRecvError::Empty) => {
-            // An old READY can arrive after a timer has collected the
-            // previous task. Keep the new receiver until it has a reply.
             TASK.replace(Some(task));
             return;
         }
         Err(mpsc::TryRecvError::Disconnected) => (Reply::Error("Headset worker ended unexpectedly.".into()), None),
     };
-    // Drain the old reader before allowing another operation. Do not
-    // accept its pre-suspend wireless result, even after Windows resumes.
     if task.interrupted {
         if !MIC_PLAN.get().suspended { refresh_if_active(root); }
         return;
@@ -426,8 +416,6 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     if let Some((page, _)) = save_page.filter(|_| !stale && !matches!(reply, Reply::Error(_))) {
         super::confirm_saved(root, page);
     }
-    // Only an idle, completed read may start a session. Recheck current
-    // intent here so a late reply cannot undo an opt-out or suspend.
     let link = reply.link();
     let battery_only = matches!(reply, Reply::Battery(..));
     match reply {
@@ -435,7 +423,6 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
             if stale {
                 state.note = stale_feedback(save_page.map(|(page, _)| page), super::active_page()).into();
             }
-            // A physical mute press can arrive after the worker read the audio endpoint.
             reconcile_mic(&mut state.levels[1], mic_light::muted());
             update_battery(state.device.battery);
             if let Some(controls) = controls {
@@ -524,7 +511,6 @@ fn suspend_drains_old_headset_read_without_reusing_it_on_resume() {
     complete(null_mut(), None);
     assert!(TASK.with_borrow(|t| t.as_ref().unwrap().interrupted));
     assert!(request(null_mut(), Request::Read).is_err());
-    // Model a resumed, idle tray with notifications off. No hardware calls.
     change_plan(|p| p.suspended = false);
     let stale = device::Battery { percent: 88, charging: false, wireless: true };
     assert!(send.send((Reply::Battery(Some(stale), false, None), None)).is_ok());
@@ -577,7 +563,6 @@ struct Preferences {
 
 impl Preferences {
     fn encode(&self) -> String {
-        // Keep opt-out profiles readable by earlier releases.
         format!("{} {} {}{}", u8::from(self.gauge), u8::from(self.prompts),
             crate::format_color(Some(self.logo)), if self.hide_led { " 1" } else { "" })
     }
@@ -646,8 +631,6 @@ pub(super) fn wants_mic_light(value: Option<&[u8]>) -> bool {
         .and_then(|text| parse_preferences(text).ok()).is_some_and(|p| p.hide_led)
 }
 
-// Only the local Device page or a reviewed full profile may grant control.
-// Importing another user's headset preset keeps this machine's choice.
 pub(super) fn imported_preferences(value: &str, local: Option<&[u8]>) -> Result<String> {
     let mut prefs = parse_preferences(value)?;
     prefs.hide_led = wants_mic_light(local);
@@ -688,7 +671,6 @@ fn reconcile_link(root: HWND, controls: Option<&Controls>, status: device::Statu
             return;
         }
         LinkAction::ReadStatus => {
-            // Capture brightness and sleep settings before the session owns HID.
             let _ = request(root, Request::Read);
             return;
         }
@@ -749,8 +731,6 @@ pub fn mic_update(root: HWND, controls: Option<&Controls>) {
     }
 }
 
-// Reconcile a missed worker notification on the existing UI timer. Never
-// poll the hardware or overwrite a pending volume or mute edit here.
 pub fn mic_tick(root: HWND, controls: Option<&Controls>) {
     if mic_light::finished() {
         mic_update(root, controls);
@@ -785,8 +765,6 @@ pub fn close_editor(root: HWND) {
 pub fn refresh_if_active(root: HWND) {
     if MIC_PLAN.get().suspended { return; }
     eq_check::restore(root);
-    // On a device-change event, a paused tray session needs actual
-    // receiver enumeration to distinguish removal from a read timeout.
     let action = if device_page(super::active_page()) || MIC_PLAN.get().blocked() {
         Request::Read
     } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted {
@@ -1413,7 +1391,6 @@ impl Controls {
         );
         set_checked(self.sleep, sleep.unwrap_or(false));
 
-        // Save compares against the new hardware reading, never the displayed draft.
         let old_levels = self.audio_levels.replace(state.levels);
         for (index, reported) in state.levels.iter().copied().enumerate() {
             let prior = old_levels[index].filter(|_| same_link);
@@ -1458,9 +1435,6 @@ impl Controls {
         }
     }
 
-    // The wireless link is already established when this session starts.
-    // Repaint only the status row, even if the static control has the right
-    // caption but the display still contains the previous frame.
     fn refresh_mic_label(&self, muted: Option<bool>) {
         let label = match muted {
             None => "Starting mic control…",
@@ -1647,8 +1621,6 @@ impl Controls {
                 let logo = crate::parse_color(&text(self.logo_field))?;
                 MIC_PLAN.set(MicPlan::new(wanted, logo));
                 let result = if wanted {
-                    // Validate the current link even if the last read looked
-                    // connected. A pending read also reconciles this intent.
                     if !TASK.with_borrow(Option::is_some) {
                         let _ = request(root, Request::Read);
                     }
@@ -1725,8 +1697,6 @@ impl Controls {
                     update_timer(root);
                     update_gauge(root);
                 } else {
-                    // Preserve the on-disk device toggles. A Lighting save must
-                    // never activate an unsaved tray, voice, or mute setting.
                     let path = crate::profile_path()?.with_file_name(PREFS);
                     let stored = match std::fs::read_to_string(path) {
                         Ok(data) => Some(data),
@@ -1938,11 +1908,9 @@ fn a_late_audio_report_cannot_undo_a_live_mute() {
 
 #[test]
 fn refresh_preserves_only_unsaved_headset_fields() {
-    // An unrelated save keeps a volume draft but accepts an external mute.
     assert_eq!(displayed(Some(60), None, 40, Some(65)), Some(40));
     assert_eq!(displayed(Some(false), None, false, Some(true)), Some(true));
     assert_eq!(displayed(Some(true), None, false, Some(true)), Some(false));
-    // No stale sliders after disconnection or changing the active endpoint.
     assert_eq!(displayed(Some(60), None, 40, None), None);
     assert_eq!(displayed(None, None, 40, Some(85)), Some(85));
 }
@@ -2038,8 +2006,6 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 assert!(!checked(controls.mic));
                 assert!(!MIC_PLAN.get().wanted);
                 TASK.take();
-                // The preference survives a link loss, the checkbox remains
-                // available for opt-out, and waiting never claims active mute.
                 change_plan(|p| p.wanted = true);
                 controls.update(&Report::default());
                 assert!(checked(controls.mic));

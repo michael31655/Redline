@@ -2,6 +2,23 @@
 
 ## Current Astra milestones
 
+- **Source documentation policy.** Keep technical rationale and exceptions in
+  [the handoffs](00_MASTER_HANDOFF.md#maintenance-notes). Removed 1,283 Rust
+  comment lines or tails, 17 PowerShell comment lines and three XML comments
+  relative to `f10102d`. Hardware exports load their [safety text](08_MODULE_SAFETY.md)
+  directly from Markdown. The packaging script now validates a single
+  processing instruction for the device list. Preserve literal configuration
+  markers, generated lockfile headers, license assets and externally visible
+  strings. The [RAM Ctrl discrepancy](02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up)
+  remains open.
+- **Offline evidence.** Compiler tokens matched in all 94 Rust sources
+  excluding documentation. All eight PowerShell scripts and six XML or WiX
+  files parsed. Regular and private checkbox substitution fixtures matched
+  the prior template. The locked isolated release built, 282 workspace
+  tests passed, the separate 16-configuration DLL check passed and Clippy
+  passed with warnings denied. No installer execution, deployment or
+  physical checks. Wireless EQ remains first next session.
+
 - [Motherboard editor](../modular/PROGRESS.md#motherboard-editor) reads
   zone metadata without opening a controller. Discovery reports logo and
   header status independently. The existing shared profile and runtime

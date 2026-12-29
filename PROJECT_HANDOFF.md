@@ -6,6 +6,13 @@ outside a call. Setup has not run. Use the [test sequence](docs/handoffs/05_TEST
 with regular Setup from the staged `d2d6b3f` package. Leave the daily
 release in place. Do not launch another interactive copy alongside it.
 
+**Source convention.** Keep application code, scripts and installer templates
+free of comments. Record design rationale, hardware limits, sources and
+regression cases in the [handoff index](docs/handoffs/00_MASTER_HANDOFF.md#maintenance-notes)
+with each change. Use file and symbol names to find the code. Older line
+numbers refer to previous revisions. The [hardware safety contract](docs/handoffs/08_MODULE_SAFETY.md)
+also supplies the Rust documentation for the module exports.
+
 **Current Astra daily build.** The owner tested and approved `7c11489`.
 Hide active mic LED persists after Save and apply and resumes on wireless
 reconnect. Copied the approved beta unchanged to `target/astra/release`.

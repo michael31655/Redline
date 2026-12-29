@@ -1,4 +1,3 @@
-// v1. All multi-byte host fields use little endian. Onboard snapshots retain device byte order.
 pub const MAGIC: &[u8; 8] = b"RLNAGA01";
 pub const IDENTIFY: u32 = 0;
 pub const OPEN: u32 = 1;

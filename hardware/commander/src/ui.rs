@@ -1,9 +1,3 @@
-// Proof-of-concept page for the module UI lifecycle (CONTRACT §8, ops 14-20).
-// Deliberately plain: standard controls only, no owner-draw or theme hooks.
-// Its job is to pin the ui_* ABI end-to-end (host harness:
-// `Redline.exe check-module-ui`) before the full Cooling page ports over.
-// Handles are opaque u64 ids, never HWNDs; the parent HWND rides along as a
-// numeric value in op 15 so nothing pointer-shaped crosses the boundary twice.
 use crate::plan::{valid_curve, Plan, CUSTOM, FIXED_PERCENT, FIXED_RPM};
 use crate::wire::{Reading, Sample};
 use std::{collections::VecDeque, sync::Mutex, time::Instant};
@@ -28,16 +22,9 @@ use windows_sys::Win32::{
     },
 };
 
-// Standard button styles are not exported by windows-sys 0.61; BS_PUSHBUTTON
-// is the documented Win32 value (userenv.h / winuser.h).
 const BS_PUSHBUTTON: u32 = 0;
-// Owner-draw button style (winuser.h); the module draws fan cards and preset
-// options itself via op 22, so it creates them BS_OWNERDRAW and sets GWL_ID.
 const BS_OWNERDRAW: u32 = 0x0B;
 
-// Page id 173 mirrors window::COOLING; the device bit indexes the host's
-// Device enum (Cooling = 3). Control and timer ids live in the module
-// reservations declared in CONTRACT §7.
 pub const PAGE_ID: u32 = 173;
 pub const DEVICE_BIT: u8 = 3;
 pub const BUTTON_ID: u32 = 0x1000;
@@ -47,20 +34,10 @@ const LABEL_TEXT: &str = "Redline module page";
 const BUTTON_TEXT: &str = "Module UI check";
 pub const MARKER_FILE: &str = "commander-poc.txt";
 
-// Module-reserved owner-draw control ids (CONTRACT §7, decision D3): the PoC
-// button keeps 0x1000; fan cards and preset option buttons follow the host
-// cooling layout (ids 530/550 there) inside the module block.
 pub const FAN_CARDS: u32 = 0x1010;
 pub const OPTIONS: u32 = 0x1020;
-// The host forwards Preview through op 18.
 const VIEW_COMMAND: u32 = 0x1028;
 
-// Plan-editor and action controls, mirroring the host cooling planner
-// (POINT_FIELD/RUN there, ids 540/514): six point EDITs, two fixed EDITs, the
-// "Use firmware" button and five STATIC labels. Ids stay inside the CONTRACT
-// §7 module block 0x1000..=0x103F. The host routes their WM_COMMAND through
-// op 18 (RUN is handled host-side via ops 23/4/5/25) and pushes status text
-// through op 25.
 pub const POINT_FIELDS: u32 = 0x1029;
 pub const FIXED_FIELDS: u32 = 0x102F;
 pub const RUN_BUTTON: u32 = 0x1031;
@@ -87,12 +64,9 @@ const PRESET_NAMES: [&str; 8] = [
     "Variable Speed",
 ];
 
-// Theme fonts (D11): embedded mirrors of the host's assets, registered per
-// page with AddFontMemResourceEx and removed on destroy.
 const OXANIUM_BOLD: &[u8] = include_bytes!("../../../assets/Oxanium-Bold.ttf");
 const SPACE_GROTESK_REGULAR: &[u8] = include_bytes!("../../../assets/SpaceGrotesk-Regular.ttf");
 
-// Page geometry ported 1:1 from the host cooling page (design space).
 const SIDEBAR_WIDTH: i32 = 217;
 const DESIGN_WIDTH: i32 = 800;
 const CARD_TOP: i32 = 233;
@@ -104,8 +78,6 @@ const FIELD_X: i32 = 425;
 const RIGHT: i32 = SIDEBAR_WIDTH + DESIGN_WIDTH - 25;
 const CUT_CARD: i32 = 12;
 
-// HWNDs are pointers, not Send; the module is single-threaded per call and
-// every window call uses the owning dashboard thread.
 #[derive(Clone, Copy)]
 struct Hwnd(HWND);
 unsafe impl Send for Hwnd {}
@@ -116,17 +88,11 @@ struct Font(HFONT);
 unsafe impl Send for Font {}
 unsafe impl Sync for Font {}
 
-/// AddFontMemResourceEx registrations. Same single-thread-under-lock soundness
-/// argument as `Hwnd`.
 #[derive(Clone, Copy)]
 struct Registration(HANDLE);
 unsafe impl Send for Registration {}
 unsafe impl Sync for Registration {}
 
-/// Page state owned by the module (the host's `cooling::Controls` fields that
-/// painting reads). Fed by `observe` from the sensor session on each ui_timer
-/// tick (5c); painting stays inert until `has_hub` flips, exactly like the host
-/// page, and reaches the screen once the host forwards paint (ops 21-22).
 #[derive(Clone)]
 struct PageState {
     has_hub: bool,
@@ -136,8 +102,6 @@ struct PageState {
     preview: bool,
     history: VecDeque<(Instant, Sample)>,
     plan: Plan,
-    /// True once the EDIT fields were seeded from `plan` (host `show_source`
-    /// seeding); set on the first hub show and by the op-24 draft import.
     seeded: bool,
     active: bool,
     can_snapshot: bool,
@@ -166,10 +130,6 @@ struct Page {
     label: Hwnd,
     button: Hwnd,
     controls: Vec<Hwnd>,
-    // Plan-editor EDITs, the RUN button and the planner STATIC labels; all
-    // also live in `controls` (show/destroy iterate the flat vector).
-    // Index order in `controls`: fan 0..8, options 8..16, points 16..22,
-    // fixed 22..24, run 24, statics 25..30.
     points: [Hwnd; 6],
     fixed: [Hwnd; 2],
     run: Hwnd,
@@ -187,8 +147,6 @@ struct Page {
     height: i32,
 }
 
-// Win32 can request owner drawing synchronously from ShowWindow or SetWindowTextW.
-// Reentrant paint must yield to the host and let the queued redraw retry.
 static PAGES: Mutex<Vec<Page>> = Mutex::new(Vec::new());
 static NEXT: Mutex<u64> = Mutex::new(0);
 fn next() -> Option<u64> {
@@ -218,9 +176,6 @@ fn make_font_face(size: i32, weight: i32, face: &str) -> HFONT {
     unsafe { CreateFontW(-size, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) }
 }
 
-// Mirrors the host editor resources for the faces the cooling page draws:
-// body 15/400 (labels, buttons) and brand 18/700 (large measurements), with
-// the host's Bahnschrift fallbacks when registration fails.
 fn theme_fonts() -> (Font, Font, [Registration; 2]) {
     let display = load_private_font(OXANIUM_BOLD);
     let body = load_private_font(SPACE_GROTESK_REGULAR);
@@ -241,12 +196,6 @@ fn button_text(ticks: u32) -> String {
     format!("{BUTTON_TEXT} ({ticks})")
 }
 
-/// Creates the page's child controls under `hwnd` and returns an opaque page
-/// handle through `page_handle`. Return codes: 0 ok, 2 invalid input,
-/// 3 bad directory, 4 registry overflow, 5 control creation failed.
-///
-/// # Safety
-/// `hwnd` must be a live parent window; `page_handle` must be writable.
 pub unsafe fn create(
     hwnd: u64,
     profile_dir: Option<&str>,
@@ -260,8 +209,6 @@ pub unsafe fn create(
         Some(id) => id,
         None => return 4,
     };
-    // Theme fonts (D11: the module owns its fonts): embedded TTFs registered
-    // privately for this page, with the host's Bahnschrift fallbacks.
     let (font, brand, fonts) = theme_fonts();
     if font.0.is_null() || brand.0.is_null() {
         for registration in fonts {
@@ -271,10 +218,6 @@ pub unsafe fn create(
         }
         return 5;
     }
-    // D11: the page body is owner-drawn by the module (ops 21-22), so the
-    // interactive fan cards and preset options are created here as invisible
-    // BS_OWNERDRAW children the host's WM_DRAWITEM/WM_COMMAND forward. The PoC
-    // label/button are hidden but kept for the marker harness (op 18).
     let label = unsafe {
         CreateWindowExW(
             0, wide("STATIC").as_ptr(), wide(LABEL_TEXT).as_ptr(),
@@ -302,11 +245,6 @@ pub unsafe fn create(
                 hwnd, wide("BUTTON").as_ptr(), OPTIONS + index as u32, WS_TABSTOP | WS_CHILD | BS_OWNERDRAW, bounds, WS_EX_RIGHT,
             )));
         }
-        // Plan-editor EDITs (host POINT_FIELD), the RUN button and the
-        // planner STATIC labels at the host cooling geometry. `show` refines
-        // visibility exactly like the host's show_planner/show_editor/
-        // apply_presence, and `observe` drives the status labels once a
-        // session feed runs.
         for index in 0..6 {
             let bounds = input_bounds(index);
             created.push(Hwnd(create_control(
@@ -346,9 +284,6 @@ pub unsafe fn create(
         set_control_text(created[READ_INDEX], "Read sensors");
         created
     };
-    // The RUN button carries the host's label; EDITs and STATIC labels take
-    // the body font so their text matches the owner-drawn page (color stays
-    // host-side via WM_CTLCOLOREDIT/STATIC, D11).
     unsafe {
         SetWindowTextW(created[24].0, wide(RUN_TEXT).as_ptr());
         for control in &created[16..] {
@@ -419,7 +354,6 @@ pub unsafe fn create(
             return 4;
         }
     }
-    // Hide the PoC label/button; the page paints its own body (op 21).
     unsafe {
         ShowWindow(label, SW_HIDE);
         ShowWindow(button, SW_HIDE);
@@ -442,8 +376,6 @@ fn create_control(
             std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
         );
         if !handle.is_null() {
-            // Owner-draw buttons carry no hMenu; set the control id the host's
-            // WM_COMMAND/WM_DRAWITEM forward reads via GetWindowLong(GWL_ID).
             SetWindowLongW(handle, GWL_ID, id as i32);
             if let Some(name) = button_name(id) {
                 set_control_text(Hwnd(handle), &name);
@@ -452,15 +384,11 @@ fn create_control(
         handle
     }
 }
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page_ref) = pages.get_mut(index) else { return 2 };
     if page == PAGE_ID {
-        // flag: 0 = hide, 1 = show, 2 = show + force has_hub. The host's hub
-        // hint lets the planner light up before any module session samples.
         if flag != 0 {
             page_ref.state.has_hub = flag == 2;
         }
@@ -469,15 +397,12 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
                 ShowWindow(control.0, if flag != 0 { SW_SHOWNA } else { SW_HIDE });
             }
         }
-        // The PoC label/button stay hidden; the page paints its own body.
         unsafe {
             ShowWindow(page_ref.label.0, SW_HIDE);
             ShowWindow(page_ref.button.0, SW_HIDE);
         }
         if flag != 0 {
             if page_ref.state.has_hub {
-                // Host show_source seeding: the EDIT fields start from the
-                // plan's custom curve and fixed pair, once per page.
                 if !page_ref.state.seeded {
                     seed_fields(page_ref);
                     set_control_text(page_ref.chart_title, &channel_name(page_ref.state.selected));
@@ -496,8 +421,6 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
                     );
                 }
             } else {
-                // Host show_planner(!hub): planner widgets hidden, the
-                // detail line explains why.
                 unsafe {
                     for control in &page_ref.controls[..24] {
                         ShowWindow(control.0, SW_HIDE);
@@ -526,25 +449,18 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
     0
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn timer(handle: u64) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.get_mut(index) else { return 2 };
     unsafe { SetWindowTextW(page.button.0, wide(&button_text(page.ticks)).as_ptr()) };
     page.ticks = page.ticks.saturating_add(1);
-    // 5c feed: pull one reading from the module's own sensor session when one
-    // is running. The host bridge forwards WM_TIMER/paint (tasks 6/7 done), so
-    // the page paints from fed state via op 21 on each tick.
     if let Some(reading) = crate::session::latest() {
         observe(page, &reading, crate::session::pump(), Instant::now());
     }
     0
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn host_tick(handle: u64, pump: bool, active: bool, can_snapshot: bool, sample: Option<Sample>) -> i32 {
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.iter_mut().find(|page| page.handle == handle) else { return 1 };
@@ -585,14 +501,10 @@ pub unsafe fn host_tick(handle: u64, pump: bool, active: bool, can_snapshot: boo
     0
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.get_mut(index) else { return 2 };
-    // Fan cards select a channel (and leave preview); preset options and the
-    // VIEW button toggle preview. Mirrors the host cooling `handle`.
     if (FAN_CARDS..FAN_CARDS + 8).contains(&command_id) {
         page.state.selected = (command_id - FAN_CARDS) as usize;
         page.state.preview = matches!(selected_preset(page), CUSTOM | FIXED_PERCENT | FIXED_RPM);
@@ -601,8 +513,6 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     } else if command_id == VIEW_COMMAND {
         page.state.preview = page.state.selected < 6 && !page.state.preview;
     }
-    // Mirror the host's update_title: the chart title follows the selected
-    // channel and the editor visibility follows the preset kind.
     if (FAN_CARDS..FAN_CARDS + 8).contains(&command_id)
         || (OPTIONS..OPTIONS + 8).contains(&command_id)
         || command_id == VIEW_COMMAND
@@ -611,7 +521,6 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
         show_editor(page);
         unsafe { InvalidateRect(GetParent(page.run.0), std::ptr::null(), 0) };
     }
-    // PoC marker: the check-module-ui harness asserts this on the button id.
     if command_id == BUTTON_ID {
         if let Some(dir) = &page.dir {
             let _ = std::fs::write(dir.join(MARKER_FILE), b"clicked\n");
@@ -620,8 +529,6 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
     0
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn resize(handle: u64, width: i32, height: i32) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
@@ -637,8 +544,6 @@ pub unsafe extern "system" fn resize(handle: u64, width: i32, height: i32) -> i3
     0
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
     let page = {
         let Ok(mut pages) = PAGES.try_lock() else { return 2 };
@@ -666,25 +571,13 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
     0
 }
 
-// ---------------------------------------------------------------------------
-// Paint ABI (ops 21-22, CONTRACT §10 paint addendum / decision D11).
-//
-// Handles cross as plain u64 values valid only for the call (D10/D11). The
-// host keeps BeginPaint/EndPaint, double-buffering and WM_CTLCOLOR; the
-// module owns page-body paint and owner-draw for controls it created.
-//
-// Return codes: paint -> 0 ok (always handled), 1/2 registry errors.
-// paint_item -> 0 handled, 1 not handled (foreign control or dead page; the
-// host draws its generic button), 2/4 registry errors.
 
-// Minimal mirror of the host palette (appearance.rs); task 5b ports the full
-// page theme + embedded TTFs.
-const FIELD: u32 = 0x0018_1818; // rgb(24, 24, 24)
-const SURFACE: u32 = 0x000D_0D0D; // rgb(13, 13, 13)
-const OUTLINE: u32 = 0x0028_2828; // rgb(40, 40, 40)
-const TEXT: u32 = 0x00F5_F5F5; // rgb(245, 245, 245)
-const ACCENT: u32 = 0x005C_53FF; // rgb(255, 83, 92)
-const MUTED: u32 = 0x00A9_A9A9; // rgb(169, 169, 169)
+const FIELD: u32 = 0x0018_1818;
+const SURFACE: u32 = 0x000D_0D0D;
+const OUTLINE: u32 = 0x0028_2828;
+const TEXT: u32 = 0x00F5_F5F5;
+const ACCENT: u32 = 0x005C_53FF;
+const MUTED: u32 = 0x00A9_A9A9;
 const CUT_BUTTON: i32 = 7;
 
 fn rgb(r: u32, g: u32, b: u32) -> u32 {
@@ -771,9 +664,6 @@ fn rounded(dc: HDC, bounds: RECT, fill: u32, edge: Option<u32>, radius: i32) {
     }
 }
 
-/// Mirrors the host's scale::paint_text: GDI's fractional world transform
-/// bunches glyphs, so text is drawn at the final pixel size with the
-/// transform lifted and the font scaled to the device ratio.
 fn paint_text(dc: HDC, bounds: [i32; 4], font: HFONT, draw: impl FnOnce([i32; 4], HFONT)) {
     let mut transform = XFORM::default();
     unsafe {
@@ -880,11 +770,6 @@ fn presence(sample: &Sample) -> u8 {
         .fold(0, |mask, (index, value)| mask | ((value.is_some() as u8) << index))
 }
 
-/// Feeds one sensor reading into the page state, mirroring the host cooling
-/// tick (`cooling.rs`): `has_hub`/`pump` come from the live session, `present`
-/// is the sample's presence mask (left untouched on a failed read), and history
-/// keeps a 60-second window. This is the 5c feed; the page still paints inert
-/// until `has_hub` flips, and goes live on screen once the host forwards paint.
 fn observe(page: &mut Page, reading: &Reading, pump: bool, now: Instant) {
     page.state.has_hub = true;
     page.state.pump = pump;
@@ -896,8 +781,6 @@ fn observe(page: &mut Page, reading: &Reading, pump: bool, now: Instant) {
     history.retain(|(time, _)| now.duration_since(*time).as_secs() < 60);
     history.push_back((now, reading.as_ref().ok().copied().unwrap_or([None; 8])));
     page.state.history = history;
-    // Host tick status line: a failed read surfaces the error; otherwise the
-    // live-monitor string, or the controlling string while the session runs.
     let detail = match reading {
         Err(error) => *error,
         Ok(_) => {
@@ -945,8 +828,6 @@ fn input_bounds(index: usize) -> [i32; 4] {
     }
 }
 
-// Preset option buttons form the vertical list to the left of the chart,
-// mirroring the host cooling layout (options[index] at 257, CHART_TOP+40+i*25).
 fn option_bounds(index: usize) -> [i32; 4] {
     [257, CHART_TOP + 40 + index as i32 * 25, 136, 24]
 }
@@ -959,10 +840,6 @@ fn selected_preset(page: &Page) -> u8 {
     }
 }
 
-// Clicking a preset option writes that preset to the currently selected fan
-// channel and turns on the preview, mirroring the host cooling `handle` which
-// sets the channel's combo selection. Pump and coolant (channels 6/7) have no
-// preset list, so the write is ignored for them.
 fn select_preset(page: &mut Page, index: usize) {
     if page.state.selected < 6 {
         page.state.plan.presets[page.state.selected] = index as u8;
@@ -970,12 +847,6 @@ fn select_preset(page: &mut Page, index: usize) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Plan-editor plumbing (host cooling show_editor/apply_presence/current_plan
-// and the show_source seeds). The EDIT controls are the source of truth for
-// the custom/fixed values; `state.plan.presets` tracks the preset selections.
-// Ops 23-25 expose the draft to the host (export/import/status text).
-// ---------------------------------------------------------------------------
 
 fn set_control_text(control: Hwnd, text: &str) {
     unsafe { SetWindowTextW(control.0, wide(text).as_ptr()) };
@@ -987,8 +858,6 @@ fn control_text(control: Hwnd) -> String {
     String::from_utf16_lossy(&buffer[..length.max(0) as usize])
 }
 
-/// Mirrors the host apply_presence: fan cards show for present fan channels,
-/// pump/coolant cards only while the pump is present.
 fn apply_presence(page: &Page) {
     unsafe {
         for index in 0..8 {
@@ -1002,9 +871,6 @@ fn apply_presence(page: &Page) {
     }
 }
 
-/// Mirrors the host show_editor: option buttons only for fan channels, the
-/// six point EDITs for Custom Curve, the matching fixed EDIT for Fixed % /
-/// Fixed RPM, and the two editor headings for all three editable kinds.
 fn show_editor(page: &Page) {
     set_control_text(page.controls[VIEW_INDEX], if page.state.preview { "Live history" } else { "Preview" });
     let kind = if page.state.preview && page.state.selected < 6 {
@@ -1025,10 +891,6 @@ fn show_editor(page: &Page) {
                 if page.state.selected < 6 { SW_SHOWNA } else { SW_HIDE },
             );
         }
-        // Mirror the host show_editor, which chains the view button into the
-        // same loop: hide it for pump/coolant channels too. Previewing
-        // channel 6/7 would index plan.presets (len 6) out of bounds in
-        // paint_page (audit 01).
         ShowWindow(
             page.controls[VIEW_INDEX].0,
             if page.state.selected < 6 { SW_SHOWNA } else { SW_HIDE },
@@ -1053,8 +915,6 @@ fn show_editor(page: &Page) {
     }
 }
 
-/// Mirrors the host show_source seeding: the EDIT fields start from the
-/// plan's custom curve and fixed pair.
 fn seed_fields(page: &Page) {
     for (index, &(temperature, speed)) in page.state.plan.custom.iter().enumerate() {
         set_control_text(page.points[2 * index], &temperature.to_string());
@@ -1064,9 +924,6 @@ fn seed_fields(page: &Page) {
     set_control_text(page.fixed[1], &page.state.plan.fixed_rpm.to_string());
 }
 
-/// Mirrors the host current_plan: presets come from the page state (the
-/// module's preset selections), the eight EDIT fields are parsed and
-/// validated with the host's exact messages.
 fn read_plan(page: &Page, fields: [&str; 8]) -> Result<Plan, &'static str> {
     let mut plan = page.state.plan;
     for (index, (temperature, speed)) in plan.custom.iter_mut().enumerate() {
@@ -1116,7 +973,6 @@ fn preview_plan(page: &Page) -> Result<Plan, ()> {
     if !page.fixed[0].0.is_null() {
         return draft_plan(page).map_err(|_| ());
     }
-    // Renderer fixtures do not create Win32 controls.
     let plan = page.state.plan;
     if !plan.presets.iter().all(|&preset| usize::from(preset) < PRESET_NAMES.len())
         || plan.fixed_percent > 100
@@ -1217,8 +1073,6 @@ fn draw_history(
     }
 }
 
-/// The full Cooling page body, ported 1:1 from the host `cooling::paint`
-/// (design coordinates; the caller applies the scale::paint world transform).
 fn paint_page(page: &Page, dc: HDC) {
     let state = &page.state;
     if !state.has_hub {
@@ -1341,10 +1195,6 @@ fn paint_page(page: &Page, dc: HDC) {
     }
 }
 
-/// Owner-draw for module-created controls (op 22). Lifts the world transform
-/// so rcItem device pixels map to design pixels, mirroring the host's
-/// `scale::logical_point` around `draw_button`. Foreign control ids return
-/// false so the host draws its generic button.
 fn paint_item_page(
     page: &Page,
     ctl_id: u32,
@@ -1436,12 +1286,6 @@ fn paint_item_page(
     true
 }
 
-/// Paints the page body (op 21). The host has already done BeginPaint and
-/// double-buffering; `rect` is [x, y, width, height] and `percent`/`origin`
-/// reproduce the host scale::paint world transform.
-///
-/// # Safety
-/// `handle` must be live; `hdc` must be a valid DC.
 pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin: u32) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(pages) = PAGES.try_lock() else { return 2 };
@@ -1476,12 +1320,6 @@ pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin:
     0
 }
 
-/// Owner-draws a module-created control (op 22). `item_rect` is the raw
-/// WM_DRAWITEM rcItem (parent coordinates); the DC origin is the control's
-/// top-left. Returns 0 handled, 1 not handled (host draws its generic button).
-///
-/// # Safety
-/// `handle` must be live; `hdc`/`hwnd_item` must be valid.
 pub unsafe fn paint_item(
     handle: u64,
     ctl_id: u32,
@@ -1500,12 +1338,6 @@ pub unsafe fn paint_item(
     }
 }
 
-/// Reads the EDIT fields into the draft plan and returns its bytes (op 23).
-/// The host's SAVE exports the draft, writes the plan file, then feeds op 6;
-/// RUN exports the draft and starts the session (op 4).
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn export_plan(handle: u64) -> Result<Vec<u8>, &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
     let Ok(pages) = PAGES.try_lock() else { return Err(BUSY) };
@@ -1513,11 +1345,6 @@ pub unsafe fn export_plan(handle: u64) -> Result<Vec<u8>, &'static str> {
     Ok(draft_plan(page)?.to_bytes())
 }
 
-/// Seeds the draft from exported bytes (op 24): the host's source switch and
-/// saved-plan load push the plan file contents back into the page.
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn import_plan(handle: u64, bytes: &[u8]) -> Result<(), &'static str> {
     let plan = Plan::from_bytes(bytes)?;
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
@@ -1539,11 +1366,6 @@ pub unsafe fn import_plan(handle: u64, bytes: &[u8]) -> Result<(), &'static str>
     Ok(())
 }
 
-/// Pushes host status text into a planner label (op 25): slot 0 is the
-/// detail line above the chart, slot 1 the message line under it.
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn set_text(handle: u64, slot: u8, text: &str) -> Result<(), &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
     let Ok(pages) = PAGES.try_lock() else { return Err(BUSY) };
@@ -1642,12 +1464,10 @@ mod tests {
         assert_eq!(PAGE_ID, 173);
         assert_eq!(TIMER_ID, 0x4900);
         assert_eq!(DEVICE_BIT, 3);
-        // Module control ids stay inside the CONTRACT §7 block 0x1000..=0x103F.
         const { assert!(BUTTON_ID >= 0x1000) };
         const { assert!(FAN_CARDS >= 0x1000 && FAN_CARDS + 8 <= 0x1040) };
         const { assert!(OPTIONS >= 0x1000 && OPTIONS + 8 <= 0x1040) };
         const { assert!(FAN_CARDS > BUTTON_ID) };
-        // Planner widgets: 6 point EDITs, 2 fixed EDITs, RUN, 5 labels.
         assert_eq!(POINT_FIELDS, 0x1029);
         const { assert!(POINT_FIELDS > OPTIONS + 8) };
         assert_eq!(FIXED_FIELDS, POINT_FIELDS + 6);
@@ -1849,12 +1669,11 @@ mod tests {
     #[test]
     fn cooling_preview_paints_the_planned_curve() {
         let mut page = fixture(true);
-        page.state.plan.presets[0] = 3; // Custom Curve -> input frames + curve
+        page.state.plan.presets[0] = 3;
         let (dc, screen, bitmap) = memory_dc(RIGHT + 8, 740);
         paint_page(&page, dc);
         let [x, y, w, h] = graph_bounds(&page);
         let [left, top, span, high] = [x + 4, y + 23, w - 8, h - 47];
-        // First control point (25 °C, 40 %) of the default custom curve.
         let px = left + span * 10 / 50;
         let py = top + high - high * 40 / 100;
         assert_eq!(unsafe { GetPixel(dc, px, py) } as u32, ACCENT);
@@ -1871,8 +1690,6 @@ mod tests {
         page.state.plan.presets = [0, 5, 3, 4, 6, 7];
         let mut fields = ["25", "40", "35", "65", "45", "100", "40", "1000"];
         let plan = read_plan(&page, fields).unwrap();
-        // Presets come from the page state (the preset selections); the
-        // EDIT fields are parsed and validated with the host's messages.
         assert_eq!(plan.presets, [0, 5, 3, 4, 6, 7]);
         assert_eq!(plan.custom, [(25, 40), (35, 65), (45, 100)]);
         assert_eq!((plan.fixed_percent, plan.fixed_rpm), (40, 1000));
@@ -1889,7 +1706,6 @@ mod tests {
         assert_eq!(bad(6, "101"), "Fixed percent must be a whole number from 30 to 100.");
         assert_eq!(bad(6, "29"), "Fixed percent must be a whole number from 30 to 100.");
         assert_eq!(bad(7, "0"), "Fixed RPM must be a whole number from 1 to 6,000.");
-        // A decreasing curve fails the host's range check.
         fields = ["45", "100", "35", "65", "25", "40", "40", "1000"];
         assert!(read_plan(&page, fields).is_err());
     }

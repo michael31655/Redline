@@ -1,5 +1,3 @@
-//! Copy the owner's saved preset into an existing native playback engine.
-//! No endpoint binding, installation, capture access or elevation here.
 use super::{health, linked, native_registered, publish_native, Effect, Profile, PLAYBACK_WRITE};
 use crate::Result;
 
@@ -9,8 +7,6 @@ fn restore_if_needed(
     connected: impl FnOnce() -> Result<bool>,
     publish: impl FnOnce(Profile) -> Result<()>,
 ) -> Result<()> {
-    // The native settings persist across streams. Avoid opening audio devices
-    // or touching the mapped files when the engine is already up to date.
     if !matches(profile)? && connected()? {
         publish(profile)?;
     }
@@ -18,7 +14,6 @@ fn restore_if_needed(
 }
 
 pub(in crate::window::headset) fn restore_native() -> Result<()> {
-    // Manual saves have priority, including while an installer helper runs.
     let Ok(_guard) = PLAYBACK_WRITE.try_lock() else {
         return Ok(());
     };
@@ -41,7 +36,6 @@ pub(in crate::window::headset) fn restore_native() -> Result<()> {
         profile,
         health::native_profile,
         || {
-            // A second, unlinked USB output must not block the receiver.
             for id in super::Outputs::connected()?.ids() {
                 if linked(Effect::Playback, id)? {
                     return Ok(true);

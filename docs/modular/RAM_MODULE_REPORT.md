@@ -26,6 +26,27 @@ is installed or linked to a physical driver. The next gate is proof of an
 OS-assigned, lighting-only connection or a documented equivalent. Do not
 claim the motherboard SMBus controller to make the tests pass.
 
+### Driver and editor boundaries
+
+`drivers/redline-rgb/src/lib.rs` is simulation only. Preserve a fixed 76-byte
+request with version 1, a nonempty four-bit DIMM mask, two zero reserved
+bytes and six RGB triples per slot. Keep unselected bytes zero. The editor's
+76-byte reply instead starts with a 24-bit LED selection in a u32. Never
+forward it as a driver frame.
+
+Only trusted OS discovery may establish a device-specific exclusive binding.
+Reject aliases across all slots, including unselected ones. Read metadata
+only for unselected bindings. Never scan the bus or accept a raw address,
+arbitrary transfer or firmware command from a caller. Serialize requests,
+enforce timeout and cancellation, and retain the same verified endpoint
+through commit. The normal-mode static packet follows Binho AN0016 §5.4
+with full opacity. Require a matching device checksum first. Count only
+fully acknowledged DIMMs. A failed DIMM may have changed partially.
+Never retry implicitly or fall back to another device.
+
+See the [editor handoff](../handoffs/07_MODULE_SPLIT_STRATEGY.md#replacement-rules)
+and [Ctrl selection issue](../handoffs/02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up).
+
 ## Restoring physical output
 
 1. Keep the editor and device logic in hardware/ram. Retain the catalog opt-out.

@@ -93,7 +93,11 @@ $theme = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '
 if ($PrivateAudio) {
     $theme = $theme.Replace('Height="375"', 'Height="425"').Replace('Caption="Redline Setup"', 'Caption="Redline Private Audio Setup"')
 }
-Set-Content -LiteralPath $themePath -Value $theme.Replace('<!-- devices -->', ($checkboxes -join "`r`n")) -Encoding UTF8
+$deviceMarker = '<?RedlineDevices?>'
+if ([regex]::Matches($theme, [regex]::Escape($deviceMarker)).Count -ne 1) {
+    throw 'Setup theme requires exactly one device list marker.'
+}
+Set-Content -LiteralPath $themePath -Value $theme.Replace($deviceMarker, ($checkboxes -join "`r`n")) -Encoding UTF8
 $backendArgs = @()
 foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga')) {
     $library = Join-Path $target "release/Hardware/Redline$backend.dll"

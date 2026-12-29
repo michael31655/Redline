@@ -1,8 +1,3 @@
-// Fan/pump control session, ported from `sensors/drive.rs`. The exe's
-// thread-local slot becomes a static (CONTRACT §6: single threaded entry per
-// DLL). Host-side dependencies were removed: settings logging is the host's
-// job (stop returns the outcome), device-enable checks and saved-state loads
-// happen before the module is called (start receives the initial frame/color).
 use crate::plan::{demands, validate_plan, Plan, UNHEALTHY};
 use crate::wire::{self, Controller, PumpLighting, Reading, ACCESS, BUSY};
 use hidapi::HidApi;
@@ -48,9 +43,6 @@ pub fn active() -> bool {
     slot().is_ok_and(|session| session.is_some())
 }
 
-/// Whether the live session's controller is a pump cooler (8 channels: 6 fans
-/// plus pump and coolant) or a fan-only hub (6 channels). Read by the UI
-/// timer feed so the module page draws the right card count.
 pub fn pump() -> bool {
     slot().is_ok_and(|session| session.as_ref().is_some_and(|s| s.controller.pump))
 }
@@ -131,7 +123,6 @@ pub fn finished() -> bool {
     slot().is_ok_and(|session| session.as_ref().is_some_and(|s| s.task.is_finished()))
 }
 
-// Signal only. The host must still join through op 5 before unloading.
 pub fn request_stop() -> Result<(), &'static str> {
     if let Some(session) = slot()?.as_ref() {
         session.stop.store(true, Ordering::Release);
@@ -141,8 +132,6 @@ pub fn request_stop() -> Result<(), &'static str> {
 }
 
 pub fn stop() -> Result<(), &'static str> {
-    // Keep the slot locked through the join so another caller cannot start
-    // a new session before this worker has released the device.
     let mut sessions = SESSION.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(session) = sessions.take() else {
         return Ok(());
@@ -239,7 +228,6 @@ fn run(
     let mut stalled = [0; 6];
     let mut connected = [false; 6];
     let mut last_color = None;
-    // Run cleanup even if the worker unwinds after requesting software control.
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         wire::query(&device, &[1, 3, 0, 2], None)?;
         let pump_hardware = PumpLighting::read(&device).ok();
@@ -281,8 +269,6 @@ fn run(
             if wanted != last_color && !has_pump_frame {
                 last_color = wanted;
                 if let Some(color) = wanted.filter(|_| pump_enabled && !stop.load(Ordering::Acquire)) {
-                    // The host owns user-facing logging; a failed ambient
-                    // write must not end the fan session.
                     let _ = wire::set_lighting(&device, color);
                 }
             }
@@ -321,7 +307,6 @@ fn run(
             }
         }
     }));
-    // Never change the operating mode after another owner has taken over.
     if wire::icue_running() {
         return Err(OCCUPIED);
     }

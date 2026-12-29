@@ -1,5 +1,3 @@
-//! Read the headset module's value-only ABI. The host owns Windows audio
-//! and explicit consent. No HID handles or raw reports leave the module.
 use crate::Result;
 #[path = "mic_light.rs"]
 pub(crate) mod mic_light;
@@ -189,8 +187,6 @@ pub(super) fn apply(brightness: Option<u32>, sleep: Option<(bool, u32)>) -> Resu
     Ok(())
 }
 
-// Keep the module loaded from the read-only identity check until firmware
-// handback. Dropping early, including during unwinding, attempts the same cleanup.
 struct WirelessSession {
     backend: Backend,
     token: [u8; 8],

@@ -3,11 +3,7 @@ mod backend;
 export_role!(b"mousepad");
 mod protocol;
 
-/// Runs operation 0 (open without sending HID reports) or 1 (set solid RGB).
-///
-/// # Safety
-/// `message` must be writable for `capacity` bytes when capacity is nonzero.
-/// This function does not retain the pointer.
+#[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/handoffs/08_MODULE_SAFETY.md"))]
 #[no_mangle]
 pub unsafe extern "C" fn redline_firefly_v1(
     operation: u32,

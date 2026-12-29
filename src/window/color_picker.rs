@@ -165,8 +165,6 @@ pub fn open(owner: HWND, target: HWND, name: &str, callbacks: Callbacks) {
     });
 }
 
-// Multi-LED editors own independent drafts. The picker must not read from
-// or write to a hidden control belonging to another page.
 pub fn open_color(owner: HWND, initial: Color, name: &str, callbacks: Callbacks) {
     if !PICKER.get().is_null() {
         unsafe { SetForegroundWindow(PICKER.get()) };
@@ -185,7 +183,6 @@ pub fn open_color(owner: HWND, initial: Color, name: &str, callbacks: Callbacks)
         });
         let mut bounds = Default::default();
         GetWindowRect(owner, &mut bounds);
-        // Reserve the full client area independent of Windows title-bar metrics.
         let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
         let extended = WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT;
         let mut frame = appearance::rect([0, 0, 432, 375]);
@@ -426,8 +423,6 @@ fn paint(window: HWND, dc: HDC) {
         13,
     );
     let [x, y, w, h] = LEVEL;
-    // One 32-bit scanline stretched vertically gives a smooth ramp without
-    // creating a GDI brush for every step on each drag frame.
     let ramp: [u32; LEVEL[2] as usize] = std::array::from_fn(|offset| {
         let [r, g, b] = Hsv {
             value: offset as f32 / (w - 1) as f32,
@@ -570,7 +565,6 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
             unsafe {
                 EnableWindow(owner, 1);
             }
-            // Update the value before the owner repaints its enabled swatch.
             finish(choice);
             unsafe {
                 SetForegroundWindow(owner);

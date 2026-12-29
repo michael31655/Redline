@@ -1,7 +1,3 @@
-// Fan-curve plan, ported from `src/window/cooling.rs` (Plan/preview) and
-// `sensors/drive.rs` (validate_plan/demands). Serialization mirrors the
-// existing plan-file value order: six presets, six curve values, and the
-// optional fixed-percent/fixed-RPM pair (12 or 14 little-endian u16s).
 use crate::wire::Sample;
 
 pub const FIXED_PERCENT: u8 = 4;
@@ -58,9 +54,6 @@ impl Plan {
         (curve.map(|(temp, speed)| (temp, u16::from(speed))), 100)
     }
 
-    // 14 little-endian u16 values in plan-file order: six presets, six curve
-    // values (temperature, speed pairs), then the fixed-percent/fixed-RPM pair.
-    // Round-trips with `from_bytes` for any valid plan.
     pub fn to_bytes(self) -> Vec<u8> {
         let mut values: Vec<u16> = Vec::with_capacity(14);
         values.extend(self.presets.iter().map(|&preset| u16::from(preset)));
@@ -73,7 +66,6 @@ impl Plan {
         values.iter().flat_map(|value| value.to_le_bytes()).collect()
     }
 
-    // 12 or 14 little-endian u16 values, same order as the plan file.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
         if !matches!(bytes.len(), 24 | 28) {
             return Err("Invalid fan-curve plan length.");
@@ -155,8 +147,6 @@ pub fn demands(plan: Plan, sample: Sample, previous: [u8; 6]) -> Result<[Option<
             let delta = temp.saturating_sub(u16::from(t0) * 10).min(span);
             (a + (b - a) * delta / span) as u8
         };
-        // Only an explicit Zero RPM preset may stop a cool fan. Ramp all
-        // presets to full speed over the last five degrees of the safety band.
         let floor = if preset == 6 && temp <= 300 { 0 } else { 30 };
         let thermal = (temp.saturating_sub(400) * 2).min(100) as u8;
         Some(requested.max(floor).max(thermal))
@@ -198,7 +188,6 @@ mod tests {
         assert_eq!(plan.custom, [(25, 40), (35, 65), (45, 100)]);
         assert_eq!(plan.fixed_percent, 40);
         assert_eq!(plan.fixed_rpm, 1500);
-        // 12-value form keeps the fixed defaults.
         let short = {
             let mut bytes = Vec::new();
             for value in [1u16, 1, 1, 1, 1, 1, 25, 40, 35, 65, 45, 100] {
@@ -222,7 +211,6 @@ mod tests {
         };
         assert_eq!(Plan::from_bytes(&plan.to_bytes()).unwrap().presets, plan.presets);
         assert_eq!(Plan::from_bytes(&plan.to_bytes()).unwrap().custom, plan.custom);
-        // The 14-value form carries the fixed pair; the default plan round-trips.
         assert_eq!(plan.to_bytes().len(), 28);
         let default = Plan::default();
         let restored = Plan::from_bytes(&default.to_bytes()).unwrap();

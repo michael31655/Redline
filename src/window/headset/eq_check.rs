@@ -1,5 +1,3 @@
-//! One-shot playback checks have a separate channel from headset commands.
-//! A slow read must never prevent saving EQ or servicing the mute button.
 use super::{eq, set_text, Controls, HWND, READY};
 use std::{
     cell::RefCell,
@@ -35,7 +33,6 @@ impl Check {
             .spawn(move || {
                 let result = std::panic::catch_unwind(|| {
                     if cfg!(test) {
-                        // Hidden window tests never enumerate a real playback device.
                         "Wireless · EQ not linked    /    USB · preset linked".to_owned()
                     } else {
                         if restore {
@@ -79,8 +76,6 @@ pub(super) fn refresh(root: HWND, label: Option<HWND>) {
     }
 }
 
-// Independent of mic recovery and the battery timer. The worker exits after
-// one pass. Opening the EQ page or invoking the diagnostic stays read-only.
 pub(super) fn restore(root: HWND) {
     if !crate::hardware::Device::Headset.enabled() {
         return;

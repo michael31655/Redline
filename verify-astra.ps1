@@ -1,5 +1,3 @@
-# Read-only acceptance checks for the regular Astra installer and portable ZIP.
-# No app launch, MSI execution, hardware calls or profile access.
 param(
     [string] $PackageRoot = (Join-Path $PSScriptRoot 'target/astra'),
     [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $ExpectedSetupHash
@@ -73,8 +71,6 @@ foreach ($step in 'InstallInitialize','RemoveExistingProducts','DetachAudio','Re
     $last = $order[$step]
 }
 if ($order.MigrateFeatureStates) { throw 'An upgrade could override the selected features.' }
-# Inspect MSI rows, never the live registry. The regular package must not
-# add startup entries, change protected audio policy or register private EQ.
 $exe = (Get-FileHash -LiteralPath "$base/release/Redline.exe").Hash
 $audioKey = 'SOFTWARE\Redline\Audio'
 $expectedRegistry = @(
@@ -132,8 +128,6 @@ if ($refs.Count -ne 1 -or $refs[0].Id -ne $embedded.Id -or
     $properties -notcontains ("ProductCode=" + $packages[0].ProductCode)) {
     throw 'The MSI package identity or payload reference does not match.'
 }
-# Current, unsigned WiX output ends with the attached container. A signed
-# release must account for its certificate table and verify the signature.
 $container = $manifest.SelectSingleNode("//*[local-name()='Container' and @Id='WixAttachedContainer']")
 $size = [int]$container.FileSize
 $setup = [IO.File]::ReadAllBytes("$base/setup/Redline-Setup.exe")
@@ -145,7 +139,6 @@ try {
     $actual = [BitConverter]::ToString($sha.ComputeHash($setup, $setup.Length - $size, $size)).Replace('-', '')
 } finally { $sha.Dispose() }
 if ($actual -ne $container.Hash) { throw 'Published Setup payload differs from the WiX build manifest.' }
-# Verify the whole path from command-line opt-out to the MSI feature.
 $overrides = $bootstrapper.SelectNodes("//*[local-name()='WixStdbaOverridableVariable']")
 Assert-Contents 'Hardware overrides' ($devices | ForEach-Object { "Module_$_" }) ($overrides | ForEach-Object { $_.GetAttribute('Name') })
 Assert-Contents 'Default feature levels' (@('Redline=1') + @($devices | ForEach-Object { "Device_$_=1" })) (Read-InstallerPairs 'SELECT Feature,Level FROM Feature')

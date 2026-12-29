@@ -73,7 +73,6 @@ impl Device {
         if !matches!(self, Self::Pump | Self::Cooling) || !self.enabled() {
             return Err("The corresponding Commander feature was omitted during setup.".into());
         }
-        // Pump-only installs include the transport without enabling the Cooling page.
         open_module(Self::Cooling)
     }
 }
@@ -143,8 +142,6 @@ impl Selection {
     }
 
     fn at(folder: Option<&std::path::Path>) -> Self {
-        // An incomplete installation is not a portable copy. A corrupt
-        // catalog must never silently turn on every hardware path at login.
         let enabled = folder.and_then(|dir| Self::read_selection(dir).ok()).unwrap_or(0);
         Self { enabled }
     }
@@ -255,8 +252,6 @@ mod loader {
                 return Err(format!("{file} could not be loaded. {}", std::io::Error::last_os_error()).into());
             }
             let library = Self(library);
-            // Operation numbers overlap across devices. Refuse old or misplaced
-            // binaries before resolving any protocol or UI function.
             type Role = unsafe extern "C" fn() -> u64;
             let role = library.entry(c"redline_module_role_v1")
                 .map_err(|_| format!("{file} needs a matching Redline release."))?;

@@ -1,5 +1,3 @@
-//! One session owns both receiver collections. Command acknowledgements
-//! arrive on FF42:1 (report 1), physical button events on FF42:2 (report 3).
 use super::*;
 use crate::wire as op;
 use std::sync::{
@@ -58,7 +56,6 @@ fn settings(bytes: &[u8]) -> Result<Settings> {
 }
 
 pub(crate) fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
-    // Validate all capacities before opening devices or switching modes.
     let size = match operation {
         op::IDENTIFY | op::PREPARE => 8,
         op::RECEIVER | op::BATTERY => 3,
@@ -75,14 +72,12 @@ pub(crate) fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Resul
         reply.copy_from_slice(&op::ID);
         return Ok(size);
     }
-    // Never let a prior panic prevent firmware handback.
     let mut current = SESSION.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(session) = current.as_mut() {
         let payload = input
             .strip_prefix(&session.token)
             .ok_or("Headset session busy or expired.")?;
         if operation == op::RESTORE && payload.is_empty() {
-            // Drop retries a failed handback before the worker unloads the DLL.
             current.take().unwrap().restore()?;
         } else {
             session.request(operation, payload, reply)?;
@@ -126,7 +121,6 @@ enum Phase {
 
 impl Phase {
     fn take(&mut self, write: impl FnOnce(u32) -> Result<()>) -> Result<()> {
-        // Even a missing acknowledgement may mean the mode changed.
         *self = Self::Transitioning;
         write(2)?;
         *self = Self::Taken;
@@ -134,9 +128,6 @@ impl Phase {
     }
 
     fn initialize(&mut self, mut send: impl FnMut(&[u8; 64]) -> Result<()>) -> Result<()> {
-        // The SE can retain an open RGB buffer across firmware handback.
-        // Use the Bragi release/open sequence only after an
-        // explicit rejection of this session's open. Never retry timeouts.
         let open = command(&[OPEN_LIGHT, 0, 1]);
         if let Err(error) = send(&open) {
             if !matches!(
@@ -145,8 +136,6 @@ impl Phase {
             ) {
                 return Err(error);
             }
-            // Bragi CloseHandle takes a count followed by that many IDs.
-            // Release just one handle, RGB 0. A zero count is a no-op.
             send(&command(&[RELEASE_LIGHT, 1, 0]))?;
             std::thread::sleep(Duration::from_millis(20));
             send(&open)?;
@@ -168,8 +157,6 @@ fn mic_input(vid: u16, pid: u16, interface: i32, page: u16, usage: u16) -> bool 
     vid == CORSAIR && pid == WIRELESS_RECEIVER && interface == 3 && page == 0xff42 && usage == 2
 }
 
-// Fingerprint the exact Windows collection and serial locally. No raw
-// device path, serial, audio data or pairing material leaves this DLL.
 fn receiver_key(info: &DeviceInfo) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hash = DefaultHasher::new();
@@ -257,8 +244,6 @@ impl Session {
         let device = Device::open_with(&api)?;
         verify_wireless(&device)?;
         require_firmware(device.get_headset(MODE)?)?;
-        // Use the same enumeration as the unique command collection. Refuse
-        // ownership before changing mode if the event stream is unavailable.
         let mut inputs = api.device_list().filter(|i| {
             mic_input(
                 i.vendor_id(),
@@ -297,18 +282,12 @@ impl Session {
         match (self.phase, operation, payload) {
             (Phase::Firmware, op::TAKE, []) => {
                 require_firmware(d.get_headset(MODE)?)?;
-                // Drop events from firmware ownership only. A physical press
-                // during LED initialization still belongs to this session.
                 self.button
                     .drain(false, |buf, ms| Ok(self.events.read_timeout(buf, ms)?))?;
                 self.phase.take(|mode| d.write_verified(MODE, mode))?;
-                // Arm only after a confirmed takeover. A failed or denied
-                // takeover must never authorize a later automatic write.
                 self.lease = recovery::Lease::begin(self.receiver)?;
             }
             (Phase::Taken, op::INITIALIZE, []) => {
-                // Allow mode and buffer transitions to settle on the worker.
-                // The independent input handle queues presses during both waits.
                 std::thread::sleep(Duration::from_millis(20));
                 self.phase.initialize(|frame| d.send_led(frame))?;
                 std::thread::sleep(Duration::from_millis(40));
@@ -385,8 +364,6 @@ mod tests {
             .contains("software mode"));
     }
 
-    // Explicit diagnostic only. Never take ownership, open a button reader,
-    // record audio, or read pairing data. Do not run alongside an active session.
     #[test]
     #[ignore = "live Virtuoso receiver identity and mode queries only"]
     fn inspect_wireless_mic_readiness() -> Result<()> {

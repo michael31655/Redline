@@ -1,5 +1,3 @@
-//! Device geometry in the 1128 x 273 editor canvas. No HID access.
-// NXP LED addresses for the K70 RGB MK.2 ANSI layout.
 const ROWS: &[&[(&str, usize)]] = &[
     &[
         ("Profile", 0x7d),

@@ -8,8 +8,6 @@ use std::sync::{
 mod razer;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-// A complete backup, edit and possible rollback must use the very same open
-// interface. Never re-enumerate between these operations or expose pointers.
 struct Session {
     id: u64,
     mouse: HidDevice,
@@ -189,7 +187,6 @@ fn naga_binding(mouse: &HidDevice, slot: u8, source: u8) -> Result<[u8; 10]> {
     if data[..2] != query[..2] || data[4] > 5 {
         return Err("Unrecognized Naga button mapping response".into());
     }
-    // The read report echoes a layer marker here. Set reports use zero.
     data[2] = 0;
     Ok(data)
 }

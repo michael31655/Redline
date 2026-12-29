@@ -112,8 +112,6 @@ fn dark_boot_packets(firmware: &[u8], topology: &AuraTopology) -> Result<Vec<[u8
         .chain((0..topology.headers).map(|header| {
             (channels.first_header_effect + header, topology.onboard + header, 1)
         }));
-    // The validated Off preset uses the normal bank. Redline's runtime direct
-    // writes are volatile and use the same channels without this commit.
     for (channel, first, count) in zones {
         packets.push(effect_packet(channel, false, 0));
         packets.push(effect_color_packet(first, count, false, [0; 3]));
@@ -171,8 +169,6 @@ impl AuraTopology {
             return Err("Aura controller firmware could not be identified.".into());
         }
         let ar32 = firmware.starts_with(b"AULA3-AR32");
-        // On this firmware and topology, effect channel 3 belongs to header 3.
-        // The live logo test confirmed effect channel 0 and direct channel 4.
         let confirmed_logo_first = firmware == b"AULA3-AR32-0309"
             && self.headers == 3 && self.onboard == 2;
         let logo_first = !ar32 || confirmed_logo_first;
@@ -240,8 +236,6 @@ fn decode_topology(payload: &[u8]) -> Result<AuraTopology> {
     }
     let config = &payload[3..];
     let headers = config[2];
-    // Aura reports Gen 2 devices as subchannels. A zero count may also mean
-    // Gen 1 hardware or a controller whose discovery data is unavailable.
     let connected = std::array::from_fn(|index| {
         index < usize::from(headers)
             && config[3 + index * 6] != 0
@@ -341,7 +335,6 @@ fn shutdown_packets(token: [u8; 11], colors: [Option<Color>; 2]) -> Result<Vec<[
         if token[10] & 2 == 0 || token[8] != 0 || token[9] != 2 {
             return Err("Shutdown lighting is unavailable for ARGB header 3 on this controller.".into());
         }
-        // Two onboard LEDs followed by one static color slot per ARGB header.
         packets.push(effect_packet(3, true, 1));
         packets.push(effect_color_packet(4, 1, true, color));
     }
@@ -368,8 +361,6 @@ fn effect_color_packet(first: u8, count: u8, shutdown: bool, color: Color) -> [u
     packet
 }
 
-// Effect RGB packs onboard LEDs into a 16-bit mask. Shutdown uses the
-// same logo channel with the low-power flag. See OpenRGB's Aura USB docs.
 fn logo_packets(channel: u8, count: u8, color: Color) -> Result<[[u8; 65]; 5]> {
     if !(1..=16).contains(&count) || channel > 4 {
         return Err("Aura returned an unsupported firmware logo layout.".into());

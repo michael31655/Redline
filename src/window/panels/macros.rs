@@ -266,15 +266,11 @@ pub fn stop_playback(window: HWND) {
     unsafe { KillTimer(window, MACRO_TIMER) };
 }
 
-// Snapshot current IDs once per registration pass. Previously each new
-// chord repeatedly scanned every occupied ID from the beginning.
 fn available_ids(registered: &HashMap<Hotkey, i32>) -> impl Iterator<Item = i32> {
     let used: HashSet<_> = registered.values().copied().collect();
     (FIRST_HOTKEY..0xc000).filter(move |id| !used.contains(id))
 }
 
-// RegisterHotKey consumes these chords before the native DPI edit sees
-// them. Release only editing keys for the duration of keyboard focus.
 fn dpi_edit_key(hotkey: Hotkey) -> bool {
     let key = hotkey.key;
     let navigation = matches!(key, VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_BACK | VK_DELETE);
@@ -282,7 +278,6 @@ fn dpi_edit_key(hotkey: Hotkey) -> bool {
         0 => navigation || (VK_0..=VK_9).contains(&key)
             || (VK_NUMPAD0..=VK_NUMPAD9).contains(&key) || key == VK_TAB,
         MOD_CONTROL => navigation || matches!(key, VK_A | VK_C | VK_V | VK_X | VK_Z | VK_INSERT),
-        // Some layouts use Shift for the number row.
         MOD_SHIFT => navigation || matches!(key, VK_TAB | VK_INSERT)
             || (VK_0..=VK_9).contains(&key),
         mods => mods == (MOD_CONTROL | MOD_SHIFT) && navigation,
@@ -325,7 +320,6 @@ pub(super) fn dpi_focus(window: HWND, focused: bool) {
         state.definitions.iter().any(|d| d.hotkey.is_some_and(dpi_edit_key))
     });
     if changed {
-        // Never switch device profiles just because an edit gained focus.
         sync_registrations(window, &foreground_game());
     }
 }
@@ -402,8 +396,6 @@ fn parse_legacy(index: usize, action: &str) -> Result<Definition> {
     Definition::parse(&format!("Macro {number}"), &format!("Ctrl+Alt+{number}"), &script, "")
 }
 
-// Run the same checks on editor saves, startup and imports. During
-// validation only the names and chords survive beyond the individual line.
 #[derive(Default)]
 struct Triggers {
     names: HashSet<(String, String)>,
@@ -592,8 +584,6 @@ pub fn queue_macro(window: HWND, id: usize, chord: isize) {
             .iter()
             .find_map(|(&hotkey, &registered)| (registered as usize == id).then_some(hotkey));
         if let Some(hotkey) = hotkey {
-            // A queued WM_HOTKEY can outlive a focus or game transition.
-            // Do not dispatch an old chord through a newly reused ID.
             if !matches_chord(hotkey, chord) || (state.editing_dpi && dpi_edit_key(hotkey)) {
                 return;
             }
@@ -715,8 +705,6 @@ fn run_steps(pending: &mut Pending) -> bool {
     if now < pending.resume {
         return true;
     }
-    // Yield long zero-delay scripts to the message pump so Stop and
-    // foreground changes can take effect before another batch is sent.
     for _ in 0..32 {
         let Some(step) = pending.steps.pop_front() else { break };
         match step {
@@ -1282,8 +1270,6 @@ fn validate_input(value: &str) -> Result<()> {
     Ok(())
 }
 
-// Only the legacy file decoder interprets a "keys:" prefix in a macro.
-// A Text step always emits literal UTF-16, including that prefix.
 fn compile_text(value: &str) -> Result<Vec<INPUT>> {
     validate_input(value)?;
     let mut inputs = Vec::with_capacity(value.len() * 2);

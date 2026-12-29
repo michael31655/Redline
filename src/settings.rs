@@ -89,8 +89,6 @@ fn documents() -> Result<PathBuf> {
     Ok(PathBuf::from(env::var_os("HOME").ok_or("Home folder is unavailable")?).join("Documents"))
 }
 
-// Diagnostics must never initialize a profile, run a write probe or
-// switch storage locations. Honor the same existing fallback marker.
 #[cfg(windows)]
 pub fn existing_directory() -> Result<PathBuf> {
     if let Some(path) = DIRECTORY.get() { return Ok(path.clone()); }
@@ -126,8 +124,6 @@ pub fn directory() -> Result<&'static Path> {
 
 fn choose_location(preferred: Result<PathBuf>) -> Result<PathBuf> {
     let fallback = env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("Redline"));
-    // Keep a single authoritative location across launches, including when
-    // Documents becomes available again after a redirected folder outage.
     if let Some(local) = marked_location(fallback.as_deref())? {
         return Ok(local.to_owned());
     }
@@ -388,16 +384,10 @@ mod startup {
         (status == ERROR_SUCCESS).then_some(buffer)
     }
 
-    /// Launch-at-startup stays on while either the current `Redline` value or
-    /// the legacy `RgbTool` value exists; the legacy entry is cleaned up on
-    /// the next write.
     pub fn enabled() -> bool {
         read_wide(NAME).is_some() || read_wide(LEGACY).is_some()
     }
 
-    /// True when the registry needs a write: never when startup is off, and
-    /// otherwise whenever the legacy entry lingers or the stored command is
-    /// stale (moved executable, dev build to release build).
     pub(super) fn rewrite_needed(legacy: bool, current: Option<&str>, expected: &str) -> bool {
         if current.is_none() && !legacy {
             return false;
@@ -405,14 +395,10 @@ mod startup {
         legacy || current != Some(expected)
     }
 
-    // A side-by-side test build can opt out of automatic Run-entry repair.
-    // The explicit Settings checkbox is still a user action.
     pub(super) fn sync_allowed(exe: &Path) -> io::Result<bool> {
         Ok(!exe.with_file_name(".no-startup-sync").try_exists()?)
     }
 
-    /// Refresh the Run entry at normal startup so a moved executable or a
-    /// leftover legacy entry cannot silently break sign-in launch.
     pub fn sync() -> io::Result<()> {
         let exe = env::current_exe()?;
         if !sync_allowed(&exe)? { return Ok(()); }
@@ -449,7 +435,6 @@ mod startup {
                 ),
                 None => RegDeleteValueW(key, NAME),
             };
-            // The legacy "RgbTool" entry never survives a settings write.
             let legacy = RegDeleteValueW(key, LEGACY);
             RegCloseKey(key);
             (result, legacy)
@@ -521,7 +506,6 @@ mod startup_tests {
 
     #[test]
     fn rewrite_fires_on_legacy_migration() {
-        // Legacy entry alone, and legacy alongside a matching current entry.
         assert!(rewrite_needed(true, None, r#""C:\Redline.exe" --startup"#));
         assert!(rewrite_needed(
             true,

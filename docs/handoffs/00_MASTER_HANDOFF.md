@@ -20,6 +20,24 @@ Recheck desktop alignment while shrinking the window. The [release record](../au
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 
+## Maintenance notes
+
+Keep explanatory text in these handoffs. When behavior changes, update the
+relevant entry and its regression test in the same milestone. Use symbols
+for lookup. Line numbers in historical reports predate source cleanup.
+
+| Working on | Read before editing |
+|---|---|
+| Page geometry, native fields, icon sizes or mouse art | [Drawing and input](01_UI_DESIGN_SYSTEM.md#drawing-and-input) |
+| Pending fixes, including RAM Ctrl selection | [Open follow-up](02_IMPLEMENTATION_PLAN.md#ram-selection-follow-up) |
+| Tray, workers, refresh or audio settings | [Lifecycle rules](03_PERFORMANCE_AND_LIFECYCLE.md#lifecycle-rules) |
+| Profile safety, hotkeys, physical mute or wireless EQ | [State and recovery](04_FEATURE_BEHAVIOR.md#state-and-recovery) |
+| Validation and installer packaging | [Release safeguards](05_TEST_AND_VALIDATION.md#release-safeguards) |
+| Decision history and verification | [Changelog](06_DECISIONS_AND_CHANGELOG.md) |
+| Module ownership and hardware boundaries | [Replacement rules](07_MODULE_SPLIT_STRATEGY.md#replacement-rules), [ABI safety](08_MODULE_SAFETY.md), [operation tables](../modular/CONTRACT.md) |
+
+## Source ahead of the daily build
+
 The [motherboard editor](../modular/PROGRESS.md#motherboard-editor) now
 gets zone definitions and per-zone detection from Aura. This is source-only work
 after the staged beta. Use a matching EXE and DLL. No changes to boot behavior.

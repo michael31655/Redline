@@ -6,7 +6,7 @@
     <Label X="18" Y="19" Width="447" Height="36" FontId="1" Visible="yes">Redline</Label>
     <Page Name="Install">
       <Label X="18" Y="65" Width="447" Height="32" FontId="0">Select the hardware this installation should control.</Label>
-      <!-- devices -->
+      <?RedlineDevices?>
       <Button Name="InstallButton" X="-105" Y="-16" Width="90" Height="28" FontId="0" TabStop="yes">Install</Button>
       <Button Name="InstallCancelButton" X="-12" Y="-16" Width="90" Height="28" FontId="0" TabStop="yes">
         <Text>Cancel</Text><CloseWindowAction />

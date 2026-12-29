@@ -16,8 +16,6 @@ struct Control {
 
 struct Page {
     controls: Vec<Control>,
-    // Controls appended by a lazy module still have design-time bounds.
-    // Preserve the current transform until layout publishes the next one.
     laid_out: usize,
     percent: i32,
     origin: i32,
@@ -158,7 +156,6 @@ pub(crate) fn font_at(original: usize, percent: i32) -> usize {
     }
 }
 
-// Commit sibling moves together so Windows never paints an intermediate layout.
 pub fn place_children(moves: &[(HWND, [i32; 4])]) {
     let valid = || moves.iter().filter(|(child, _)| !child.is_null());
     if moves.is_empty() {
@@ -223,9 +220,6 @@ pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32;
                 scale(b.bottom, percent),
             ];
             if new_control || page.percent != percent {
-                // Query each original GDI font only once per scale change.
-                // This cache lives for a single pass, so reloaded controls
-                // cannot inherit a stale handle or DPI.
                 let font = *fonts.entry(control.font).or_insert_with(|| font_at(control.font, percent));
                 let font_changed = control.current_font != font;
                 if font_changed || control.combo {
@@ -233,8 +227,6 @@ pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32;
                 }
                 control.current_font = font;
             }
-            // Equal-sized controls must stay equal even when their left
-            // edges land on opposite sides of a fractional pixel.
             let (width, height) = if b.right - b.left == super::appearance::COLOR_WIDTH
                 && b.bottom - b.top == super::appearance::COLOR_HEIGHT
             {
@@ -255,8 +247,6 @@ pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32;
     }) else {
         return;
     };
-    // These messages can repaint native fields. Publish the scale and release
-    // the layout borrow before a paint handler asks for it.
     for (control, font, combo) in updates {
         unsafe {
             if let Some(font) = font {
@@ -335,8 +325,6 @@ pub fn paint(window: HWND, dc: HDC, origin: i32, draw: impl FnOnce()) {
     }
 }
 
-// Paint text using a font at the final pixel size. GDI's fractional world
-// transform can bunch glyphs together when applied directly to DrawText.
 pub fn paint_text(dc: HDC, bounds: [i32; 4], font: usize, draw: impl FnOnce([i32; 4], usize)) {
     let mut transform = XFORM::default();
     unsafe {
@@ -451,8 +439,6 @@ fn native_font_messages_observe_the_published_page_scale() {
             bounds(page, override_bounds)
         );
 
-        // A module added after scaling must not undo a manual placement,
-        // invalidate the scale for input, or rescale earlier controls twice.
         let position = |child| {
             let mut b = RECT::default();
             GetWindowRect(child, &mut b);
@@ -472,7 +458,6 @@ fn native_font_messages_observe_the_published_page_scale() {
         assert_eq!(position(extra), bounds(page, [12, 19, 40, 54]));
         assert_eq!(position(control), [9, 11, 30, 28]);
 
-        // Mouse callouts can move at the same scale when the drawer opens.
         let shifted = [54, 17, 68, 32];
         layout(page, 72, 0, &[(control, shifted)]);
         assert_eq!(position(control), bounds(page, shifted));

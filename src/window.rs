@@ -102,8 +102,6 @@ const PICK_COLOR: usize = 180;
 const STATIC_OWNER_DRAW: u32 = 0x0d;
 const APPLY: usize = 101;
 const RESIZE_TIMER: usize = 945;
-/// Single shared "Save and apply" button, anchored to the bottom-right of
-/// the window on every page that has a save action (UI spec 2026-12-14).
 pub(crate) const SAVE_APPLY: usize = 1450;
 const SAVE_APPLY_LABEL: &str = "Save and apply";
 const SAVED_LABEL: &str = "Saved!";
@@ -184,8 +182,6 @@ fn confirm_saved(window: HWND, page: usize) {
     }
 }
 
-/// Maps a page to its existing save command id. The shared button click is
-/// remapped to this id so every page handler stays untouched.
 fn save_apply_command(page: usize) -> Option<usize> {
     Some(match page {
         COOLING => cooling::SAVE,
@@ -270,7 +266,6 @@ fn merge_lighting_page(
     };
     for (index, color) in profile.iter_mut().enumerate() {
         if scope[index] {
-            // Permit a retry if the runtime file was saved but preset export failed.
             if *color != opened[index] && *color != draft[index] {
                 return Err("These lighting settings changed outside the editor. Reopen it before saving.".into());
             }
@@ -311,7 +306,7 @@ fn board_draft_only_merges_advertised_slots() {
     let saved = std::array::from_fn(|slot| Some([slot as u8; 3]));
     let counts = [4, 8, 16];
     let mut opened = saved;
-    opened[4] = None; // A different writer updated a hidden output.
+    opened[4] = None;
     let draft = [Some([77; 3]); 7];
     let mut expected = saved;
     expected[0] = draft[0];
@@ -450,7 +445,6 @@ pub fn start_at_sign_in() {
 pub fn run(hidden: bool) -> Result<()> {
     detach_private_console();
     ACTIVE_PAGE.set(initial_page(hardware::Device::enabled));
-    // All windows, controls, and message dispatch live on this thread.
     unsafe {
         use windows_sys::Win32::UI::HiDpi::{
             SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED,
@@ -500,8 +494,6 @@ pub fn run(hidden: bool) -> Result<()> {
         if window.is_null() {
             return Err(io::Error::last_os_error().into());
         }
-        // Never rewrite the startup path when this copy only reopened
-        // another Redline instance, or failed to create its own window.
         if !STARTUP_RETRY.get() {
             let _ = crate::settings::startup_sync();
         }
@@ -573,8 +565,6 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
         {
             let page = active_page();
             let started = if page == led_pages::RAM {
-                // The module's LED buttons forward their pointer messages
-                // here (D16); op 26 decides where the marquee may start.
                 CONTROLS.with_borrow(|stored| {
                     stored.as_ref().is_some_and(|view| {
                         view.ram().is_some_and(|bridge| bridge.pointer_down(w, l))
@@ -646,8 +636,6 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
                     CONTROLS.with_borrow(|stored| {
                         if let Some(view) = stored.as_ref() {
                             if active_page() == led_pages::RAM {
-                                // The module draws its own marquee after the
-                                // host page paint (op 30, D16).
                                 if let Some(bridge) = view.ram() {
                                     bridge.paint_marquee(dc as u64);
                                 }
@@ -675,8 +663,6 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
 }
 
 unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    // The shared bottom-right Save and apply button dispatches to the active
-    // page's own save command, so every page handler stays untouched.
     let w = if message == WM_COMMAND && w & 0xffff == SAVE_APPLY && w >> 16 == BN_CLICKED as usize {
         let page = active_page();
         if !footer_available(page) { return 0; }
@@ -696,7 +682,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         w
     };
     if headset::is_page(active_page()) && headset::edit_notification(message, w, l) {
-        // Invalidate a pending save, including edits made before its reply arrives.
         if SAVED_UNTIL.get().is_some() {
             clear_saved(window);
         } else {
@@ -812,9 +797,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     if let Some(bridge) = controls.ram() {
-                        // SAVE is remapped from the shared Save and apply
-                        // button (save_apply_command); everything else is a
-                        // module control.
                         if id as usize == led_pages::SAVE {
                             bridge.save(window);
                         } else if let Err(error) = bridge.command(window, id) {
@@ -867,11 +849,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 if let Some(controls) = stored.borrow().as_ref() {
                     controls.cooling.apply_scan();
                     if let Some(bridge) = controls.commander() {
-                        // show_source may have revealed native widgets; hide
-                        // them again, refresh the module's hub hint, and keep
-                        // the native timer alive exactly as the visible page
-                        // would: 2 s detection retry while no hub, 400 ms
-                        // chart drain once one is present.
                         controls.cooling.show(false);
                         if active_page() == COOLING {
                             bridge.show(true, &controls.cooling);
@@ -915,7 +892,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_TIMER if w == headset::TIMER => {
-            // Recover a reply even if Windows dropped the worker notification.
             CONTROLS.with_borrow(|stored| {
                 headset::complete(window, stored.as_ref().map(|view| &view.headset));
                 headset::mic_tick(window, stored.as_ref().map(|view| &view.headset));
@@ -969,7 +945,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 release_controls(window);
                 unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
             } else {
-                // Closing to the tray must never turn into an unexpected exit.
                 report_job_error(window, "Windows could not add the Redline tray icon. Redline is still running. Try closing again, or turn off Close to Tray to exit.");
             }
             0
@@ -1113,7 +1088,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                     })
                 })
             {
-                // The module painted its LED / Choose color control (D16).
             } else if led_pages::is_page(active_page()) && led_pages::draws(item.CtlID as usize) {
                 CONTROLS.with_borrow(|stored| {
                     if let Some(controls) = stored.as_ref() { controls.leds.draw(active_page(), item); }
@@ -1189,7 +1163,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_SIZE if w == SIZE_MINIMIZED as usize => {
-            // Ask Windows to release the process's resident pages while the editor is minimized.
             unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
             0
         }
@@ -1213,8 +1186,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 if remaining.is_zero() {
                     clear_saved(window);
                 } else {
-                    // Windows can deliver a timer tick before the deadline.
-                    // Schedule the remaining time instead of another full interval.
                     let wait = (remaining.as_millis() + 1) as u32;
                     unsafe { SetTimer(window, SAVE_FEEDBACK_TIMER, wait, None) };
                 }
@@ -1327,7 +1298,6 @@ fn save_editor_profile() -> Result<()> {
     })
 }
 
-/// Stops the shared controller session on sleep or session end.
 fn stop_hardware_sessions() {
     headset::suspend();
     CONTROLS.with_borrow(|stored| {
@@ -1372,7 +1342,6 @@ fn release_controls(window: HWND) {
 fn scan_devices() -> ScanOutcome {
     let mut statuses: [Option<String>; 4] = [const { None }; 4];
     let mut board = None;
-    // Static inventory is read on this worker, never by a page paint or click.
     if let Ok(ram) = hardware::Device::Ram.module() {
         let _ = ram.call(3, &[], &mut [0; 4]);
     }
@@ -1520,7 +1489,6 @@ impl Controls {
         }
         SETTINGS_TIPS.set(appearance::hover_tips(window, &tooltips));
         for index in 0..profile.len() {
-            // Keep the profile backing fields, including slots absent on this board.
             let field = control(window, "EDIT", &format_color(profile[index]), 0,
                 [0, 0, 0, 0], HEX_CONTROL + index);
             colors[index] = field;
@@ -1627,16 +1595,12 @@ impl Controls {
             self.review.clear();
             set_text(self.settings_feedback, "");
         }
-        // The first pass hides controls created visible. Later passes touch
-        // only departing and arriving pages, including their shared tabs.
         let touches = |target| previous.is_none() || previous == Some(target) || page == target;
         for &(control, group) in &self.groups {
             let visible = group.visible(page);
             if previous.is_some_and(|from| group.visible(from) == visible) {
                 continue;
             }
-            // Inspect the child's own flag. A hidden viewport makes IsWindowVisible
-            // false even for controls that should appear when the panel is shown.
             let shown = unsafe { GetWindowLongW(control, GWL_STYLE) as u32 } & WS_VISIBLE != 0;
             if shown != visible {
                 unsafe { ShowWindow(control, if visible { SW_SHOWNA } else { SW_HIDE }) };
@@ -1677,9 +1641,6 @@ impl Controls {
                 Some(bridge)
             });
         }
-        // The RAM page lives in the built-in RAM module; create the bridge on
-        // first visit and capture its controls so panels::scale relayouts
-        // them. A disabled module leaves the page inert.
         if page == led_pages::RAM {
             self.ram.get_or_init(|| {
                 let bridge = ram_bridge::Bridge::new(self.dashboard)?;
@@ -1742,9 +1703,6 @@ impl Controls {
         }
         let window = unsafe { GetAncestor(self.dashboard, GA_ROOT) } as isize;
         if std::thread::Builder::new().spawn(move || {
-            // Audit 09: SCAN_BUSY only clears when a posted SCAN_DONE arrives,
-            // so a worker panic would wedge it forever. Contain the panic and
-            // release the guard instead.
             let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(scan_devices)) {
                 Ok(outcome) => outcome,
                 Err(_) => {
@@ -1931,8 +1889,6 @@ fn startup_enabled() -> bool {
     crate::settings::startup_enabled()
 }
 
-// The wordmark ends at x=161. Reserve the right-hand marks before text can
-// extend past its divider, keeping one breakpoint for paint and layout.
 const SIDEBAR_WITH_TEXT: i32 = 196;
 
 fn paint_shell(window: HWND, dc: HDC) {
@@ -1963,8 +1919,6 @@ fn paint_dashboard(dc: HDC) {
     if led_pages::is_page(page) {
         if page == led_pages::RAM {
             use windows_sys::Win32::Graphics::Gdi::{DT_LEFT, DT_VCENTER, DT_SINGLELINE};
-            // The module paints the RAM page body (D16); the host transform
-            // is already active, so percent/origin stay at identity.
             CONTROLS.with_borrow(|stored| {
                 if let Some(controls) = stored.as_ref() {
                     if let Some(bridge) = controls.ram() {
@@ -2086,8 +2040,6 @@ fn layout_workspace(window: HWND) {
             if let Some(controls) = stored.as_ref() {
                 let mut client = Default::default();
                 unsafe { GetClientRect(controls.dashboard, &mut client) };
-                // A page switch always relayouts the destination. Don't ask
-                // hidden modules to reposition their entire control trees.
                 match active_page() {
                     COOLING => {
                         if let Some(bridge) = controls.commander() {
@@ -2106,7 +2058,6 @@ fn layout_workspace(window: HWND) {
     });
 }
 
-// Windows treats a null window in InvalidateRect as a desktop-wide request.
 fn invalidate_control(parent: HWND, id: usize, erase: i32) {
     if parent.is_null() { return; }
     let control = unsafe { GetDlgItem(parent, id as i32) };
@@ -2168,7 +2119,6 @@ unsafe fn load_app_icon(
 #[cfg(test)]
 #[test]
 fn missing_and_partial_boards_expose_only_supported_swatch_controls() {
-    // Use static test windows only. Never call show_page, which schedules device discovery.
     for board in [None, Some(hardware::aura::fixture(&[6, 4]))] {
         let available = board.is_some();
         unsafe {
@@ -2200,8 +2150,6 @@ fn missing_and_partial_boards_expose_only_supported_swatch_controls() {
 #[test]
 fn warm_navigation_preserves_drafts_and_releases_stage() {
     use windows_sys::Win32::Graphics::Gdi::*;
-    // No production window procedure, startup hooks, hardware scan, or message pump.
-    // Draw actual dashboard bodies into a memory DC and exercise the warm routing path.
     unsafe {
         let root = CreateWindowExW(0, windows_sys::core::w!("STATIC"), null(), WS_POPUP | WS_CLIPCHILDREN,
             0, 0, 1204, 772, null_mut(), null_mut(), GetModuleHandleW(null()), null());
@@ -2225,8 +2173,6 @@ fn warm_navigation_preserves_drafts_and_releases_stage() {
             SetWindowPos(root, null_mut(), 0, 0, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
             relayout(root);
             for page in [MOUSE_LIGHTING, MOUSEPAD, headset::EQ, LIGHTING, MOUSEPAD, MOUSE_LIGHTING, LIGHTING] {
-                // Directly exercise the transition with synthetic status, without
-                // racing a real clock deadline into a hardware refresh.
                 let start = Instant::now();
                 panels::show(root, page, [0; 3]).unwrap();
                 ACTIVE_PAGE.set(page);
@@ -2255,8 +2201,6 @@ fn warm_navigation_preserves_drafts_and_releases_stage() {
                         [origin + px(x - origin), px(y), px(140), px(46)]);
                 }
                 if page == LIGHTING {
-                    // The inner chipset must remain in the tile's glyph,
-                    // even when the sidebar and content scale differently.
                     let x = origin + px(247 + 23 + 16 - origin);
                     let y = px(187 + 32 + 16);
                     assert!((x-7..x+8).any(|i| (y-7..y+8).any(|j| GetPixel(dc, i, j) == appearance::ACCENT)));
@@ -2362,10 +2306,6 @@ fn resize_paint_smoke() {
     }
 }
 
-/// Minimal window procedure for the throwaway `check-module-ui` host window.
-/// The class is registered with a NULL procedure by default, which makes
-/// `CreateWindowExW` dispatch `WM_NCCREATE` to address zero (a CFG fault on
-/// modern Windows). DefWindowProc handles the creation messages correctly.
 #[cfg(windows)]
 unsafe extern "system" fn module_ui_check_proc(
     window: HWND,
@@ -2376,10 +2316,6 @@ unsafe extern "system" fn module_ui_check_proc(
     DefWindowProcW(window, message, w, l)
 }
 
-/// End-to-end proof that a hardware page can live entirely inside a module
-/// DLL (CONTRACT ‧8, ops 14-20). Creates a throwaway window, loads
-/// RedlineCommander.dll through the normal module loader, and exercises the
-/// full ui lifecycle against the PoC page. Wired to `Redline.exe check-module-ui`.
 #[cfg(windows)]
 pub fn check_module_ui() -> Result<()> {
     let module = hardware::Device::Cooling.module()?;
@@ -2447,8 +2383,6 @@ fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: 
     input.extend_from_slice(&page_id.to_le_bytes());
     input.push(1);
     module.call(16, &input, &mut [])?;
-    // Paint ABI (ops 21-22, D11): render into a memory DC so the harness
-    // pins both paint ops without visible artifacts.
     unsafe {
         use windows_sys::Win32::Graphics::Gdi::{
             CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
@@ -2470,7 +2404,6 @@ fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: 
         if output[0] != 1 {
             return Err("ui_paint did not report the page handled".into());
         }
-        // Module control -> handled; foreign id -> host draws its generic button.
         for (ctl, expect) in [(button_id, 1u8), (0x9999, 0u8)] {
             let mut input = Vec::new();
             input.extend_from_slice(&handle.to_le_bytes());
@@ -2533,9 +2466,6 @@ fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: 
     Ok(())
 }
 
-/// Hardware-free exercise of the production dashboard and module bridge. The
-/// shell omits startup/device messages and only forwards the painting and
-/// command messages this probe needs.
 fn check_commander_dashboard() -> Result<()> {
     use windows_sys::Win32::{
         Foundation::RECT,
@@ -2615,7 +2545,7 @@ fn check_commander_dashboard() -> Result<()> {
                     return Err("No Commander fan card".into());
                 }
 
-                SendMessageW(dashboard, WM_COMMAND, 0x1024, 0); // Fan 1, Fixed %
+                SendMessageW(dashboard, WM_COMMAND, 0x1024, 0);
                 let input = GetDlgItem(dashboard, 0x102f);
                 if input.is_null() || GetWindowLongW(input, GWL_STYLE) as u32 & WS_VISIBLE == 0 {
                     return Err("Fixed % did not show its numeric input".into());
@@ -2628,7 +2558,7 @@ fn check_commander_dashboard() -> Result<()> {
                 {
                     return Err("Focused Fixed % input does not own a native caret".into());
                 }
-                SendMessageW(input, WM_CHAR, 1, 0); // Ctrl+A
+                SendMessageW(input, WM_CHAR, 1, 0);
                 SendMessageW(input, WM_CHAR, b'6' as usize, 0);
                 SendMessageW(input, WM_CHAR, b'0' as usize, 0);
                 let plan = bridge.plan()?;

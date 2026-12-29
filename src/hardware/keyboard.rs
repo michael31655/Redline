@@ -114,7 +114,6 @@ fn decode(bytes: &[u8]) -> Result<Layout> {
     Ok(Layout { name: model, keys })
 }
 
-// Only test binaries compile the model. The shipping editor reads the DLL.
 #[cfg(test)]
 #[path = "../../hardware/keyboard/src/layout.rs"]
 mod sample;

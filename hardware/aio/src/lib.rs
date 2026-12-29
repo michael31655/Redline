@@ -1,5 +1,3 @@
-// Capellix AIO model support. The Commander owns physical access and the
-// hardware session. This DLL defines the replaceable AIO side of that contract.
 #[path = "../../backend.rs"]
 mod backend;
 export_role!(b"pump____");

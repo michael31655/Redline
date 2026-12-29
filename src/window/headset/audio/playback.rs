@@ -1,5 +1,3 @@
-//! Render-only EQ routing. Setup must not depend on a live HID session,
-//! especially when the receiver is handling the physical mute button.
 use super::{endpoint_guid_from_id, endpoint_id, enumerate, Apartment, Result};
 use windows_sys::Win32::Media::Audio::{
     DEVICE_STATE_ACTIVE, DEVICE_STATE_NOTPRESENT, DEVICE_STATE_UNPLUGGED,
@@ -26,7 +24,6 @@ fn discover(mask: u32) -> Result<Vec<(String, bool)>> {
     let _apartment = Apartment::enter()?;
     let mut found = Vec::new();
     for (entry, transport) in enumerate(false, mask, identify)? {
-        // Never guess from a generic receiver or an unqualified model name.
         if let Some(wireless) = transport {
             found.push((endpoint_guid_from_id(&endpoint_id(&entry)?)?, wireless));
         }
@@ -113,8 +110,6 @@ impl Outputs {
         Ok(())
     }
 
-    // A disconnected output can retain filters only if Windows still
-    // identifies it and it already has this engine. Never bind it here.
     pub fn filter_ids(&self, bound: impl Fn(&str) -> Result<bool>) -> Result<Vec<String>> {
         let idle = if self.wireless.is_some() != self.usb.is_some() {
             discover(DEVICE_STATE_UNPLUGGED | DEVICE_STATE_NOTPRESENT)?
@@ -142,7 +137,7 @@ impl Outputs {
                 }
                 if known.is_some() {
                     return Ok(ids);
-                } // Ambiguous history.
+                }
                 known = Some(id);
             }
             if let Some(other) = known {
@@ -152,7 +147,6 @@ impl Outputs {
         Ok(ids)
     }
 
-    // A busy USB slot must not prevent setup of the receiver, or vice versa.
     pub fn attach(&self, mut bind: impl FnMut(&str) -> Result<()>) -> Result<()> {
         let mut errors = Vec::new();
         for id in self.ids() {

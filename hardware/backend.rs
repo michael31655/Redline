@@ -1,5 +1,3 @@
-// Compatibility check for trusted, packaged DLLs. No HID access or allocation.
-// Keep this independent of the command table. Even op 0 can open a device.
 #[macro_export]
 macro_rules! export_role {
     ($tag:literal) => {
@@ -10,14 +8,10 @@ macro_rules! export_role {
     };
 }
 
-// The host owns every buffer. Successful calls return the number of output
-// bytes and failures return -1 with a message in the caller's error buffer.
 #[macro_export]
 macro_rules! export_backend {
     ($dispatch:path) => {
-        /// # Safety
-        /// Input and output buffers must be valid and disjoint for their lengths.
-        /// The backend borrows them only for this call.
+        #[doc = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/handoffs/08_MODULE_SAFETY.md"))]
         #[no_mangle]
         pub unsafe extern "C" fn redline_backend_v1(
             operation: u32,

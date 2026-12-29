@@ -1,5 +1,3 @@
-//! Hardware-independent core for a dedicated, volatile RAM lighting endpoint.
-//! No OS handles, raw bus addresses, arbitrary transfers, or firmware commands.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -22,8 +20,6 @@ pub enum Error {
 
 type Result<T> = core::result::Result<T, Error>;
 
-/// Sole user request: version, nonempty DIMM mask, two reserved bytes,
-/// then six RGB triples per slot. Never transmit another slot's colors.
 pub fn encode(mask: u8, colors: &Colors) -> Result<[u8; FRAME_BYTES]> {
     if !(1..=15).contains(&mask) {
         return Err(Error::BadFrame);
@@ -58,9 +54,6 @@ fn validate(bytes: &[u8]) -> Result<u8> {
     Ok(*mask)
 }
 
-/// Trusted, driver-owned discovery result, never deserialized from an app.
-/// The binding must come from an exclusive, device-specific OS resource.
-/// An unverified or shared resource is not a binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub slot: u8,
@@ -78,7 +71,6 @@ impl Identity {
         if crc8(&self.controller) != self.checksum {
             return Err(Error::Checksum);
         }
-        // Exact normal-mode controller used by the six-LED Vengeance RS.
         if self.controller[..4] != [0x1c, 0x1b, 0x01, 0x0b]
             || self.controller[28] != 4
             || usize::from(self.led_count) != LEDS
@@ -89,8 +81,6 @@ impl Identity {
     }
 }
 
-/// Only fixed, volatile lighting packets are representable. The device
-/// checksum must match before the corresponding commit is issued.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Packet {
     Static([u8; 20]),
@@ -112,10 +102,6 @@ pub enum Commit {
     Pixels,
 }
 
-/// Internal adapter for an already authorized, model-verified endpoint.
-/// Only simulation implements this trait until a scoped OS transport exists.
-/// A real adapter must enforce finite timeouts, cancellation, exclusive
-/// ownership and stable identity throughout the request, including commit.
 pub trait Endpoint {
     fn binding(&self) -> Binding;
     fn identify_ready(&mut self) -> Result<Identity>;
@@ -126,7 +112,6 @@ pub trait Endpoint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Failure {
     pub reason: Error,
-    /// Fully acknowledged DIMMs only. A failing DIMM may be partially changed.
     pub completed: u8,
 }
 
@@ -143,8 +128,6 @@ fn preflight<E: Endpoint>(mask: u8, endpoints: &mut [Option<E>; SLOTS]) -> Resul
     let layout = endpoints
         .each_ref()
         .map(|entry| entry.as_ref().map(Endpoint::binding));
-    // Detect aliasing even if one of the slots is outside the request.
-    // Read metadata only on unselected slots. Never scan a hardware bus.
     for (index, candidate) in layout.iter().enumerate() {
         if let Some(binding) = candidate {
             if usize::from(binding.slot) != index
@@ -170,7 +153,6 @@ fn preflight<E: Endpoint>(mask: u8, endpoints: &mut [Option<E>; SLOTS]) -> Resul
     Ok(layout)
 }
 
-/// Serialized by the caller. No implicit retries or cross-device fallback.
 pub fn apply<E: Endpoint>(
     request: &[u8],
     endpoints: &mut [Option<E>; SLOTS],
@@ -212,7 +194,6 @@ pub fn apply<E: Endpoint>(
     result.map_err(|reason| Failure { reason, completed })
 }
 
-// Binho AN0016 §5.4 static effect and RGB + full opacity, in DIMM order.
 fn packets(rgb: &[u8; LEDS * 3]) -> [Packet; 2] {
     let mut effect = [0u8; 20];
     effect[0] = 0x10;

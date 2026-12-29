@@ -16,7 +16,7 @@ use windows_sys::Win32::{
 
 pub const TRAY_CALLBACK: u32 = WM_APP + 8;
 pub const REOPEN: u32 = WM_APP + 9;
-const WM_MOUSELEAVE: u32 = 0x02A3; // missing from the windows-sys bindings
+const WM_MOUSELEAVE: u32 = 0x02A3;
 pub const RECOVER_TIMER: usize = 0x5248;
 pub const REFRESH_TIMER: usize = 0x5247;
 pub const SETTINGS_ID: usize = 170;
@@ -122,7 +122,6 @@ fn register_icon(window: HWND) -> bool {
     }
     let label = wide(crate::APP_NAME);
     data.szTip[..label.len()].copy_from_slice(&label);
-    // Explorer can broadcast TaskbarCreated without dropping existing icons.
     unsafe {
         (IN_TRAY.get() && Shell_NotifyIconW(NIM_MODIFY, &data) != 0)
             || Shell_NotifyIconW(NIM_ADD, &data) != 0
@@ -135,7 +134,6 @@ pub fn recover_icon(window: HWND, restart: bool) {
     let remaining = if restart { 4 } else { RETRIES.get() - 1 };
     RETRIES.set(0);
     if !IN_TRAY.get() || register_icon(window) { return; }
-    // Explorer may still be starting. Never leave the app hidden without a way back.
     if remaining > 0 && unsafe { SetTimer(window, RECOVER_TIMER, 750, None) } != 0 {
         RETRIES.set(remaining);
     } else {
@@ -157,16 +155,9 @@ pub fn show(window: HWND) {
     super::ensure_controls(window);
     remove_icon(window);
     unsafe {
-        // SW_RESTORE alone is unreliable on a window hidden with SW_HIDE:
-        // it only restores minimized state, so visibility must be set
-        // explicitly. UpdateWindow paints the controls (which exist only
-        // now) before the window becomes visible, which also eliminates
-        // the one-frame flash on reopen.
         ShowWindow(window, SW_SHOW);
         UpdateWindow(window);
         if SetForegroundWindow(window) == 0 {
-            // Foreground lock can reject the request from the tray path;
-            // a minimized-state restore always succeeds and re-raises.
             ShowWindow(window, SW_RESTORE);
             SetForegroundWindow(window);
         }
@@ -389,7 +380,7 @@ unsafe extern "system" fn menu_procedure(window: HWND, message: u32, w: WPARAM, 
             }
         }),
         WM_MOUSEMOVE => {
-            let y = ((l as u32) >> 16) as i16 as i32; // HIWORD is the y coordinate
+            let y = ((l as u32) >> 16) as i16 as i32;
             let hover = menu_item_at(y);
             if hover != MENU_HOVER.get() {
                 MENU_HOVER.set(hover);
@@ -412,7 +403,7 @@ unsafe extern "system" fn menu_procedure(window: HWND, message: u32, w: WPARAM, 
             0
         }
         WM_LBUTTONUP => {
-            let y = ((l as u32) >> 16) as i16 as i32; // HIWORD is the y coordinate
+            let y = ((l as u32) >> 16) as i16 as i32;
             activate_menu(menu_item_at(y));
             0
         }
@@ -497,8 +488,6 @@ pub const APPLY_REVIEW: usize = 931;
 pub const CANCEL_REVIEW: usize = 932;
 pub const REVIEW_TEXT: usize = 933;
 
-// Keep the reviewed bytes tied to this editor. Navigating away or closing
-// the editor drops the proposal without ever re-reading the selected file.
 pub(super) struct ProfileReview {
     controls: [HWND; 3],
     proposal: std::cell::RefCell<Option<(super::profile_backup::Restore, String)>>,
@@ -654,20 +643,19 @@ mod tests {
         assert_eq!(menu_step(1, false), 0);
     }
 
-    // Geometry: MENU_PADDING 4, MENU_ITEM_HEIGHT 22, two items => 52 logical px.
     #[test]
     fn menu_item_bands() {
         assert_eq!(menu_item_at(-1), -1);
         assert_eq!(menu_item_at(0), -1);
-        assert_eq!(menu_item_at(3), -1); // top padding
-        assert_eq!(menu_item_at(4), 0); // top of item 1
-        assert_eq!(menu_item_at(15), 0); // centre of item 1
-        assert_eq!(menu_item_at(25), 0); // bottom of item 1
-        assert_eq!(menu_item_at(26), 1); // top of item 2
-        assert_eq!(menu_item_at(37), 1); // centre of item 2
-        assert_eq!(menu_item_at(47), 1); // bottom of item 2
-        assert_eq!(menu_item_at(48), -1); // bottom padding
+        assert_eq!(menu_item_at(3), -1);
+        assert_eq!(menu_item_at(4), 0);
+        assert_eq!(menu_item_at(15), 0);
+        assert_eq!(menu_item_at(25), 0);
+        assert_eq!(menu_item_at(26), 1);
+        assert_eq!(menu_item_at(37), 1);
+        assert_eq!(menu_item_at(47), 1);
+        assert_eq!(menu_item_at(48), -1);
         assert_eq!(menu_item_at(51), -1);
-        assert_eq!(menu_item_at(52), -1); // below the menu
+        assert_eq!(menu_item_at(52), -1);
     }
 }

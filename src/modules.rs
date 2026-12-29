@@ -1,25 +1,14 @@
-//! Host-side module infrastructure for the modular plan
-//! (`docs/modular/CONTRACT.md` §§7–9, decision D1/D3 in PROGRESS.md).
-//!
-//! Wired into the UI by task 4: `window.rs` nav, system pages and the system
-//! tab row, and `appearance.rs` nav glyphs read these tables instead of local
-//! literals. The id-reservation and theme mirrors below remain pinned by unit
-//! tests for the upcoming module UI work.
-
 use crate::hardware::Device;
 use crate::window::appearance;
 use std::ops::RangeInclusive;
 
-/// Page id ↔ device gating mirroring `window::system_pages()`.
 pub(crate) const SYSTEM_PAGES: [(usize, Device); 4] = [
-    (106, Device::Aura),    // LIGHTING
-    (179, Device::Pump),    // led_pages::PUMP
-    (178, Device::Ram),     // led_pages::RAM
-    (173, Device::Cooling), // COOLING
+    (106, Device::Aura),
+    (179, Device::Pump),
+    (178, Device::Ram),
+    (173, Device::Cooling),
 ];
 
-/// Top-nav entries mirroring `window::navigation()`:
-/// label, page id, visibility gate.
 pub(crate) const NAV: [(&str, usize, NavGate); 5] = [
     ("System", 106, NavGate::System),
     ("Keyboard", 103, NavGate::Keyboard),
@@ -49,9 +38,6 @@ impl NavGate {
     }
 }
 
-/// System tab row mirroring the tab-row block in `window.rs`: label, tab id, target page.
-/// "Mobo Lighting" (176) redirects to the Lighting page (106); the other tabs
-/// are their own pages.
 pub(crate) const SYSTEM_TABS: [(&str, usize, usize); 4] = [
     ("Mobo Lighting", 176, 106),
     ("Pump lighting", 179, 179),
@@ -59,29 +45,21 @@ pub(crate) const SYSTEM_TABS: [(&str, usize, usize); 4] = [
     ("Cooling", 173, 173),
 ];
 
-/// Tab-row geometry mirroring the tab-row block in `window.rs` and appearance::TAB_ROW_Y.
 pub(crate) const SYSTEM_TAB_Y: i32 = 117;
 pub(crate) const SYSTEM_TAB_WIDTH: i32 = 140;
 pub(crate) const SYSTEM_TAB_GAP: i32 = 8;
 
-/// Nav glyphs mirroring `appearance::nav_icon`:
-/// page id → Segoe Fluent Icons codepoint (MDL2 fallback at draw time).
-/// Lighting (106) and Headset (107) draw custom icons instead.
 pub(crate) const NAV_GLYPHS: [(usize, &str); 3] = [
     (103, "\u{e92e}"),
     (104, "\u{e962}"),
     (105, "\u{e945}"),
 ];
 
-/// Reserved id ranges for modules (CONTRACT §7, decision D3). Host usage at
-/// the time of writing is pinned by `HOST_WM_APP_USED` / `HOST_TIMERS_USED`.
 pub(crate) const MODULE_WM_APP: RangeInclusive<u32> = 0x0100..=0x07FF;
 pub(crate) const MODULE_TIMERS: RangeInclusive<usize> = 0x4900..=0x49FF;
 pub(crate) const HOST_WM_APP_USED: [u32; 13] = [1, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21, 46, 52];
 pub(crate) const HOST_TIMERS_USED: [usize; 13] = [1, 944, 945, 949, 950, 951, 952, 953, 0x4741, 0x4853, 0x4d43, 0x5245, 0x5247];
 
-/// Theme tokens re-exported for module UI work (CONTRACT §9). Values live in
-/// `src/window/appearance.rs`; the tests below pin them against this export.
 #[derive(Clone, Copy)]
 pub(crate) struct Theme {
     pub background: u32,
@@ -123,9 +101,6 @@ pub(crate) fn theme() -> Theme {
 mod tests {
     use super::*;
 
-    // Under `cargo test` no Hardware\catalog-v1 sits next to the test exe, so
-    // every device is enabled (Selection::at). The gates
-    // must therefore all be visible, in nav order.
     #[test]
     fn nav_mirror_matches_window_order_labels_and_gates() {
         let labels: Vec<&str> = NAV.iter().map(|&(label, _, _)| label).collect();
@@ -143,7 +118,6 @@ mod tests {
             SYSTEM_PAGES,
             [(106, Device::Aura), (179, Device::Pump), (178, Device::Ram), (173, Device::Cooling)]
         );
-        // Cross-check the two ids that live in another module's constants.
         assert_eq!(SYSTEM_PAGES[1].0, crate::window::led_pages::PUMP);
         assert_eq!(SYSTEM_PAGES[2].0, crate::window::led_pages::RAM);
     }

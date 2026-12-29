@@ -1,8 +1,5 @@
-//! Board-specific editor description. Layout queries must never enumerate
-//! USB devices, send reports or start the firmware setup path.
 use super::protocol::{AuraTopology, Result};
 
-// Indices in the shared profile are permanent. Only display order is flexible.
 const ZONES: &[(u8, &str, &str)] = &[
     (0, "Motherboard logo", "ASUS motherboard logo"),
     (4, "ARGB header 1", "ARGB header 1"),
@@ -42,8 +39,6 @@ pub fn describe(output: &mut [u8]) -> Result<usize> {
     Ok(bytes.len())
 }
 
-// Runtime status is indexed by physical zone, independent of display order.
-// A zero Gen 2 subchannel count cannot rule out a working Gen 1 strip.
 pub fn status(topology: &AuraTopology) -> [u8; 4] {
     let mut result = [0; 4];
     if topology.onboard > 0 && supports(0) {

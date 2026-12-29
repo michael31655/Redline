@@ -31,6 +31,14 @@ is a source-only checkpoint. The daily and wireless EQ beta are unchanged.
 Build the EXE and DLLs as a set. A missing or mismatched DLL disables that
 backend, including portable Firefly. Wireless EQ remains first next session.
 
+## Maintenance references
+
+Read the [handoff index](../handoffs/00_MASTER_HANDOFF.md#maintenance-notes)
+for source-level decisions previously kept in comments. Update the relevant
+handoff and the ABI contract whenever a device rule changes. Ship the
+[shared safety file](../handoffs/08_MODULE_SAFETY.md) with source checkouts
+because the hardware crates read it at compile time.
+
 ## Current state
 
 - **RAM.** The separate Rust crate links into the executable. Editor preview

@@ -1,16 +1,3 @@
-//! Bridge wiring the `hardware/commander` module's cooling page into the
-//! dashboard, following the modular contract (`docs/modular/CONTRACT.md`).
-//!
-//! The module owns its own controls and paints the page body; the host keeps
-//! ownership of detection, polling, plan storage and session cleanup. Every
-//! call goes through the contract ABI — nothing about the module's layout is
-//! mirrored here beyond the op table.
-//!
-//! Paint note: `dashboard_proc` already wraps `paint_dashboard` in
-//! `panels::scale::paint`, so op 21 is called with `percent == 100` /
-//! `origin == 0`; the module draws in logical coordinates under the active
-//! transform and skips its own `ModifyWorldTransform`.
-
 use super::cooling;
 use crate::hardware::Module;
 use crate::Result;
@@ -36,11 +23,8 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Creates the module page under `dashboard`; `None` when the DLL is
-    /// missing, in which case the caller falls back to the native page.
     pub fn new(dashboard: HWND) -> Option<Self> {
         let module = crate::hardware::Device::Cooling.module().ok()?;
-        // op 14 — module metadata: page id, device bit, button/timer ids.
         let mut meta = vec![0u8; 24];
         if module.call(14, &4u32.to_le_bytes(), &mut meta).ok()? != 17 {
             return None;
@@ -53,13 +37,11 @@ impl Bridge {
         {
             return None;
         }
-        // op 15 — create: parent HWND + NUL-terminated UTF-8 profile dir.
         let dir = crate::profile_path()
             .ok()
             .and_then(|path| path.parent()?.to_str().map(str::to_owned));
         let mut input = (dashboard as u64).to_le_bytes().to_vec();
         let dir_bytes = dir.map(|dir| dir.as_bytes().to_vec()).unwrap_or_default();
-        // The module requires a NUL-terminated string even when empty.
         let dir_len = dir_bytes.len() + 1;
         input.extend_from_slice(&u32::try_from(dir_len).ok()?.to_le_bytes());
         input.extend_from_slice(&dir_bytes);
@@ -72,7 +54,6 @@ impl Bridge {
         if handle == 0 {
             return None;
         }
-        // Module-created controls bypass the shell's usual button setup.
         for id in (0x1010..=0x1017).chain(0x1020..=0x1028).chain([0x1031]) {
             super::fields::install(unsafe { GetDlgItem(dashboard, id) }, "BUTTON", 0);
         }
@@ -106,19 +87,14 @@ impl Bridge {
         self.timer_id
     }
 
-    /// The module's Use firmware button returns control through the host's
-    /// shared Pump Lighting / Cooling session until the transport migrates.
     pub fn run_control_id(&self) -> u16 {
         0x1031
     }
 
     pub fn owns_command(&self, id: u16) -> bool {
-        // CONTRACT §7 module command block.
         (0x1010..=0x1028).contains(&id) || id == self.run_control_id()
     }
 
-    /// Forward each cached reading once. The host still owns the shared
-    /// controller while Pump Lighting depends on the same session.
     pub fn timer(&self, controls: &cooling::Controls) {
         let (pump, active, reading) = controls.module_reading();
         let reading = reading.filter(|(time, _)| Some(*time) != self.last_sample.get());
@@ -150,7 +126,6 @@ impl Bridge {
         }
     }
 
-    /// op 19 — dashboard client size changed; the module relayouts its labels.
     pub fn resize(&self, width: i32, height: i32) {
         let mut input = self.base();
         input.extend_from_slice(&width.to_le_bytes());
@@ -158,8 +133,6 @@ impl Bridge {
         let _ = self.call(19, &input, &mut []);
     }
 
-    /// op 16 — show/hide. `flag` 2 tells the module a hub is present so the
-    /// planner lights up before any module session samples.
     pub fn show(&self, visible: bool, controls: &cooling::Controls) {
         let flag = if !visible {
             0
@@ -206,8 +179,6 @@ impl Bridge {
         Ok(())
     }
 
-    /// op 21 — paint the page body. The host transform is already active, so
-    /// percent/origin stay at identity. Returns `handled`.
     pub fn paint(&self, dc: u64, rect: [i32; 4]) -> bool {
         let mut input = self.base();
         input.extend_from_slice(&dc.to_le_bytes());
@@ -220,7 +191,6 @@ impl Bridge {
         self.call(21, &input, &mut output).is_ok() && output[0] != 0
     }
 
-    /// op 22 — owner-draw one module control. Returns `handled`.
     pub fn paint_item(&self, item: &DRAWITEMSTRUCT) -> bool {
         if item.CtlType != ODT_BUTTON
             || !(matches!(item.CtlID, 0x1031 | 0x1037) || (0x1010..=0x1028).contains(&item.CtlID))
@@ -250,14 +220,12 @@ impl Bridge {
         self.call(22, &input, &mut output).is_ok() && output[0] != 0
     }
 
-    /// op 18 — a module control was clicked.
     pub fn command(&self, id: u16) -> Result<()> {
         let mut input = self.base();
         input.extend_from_slice(&u32::from(id).to_le_bytes());
         self.call(18, &input, &mut []).map(|_| ())
     }
 
-    /// op 23 — export the module's draft plan (12 or 14 LE u16s).
     fn export(&self) -> Result<Vec<u16>> {
         let mut output = vec![0u8; 64];
         let count = self.call(23, &self.base(), &mut output)?;

@@ -1,5 +1,3 @@
-//! Decode one bounded, hardware-free reply when the editor opens. Both
-//! the map and the onboard pickers must use this exact snapshot.
 use super::{
     wire::{naga_assignable, BUTTON_MAP, DEFAULT_DPI_PAIR},
     Backend, Result,
@@ -178,8 +176,6 @@ fn decode(data: &[u8]) -> Result<ButtonMap> {
         }
         map.choices.push((id, input.label()?));
     }
-    // The first pair are the preselected physical stage controls. A damaged
-    // descriptor must not silently redirect the defaults to unrelated buttons.
     if (map.choices[0].0, map.choices[1].0) != DEFAULT_DPI_PAIR
         || !input.0.is_empty()
         || assigned

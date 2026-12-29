@@ -4,7 +4,7 @@
 
 The mouse preview caches its tinted bitmap with the editor. Its small static
 grip and logo masks have no worker or timer. Avoid decoding photos on page
-changes. The hardware map metadata is available without opening a DLL. The
+changes. Read the hardware map once per editor from the selected DLL without opening a HID device. The
 optional mic worker owns a single receiver session and observes Windows
 capture state. Keep firmware handback on stop and fault. The saved
 LED choice keeps the existing timer available even without the tray
@@ -130,3 +130,39 @@ Older GUI and tray figures should be remeasured before comparing the current bui
 - Do not introduce background threads that touch `HWND` outside the UI thread.
 - Keep enumeration on demand or on the saved-profile startup path. Keep editor initialization out of sign-in and tray work.
 - Any polling-interval change must be recorded here with before/after CPU usage.
+
+## Lifecycle rules
+
+- `src/window.rs` owns Win32 dispatch. On the first page pass hide unused
+  children. Later passes update only visibility changes. Inspect the child's
+  own `WS_VISIBLE` flag because the viewport may be hidden. Relayout the
+  destination on every transition. A null `InvalidateRect` target repaints
+  the entire desktop. Skip absent handles.
+- Keep inventory and HID enumeration on workers. Release discovery guards on
+  panic and failed message posts. Reconcile missing completion messages on
+  the existing timer. If Windows delivers a timer early, reschedule the
+  remaining interval. Preserve the newest game rule while a worker is busy.
+  Recheck the desired rule after slow work so desktop state wins on exit.
+- `work.rs` sends immutable drafts across threads. Complete UI work on the
+  owner thread, compare revisions and never overwrite newer edits. Reject a
+  second commit. Keep painting and processing tray/device messages during a
+  blocking save. Drain accepted work at shutdown without opening a dialog or
+  committing a pending profile review.
+- `background.rs` handles Explorer restarting. A `TaskbarCreated` broadcast
+  can arrive while icons still exist. Keep a way back if icon creation fails.
+  On reopen rebuild controls before showing the window and explicitly show
+  a hidden window. Restore minimized state if foreground activation fails.
+  Editor-only fonts, maps, graph and preview buffers expire with the view.
+- `src/eq_shared.rs` maps the already-verified file handle. Setup exclusively
+  creates control files, opening reparse points directly for inspection.
+  Never take ownership of pre-existing files during repair. SYSTEM and
+  administrators maintain them, Local Service reads, and the installing
+  account receives data access without directory or ACL control. Serialize
+  writers across account changes and validate both mappings before updates.
+- `src/eq_apo.rs` processes audio in place with matching channel count,
+  rate and sample size. Windows serializes format and lock changes with the
+  real-time callback. Retry the newest coherent settings after a crossfade.
+  Stable sequence numbers are even. Distinguish empty state from a concurrent
+  write. A retained parametric curve takes precedence over the graphic EQ.
+  The biquad shelf Q sets its center slope. Invalid boost settings bypass
+  the boost.

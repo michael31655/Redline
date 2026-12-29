@@ -96,3 +96,15 @@ runtime architecture. A signed RGB-only interface and physical acceptance remain
 - Never mark `Validated` on package inspection alone (PROJECT_HANDOFF rule).
 - DEC-001 resolved 2026-12-14; COOL-001 implemented. Any future control removal (selector
   or otherwise) requires a recorded user decision first (precedent: DEC-001, APP-001).
+
+## RAM selection follow-up
+
+- [ ] Verify Ctrl-drag across the real op 26 boundary using synthetic inputs.
+  `src/window/ram_bridge.rs` in `pointer_down` currently converts Ctrl to
+  0 or 1. `hardware/ram/src/lib.rs` forwards the byte unchanged and
+  `hardware/ram/src/ui.rs` in `drag_begin` tests bit 8. This can lose
+  additive selection. The [contract](../modular/CONTRACT.md#ram-lighting-module-astra-revision-to-d16)
+  expects the Win32 mask value 8. Preserve that bit and test Ctrl held,
+  plain drag, click, scale changes and capture loss together. This discrepancy
+  was identified by source review. No behavior change or hardware test was
+  part of the documentation pass.

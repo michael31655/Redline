@@ -21,8 +21,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
                 let offset = index * 3;
                 (editor::supports(index) && present & (1 << index) != 0).then(|| [bytes[offset], bytes[offset + 1], bytes[offset + 2]])
             });
-            // Older hosts can send a full shared profile. Do not even open
-            // a controller for a request containing only other devices.
             if colors.iter().any(Option::is_some) {
                 protocol::apply_aura(&protocol::identify()?.0, colors, [*h0, *h1, *h2])?;
             }

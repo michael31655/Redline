@@ -1,5 +1,3 @@
-//! DPI saves share the profile worker. Only immutable values cross threads.
-//! The UI remains editable and the monitor keeps its existing HID handle.
 use super::{
     active_tab, profiles, refresh_dpi_view, set_text, text, DpiProfiles, DPI_TAB, DPI_VIEW,
     INPUT_STATE,
@@ -19,7 +17,6 @@ struct Pending {
 }
 
 thread_local! {
-    // Combine software hotkey presses without waiting on a USB lock inside WM_INPUT.
     static PENDING: Cell<Option<Pending>> = const { Cell::new(None) };
 }
 
@@ -27,8 +24,6 @@ pub(in crate::window) fn pending() -> bool {
     PENDING.get().is_some()
 }
 
-// Reopening the editor from the tray during a save must not seed it with
-// the previous profile. Keep the runtime cursor separate until completion.
 pub(super) fn editor_draft() -> Result<DpiProfiles> {
     PENDING.get().map_or_else(profiles, |save| Ok(save.draft))
 }
@@ -43,7 +38,6 @@ pub(super) fn defer_shift(forward: bool) -> bool {
 }
 
 pub(super) fn check_disk(opened: DpiProfiles, disk: Option<DpiProfiles>) -> Result<()> {
-    // Physical and software switches can move the active slot independently.
     if disk.is_some_and(|d| {
         d.slots != opened.slots || d.count != opened.count || d.startup != opened.startup
     }) {
@@ -57,8 +51,6 @@ enum Outcome {
     Partial(String),
 }
 
-// Err means the primary profile did not commit. A later failure must still
-// advance the local baseline, while never claiming a successful device write.
 fn commit(
     draft: DpiProfiles,
     save: impl FnOnce() -> Result<()>,
@@ -95,8 +87,6 @@ pub(super) fn begin(root: HWND, opened: DpiProfiles, draft: DpiProfiles) -> Resu
                         || devices::apply_saved_naga_dpi(draft),
                     )
                 });
-            // Exit drains the worker without calling the UI completion.
-            // Keep failures available for diagnosis even on that path.
             match &result {
                 Ok(Outcome::Partial(note)) => crate::settings::log("dpi-save", note),
                 Err(error) => crate::settings::log("dpi-save", &error.to_string()),
@@ -137,8 +127,6 @@ fn finish(
         Err(error) => (false, format!("DPI save failed: {error}")),
     };
     if !success {
-        // The profile may have changed while the device stayed on the old
-        // value. Repaint even if the monitor's next sample is identical.
         if current {
             refresh_dpi_view(None);
         }
@@ -177,8 +165,6 @@ fn shifted(mut draft: DpiProfiles, shifts: i32) -> DpiProfiles {
     draft
 }
 
-// A hotkey can arrive during a slow USB call. Coalesce any net motion on
-// the same worker lane, including additional presses during this follow-up.
 fn apply_deferred(window: HWND, current: DpiProfiles, shifts: i32, revision: u64) {
     if shifts == 0 {
         return;

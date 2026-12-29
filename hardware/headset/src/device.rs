@@ -64,8 +64,6 @@ fn interfaces(api: &HidApi, pid: u16) -> impl Iterator<Item = &DeviceInfo> {
     })
 }
 
-// Read identities only. Existing resources can include link keys and are not
-// accessed by the Device page or included in diagnostic output.
 pub(super) fn receiver_status(check_link: bool) -> Result<ReceiverStatus> {
     receiver_status_with(&HidApi::new()?, check_link)
 }
@@ -113,9 +111,6 @@ pub(super) fn receiver_status_with(api: &HidApi, check_link: bool) -> Result<Rec
     })
 }
 
-// A charging cable or dormant receiver may enumerate alongside the live
-// connection. Require a reply from the headset itself. An ambiguous device
-// list is a hard failure, while a disconnected link allows USB fallback.
 fn prefer_link<T, U>(
     mut find_unique: impl FnMut(u16) -> Result<Option<T>>,
     mut connect: impl FnMut(T, bool) -> Result<U>,
@@ -156,8 +151,6 @@ impl Device {
     }
 
     pub fn open() -> Result<Self> {
-        // Bragi framing and the Virtuoso SE's interface are documented by
-        // https://github.com/Sapd/HeadsetControl/pull/570 .
         Self::open_with(&HidApi::new()?)
     }
 
@@ -280,8 +273,6 @@ impl Device {
     }
 }
 
-// Read every prior value before changing anything. The failed write itself
-// is also a rollback candidate, since only its confirmation may have failed.
 fn update_settings(
     brightness: Option<u32>,
     sleep: Option<(bool, u32)>,
@@ -343,7 +334,6 @@ fn battery_percent(raw: u32) -> Option<u32> {
 }
 
 fn polling_hz(code: u32) -> Option<u32> {
-    // Bragi uses an enum rather than a USB interval in milliseconds.
     match code {
         1 => Some(125),
         2 => Some(250),
@@ -385,8 +375,6 @@ struct Button {
 }
 
 impl Button {
-    // Wait for one report at most, then drain any events already queued.
-    // A held key stays held across polls, including the ownership boundary.
     fn drain(
         &mut self,
         wait: bool,

@@ -1,5 +1,3 @@
-//! RAM Lighting is a separate Rust module linked directly into Redline.
-//! Keep the existing page command format, without a DLL or driver lookup.
 #![cfg(windows)]
 
 mod ui;
@@ -107,8 +105,6 @@ impl<'a> Writer<'a> {
     }
 }
 
-/// Only the UI and read-only slot inventory are supported. Retire the old
-/// hardware commands even when a legacy module is still on disk.
 pub fn call(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
     if input.len() > 16_384 || output.len() > 16_384 {
         return Err(INVALID.into());
@@ -120,9 +116,6 @@ pub fn call(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
 fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
     match (operation, input, output) {
         (0..=2 | 4, _, _) => Err(PRESET_ONLY.into()),
-        // SMBIOS DIMM inventory (moved from the host led_pages.rs): one state
-        // byte per slot — 0 editable/unknown, 1 empty, 2 Corsair RGB,
-        // 3 other RAM. Fails when Windows exposes no memory table.
         (3, [], out) if out.len() == 4 => {
             let slots = ui::scan().ok_or("Windows could not identify the DIMM slots.")?;
             for (byte, slot) in out.iter_mut().zip(slots) {
@@ -131,7 +124,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(4)
         }
         (14, meta, output) => {
-            // Contract §8: module metadata (17-byte output, Commander shape).
             let _ = read_u32(meta)?;
             let mut writer = Writer::new(output);
             writer.u32(ui::PAGE_ID)?;
@@ -142,10 +134,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (15, input, output) => {
-            // ui_create: parent HWND as u64, profile directory (NUL-terminated
-            // UTF-8), opaque page handle out. The RAM page never reads files
-            // (the host seeds presets via op 24); the dir is accepted for ABI
-            // symmetry only.
             let (hwnd, rest) = read_u64(input)?;
             let (len, rest) = read_u32(rest)?;
             if len > 512 {
@@ -169,7 +157,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (16, input, _) => {
-            // ui_show: page handle, page id, visibility flag (0 hide, 1 show).
             let (handle, rest) = read_u64(input)?;
             let (page, rest) = read_u32(rest)?;
             let (flag, rest) = match rest {
@@ -186,7 +173,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (17, input, _) => {
-            // Refresh cached inventory labels after worker completion. No polling.
             let handle = read_handle(input)?;
             let code = unsafe { ui::timer(handle) };
             if code != 0 {
@@ -195,8 +181,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (18, input, output) => {
-            // ui_command: page handle + WM_COMMAND id; output byte 1 = the
-            // host must open its color picker (PICK with a selection).
             let (handle, rest) = read_u64(input)?;
             let (command, rest) = read_u32(rest)?;
             if !rest.is_empty() || output.is_empty() {
@@ -211,8 +195,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (19, input, _) => {
-            // ui_resize: the host's panels::scale relayouts the captured page
-            // children, so the module keeps no resize work.
             let (handle, rest) = read_u64(input)?;
             let (width, rest) = read_i32(rest)?;
             let (height, rest) = read_i32(rest)?;
@@ -226,7 +208,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (20, input, _) => {
-            // ui_destroy: page handle; the module closes its controls.
             let handle = read_handle(input)?;
             let code = unsafe { ui::destroy(handle) };
             if code != 0 {
@@ -235,8 +216,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (21, input, output) => {
-            // ui_paint: page handle, hdc, client rect [x, y, width, height],
-            // percent, origin -> handled.
             let (handle, rest) = read_u64(input)?;
             let (hdc, rest) = read_u64(rest)?;
             let (rect, rest) = read_rect(rest)?;
@@ -254,9 +233,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (22, input, output) => {
-            // ui_paint_item: page handle, ctl id, item action, item state,
-            // item rect (raw rcItem), hdc, hwnd item -> handled (0 = the host
-            // draws its generic button).
             let (handle, rest) = read_u64(input)?;
             let (ctl, rest) = read_u32(rest)?;
             let (action, rest) = read_u32(rest)?;
@@ -276,7 +252,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (23, input, output) => {
-            // ui_export: page handle -> u32 selection mask + 72 frame bytes.
             let handle = read_handle(input)?;
             let bytes = unsafe { ui::export(handle) }?;
             let mut writer = Writer::new(output);
@@ -284,8 +259,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (24, input, output) => {
-            // ui_import: page handle + 72 frame bytes -> committed mask +
-            // frame (the host previews live hardware from the reply).
             let (handle, rest) = read_u64(input)?;
             let (bytes, rest) = take(rest, 72)?;
             if !rest.is_empty() {
@@ -298,8 +271,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (25, input, _) => {
-            // ui_set_text: page handle, slot (0 hardware, 1 status), u32 len +
-            // NUL-terminated UTF-8.
             let (handle, rest) = read_u64(input)?;
             let (slot, rest) = match rest {
                 [slot, rest @ ..] => (*slot, rest),
@@ -321,8 +292,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (26, input, output) => {
-            // ui_drag_begin: page handle, scale percent, modifier byte
-            // (MK_CONTROL = 8), dashboard x, y -> started.
             let (handle, rest) = read_u64(input)?;
             let (percent, rest) = read_i32(rest)?;
             let (modifiers, rest) = match rest {
@@ -343,7 +312,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (27, input, output) => {
-            // ui_drag_update: page handle, percent, x, y, finished -> active.
             let (handle, rest) = read_u64(input)?;
             let (percent, rest) = read_i32(rest)?;
             let (x, rest) = read_i32(rest)?;
@@ -364,7 +332,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (28, input, _) => {
-            // ui_drag_cancel: page handle; drops the marquee.
             let handle = read_handle(input)?;
             let code = unsafe { ui::drag_cancel(handle) };
             if code != 0 {
@@ -373,8 +340,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (29, input, output) => {
-            // ui_pick_preview: page handle + u8 has_color (+ 3 RGB bytes when
-            // set) -> overlay mask + frame (76 bytes) when previewing.
             let (handle, rest) = read_u64(input)?;
             let (has, rest) = match rest {
                 [has @ 0..=1, rest @ ..] => (*has, rest),
@@ -398,8 +363,6 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             writer.done()
         }
         (30, input, _) => {
-            // ui_paint_marquee: page handle + hdc -> draws the active marquee
-            // in dashboard client coordinates (after the host paint).
             let (handle, rest) = read_u64(input)?;
             let (hdc, rest) = read_u64(rest)?;
             if !rest.is_empty() {
@@ -446,7 +409,6 @@ mod tests {
 
     #[test]
     fn malformed_inputs_fail_without_touching_hardware() {
-        // Truncated handles and wrong lengths are rejected up front.
         assert!(dispatch(15, &[1, 2, 3], &mut [0; 8]).is_err());
         assert!(dispatch(16, &0u64.to_le_bytes(), &mut []).is_err());
         assert!(dispatch(17, &[], &mut []).is_err());
@@ -464,14 +426,12 @@ mod tests {
         assert!(dispatch(29, &[0; 8], &mut [0; 76]).is_err());
         assert!(dispatch(30, &[1, 2, 3], &mut []).is_err());
         assert!(dispatch(u32::MAX, &[1, 2, 3], &mut [0; 4]).is_err());
-        // Op 25 text must be NUL-terminated.
         let mut text = Vec::new();
         text.extend(0u64.to_le_bytes());
         text.push(1);
         text.extend(3u32.to_le_bytes());
         text.extend(b"abc");
         assert!(dispatch(25, &text, &mut []).is_err());
-        // Op 24 takes exactly 72 frame bytes.
         let mut frame = Vec::new();
         frame.extend(0u64.to_le_bytes());
         frame.extend([0u8; 71]);
@@ -480,8 +440,6 @@ mod tests {
 
     #[test]
     fn dimm_states_round_trip_through_op_3() {
-        // The scan is hardware-dependent: either four state bytes or the
-        // documented failure — never a partial or panicking reply.
         let mut output = [0u8; 4];
         match dispatch(3, &[], &mut output) {
             Ok(4) => assert!(output.iter().all(|&byte| byte <= 3)),

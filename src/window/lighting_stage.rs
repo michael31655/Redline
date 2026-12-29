@@ -1,4 +1,3 @@
-//! Paint-only lighting preview. Lives with the editor, never starts a timer or opens HID.
 use super::{appearance as ui, panels::mouse_art::TopView};
 use windows_sys::Win32::Graphics::Gdi::{RectVisible, DT_SINGLELINE, DT_VCENTER, HDC};
 
@@ -10,8 +9,6 @@ pub(super) struct Stage {
     mouse: TopView,
 }
 
-// Both pages borrow the editor's one cached bitmap. The current color
-// field includes unsaved changes and is restored by the picker on Cancel.
 pub(super) fn draw_hotkeys_mouse(dc: HDC, bounds: [i32; 4]) {
     super::CONTROLS.with(|slot| {
         let Ok(controls) = slot.try_borrow() else { return };
@@ -35,7 +32,6 @@ impl Stage {
         let rgb = color.unwrap_or_default();
         let [cx, cy] = CENTER;
         ui::beveled(dc, BOUNDS, ui::rgb(6, 6, 7), ui::OUTLINE, ui::CUT_CARD);
-        // Low-luminance falloff behind the product, drawn only on invalidation.
         for i in 0..20 {
             let extent = (20 - i) * 4;
             let radius = if pad { 151 } else { 56 };

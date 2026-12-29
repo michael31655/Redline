@@ -1,5 +1,3 @@
-//! UI-thread intent survives destruction of the editor. A saved LED choice is
-//! never a mute command or a substitute for a verified wireless connection.
 use std::time::{Duration, Instant};
 
 #[derive(Debug, PartialEq, Eq)]

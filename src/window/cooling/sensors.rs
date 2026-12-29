@@ -40,12 +40,8 @@ pub struct PumpLighting {
     pub ports: [usize; 7],
 }
 
-// Keep the DLL loaded until its worker has joined. This slot belongs to the
-// host message thread and outlives the Cooling UI when it closes to the tray.
 thread_local! {
     static ACTIVE: RefCell<Option<Module>> = const { RefCell::new(None) };
-    // The owner window joins this worker on suspend and exit, even if the
-    // Cooling page has been destroyed on close to tray.
     static SNAPSHOT: RefCell<Option<JoinHandle<AttachmentReading>>> = const { RefCell::new(None) };
 }
 
@@ -315,7 +311,6 @@ pub(super) fn request_stop() -> Result<()> {
 
 pub fn stop() -> Result<()> {
     if let Some(module) = ACTIVE.with(|slot| slot.take()) {
-        // The module joins the worker and restores firmware before unloading.
         module.call(5, &[], &mut [])?;
     }
     Ok(())

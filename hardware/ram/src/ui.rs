@@ -1,13 +1,3 @@
-// RAM Lighting page owned by the built-in RAM module (CONTRACT §10 RAM addendum,
-// decision D16). The page is fully siloed here: geometry, editor state,
-// drag/marquee selection, SMBIOS DIMM detection and owner-draw all live in
-// this module. The host bridge (`src/window/ram_bridge.rs`) only forwards
-// lifecycle/paint/command/drag ops and keeps the shared infrastructure the
-// page rides on: color picker, profile files, SAVE_APPLY.
-//
-// Handles are opaque u64 ids, never HWNDs; the parent HWND crosses once as a
-// u64 in op 15. Every GDI/window handle crosses per-call as u64 (D11). The
-// module never calls SetTimer — the host owns all timers.
 use std::sync::Mutex;
 use windows_sys::Win32::{
     Foundation::{HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -32,38 +22,24 @@ use windows_sys::Win32::{
     },
 };
 
-// Standard button styles are not exported by windows-sys 0.61; BS_PUSHBUTTON
-// is the documented Win32 value (winuser.h). Owner-draw mirrors the host's
-// `control()` helper, which adds BS_OWNERDRAW to every id'd BUTTON.
 const BS_OWNERDRAW: u32 = 0x0B;
 
-// Page id 178 mirrors led_pages::RAM; the device bit indexes the host Device
-// enum (Ram = 2). Control ids and the timer live in the module reservations
-// declared in CONTRACT §7 (D16): controls 0x1040..=0x105D, timer 0x4910.
 pub const PAGE_ID: u32 = 178;
 pub const DEVICE_BIT: u8 = 2;
 pub const BUTTON_ID: u32 = 0x1040;
 pub const TIMER_ID: u32 = 0x4910;
 
-// Module-owned control ids. LED buttons are owner-drawn and clicked through
-// the drag path (WM_LBUTTONDOWN is subclass-forwarded as POINTER_DOWN), the
-// rest ride plain WM_COMMAND via op 18.
-pub const LED: u32 = 0x1040; // LED..LED + 24
+pub const LED: u32 = 0x1040;
 pub const PICK: u32 = 0x1058;
 pub const ALL: u32 = 0x1059;
-pub const GROUP: u32 = 0x105A; // GROUP..GROUP + 4
+pub const GROUP: u32 = 0x105A;
 
-// Module-to-host LED pointer message, first id of the D3 WM_APP module block.
-// The host dashboard turns it into drag_begin (op 26).
 const POINTER_DOWN: u32 = 0x8000 + 0x0100;
 
-// Host label ids (appearance.rs): the module reuses them so the host's
-// WM_CTLCOLORSTATIC paint colors the labels identically for free (D11 rule).
 const LABEL_MUTED: u32 = 901;
 const LABEL_CARD_MUTED: u32 = 904;
 const LABEL_CARD_HEADING: u32 = 907;
 
-// Page geometry ported 1:1 from the host RAM page (design space).
 const SIDEBAR_WIDTH: i32 = 217;
 const MAP: [i32; 4] = [247, 174, 454, 369];
 const TOOLS: [i32; 4] = [718, 174, 240, 369];
@@ -107,24 +83,19 @@ fn dimm_card(index: usize) -> [i32; 4] {
     [308 + index as i32 * 97, 229, 52, 282]
 }
 
-// Theme fonts (D11/D16): embedded mirrors of the host assets, registered per
-// page with AddFontMemResourceEx. Faces mirror appearance::font_for — body
-// 15/400 (buttons), small 14/400 (muted labels), section 15/700 Oxanium
-// (headings) — with the host's Bahnschrift fallbacks.
 const OXANIUM_BOLD: &[u8] = include_bytes!("../../../assets/Oxanium-Bold.ttf");
 const SPACE_GROTESK_REGULAR: &[u8] = include_bytes!("../../../assets/SpaceGrotesk-Regular.ttf");
 
-// Palette mirror (appearance.rs); values pinned by CONTRACT §9.
 const FIELD: u32 = 0x0018_1818;
 const SURFACE: u32 = 0x000D_0D0D;
 const OUTLINE: u32 = 0x0028_2828;
 const TEXT: u32 = 0x00F5_F5F5;
 const ACCENT: u32 = 0x005C_53FF;
-const PUMP_SURFACE: u32 = 0x0019_1615; // rgb(21, 22, 25)
-const LED_OUTLINE: u32 = 0x0079_6D65; // rgb(101, 109, 121)
-const CONTACT: u32 = 0x002E_4C60; // rgb(96, 76, 46)
-const COLOR_PRESSED: u32 = 0x001C_1B2E; // rgb(46, 27, 28)
-const CHIP_EDGE: u32 = 0x0043_4343; // rgb(67, 67, 67)
+const PUMP_SURFACE: u32 = 0x0019_1615;
+const LED_OUTLINE: u32 = 0x0079_6D65;
+const CONTACT: u32 = 0x002E_4C60;
+const COLOR_PRESSED: u32 = 0x001C_1B2E;
+const CHIP_EDGE: u32 = 0x0043_4343;
 const HOVER_FILL: u32 = 0x0020_1D25;
 const HOVER_EDGE: u32 = 0x0048_3F8B;
 const SWATCH_EMPTY: u32 = 0x001E_1E1E;
@@ -135,9 +106,6 @@ const BUTTON_EDGE_WIDTH: i32 = 2;
 const NO_PAGE: &str = "The module UI page was already closed.";
 const BUSY: &str = "The module UI registry is busy.";
 
-// HWNDs are pointers, not Send; the module is single-threaded per call on the
-// dashboard thread and every window call uses the owning thread. The read-only SMBIOS scan
-// never touches the page registry or window handles.
 #[derive(Clone, Copy)]
 struct Hwnd(HWND);
 unsafe impl Send for Hwnd {}
@@ -182,8 +150,6 @@ impl Dimm {
     }
 }
 
-// Editor state ported from the host `led_pages::Editor` (24 LEDs = 4 DIMM
-// slots of 6). `preview` overlays the picker's live color on selected LEDs.
 struct Editor {
     colors: [[u8; 3]; 24],
     selected: [bool; 24],
@@ -228,16 +194,12 @@ impl Editor {
             })
     }
 
-    // Per-slot selection for the hardware preview/apply masks.
     #[cfg(test)]
     fn slot_selection(&self) -> [bool; 4] {
         std::array::from_fn(|slot| self.selected[slot * 6..slot * 6 + 6].contains(&true))
     }
 }
 
-// Marquee drag state, ported from the host `led_pages::LedDrag`. LED bounds
-// are computed arithmetically (all 24 are visible on this page); `original`
-// keeps the selection at drag start for additive/control semantics.
 struct Drag {
     origin: POINT,
     original: [bool; 24],
@@ -262,8 +224,6 @@ struct Page {
     drag: Option<Drag>,
 }
 
-// Win32 can request owner drawing synchronously from ShowWindow; reentrant
-// paint must yield to the host (try_lock) and let the queued redraw retry.
 static PAGES: Mutex<Vec<Page>> = Mutex::new(Vec::new());
 static NEXT: Mutex<u64> = Mutex::new(0);
 fn next() -> Option<u64> {
@@ -322,17 +282,12 @@ fn release_fonts(fonts: [Registration; 2]) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// SMBIOS DIMM detection (moved verbatim from the host led_pages.rs).
-// ---------------------------------------------------------------------------
 
 #[link(name = "kernel32")]
 extern "system" {
     fn GetSystemFirmwareTable(provider: u32, id: u32, data: *mut u8, len: u32) -> u32;
 }
 
-// Only the four slot labels survive a view close. SMBIOS describes the
-// boot inventory, so no need to retain firmware bytes or rescan on tab changes.
 static INVENTORY: std::sync::OnceLock<Option<[Dimm; 4]>> = std::sync::OnceLock::new();
 
 pub fn scan() -> Option<[Dimm; 4]> {
@@ -406,9 +361,6 @@ fn parse_dimms(mut table: &[u8]) -> Option<[Dimm; 4]> {
     Some(slots)
 }
 
-// ---------------------------------------------------------------------------
-// GDI helpers (commander ui.rs pattern; values pinned by CONTRACT §9/§10).
-// ---------------------------------------------------------------------------
 
 fn rgb(r: u32, g: u32, b: u32) -> u32 {
     r | g << 8 | b << 16
@@ -487,11 +439,6 @@ fn draw_text(dc: HDC, bounds: [i32; 4], text: &str, font: HFONT, color: u32, fla
     }
 }
 
-// ---------------------------------------------------------------------------
-// Scale-aware geometry. The host passes the dashboard scale percent with
-// every drag op (it mirrors panels::scale::percent); bounds follow the same
-// `origin + scale(value - origin, percent)` formula as scale::rect.
-// ---------------------------------------------------------------------------
 
 fn scale(value: i32, percent: i32) -> i32 {
     (value * percent + 50 * value.signum()) / 100
@@ -524,9 +471,6 @@ fn intersects(a: RECT, b: RECT) -> bool {
     a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 }
 
-// LED buttons forward their pointer to the dashboard as a module WM_APP
-// message; the host turns it into drag_begin (op 26). Mirrors the host's
-// `led_pointer` subclass (led_pages.rs), including the focus grab.
 unsafe extern "system" fn led_pointer(
     window: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, parent: usize,
 ) -> LRESULT {
@@ -559,16 +503,12 @@ fn create_control(
             id as _, std::ptr::null_mut(), std::ptr::null(),
         );
         if !handle.is_null() {
-            // Owner-draw buttons carry no hMenu id semantics; set GWL_ID so
-            // the host's WM_COMMAND/WM_DRAWITEM forward reads the module id.
             SetWindowLongW(handle, GWL_ID, id as i32);
         }
         handle
     }
 }
 
-// Small STATIC labels get the host's centered/ellipsized style (the host
-// `control()` helper adds it for heights 19..=28).
 fn static_style(height: i32) -> u32 {
     if (19..=28).contains(&height) {
         SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOPREFIX
@@ -577,15 +517,9 @@ fn static_style(height: i32) -> u32 {
     }
 }
 
-/// Creates the page's child controls under `hwnd` and returns an opaque page
-/// handle through `page_handle`. Return codes: 0 ok, 2 invalid input,
-/// 3 bad directory, 4 registry overflow, 5 control creation failed.
-///
-/// # Safety
-/// `hwnd` must be a live parent window; `page_handle` must be writable.
 pub unsafe fn create(
     hwnd: u64,
-    _profile_dir: Option<&str>, // Host seeds presets via op 24.
+    _profile_dir: Option<&str>,
     page_handle: *mut u64,
 ) -> i32 {
     if hwnd == 0 || page_handle.is_null() {
@@ -603,7 +537,6 @@ pub unsafe fn create(
     let dashboard = hwnd as HWND;
     let created: Vec<Hwnd> = {
         let mut created = Vec::with_capacity(42);
-        // DIMM slot labels + per-slot state labels (state text set on show).
         for index in 0..4 {
             created.push(Hwnd(create_control(
                 hwnd, wide("STATIC").as_ptr(), wide(&format!("DIMM {}", index + 1)).as_ptr(),
@@ -616,7 +549,6 @@ pub unsafe fn create(
                 LABEL_CARD_MUTED, WS_CHILD | WS_VISIBLE | static_style(23), dimm_state(index),
             )));
         }
-        // Hardware + status + selection lines and the tools heading.
         created.push(Hwnd(create_control(
             hwnd, wide("STATIC").as_ptr(), std::ptr::null(),
             LABEL_MUTED, WS_CHILD | WS_VISIBLE, HARDWARE,
@@ -633,7 +565,6 @@ pub unsafe fn create(
             hwnd, wide("STATIC").as_ptr(), wide("LED selection").as_ptr(),
             LABEL_CARD_HEADING, WS_CHILD | WS_VISIBLE | static_style(28), HEADING,
         )));
-        // Action buttons: Select all, four DIMM groups, Choose color.
         created.push(Hwnd(create_control(
             hwnd, wide("BUTTON").as_ptr(), wide("Select all").as_ptr(),
             ALL, WS_TABSTOP | WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, ALL_BTN,
@@ -649,7 +580,6 @@ pub unsafe fn create(
             hwnd, wide("BUTTON").as_ptr(), wide("Choose color").as_ptr(),
             PICK, WS_TABSTOP | WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, PICK_BTN,
         )));
-        // The 24 LED buttons: owner-drawn, subclassed to forward the pointer.
         for index in 0..24 {
             let widget = create_control(
                 hwnd, wide("BUTTON").as_ptr(),
@@ -664,16 +594,11 @@ pub unsafe fn create(
         }
         created
     };
-    // Fonts: headings take the section face, muted lines the small face,
-    // buttons the body face (mirrors appearance::font_for).
     let heading_font = section.0;
     let small_font = small.0;
     let body_font = font.0;
     unsafe {
         for (index, control) in created.iter().enumerate() {
-            // Creation order: 0-3 DIMM labels, 4-7 state labels, 8 hardware,
-            // 9 status, 10 selection, 11 heading, 12 Select all, 13-16 groups,
-            // 17 Choose color, 18-41 LEDs.
             let face = match index {
                 0..=3 | 11 => heading_font,
                 4..=10 => small_font,
@@ -751,8 +676,6 @@ fn repaint_page(page: &Page) {
     };
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
@@ -779,8 +702,6 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
     0
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn timer(handle: u64) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(pages) = PAGES.try_lock() else { return 2 };
@@ -806,13 +727,6 @@ fn render_inventory(page: &Page) {
     set_control_text(page.hardware, &message);
 }
 
-/// Returns (status code, picker requested). The picker flag rides op 18's
-/// output byte so the host knows to open its color picker; it never shares
-/// the error-code space. Crate-internal, so a plain fn avoids the FFI-unsafe
-/// tuple layout warning the `extern "system"` siblings would need.
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn command(handle: u64, command_id: u32) -> (i32, bool) {
     let Some(index) = find(handle) else { return (1, false) };
     let Ok(mut pages) = PAGES.try_lock() else { return (2, false) };
@@ -833,7 +747,6 @@ pub unsafe fn command(handle: u64, command_id: u32) -> (i32, bool) {
             set_control_text(page.status, "Select one or more LEDs first.");
         }
         id if (LED..LED + 24).contains(&id) => {
-            // Defensive: LED clicks normally arrive through the drag path.
             let index = (id - LED) as usize;
             page.editor.selected[index] = !page.editor.selected[index];
             repaint_page(page);
@@ -843,16 +756,10 @@ pub unsafe fn command(handle: u64, command_id: u32) -> (i32, bool) {
     (0, false)
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn resize(_handle: u64, _width: i32, _height: i32) -> i32 {
-    // The host captures the page children in panels::scale and relayouts them
-    // on resize, so the module keeps no per-control resize work.
     find(_handle).map_or(1, |_| 0)
 }
 
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
     let page = {
         let Ok(mut pages) = PAGES.try_lock() else { return 2 };
@@ -875,13 +782,7 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
     0
 }
 
-// ---------------------------------------------------------------------------
-// Paint ABI (ops 21-22 + 30, CONTRACT §10 paint addendum / D16).
-// ---------------------------------------------------------------------------
 
-/// The RAM page body (host `led_pages::paint` RAM branch): two cards, the
-/// separator and four beveled DIMM cards with gold contacts. Design
-/// coordinates; the caller applies the scale::paint world transform.
 fn paint_page(page: &Page, dc: HDC) {
     block(dc, MAP, SURFACE);
     beveled(dc, MAP, SURFACE, OUTLINE, CUT_CARD);
@@ -898,12 +799,6 @@ fn paint_page(page: &Page, dc: HDC) {
     let _ = page;
 }
 
-/// Paints the page body (op 21). The host has already done BeginPaint and
-/// double-buffering; `rect` is [x, y, width, height] and `percent`/`origin`
-/// reproduce the host scale::paint world transform.
-///
-/// # Safety
-/// `handle` must be live; `hdc` must be a valid DC.
 pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin: u32) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(pages) = PAGES.try_lock() else { return 2 };
@@ -934,14 +829,6 @@ pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin:
     0
 }
 
-/// Owner-draw for module-created controls (op 22). Lifts the world transform
-/// so rcItem device pixels map to design pixels (commander pattern). LED
-/// buttons draw the editor swatch; PICK draws the choose-color chip; foreign
-/// ids (Select all / DIMM groups) return not-handled so the host keeps its
-/// generic button.
-///
-/// # Safety
-/// `handle` must be live; `hdc`/`hwnd_item` must be valid.
 pub unsafe fn paint_item(
     handle: u64,
     ctl_id: u32,
@@ -992,8 +879,6 @@ pub unsafe fn paint_item(
         }
         rounded(dc, rect([4, 4, width - 8, height - 8]), rgb(r as u32, g as u32, b as u32), None, width);
     } else {
-        // Choose-color chip: mirrors appearance::color_button's stacked
-        // layout (chip on top, centered caption below).
         let pressed = item_state & 1 != 0;
         let focused = item_state & 0x10 != 0;
         let hot = item_state & windows_sys::Win32::UI::Controls::ODS_HOTLIGHT != 0;
@@ -1033,11 +918,6 @@ pub unsafe fn paint_item(
     0
 }
 
-/// Paints the active marquee (op 30) in dashboard client coordinates, after
-/// the host's scale::paint has restored the DC (mirrors host `paint_drag`).
-///
-/// # Safety
-/// `handle` must be live; `hdc` must be a valid DC.
 pub unsafe fn paint_marquee(handle: u64, hdc: u64) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(pages) = PAGES.try_lock() else { return 2 };
@@ -1052,9 +932,6 @@ pub unsafe fn paint_marquee(handle: u64, hdc: u64) -> i32 {
     0
 }
 
-// ---------------------------------------------------------------------------
-// Draft ops (23-25) + picker preview (29) + drag ops (26-28).
-// ---------------------------------------------------------------------------
 
 fn frame_bytes(colors: &[[u8; 3]; 24]) -> Vec<u8> {
     colors.iter().flat_map(|color| color.iter().copied()).collect()
@@ -1064,10 +941,6 @@ fn mask_bytes(mask: u32) -> [u8; 4] {
     mask.to_le_bytes()
 }
 
-/// Op 23 — export the current frame + selection mask (76 bytes out).
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn export(handle: u64) -> Result<Vec<u8>, &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
     let Ok(pages) = PAGES.try_lock() else { return Err(BUSY) };
@@ -1077,11 +950,6 @@ pub unsafe fn export(handle: u64) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
-/// Op 24 — commit a frame (host picker finish / preset seed); clears preview.
-/// Returns the committed frame + mask (76 bytes) for the host's live preview.
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn import(handle: u64, colors: &[[u8; 3]; 24]) -> Result<Vec<u8>, &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
     let Ok(mut pages) = PAGES.try_lock() else { return Err(BUSY) };
@@ -1093,11 +961,6 @@ pub unsafe fn import(handle: u64, colors: &[[u8; 3]; 24]) -> Result<Vec<u8>, &'s
     Ok(out)
 }
 
-/// Op 29 — picker preview: sets/clears the page preview and returns the
-/// overlay frame + mask (76 bytes) when a color is present.
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn pick_preview(handle: u64, color: Option<[u8; 3]>) -> Result<Vec<u8>, &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
     let Ok(mut pages) = PAGES.try_lock() else { return Err(BUSY) };
@@ -1109,10 +972,6 @@ pub unsafe fn pick_preview(handle: u64, color: Option<[u8; 3]>) -> Result<Vec<u8
     Ok(out)
 }
 
-/// Op 25 — push host status text into a label (slot 0 hardware, 1 status).
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn set_text(handle: u64, slot: u8, text: &str) -> Result<(), &'static str> {
     let Some(index) = find(handle) else { return Err(NO_PAGE) };
     let Ok(pages) = PAGES.try_lock() else { return Err(BUSY) };
@@ -1126,11 +985,6 @@ pub unsafe fn set_text(handle: u64, slot: u8, text: &str) -> Result<(), &'static
     Ok(())
 }
 
-/// Op 26 — begin a marquee drag at dashboard coordinates. Returns 1 when the
-/// origin is inside the LED map (drag started), 0 otherwise.
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn drag_begin(handle: u64, percent: i32, modifiers: u8, x: i32, y: i32) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
@@ -1142,19 +996,12 @@ pub unsafe fn drag_begin(handle: u64, percent: i32, modifiers: u8, x: i32, y: i3
     page.drag = Some(Drag {
         origin,
         original: page.editor.selected,
-        additive: modifiers & 8 != 0, // MK_CONTROL
+        additive: modifiers & 8 != 0,
         marquee: None,
     });
     1
 }
 
-/// Op 27 — update/finish the drag. Ported 1:1 from the host `update_drag`:
-/// 4 px threshold, MK_CONTROL additive, marquee clamped to the map, click
-/// without drag toggles the LED under the origin. Returns 1 while a drag is
-/// active (the host releases capture on finish).
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn drag_update(handle: u64, percent: i32, x: i32, y: i32, finished: bool) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
@@ -1218,10 +1065,6 @@ pub unsafe fn drag_update(handle: u64, percent: i32, x: i32, y: i32, finished: b
     1
 }
 
-/// Op 28 — cancel the drag (host WM_CAPTURECHANGED / page hide).
-///
-/// # Safety
-/// `handle` must have been returned by `create` and not yet destroyed.
 pub unsafe fn drag_cancel(handle: u64) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
@@ -1287,7 +1130,6 @@ mod tests {
         assert_eq!(PAGE_ID, 178);
         assert_eq!(DEVICE_BIT, 2);
         assert_eq!(TIMER_ID, 0x4910);
-        // Module control ids stay inside the CONTRACT §7 block 0x1040..=0x105F.
         assert_eq!(LED, 0x1040);
         assert_eq!(LED + 24, PICK);
         assert_eq!(PICK + 1, ALL);
@@ -1318,8 +1160,6 @@ mod tests {
 
     #[test]
     fn paint_callback_yields_while_a_window_update_holds_page_state() {
-        // find() precedes the registry lock, so a held lock yields "not
-        // found"/"not handled" instead of blocking the paint callback.
         let _page_update = PAGES.lock().unwrap();
         assert_eq!(unsafe { paint_item(1, LED, 0, 0, [0, 0, 0, 0], 0, 0) }, 1);
         assert_eq!(unsafe { paint(1, 0, [0, 0, 0, 0], 100, 0) }, 1);
@@ -1327,14 +1167,11 @@ mod tests {
 
     #[test]
     fn group_four_keeps_the_frame_editable() {
-        // Port of the host test: selecting DIMM 4 colors only the last slot;
-        // empty slots stay editable (all-off) for future modules.
         let mut editor = Editor::new();
         editor.select_group(3);
         let frame = editor.overlay([225, 36, 49]);
         assert_eq!(frame[..18], [[0; 3]; 18]);
         assert_eq!(frame[18..], [[225, 36, 49]; 6]);
-        // Slot 3 = LEDs 18..24 -> six low bits at offset 18.
         assert_eq!(editor.selected_mask(), 0x00FC_0000);
     }
 
@@ -1344,7 +1181,6 @@ mod tests {
         assert_eq!(editor.selected_mask(), 0x00FF_FFFF);
         assert_eq!(editor.overlay([225, 36, 49]), [[225, 36, 49]; 24]);
         editor.select_group(1);
-        // Slot 1 = LEDs 6..12 -> six low bits at offset 6.
         assert_eq!(editor.selected_mask(), 0x0000_0FC0);
         assert_eq!(editor.slot_selection(), [false, true, false, false]);
         editor.select_all();
@@ -1361,7 +1197,6 @@ mod tests {
                 assert!(bounds.top >= map.top && bounds.bottom <= map.bottom);
             }
         }
-        // At 100% the bounds are the design geometry verbatim.
         let first = led_bounds(0, 100);
         assert_eq!((first.left, first.top, first.right, first.bottom), (319, 247, 348, 276));
         let last = led_bounds(23, 100);
@@ -1370,9 +1205,6 @@ mod tests {
 
     #[test]
     fn marquee_geometry_clamps_to_the_map() {
-        // Pure geometry behind drag_update: the marquee area is the origin
-        // point rectangle clamped to the map, and intersects() decides which
-        // LED buttons it covers.
         let map = map_bounds(100);
         let origin = POINT { x: map.left + 2, y: map.top + 2 };
         let point = POINT { x: map.right - 2, y: map.bottom - 2 };
@@ -1384,7 +1216,6 @@ mod tests {
         };
         let covered = (0..24).filter(|&index| intersects(area, led_bounds(index, 100))).count();
         assert_eq!(covered, 24, "a full-map marquee covers every LED");
-        // A marquee outside the map bounds covers nothing.
         let outside = RECT { left: 0, top: 0, right: 1, bottom: 1 };
         assert!(!(0..24).any(|index| intersects(outside, led_bounds(index, 100))));
     }
@@ -1394,7 +1225,6 @@ mod tests {
         let page = fixture();
         let (dc, screen, bitmap) = memory_dc(1000, 700);
         paint_page(&page, dc);
-        // Card corner bevel + DIMM card body + gold contact.
         assert_eq!(unsafe { GetPixel(dc, 308 + 26, 229 + 140) } as u32, PUMP_SURFACE);
         assert_eq!(unsafe { GetPixel(dc, 308 + 13 + 13, 510 + 2) } as u32, CONTACT);
         assert_eq!(unsafe { GetPixel(dc, 247 + 100, 613) } as u32, OUTLINE);
@@ -1427,12 +1257,10 @@ mod tests {
         page.editor.preview = Some([200, 100, 50]);
         let (dc, screen, bitmap) = memory_dc(100, 100);
         assert_eq!(unsafe { paint_item_page(&mut page, LED, 0x10, [0, 0, 29, 29], dc) }, 0);
-        // Selected LED shows the preview color in its inner swatch.
         assert_eq!(unsafe { GetPixel(dc, 14, 14) } as u32, rgb(200, 100, 50));
         release(dc, screen, bitmap);
     }
 
-    // Direct call site for the item paint used by the op-22 wrapper test.
     unsafe fn paint_item_page(
         page: &mut Page, ctl_id: u32, item_state: u32, item_rect: [i32; 4], dc: HDC,
     ) -> i32 {
@@ -1461,8 +1289,6 @@ mod tests {
 
     #[test]
     fn foreign_item_ids_are_not_handled() {
-        // Select all / DIMM groups ride the host's generic button paint;
-        // unregistered handles never draw.
         assert!(!(LED..LED + 24).contains(&ALL));
         assert!(!(LED..LED + 24).contains(&(GROUP + 2)));
         assert_eq!(PICK, LED + 24);

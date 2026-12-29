@@ -29,8 +29,6 @@ impl TopView {
         self.tint.get()
     }
 
-    // Rebuild from the original pixels after a color change. The cached
-    // bitmap belongs to this editor and drops when the view closes.
     pub fn draw(&self, dc: HDC, [x, y, width, height]: [i32; 4], color: [u8; 3]) {
         #[cfg(not(test))]
         let Some(preview) = self.preview.as_ref() else {
@@ -65,7 +63,6 @@ impl TopView {
                 unsafe { DeleteObject(bitmap) };
                 return;
             }
-            // Initialize the entire DIB before borrowing it across the ABI.
             unsafe { bits.cast::<u8>().write_bytes(0, IMAGE_BYTES) };
             let pixels = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), IMAGE_BYTES) };
             #[cfg(not(test))]

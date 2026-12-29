@@ -1,12 +1,7 @@
-//! Render a strip of the Trinity preview into a borrowed host buffer.
-//! Never open HID or store a bitmap, DLL pointer or editor handle.
 use super::wire::{PREVIEW_HEIGHT as HEIGHT, PREVIEW_WIDTH as WIDTH, STRIP_BYTES, STRIP_ROWS};
-// The embedded image is top-down BGRA with premultiplied alpha.
 const PIXELS: &[u8; (WIDTH * HEIGHT * 4) as usize] =
     include_bytes!("../../../assets/mouse-top.bgra");
 
-// Razer mark from Simple Icons 13.0.0, icons/razer.svg. Coverage only.
-// https://github.com/simple-icons/simple-icons/blob/13.0.0/icons/razer.svg
 const LOGO: &[u8; 48 * 48] = include_bytes!("../../../assets/razer-48.alpha");
 
 fn illuminate_logo(pixels: &mut [u8], first: usize, [r, g, b]: [u8; 3]) {
@@ -20,7 +15,6 @@ fn illuminate_logo(pixels: &mut [u8], first: usize, [r, g, b]: [u8; 3]) {
             continue;
         }
         let start = ((y - first) * WIDTH as usize + x) * 4;
-        // Compensate for the fine outline at small preview sizes.
         let ceiling = pixels[start + 3];
         let alpha = u32::from(opacity.saturating_mul(2));
         for (base, channel) in pixels[start..start + 3].iter_mut().zip([b, g, r]) {
@@ -31,9 +25,6 @@ fn illuminate_logo(pixels: &mut [u8], first: usize, [r, g, b]: [u8; 3]) {
     }
 }
 
-// Photographed number engravings projected onto the existing top-view
-// keycaps. Never replace the plastic, draw extra buttons or extend the
-// silhouette. The outer column recedes into the curve of the grip.
 const GRIP: &[u8; 40 * 82] = include_bytes!("../../../assets/naga-trinity-grip.bin");
 
 fn illuminate_keys(pixels: &mut [u8], first: usize, [r, g, b]: [u8; 3]) {
@@ -52,7 +43,6 @@ fn illuminate_keys(pixels: &mut [u8], first: usize, [r, g, b]: [u8; 3]) {
         let start = ((y - first) * WIDTH as usize + x) * 4;
         let pixel = &mut pixels[start..start + 4];
         let alpha = pixel[3];
-        // The nominally opaque shell is mostly alpha 253. Skip the antialiased edge.
         if alpha < 250 {
             continue;
         }
@@ -63,8 +53,6 @@ fn illuminate_keys(pixels: &mut [u8], first: usize, [r, g, b]: [u8; 3]) {
     }
 }
 
-// Only taper the thumb plate in the overhead view. The opposite ledge
-// is the Naga's molded ring-finger rest and must keep its full silhouette.
 fn top_down_contour(pixels: &mut [u8], first: usize) {
     for y in 65.max(first as i32)..195.min((first + STRIP_ROWS) as i32) {
         let dy = y as f32 - 138.0;
@@ -201,7 +189,6 @@ pub fn render(input: &[u8], pixels: &mut [u8]) -> Result<usize, &'static str> {
 
 #[test]
 fn strip_renderer_preserves_the_original_preview() {
-    // FNV-1a reference values from the previous full-frame renderer.
     for (color, expected) in [
         ([9, 125, 212], 0x093fcbcf51de6975),
         ([254, 10, 47], 0xead5f299edb48ab3),

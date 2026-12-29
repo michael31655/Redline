@@ -54,7 +54,6 @@ impl Backend {
     }
 }
 
-// UI lifetime only. This backend never requests a physical mouse session.
 #[cfg(windows)]
 pub struct MousePreview {
     backend: Backend,
@@ -79,7 +78,6 @@ impl MousePreview {
     }
 }
 
-// Keep the module loaded until the last call releases the device handle.
 pub struct Mouse {
     backend: Backend,
     token: [u8; 8],
@@ -131,7 +129,6 @@ pub fn naga_raw_id() -> Result<String> {
 #[cfg(windows)]
 pub fn detect_naga() -> Result<Option<u16>> {
     let mouse = Mouse::open()?;
-    // First-run seed only. Never wait for another report or override a saved profile.
     let needs_seed = profile_path().is_ok_and(|path| {
         [DPI_PROFILE_FILE, "naga-dpi.txt"].iter().all(|name| matches!(path.with_file_name(name).try_exists(), Ok(false)))
     });
@@ -173,8 +170,6 @@ pub fn apply_dpi(axes: [u16; 2]) -> Result<()> {
     apply_dpi_if(axes, || true).map(|_| ())
 }
 
-// A manual DPI change wins over an earlier game switch that was still
-// applying lighting. Check again under the same lock as the hardware write.
 pub fn apply_dpi_if([x, y]: [u16; 2], current: impl Fn() -> bool) -> Result<bool> {
     if !current() {
         return Ok(false);
@@ -599,15 +594,11 @@ pub fn apply_saved_naga_dpi(profiles: DpiProfiles) -> Result<()> {
     if !profile_path()?.with_file_name(NAGA_BACKUP).try_exists()? {
         return apply_dpi([dpi; 2]);
     }
-    // Keep the same verified mouse and report lock through the final
-    // volatile update. Never reopen or redirect a save on a disconnect.
     let _transaction = crate::lock_razer_reports()?;
     let Some(mouse) = onboard_dpi_device_locked()? else {
         return Err("The onboard DPI buttons changed. Reapply the DPI-only pair to update them.".into());
     };
     let previous = naga_stages(&mouse)?;
-    // A rollback uses the same DLL write validation. Refuse to change the
-    // mouse if its existing snapshot could not be sent back on failure.
     if !valid_stages(&previous) {
         return Err("Cannot update DPI safely. The previous stages cannot be restored.".into());
     }
@@ -624,8 +615,6 @@ fn commit_stages(
     mut write: impl FnMut(&[u8; 38]) -> Result<()>,
     activate: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    // Exact equality includes the active stage. Even an activation failure
-    // must not trigger a redundant write of the same onboard bytes.
     if previous == requested {
         return activate();
     }

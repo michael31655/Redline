@@ -63,6 +63,13 @@ The DLL grew from 325,632 to 519,168 bytes. The combined increase was
 1 KiB. These are file sizes, not memory measurements. Daily and beta
 remain unchanged. Wireless EQ is still the first live test next session.
 
+## Source maintenance
+
+The [maintenance handoff](../handoffs/00_MASTER_HANDOFF.md#maintenance-notes)
+collects design and recovery constraints by subsystem. The source-only
+cleanup after `f10102d` passed the [offline checks](../handoffs/06_DECISIONS_AND_CHANGELOG.md#current-astra-milestones).
+No module changed acceptance status. Preserve the wireless EQ test order.
+
 ## Ground rules
 
 - Use the [verified `astra` checkout](../../PROJECT_HANDOFF.md#starting-a-session).

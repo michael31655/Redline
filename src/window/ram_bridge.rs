@@ -1,14 +1,3 @@
-//! Bridge wiring the `hardware/ram` module's RAM Lighting page into the
-//! dashboard, following the modular contract (`docs/modular/CONTRACT.md`,
-//! decision D16). The page is fully siloed in the RAM crate; the bridge keeps the
-//! shared host infrastructure the page rides on: the color picker, the
-//! profile file and the SAVE_APPLY button.
-//!
-//! Paint note: `dashboard_proc` already wraps `paint_dashboard` in
-//! `panels::scale::paint`, so op 21 is called with `percent == 100` /
-//! `origin == 0`; the module draws in logical coordinates under the active
-//! transform.
-
 use super::{color_picker, led_pages, profile_backup};
 use crate::{
     hardware::{Device, Module},
@@ -30,8 +19,6 @@ use windows_sys::Win32::{
 
 const RAM_FILE: &str = "ram-leds.txt";
 
-/// The module's LED buttons subclass themselves and post this to the
-/// dashboard with dashboard coordinates (CONTRACT §7, D16).
 pub const POINTER_DOWN: u32 = WM_APP + 0x100;
 
 pub struct Bridge {
@@ -43,11 +30,8 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Creates the module page under `dashboard` and seeds it from the saved
-    /// preset. Disabled modules and failed UI creation return None.
     pub fn new(dashboard: HWND) -> Option<Self> {
         let module = crate::hardware::Device::Ram.module().ok()?;
-        // op 14 — module metadata: page id, device bit, button/timer ids.
         let mut meta = vec![0u8; 24];
         if module.call(14, &4u32.to_le_bytes(), &mut meta).ok()? != 17 {
             return None;
@@ -60,8 +44,6 @@ impl Bridge {
         {
             return None;
         }
-        // op 15 — create: parent HWND + NUL-terminated UTF-8 profile dir.
-        // The RAM page never reads files; the empty dir keeps ABI symmetry.
         let mut input = (dashboard as u64).to_le_bytes().to_vec();
         input.extend_from_slice(&1u32.to_le_bytes());
         input.push(0);
@@ -73,7 +55,6 @@ impl Bridge {
         if handle == 0 {
             return None;
         }
-        // Module-created buttons bypass the shell's control factory.
         for id in 0x1040..=0x105D {
             super::fields::install(unsafe { GetDlgItem(dashboard, id) }, "BUTTON", 0);
         }
@@ -84,8 +65,6 @@ impl Bridge {
             dashboard,
             dirty: Rc::default(),
         };
-        // Seed the saved preset through op 24 (the file format stays
-        // host-owned; a missing or invalid file simply starts all-off).
         bridge.seed();
         Some(bridge)
     }
@@ -98,8 +77,6 @@ impl Bridge {
         self.handle.to_le_bytes().to_vec()
     }
 
-    /// The module's command block (CONTRACT §7, D16): LED buttons, Choose
-    /// color, Select all and the four DIMM group buttons.
     pub fn owns_command(&self, id: u16) -> bool {
         (0x1040..=0x105D).contains(&id)
     }
@@ -133,12 +110,10 @@ impl Bridge {
         Ok(reply_frame(&output))
     }
 
-    /// op 17 — a completed inventory refresh updates labels only.
     pub fn update_inventory(&self) {
         let _ = self.call(17, &self.base(), &mut []);
     }
 
-    /// op 16 — show/hide with cached inventory. Preview stays inside the editor.
     pub fn show(&self, visible: bool) {
         let mut input = self.base();
         input.extend_from_slice(&self.page_id.to_le_bytes());
@@ -149,8 +124,6 @@ impl Bridge {
         }
     }
 
-    /// op 21 — paint the page body. The host transform is already active, so
-    /// percent/origin stay at identity. Returns `handled`.
     pub fn paint(&self, dc: u64, rect: [i32; 4]) -> bool {
         let mut input = self.base();
         input.extend_from_slice(&dc.to_le_bytes());
@@ -163,9 +136,6 @@ impl Bridge {
         self.call(21, &input, &mut output).is_ok() && output[0] != 0
     }
 
-    /// op 22 — owner-draw one module control. Returns `handled`; Select all
-    /// and the DIMM groups answer not-handled so the host keeps its generic
-    /// button paint.
     pub fn paint_item(&self, item: &DRAWITEMSTRUCT) -> bool {
         if item.CtlType != ODT_BUTTON
             || !(0x1040..=0x105D).contains(&item.CtlID)
@@ -195,8 +165,6 @@ impl Bridge {
         self.call(22, &input, &mut output).is_ok() && output[0] != 0
     }
 
-    /// op 18 — a module control was clicked. Choose color with a selection
-    /// opens the host picker; everything else stays inside the module.
     pub fn command(&self, root: HWND, id: u16) -> Result<()> {
         let mut input = self.base();
         input.extend_from_slice(&u32::from(id).to_le_bytes());
@@ -208,7 +176,6 @@ impl Bridge {
         Ok(())
     }
 
-    // Never replace an unreadable or unvisited preset with the all-off fallback.
     pub fn save_draft(&self) -> Result<()> {
         if self.dirty.get() {
             let (_, colors) = self.export_frame()?;
@@ -218,7 +185,6 @@ impl Bridge {
         Ok(())
     }
 
-    /// Only acknowledge a local save after both files have been written.
     pub fn save(&self, root: HWND) {
         let Ok((_, frame)) = self.export_frame() else {
             self.set_text(1, "Could not read the LED editor.");
@@ -236,8 +202,6 @@ impl Bridge {
         self.set_text(1, "Saved locally. RAM LEDs are unchanged.");
     }
 
-    /// The picker lives in the host; its callbacks keep their own module
-    /// handle so they never borrow the bridge (which outlives them anyway).
     fn open_picker(&self, root: HWND) {
         let Ok((selection, colors)) = self.export_frame() else {
             self.set_text(1, "Could not read the RAM color selection.");
@@ -252,7 +216,6 @@ impl Bridge {
         let dirty = Rc::clone(&self.dirty);
         let dashboard = self.dashboard;
         let handle = self.handle;
-        // Both callbacks need the module handle; Rc is not Copy.
         let Ok(picker) = Device::Ram.module() else { return };
         let preview_picker = Rc::new(picker);
         let finish_picker = Rc::clone(&preview_picker);
@@ -287,19 +250,17 @@ impl Bridge {
         });
     }
 
-    /// op 26 — begin a marquee drag at dashboard coordinates.
     pub fn pointer_down(&self, w: WPARAM, l: LPARAM) -> bool {
         let percent = super::panels::scale::percent(self.dashboard);
         let mut input = self.base();
         input.extend_from_slice(&percent.to_le_bytes());
-        input.push(u8::from(w & 8 != 0)); // MK_CONTROL
+        input.push(u8::from(w & 8 != 0));
         input.extend_from_slice(&(i32::from(l as i16)).to_le_bytes());
         input.extend_from_slice(&(i32::from((l >> 16) as i16)).to_le_bytes());
         let mut output = [0u8; 1];
         self.call(26, &input, &mut output).is_ok() && output[0] != 0
     }
 
-    /// op 27 — update/finish the drag; 1 while a drag is active.
     pub fn pointer_move(&self, l: LPARAM, finished: bool) -> bool {
         let percent = super::panels::scale::percent(self.dashboard);
         let mut input = self.base();
@@ -311,20 +272,16 @@ impl Bridge {
         self.call(27, &input, &mut output).is_ok() && output[0] != 0
     }
 
-    /// op 28 — drop the marquee (capture lost or page hidden).
     pub fn cancel_drag(&self) {
         let _ = self.call(28, &self.base(), &mut []);
     }
 
-    /// op 30 — paint the active marquee after the host page paint.
     pub fn paint_marquee(&self, dc: u64) {
         let mut input = self.base();
         input.extend_from_slice(&dc.to_le_bytes());
         let _ = self.call(30, &input, &mut []);
     }
 
-    /// op 19 — dashboard client size changed (panels::scale relayouts the
-    /// captured page children; the module keeps no resize work).
     pub fn resize(&self, width: i32, height: i32) {
         let mut input = self.base();
         input.extend_from_slice(&width.to_le_bytes());
@@ -348,9 +305,6 @@ impl Drop for Bridge {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Picker-callback helpers (own module handle, no bridge borrow).
-// ---------------------------------------------------------------------------
 
 fn reply_frame(output: &[u8]) -> (u32, Vec<Color>) {
     let mask = u32::from_le_bytes(output[..4].try_into().unwrap()) & 0x00ff_ffff;

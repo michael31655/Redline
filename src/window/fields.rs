@@ -14,7 +14,6 @@ use windows_sys::Win32::{
     },
 };
 
-// Only repaint on an edge crossing. No hover timer, polling or extra window.
 thread_local! {
     static HOT: std::cell::Cell<HWND> = const { std::cell::Cell::new(std::ptr::null_mut()) };
 }
@@ -26,7 +25,7 @@ pub(super) fn hovered(control: HWND) -> bool {
 unsafe extern "system" fn interaction(
     control: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, pointer: usize,
 ) -> LRESULT {
-    const LEAVE: u32 = 0x02A3; // WM_MOUSELEAVE
+    const LEAVE: u32 = 0x02A3;
     unsafe {
         match message {
             WM_MOUSEMOVE if !hovered(control) && IsWindowEnabled(control) != 0 => {
@@ -62,8 +61,6 @@ unsafe extern "system" fn interaction(
     }
 }
 
-// A nested owner-drawn button has no dialog default ID. Send Enter to the
-// actual focused control so it follows the same route as a pointer click.
 pub(super) fn activate_button(owner: HWND, message: &MSG) -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
     if message.message != WM_KEYDOWN || message.wParam != VK_RETURN as usize {
@@ -147,7 +144,6 @@ unsafe extern "system" fn list_proc(control: HWND, message: u32, w: WPARAM, l: L
     unsafe { DefSubclassProc(control, message, w, l) }
 }
 
-// Keep the full native client area and caret geometry on compact numeric fields.
 pub fn install_native_edit(control: HWND) {
     unsafe {
         SetWindowSubclass(control, Some(edit_proc), 1, 0);
@@ -172,8 +168,6 @@ unsafe fn center_edit(control: HWND, font: HFONT) {
     }
 }
 
-// Center a native single-line edit's client area while preserving its caret,
-// selection, clipboard and IME behavior.
 unsafe extern "system" fn edit_proc(control: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, line: usize) -> LRESULT {
     unsafe {
         if message == WM_CHAR && w == 1 {
@@ -186,7 +180,6 @@ unsafe extern "system" fn edit_proc(control: HWND, message: u32, w: WPARAM, l: L
             return result;
         }
         if message == WM_NCCALCSIZE && l != 0 && line != 0 {
-            // NCCALCSIZE_PARAMS starts with the same RECT used for wParam == 0.
             let rect = &mut *(l as *mut RECT);
             let inset = (rect.bottom - rect.top - line as i32).max(0) / 2;
             rect.top += inset;
@@ -395,8 +388,6 @@ fn draw_slider(control: HWND, dc: HDC, width: i32, height: i32, enabled: bool, f
         appearance::block(dc, [channel.left, y - 1, (x - channel.left).max(0), 3], accent);
         (x, y)
     };
-    // Mirror the native thumb's true center so the visual grip and drag
-    // hit area stay together for both the EQ and horizontal sliders.
     let (w, h) = if vertical { (18, 10) } else { (10, 18) };
     let left = (x - w / 2).clamp(0, (width - w).max(0));
     let top = (y - h / 2).clamp(0, (height - h).max(0));

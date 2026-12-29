@@ -527,8 +527,6 @@ pub(crate) fn export_component(path: &Path) -> Result<()> {
     Ok(fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(DLL)?)
 }
 
-// Setup checks these prerequisites before it touches any endpoints. Never
-// import a user's preset from this elevated context.
 pub(crate) fn prepare_installed_audio() -> Result<()> {
     super::require_headset()?;
     verify_installed_host(Effect::Capture)?;
@@ -553,8 +551,6 @@ fn attach_installed_playback() -> Result<()> {
 pub(crate) fn attach_installed_audio() -> Result<()> {
     super::require_headset()?;
     verify_installed_host(Effect::Capture)?;
-    // Missing hardware or an occupied effect slot can be resolved later.
-    // Always try both paths, even when discovery fails on one of them.
     let playback = attach_installed_playback();
     let capture = audio::connected_endpoint_guid(true).and_then(|id| match id {
         Some(guid) => bind_endpoint(Effect::Capture, &endpoint_key(Effect::Capture, &guid)),
@@ -892,8 +888,6 @@ mod tests {
     #[test]
     fn playback_profile_survives_stream_recreation_and_bypass_at_both_rates() {
         use crate::eq_dsp::{response, Processor};
-        // In-memory stereo only. Verify measured output, including the
-        // preamp, after rebuilding the stream from the same saved settings.
         for profile in [
             Profile { enabled: true, bands: PRESETS[1].1, parametric: None },
             virtuoso_autoeq(0).unwrap(),

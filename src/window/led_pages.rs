@@ -17,8 +17,6 @@ use windows_sys::Win32::{
     },
 };
 
-// The RAM page is statically linked. Keep the CLI diagnostic explicit and
-// fail closed so scripts cannot mistake a saved preset for a hardware write.
 pub(crate) fn check_ram_driver() -> Result<()> {
     crate::hardware::Device::Ram.module()?;
     Err(redline_ram::PRESET_ONLY.into())
@@ -338,8 +336,6 @@ impl Controls {
         let show = |widget, visible| unsafe {
             ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE })
         };
-        // The RAM page's widgets belong to the module now (D16); the host
-        // shows its pump copies on the Pump page only.
         for &widget in &self.common {
             show(widget, page == PUMP);
         }
@@ -379,7 +375,6 @@ impl Controls {
         }
         self.visible(page);
         unsafe { KillTimer(self.dashboard, TIMER) };
-        // Timer 950 belongs exclusively to Pump. RAM is preset-only.
         if page != PUMP {
             return;
         }
@@ -516,7 +511,7 @@ impl Controls {
             origin,
             original: self.pump.borrow().selected.clone(),
             widgets,
-            additive: w & 8 != 0, // MK_CONTROL
+            additive: w & 8 != 0,
             marquee: None,
         }));
         true
@@ -749,8 +744,6 @@ impl Controls {
     }
 }
 
-// The RAM page body (cards, DIMM slots, marquee) is painted by the module
-// (D16); this keeps the Pump page body only.
 pub fn paint(dc: HDC, _page: usize) {
     appearance::card(dc, MAP);
     appearance::card(dc, TOOLS);
@@ -792,8 +785,6 @@ fn pump_chip_tracks_current_selection_preview_cancel_and_commit() {
 #[cfg(test)]
 #[test]
 fn ram_preset_round_trips_through_the_shared_file_format() {
-    // The 24-LED file format stays host-owned (ram_bridge seeds and saves
-    // it); the module owns the editor semantics.
     let frame: [Color; RAM_LEDS] = std::array::from_fn(|i| [i as u8, 36, 49]);
     assert_eq!(parse_colors(&encode(&frame), true).unwrap(), frame.to_vec());
 }
@@ -865,8 +856,6 @@ fn lighting_widgets_fit_the_resized_dashboard() {
             ]],
         })));
         super::panels::scale::capture_children(dashboard);
-        // The RAM page belongs to the module now (D16); only the pump page
-        // has host-owned LED widgets left to fit.
         let page = PUMP;
         for (width, height) in [(704, 510), (1008, 550), (1204, 772), (1904, 510), (704, 900)] {
             SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);

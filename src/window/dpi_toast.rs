@@ -192,8 +192,6 @@ pub(super) fn current() -> Option<[u16; 2]> {
     DPI.get()
 }
 
-// Seed the editor on the first reading, but only pop up on a change.
-// A verified software write already seeded DPI, so its echo is silent.
 pub(super) fn observe(axes: [u16; 2]) -> bool {
     let previous = DPI.replace(Some(axes));
     if previous == Some(axes) { return false; }
@@ -219,8 +217,6 @@ fn placement(work: RECT, scale: i32) -> (i32, i32, i32, i32) {
 
 pub fn show(axes: [u16; 2]) {
     unsafe {
-        // The work area is in physical pixels. Match the primary display's
-        // DPI context for positioning and drawing this standalone popup.
         let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
         if previous.is_null() {
             return;

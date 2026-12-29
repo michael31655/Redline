@@ -1,5 +1,3 @@
-//! Shared card geometry. The board module supplies the zones and order.
-//! Keep placement independent of stable profile slots and USB channels.
 use super::{appearance, tile_visible};
 use crate::hardware::aura::Layout;
 
