@@ -1652,10 +1652,8 @@ impl Controls {
                 "Mousepad module unavailable. Check the matching module and reopen Redline.",
                 |pad| pad.detail.as_str(),
             )),
-            headset::DEVICE => ("HEADSET", "Corsair Virtuoso SE"),
-            headset::AUDIO => ("HEADSET", "Corsair Virtuoso SE"),
-            headset::LIGHTING => ("HEADSET", "Corsair Virtuoso SE"),
-            headset::EQ => ("HEADSET", "Corsair Virtuoso SE"),
+            page if headset::is_page(page) => ("HEADSET", hardware::headset::model()
+                .map_or("Headset module unavailable. Check the matching module.", |model| model.name.as_str())),
             _ => ("MOBO LIGHTING", self.lighting.board.as_ref().map_or(
                 "Motherboard module unavailable. Check the matching module and reopen Redline.",
                 |board| board.detail.as_str(),

@@ -1,0 +1,12 @@
+pub const MODEL: u32 = 6;
+pub const ENDPOINT: u32 = 7;
+pub const PRESET: u32 = 8;
+pub const VERSION: u8 = 1;
+pub const MODEL_BYTES: usize = 512;
+pub const MAX_PRESETS: usize = 8;
+pub const MAX_QUERY: usize = 16384;
+pub const PRESET_BYTES: usize = 4096;
+pub const OTHER: u8 = 0;
+pub const UNSPECIFIED: u8 = 1;
+pub const WIRED: u8 = 2;
+pub const WIRELESS: u8 = 3;

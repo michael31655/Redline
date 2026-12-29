@@ -73,7 +73,7 @@ fn summarize<'a>(
         labels.push(format!("{mode} · {}", state.label()));
     }
     if labels.is_empty() {
-        return Report::problem("No Virtuoso SE playback output detected");
+        return Report::problem("No headset playback output detected");
     }
     Report {
         text: labels.join("    /    "),
@@ -179,8 +179,8 @@ fn check(outputs: &Outputs, profile: Profile) -> Result<Report> {
 pub(in crate::window::headset) fn inspect() -> Report {
     let outputs = match Outputs::connected() {
         Ok(found) if !found.is_empty() => found,
-        Ok(_) => return Report::problem("No Virtuoso SE playback output detected"),
-        Err(_) => return Report::problem("Check Virtuoso SE outputs in Windows Sound"),
+        Ok(_) => return Report::problem("No headset playback output detected"),
+        Err(_) => return Report::problem("Check headset outputs in Windows Sound"),
     };
     let profile = crate::settings::existing_directory()
         .and_then(|dir| Profile::read_path(&dir.join(super::FILE)));
@@ -285,7 +285,7 @@ mod tests {
             parametric: None,
         };
         let curve = Curve::unpack(graphic.signal());
-        let auto = super::super::virtuoso_autoeq(0).unwrap();
+        let auto = super::super::module_autoeq(0).unwrap();
         assert!(matches_native(graphic, curve, None));
         assert!(!matches_native(graphic, curve, auto.parametric));
         assert!(matches_native(auto, curve, auto.parametric));

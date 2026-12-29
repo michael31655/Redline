@@ -284,6 +284,8 @@ mod loader {
 
 #[cfg(windows)]
 pub(crate) mod firefly;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) mod headset;
 
 #[cfg(windows)]
 pub mod keyboard;

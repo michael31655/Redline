@@ -86,7 +86,7 @@ fn notify(owner: usize) {
 
 pub(in crate::window::headset) fn start(root: HWND, status: Status, logo: [u8; 3]) -> Result<()> {
     if active() || !status.wireless || !status.connected {
-        return Err("Connect the wireless Virtuoso SE first.".into());
+        return Err("Connect the wireless headset first.".into());
     }
     let owner = root as usize;
     let stop = Arc::new(AtomicBool::new(false));
@@ -158,11 +158,8 @@ fn button_target(previous: bool, observed: bool, presses: u8) -> Option<bool> {
     }
 }
 
-fn competing_controller(name: &str) -> bool {
-    matches!(name.to_ascii_lowercase().as_str(),
-        "icue.exe" | "corsair.service.exe" | "corsairdevicecontrolservice.exe"
-        | "openlinkhub.exe" | "openrgb.exe" | "signalrgb.exe" | "virtuosocontrol.exe"
-        | "headsetcontrol.exe")
+fn competing_controller(name: &str, model: &crate::hardware::headset::Model) -> bool {
+    model.controllers.iter().any(|other| name.eq_ignore_ascii_case(other))
 }
 
 pub(in crate::window::headset) fn recover() -> Result<()> {
@@ -174,9 +171,10 @@ pub(in crate::window::headset) fn recover() -> Result<()> {
 }
 
 fn require_exclusive_controller() -> Result<()> {
+    let model = crate::hardware::headset::model()?;
     let mut busy = false;
     crate::window::background::visit_processes(|pid, name| {
-        busy |= competing_controller(name)
+        busy |= competing_controller(name, model)
             || (pid != std::process::id() && name.eq_ignore_ascii_case("Redline.exe"));
     })?;
     if busy {
@@ -200,10 +198,11 @@ fn recover_with(mic: &WirelessMic) -> Result<()> {
 
 #[test]
 fn another_headset_controller_blocks_recovery() {
+    let model = crate::hardware::headset::model().unwrap();
     for name in ["iCUE.exe", "Corsair.Service.exe", "OpenLinkHub.exe", "OpenRGB.exe", "SignalRGB.exe"] {
-        assert!(competing_controller(name));
+        assert!(competing_controller(name, model));
     }
-    assert!(!competing_controller("explorer.exe"));
+    assert!(!competing_controller("explorer.exe", model));
 }
 
 fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Result<()> {
@@ -324,9 +323,10 @@ fn interrupted_wireless_session_returns_to_firmware() -> Result<()> {
     {
         return Err("Run only from a fresh, explicitly armed mic recovery fixture.".into());
     }
+    let model = crate::hardware::headset::model()?;
     let mut busy = false;
     crate::window::background::visit_processes(|_, name| {
-        busy |= competing_controller(name) || name.eq_ignore_ascii_case("Redline.exe")
+        busy |= competing_controller(name, model) || name.eq_ignore_ascii_case("Redline.exe")
     })?;
     if busy { return Err("Close Redline and other controllers before the live test.".into()); }
     let mic = WirelessMic::open()?;

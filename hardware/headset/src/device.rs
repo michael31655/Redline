@@ -20,7 +20,7 @@ const CHARGE: u8 = 0x10;
 const DEVICE_VENDOR: u8 = 0x11;
 const DEVICE_PRODUCT: u8 = 0x12;
 const FIRMWARE: u8 = 0x13;
-pub const MAX_SLEEP_MINUTES: u32 = 90;
+use crate::identity::{MAX_SLEEP_MINUTES, RATES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Battery {
@@ -334,13 +334,7 @@ fn battery_percent(raw: u32) -> Option<u32> {
 }
 
 fn polling_hz(code: u32) -> Option<u32> {
-    match code {
-        1 => Some(125),
-        2 => Some(250),
-        3 => Some(500),
-        4 => Some(1000),
-        _ => None,
-    }
+    RATES.get(code.checked_sub(1)? as usize).copied().map(u32::from)
 }
 
 fn packet(target: u8, command: u8, property: u8, value: Option<u32>) -> [u8; 64] {

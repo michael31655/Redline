@@ -1,5 +1,11 @@
 # 04_FEATURE_BEHAVIOR.md
 
+Playback and capture use the same [headset identification rules](../modular/CONTRACT.md#offline-headset-operations).
+Conflicting USB identities disqualify the endpoint. A generic receiver name
+alone cannot enable EQ or mic takeover. Firmware owns mute by default.
+Keep local opt-in, crash recovery and the physical button checks. The
+gentle AutoEq choice scales the parametric preamp and gains to 65 percent.
+
 The Device and Lighting tabs share one headset logo draft and two brightness controls.
 A Lighting save keeps the on-disk battery and voice choices. Live logo color
 requires an explicitly started wireless software session. Editing or saving a

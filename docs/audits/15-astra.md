@@ -6,6 +6,15 @@ offline builds and an isolated LOCALAPPDATA marker. The owner authorized
 the wireless headset test below. Keep all other devices and setup out of
 scope. Do not repeat live tests without authorization.
 
+## Headset source verification
+
+The [headset split](../modular/PROGRESS.md#headset-module) builds on
+`4122675`. The isolated release passed 303 offline workspace tests, the
+16-case DLL selection test and all-target Clippy with warnings denied.
+Both AutoEq source files were found in the headset DLL and neither in the
+EXE. See [test details](../handoffs/05_TEST_AND_VALIDATION.md#headset-module-offline-checks).
+No daily or beta files changed. No live headset, setup or audio checks ran.
+
 ## Mouse source verification
 
 The [Naga source checkpoint](../modular/PROGRESS.md#astra-mouse-checkpoint)

@@ -20,6 +20,13 @@ Recheck desktop alignment while shrinking the window. The [release record](../au
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 
+**Headset source checkpoint.** The [module](../modular/PROGRESS.md#headset-module)
+owns model data, USB identities, audio matching and bundled AutoEq presets.
+The [offline suite](05_TEST_AND_VALIDATION.md#headset-module-offline-checks)
+passed. This build is separate from both the staged wireless EQ test and
+the daily release. Keep each EXE with its own DLLs. Acceptance on the
+earlier beta does not establish acceptance for this source revision.
+
 **Mousepad source checkpoint.** Firefly owns the Windows mousepad model,
 preview and device commands. The [offline checks](05_TEST_AND_VALIDATION.md#mousepad-offline-checks)
 passed without publishing a new package. Follow the [replacement guide](../modular/MODULE_GUIDE.md#mousepad-module).
@@ -166,7 +173,7 @@ returned on power-on and Restart before Windows. See the
   (tray via `Shell_NotifyIconW`), `game_profiles`, `profile_backup`, `dpi_toast`,
   `fields`, module bridges `ram_bridge` + `commander_bridge`) and hardware DLLs in
   `hardware/{aio,aura,commander,firefly,keyboard,naga,headset}` loaded on demand by absolute path.
-  The RAM editor links into the host. Naga owns mouse HID, device rules and packet validation. The headset DLL owns Virtuoso HID.
+  The RAM editor links into the host. Naga owns mouse HID, device rules and packet validation. The headset DLL owns HID, model rules, audio device recognition and bundled presets.
   The host owns backups, Windows input, audio endpoints and user consent.
   Check [the ABI](../modular/CONTRACT.md#13-headset) before replacing either DLL.
 - Storage uses the Windows Documents known folder or a marked Local AppData

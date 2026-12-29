@@ -41,26 +41,13 @@ mod eq_shared;
 #[cfg(windows)]
 mod window;
 
-#[path = "../hardware/headset/src/identity.rs"]
-mod headset_identity;
-
 #[path = "../hardware/aura/src/identity.rs"]
 mod aura_identity;
 
-const DEVICES: [(u16, u16, &str); 5] = [
+const DEVICES: [(u16, u16, &str); 3] = [
     aura_identity::INVENTORY,
     (0x1b1c, 0x1b49, "Corsair K70 RGB MK.2"),
     (0x1b1c, 0x0c32, "Corsair Commander ST"),
-    (
-        headset_identity::CORSAIR,
-        headset_identity::USB_HEADSET,
-        "Corsair Virtuoso SE USB (inventory only)",
-    ),
-    (
-        headset_identity::CORSAIR,
-        headset_identity::WIRELESS_RECEIVER,
-        "Corsair Virtuoso SE receiver (inventory only)",
-    ),
 ];
 
 fn main() -> ExitCode {
@@ -124,11 +111,13 @@ fn run() -> Result<()> {
             #[cfg(not(windows))]
             let mousepad = Some(model::INVENTORY);
             let mouse = devices::mouse_model().ok().map(|m| (m.vendor, m.product, m.name.as_str()));
+            let headset = hardware::headset::model().ok().map(|model| model.inventory());
             for info in api.device_list() {
                 if let Some((vid, pid, name)) = DEVICES
                     .into_iter()
                     .chain(mouse)
                     .chain(mousepad)
+                    .chain(headset.iter().flatten().map(|(vid, pid, label)| (*vid, *pid, label.as_str())))
                     .find(|&(vid, pid, _)| (vid, pid) == (info.vendor_id(), info.product_id()))
                 {
                     println!(

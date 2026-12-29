@@ -165,21 +165,13 @@ impl Profile {
     }
 }
 
-pub const AUTOEQ_PRESETS: [&str; 3] = ["RTINGS parametric", "RTINGS fixed bands", "RTINGS gentle correction"];
-
-pub fn virtuoso_autoeq(index: usize) -> Result<Profile> {
-    let source = match index {
-        0 | 2 => include_str!("../../../assets/autoeq-virtuoso-se.txt"),
-        1 => include_str!("../../../assets/autoeq-virtuoso-se-fixed.txt"),
-        _ => return Err("Unknown Virtuoso SE preset.".into()),
-    };
-    let mut profile = Profile::from_config(source)?;
-    if index == 2 {
-        if let Some(parametric) = profile.parametric.as_mut() {
-            parametric.preamp *= 0.65;
-            for filter in parametric.filters.iter_mut().flatten() {
-                filter.db *= 0.65;
-            }
+pub fn module_autoeq(index: usize) -> Result<Profile> {
+    let (amount, source) = crate::hardware::headset::preset(index)?;
+    let mut profile = Profile::from_config(&source)?;
+    if let Some(parametric) = profile.parametric.as_mut() {
+        parametric.preamp *= amount;
+        for filter in parametric.filters.iter_mut().flatten() {
+            filter.db *= amount;
         }
     }
     Ok(profile)
@@ -690,7 +682,7 @@ pub(in crate::window) fn install_directory() -> Result<PathBuf> {
 pub fn install_dialog(effect: Effect) -> Result<()> {
     let outcome = install(effect);
     let (message, icon) = match &outcome {
-        Ok(()) => (format!("{} was registered for the Virtuoso SE. Reopen audio apps or reconnect the headset if Windows needs to reload the audio stream.", effect.name()), MB_ICONINFORMATION),
+        Ok(()) => (format!("{} was registered for the headset. Reopen audio apps or reconnect the headset if Windows needs to reload the audio stream.", effect.name()), MB_ICONINFORMATION),
         Err(error) => (error.to_string(), MB_ICONERROR),
     };
     unsafe {
@@ -868,9 +860,23 @@ mod tests {
     }
 
     #[test]
-    fn virtuoso_autoeq_preserves_shelves_preamp_and_bypass_in_the_profile() {
+    fn headset_preset_variants_keep_their_original_levels() {
+        let full = module_autoeq(0).unwrap().parametric.unwrap();
+        let fixed = module_autoeq(1).unwrap().parametric.unwrap();
+        let gentle = module_autoeq(2).unwrap().parametric.unwrap();
+        assert_eq!(fixed.preamp, -6.3);
+        assert_eq!(fixed.filters.iter().flatten().count(), 10);
+        assert_eq!(gentle.preamp, full.preamp * 0.65);
+        for (filter, scaled) in full.filters.iter().zip(gentle.filters.iter()) {
+            assert_eq!(filter.map(|f| f.db * 0.65), scaled.map(|f| f.db));
+        }
+        assert!(module_autoeq(3).is_err());
+    }
+
+    #[test]
+    fn module_autoeq_preserves_shelves_preamp_and_bypass_in_the_profile() {
         use crate::eq_parametric::Shape;
-        let profile = virtuoso_autoeq(0).unwrap();
+        let profile = module_autoeq(0).unwrap();
         let data = profile.parametric.unwrap();
         assert_eq!(data.preamp, -6.5);
         assert_eq!(data.filters.iter().flatten().count(), 10);
@@ -890,7 +896,7 @@ mod tests {
         use crate::eq_dsp::{response, Processor};
         for profile in [
             Profile { enabled: true, bands: PRESETS[1].1, parametric: None },
-            virtuoso_autoeq(0).unwrap(),
+            module_autoeq(0).unwrap(),
         ] {
             let saved = profile.encode();
             for rate in [48_000, 96_000, 48_000] {

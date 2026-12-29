@@ -45,6 +45,21 @@ and real installer omission. The automatic build still showed rainbow before
 Windows on power-on and Restart. No change to that policy was attempted.
 Wireless EQ remains the first live test when the owner is ready.
 
+## Headset module
+
+The selected Windows headset DLL supplies USB IDs, labels, polling rates,
+sleep limit, competing controller names, microphone and playback matching
+and the three correction options. Both AutoEq sources live in the DLL.
+The [metadata operations](CONTRACT.md#offline-headset-operations) do not
+start a mute session. The host still owns endpoint selection, Windows audio
+registration, profile files, UI, consent and coordination of recovery.
+
+The release and [303 offline tests plus module isolation](../handoffs/05_TEST_AND_VALIDATION.md#headset-module-offline-checks)
+passed in a separate validation directory. This source is ahead of the
+staged EQ beta. Keep each build with its matching DLLs. Wireless playback
+and physical mute remain first next session. Verify this revision again
+before promotion, including saved LED preference, startup and reconnect.
+
 ## Astra mouse checkpoint
 
 **Current source.** The selectable Naga DLL now owns USB identity, model name,
@@ -100,7 +115,7 @@ The host intentionally keeps shared services and common controls.
 | AIO pump | Replaceable RGB model, zones and layout | Uses the shared Commander connection. Other transports need support. Verify startup replay. |
 | Motherboard | Discovery, writes, [editor zones and status](#motherboard-editor) | Shared rendering, fixed profile capacity and setup tracking remain in the host. Verify physical headers 1 and 2, omission and boot behavior. |
 | Mouse | [Naga identity, DPI rules, assignments, packet recovery checks, HID, maps and artwork](#astra-mouse-checkpoint) | Offline split verified. Host owns shared controls, Windows input and recovery transactions. Verify DPI, remaps, lighting, startup and restore live. |
-| Headset | Virtuoso HID, battery and LED session | The host includes device-specific UI and audio matching. Test wireless EQ and physical mute first. |
+| Headset | [HID, model, audio identification, AutoEq data and LED session](#headset-module) | Offline split verified. Host retains Windows audio access, shared UI and consent. Verify wireless EQ, physical mute, reconnect and startup live. |
 | Keyboard | K70 protocol, LED addresses, key geometry and labels | Frozen HID export. Host renders generic grid and retains the 144-slot profile format. Test physical mapping. |
 | Mousepad | [Firefly discovery, solid RGB, identity, labels and preview layers](#mousepad-editor) | Offline split verified. Host owns shared controls, rendering, setup selection and single-color profile storage. Physical color, startup and reconnect checks pending. |
 | RAM | Separate source crate for inventory, editor and presets | The executable links it directly. No physical output until the dedicated driver is ready. |

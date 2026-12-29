@@ -514,7 +514,7 @@ in src/window/headset/device.rs passes bounded values only. The UI, opt-in,
 exact Windows microphone selection, playback EQ, capture boost and spatial
 sound stay with the host and audio components. No receiver pairing writes.
 
-- The model-specific render ID matcher lives in `audio_identity.rs`.
+- The DLL classifies playback and capture in `audio_identity.rs`.
   `src/window/headset/audio/playback.rs` enumerates active render devices
   independently of capture and the HID reader. Accept up to one receiver
   and one wired output. Reject duplicate modes and conflicting hardware
@@ -533,7 +533,8 @@ sound stay with the host and audio components. No receiver pairing writes.
   Op 5 determines the transport. Probe the receiver first and require a
   valid headset response. Allow USB fallback on an absent or offline radio.
   Keep the USB IDs in hardware/headset/src/identity.rs and model-specific
-  Windows endpoint recognition in audio_identity.rs. No ABI change.
+  Windows endpoint recognition in audio_identity.rs. Ship the new metadata
+  operations with the matching host.
 - Firmware owns mute by default. A local opt-in can persist as field four
   of headset-preferences.txt. Missing means off. Import Preset preserves
   local opt-in. Load Profile reports a new opt-in during review. Require
@@ -579,3 +580,39 @@ sound stay with the host and audio components. No receiver pairing writes.
   encoding whole percentages. Only the optional software session handles
   the button. On failure request mute, attempt firmware return even after
   an ambiguous takeover, and report any unconfirmed return.
+
+### Offline headset operations
+
+The Windows host checks the selected role, op 0 and the model on the same
+library handle before opening a HID session or classifying audio endpoints.
+Use the matching EXE and DLL together. An older DLL with only the original
+identity cannot supply the description. The first valid description stays
+in memory for the process lifetime. Later opens reject different bytes.
+Ops 6 through 8 run before the session lock and never open a device. See
+`description_wire.rs` and `metadata.rs` in the headset crate. Capacities below
+are exact. Only consume the returned length.
+
+- **6, model.** Empty request, 512-byte output. Version 1 and preset count
+  (0 to 8) are bytes, followed by three little-endian u16 values for vendor,
+  wired product and receiver product. Require nonzero IDs and distinct
+  products. Three bytes give maximum sleep minutes (1 to 255), polling rate
+  count (1 to 8) and competing program count (1 to 16). Read each rate as
+  a unique nonzero little-endian u16 in Hz. Each remaining string has one
+  byte of length followed by UTF-8. Read model, short name and radio label
+  (48, 28 and 20 bytes maximum), preset labels (40 each), then competing
+  executable names (64 each). Reject control characters, blank labels,
+  duplicate presets, duplicate program names, paths and trailing data.
+- **7, endpoint.** At most 16,384 bytes. A little-endian u16 counts bytes in
+  the UTF-8 friendly name. Follow it with that name and then NUL-separated
+  UTF-8 hardware and interface ID strings. A single reply byte means
+  unrelated (0), model only (1), USB (2) or wireless (3). Match both lists.
+  A foreign, malformed or conflicting VID-bearing ID blocks a name fallback.
+  Without USB evidence, require the exact model phrase and an unambiguous
+  transport label for playback binding. The pinned mic requires wireless.
+  The host still checks duplicate outputs and owns the Windows handles.
+- **8, preset.** One zero-based index byte, 4096-byte output. Read one
+  correction percentage (1 to 100) then UTF-8 EQ text. Parse through the
+  existing profile parser. Scale preamp and filter gains, preserving filter
+  shapes, frequencies and Q. Gentle correction uses 65 percent of the
+  parametric preset. Keep the existing Virtuoso section markers for old
+  Equalizer APO files. Preset selection alone does not change Windows audio.

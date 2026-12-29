@@ -1,27 +1,29 @@
-use crate::headset_identity::{CORSAIR, USB_HEADSET, WIRELESS_RECEIVER};
+use super::identity::{CORSAIR, USB_HEADSET, WIRELESS_RECEIVER};
 
-pub(super) fn matches_endpoint(name: &str) -> bool {
-    let normal = name.to_ascii_lowercase();
-    normal
-        .match_indices("corsair virtuoso se")
-        .any(|(index, model)| {
-            let separator = |c: char| !c.is_ascii_alphanumeric();
-            normal[..index].chars().next_back().is_none_or(separator)
-                && normal[index + model.len()..]
-                    .chars()
-                    .next()
-                    .is_none_or(separator)
-        })
+fn contains_phrase(name: &str, phrase: &str) -> bool {
+    let separator = |c: char| !c.is_ascii_alphanumeric();
+    name.match_indices(phrase).any(|(index, token)| {
+        name[..index].chars().next_back().is_none_or(separator)
+            && name[index + token.len()..]
+                .chars()
+                .next()
+                .is_none_or(separator)
+    })
 }
 
-pub(super) fn transport_name(name: &str) -> Option<bool> {
+fn matches_endpoint(name: &str) -> bool {
+    contains_phrase(&name.to_ascii_lowercase(), "corsair virtuoso se")
+}
+
+fn transport_name(name: &str) -> Option<bool> {
     let name = name.to_ascii_lowercase();
-    if name.contains("virtuoso se usb") {
-        Some(false)
-    } else if name.contains("virtuoso se wireless") {
-        Some(true)
-    } else {
-        None
+    match (
+        contains_phrase(&name, "corsair virtuoso se usb"),
+        contains_phrase(&name, "corsair virtuoso se wireless"),
+    ) {
+        (true, false) => Some(false),
+        (false, true) => Some(true),
+        _ => None,
     }
 }
 
@@ -107,10 +109,7 @@ fn headset_name_matches_only_the_target_model() {
     );
 }
 
-pub(super) fn playback_transport<'a>(
-    ids: impl Iterator<Item = &'a str>,
-    name: &str,
-) -> Option<bool> {
+pub(super) fn classify<'a>(ids: impl Iterator<Item = &'a str>, name: &str) -> Option<Option<bool>> {
     let mut identified = None;
     for raw in ids {
         let upper = raw.to_ascii_uppercase();
@@ -123,11 +122,15 @@ pub(super) fn playback_transport<'a>(
             return None;
         }
     }
-    identified.or_else(|| {
-        matches_endpoint(name)
-            .then(|| transport_name(name))
-            .flatten()
-    })
+    if let Some(transport) = identified {
+        return Some(Some(transport));
+    }
+    matches_endpoint(name).then(|| transport_name(name))
+}
+
+#[cfg(test)]
+fn playback_transport<'a>(ids: impl Iterator<Item = &'a str>, name: &str) -> Option<bool> {
+    classify(ids, name).flatten()
 }
 
 #[test]
@@ -156,4 +159,11 @@ fn playback_matches_slipstream_audio_paths_but_rejects_conflicting_ids() {
     );
     assert_eq!(playback_transport([].into_iter(), generic), None);
     assert_eq!(playback_transport([].into_iter(), named), Some(true));
+    for name in [
+        "CORSAIR VIRTUOSO SE USBX",
+        "CORSAIR VIRTUOSO SE Wireless2",
+        "CORSAIR VIRTUOSO SE USB (CORSAIR VIRTUOSO SE Wireless)",
+    ] {
+        assert_eq!(playback_transport([].into_iter(), name), None);
+    }
 }

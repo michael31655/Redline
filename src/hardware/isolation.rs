@@ -31,6 +31,11 @@ fn check_fixture(case: &str) {
         let result = device.module();
         assert_eq!(result.is_ok(), available, "{case}: {device:?}");
         if !available {
+            if device == Device::Headset {
+                assert!(super::headset::model().is_err());
+                assert!(super::headset::Reader::open().is_err());
+                assert!(super::headset::preset(0).is_err());
+            }
             if device == Device::Firefly {
                 assert!(super::firefly::layout().is_err(), "{case}: unexpected mousepad");
             }
@@ -71,6 +76,15 @@ fn check_fixture(case: &str) {
                     for op in 15..=21 {
                         assert!(module.call(op, &[], &mut []).is_err());
                     }
+                }
+                if device == Device::Headset {
+                    super::headset::verify_metadata();
+                    assert!(module.call(6, &[], &mut [0; 511]).is_err());
+                    assert!(module.call(6, &[1], &mut [0; 512]).is_err());
+                    assert!(module.call(7, &[255, 255], &mut [0; 1]).is_err());
+                    assert!(module.call(7, &[1, 0, 255], &mut [0; 1]).is_err());
+                    assert!(module.call(8, &[0], &mut [0; 8]).is_err());
+                    assert!(module.call(8, &[3], &mut [0; 4096]).is_err());
                 }
                 let magic = if device == Device::Mouse {
                     b"RLNAGA01"
@@ -180,6 +194,7 @@ fn astra_selection() {
                 || (case == "cooling" && device != Device::Cooling)
                 || (case == "firefly" && device != Device::Firefly)
                 || (case == "mouse" && device != Device::Mouse)
+                || (case == "headset" && device != Device::Headset)
             {
                 continue;
             }

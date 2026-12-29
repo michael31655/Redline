@@ -35,6 +35,11 @@ The [mousepad editor](PROGRESS.md#mousepad-editor) is verified offline.
 Keep the matching Firefly DLL with this source build. The standalone mat
 fixture excludes the mouse DLL. Leave live USB checks for an approved session.
 
+The [headset source checkpoint](PROGRESS.md#headset-module) moves audio
+recognition and bundled EQ data behind the selected DLL. Keep old releases
+intact. Use [offline checks](../handoffs/05_TEST_AND_VALIDATION.md#headset-module-offline-checks)
+until the owner is ready outside a call for the staged wireless EQ test.
+
 ## Maintenance references
 
 Read the [handoff index](../handoffs/00_MASTER_HANDOFF.md#maintenance-notes)

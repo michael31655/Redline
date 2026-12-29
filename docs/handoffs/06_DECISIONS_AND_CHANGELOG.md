@@ -2,6 +2,12 @@
 
 ## Current Astra milestones
 
+- **Headset source split verified.** The selected DLL supplies audio
+  matching, model data and correction presets. The host checks the same
+  description before HID and audio work. [Offline verification](05_TEST_AND_VALIDATION.md#headset-module-offline-checks)
+  passed with 303 workspace tests and 16 selection cases. Daily and beta
+  remain unchanged. No live audio or microphone result for this revision.
+
 - **Mouse source split verified.** Moved device-specific DPI, button,
   stage packing and recovery packet rules to the Naga DLL. Keep the
   [matching build](05_TEST_AND_VALIDATION.md#mouse-module-offline-checks)

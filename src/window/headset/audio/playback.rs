@@ -9,21 +9,10 @@ pub(in crate::window::headset) struct Outputs {
     usb: Option<String>,
 }
 
-fn identify(endpoint: &super::Com) -> Result<Option<Option<bool>>> {
-    let properties = super::Com::create(|out| unsafe {
-        (endpoint.table::<super::Endpoint>().properties)(endpoint.0, super::STGM_READ, out)
-    })?;
-    let hardware = super::property_strings(&properties, &super::USB_HARDWARE_ID, true)?;
-    let interface = super::property_strings(&properties, &super::USB_INTERFACE, true)?;
-    let name = super::property_text(&properties, &super::FRIENDLY_NAME).unwrap_or_default();
-    let ids = hardware.split('\0').chain(interface.split('\0'));
-    Ok(super::audio_identity::playback_transport(ids, &name).map(Some))
-}
-
 fn discover(mask: u32) -> Result<Vec<(String, bool)>> {
     let _apartment = Apartment::enter()?;
     let mut found = Vec::new();
-    for (entry, transport) in enumerate(false, mask, identify)? {
+    for (entry, transport) in enumerate(false, mask)? {
         if let Some(wireless) = transport {
             found.push((endpoint_guid_from_id(&endpoint_id(&entry)?)?, wireless));
         }
@@ -39,7 +28,7 @@ impl Outputs {
     pub fn required() -> Result<Self> {
         let outputs = Self::connected()?;
         if outputs.is_empty() {
-            return Err("No identified Virtuoso SE playback output. Check the wireless receiver or USB audio.".into());
+            return Err("No identified headset playback output. Check the wireless receiver or USB audio.".into());
         }
         Ok(outputs)
     }
@@ -56,7 +45,7 @@ impl Outputs {
                 &mut outputs.usb
             };
             if slot.replace(guid).is_some() {
-                return Err("Multiple Virtuoso SE outputs use the same connection. Check Windows audio devices.".into());
+                return Err("Multiple headset outputs use the same connection. Check Windows audio devices.".into());
             }
         }
         Ok(outputs)

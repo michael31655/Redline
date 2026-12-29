@@ -226,7 +226,7 @@ fn bind(guid: &str) -> Result<()> {
             break;
         }
     }
-    let (index, slot) = available.ok_or("The Virtuoso SE has no free playback effect slot.")?;
+    let (index, slot) = available.ok_or("The headset has no free playback effect slot.")?;
     let added_modes = !endpoint.exists(slot.modes)?
         || prior.is_some_and(|binding| binding.index == index && binding.added_modes);
     let record = Key::create(&format!(r"{JOURNAL}\{guid}"))?;
@@ -239,7 +239,7 @@ fn bind(guid: &str) -> Result<()> {
             || (endpoint.exists(slot.binding)? && !endpoint.text(slot.binding)?
                 .is_some_and(|value| value.eq_ignore_ascii_case(Effect::Playback.clsid())))
         {
-            return Err("The Virtuoso SE effect slot changed during setup.".into());
+            return Err("The headset effect slot changed during setup.".into());
         }
         endpoint.set_text(slot.binding, equalizer_apo::POST_MIX)
     })();

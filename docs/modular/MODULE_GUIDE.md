@@ -260,12 +260,17 @@ need new host controls and a configuration migration.
   recovery files separate from Naga backups. Test every changed report with
   fixtures, reject unsupported slots before writes, and exercise a failed
   write and restore without touching physical devices.”
-- **Headset replacement prompt.** “Inspect hardware/headset/src/device.rs,
-  device/session.rs and wire.rs. Keep the physical button in firmware by
-  default. Model only verified transport identities and properties. Keep
-  Windows audio targeting, user consent and EQ in src/window/headset. Do
-  not import a software mute session or pairing credentials. Simulate an
-  interrupted takeover, a lost acknowledgement and a failed handback.”
+- **Headset replacement prompt.** “Read the [offline headset operations](CONTRACT.md#offline-headset-operations).
+  Update `identity.rs`, `metadata.rs` and `audio_identity.rs` in the headset
+  crate for verified IDs, limits, competing apps and Windows audio labels.
+  Provide zero presets if exact-model measurements are unavailable. Test
+  conflicting interfaces and compare every preset against its source in
+  `src/hardware/headset.rs` and the standalone DLL fixture. Implement HID
+  and recovery in `device.rs` and `device/session.rs`. Keep Windows handles,
+  consent and EQ processing outside the module. Preserve firmware mute by
+  default. Never import pairing credentials or live session state. Simulate
+  lost acknowledgements, interrupted takeover and failed handback. A new
+  connection type or a different session protocol needs a contract review.”
 - Update workspace, catalog, loader, build, installer, portable ZIP, verifier
   and isolation fixtures together. Keep prior device support until explicit
   replacement is requested. Separately verify live behavior after approval.

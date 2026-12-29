@@ -1,8 +1,7 @@
 use crate::Result;
 #[path = "mic_light.rs"]
 pub(crate) mod mic_light;
-#[path = "../../../hardware/headset/src/wire.rs"]
-mod op;
+use crate::hardware::headset::{wire as op, Reader};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Battery {
@@ -62,11 +61,7 @@ struct Backend(crate::hardware::Module);
 
 impl Backend {
     fn open() -> Result<Self> {
-        let backend = Self(crate::hardware::Device::Headset.module()?);
-        if backend.request::<8>(op::IDENTIFY, &[])? != op::ID {
-            return Err("Incompatible headset module.".into());
-        }
-        Ok(backend)
+        Reader::open_module().map(Self)
     }
 
     fn request<const N: usize>(&self, operation: u32, payload: &[u8]) -> Result<[u8; N]> {
@@ -117,7 +112,8 @@ fn decode_receiver([receiver, wired, link]: [u8; 3]) -> Result<ReceiverStatus> {
 fn decode_status(bytes: [u8; 11]) -> Result<(Status, ReceiverStatus)> {
     let battery = decode_battery(bytes[..3].try_into()?)?;
     let polling_hz = u32::from(u16::from_le_bytes([bytes[3], bytes[4]]));
-    if !matches!(polling_hz, 0 | 125 | 250 | 500 | 1000) {
+    let model = crate::hardware::headset::model()?;
+    if polling_hz != 0 && !model.rates.contains(&(polling_hz as u16)) {
         return Err("Invalid headset polling rate.".into());
     }
     let brightness = match bytes[5] {
@@ -127,7 +123,7 @@ fn decode_status(bytes: [u8; 11]) -> Result<(Status, ReceiverStatus)> {
     };
     let sleep = match (bytes[6], bytes[7]) {
         (op::OMIT, 0) => None,
-        (on, minutes @ 1..=90) => Some((flag(on)?, u32::from(minutes))),
+        (on, minutes @ 1..) if u32::from(minutes) <= model.max_sleep => Some((flag(on)?, u32::from(minutes))),
         _ => return Err("Invalid headset sleep setting.".into()),
     };
     Ok((
@@ -149,10 +145,11 @@ fn settings(brightness: Option<u32>, sleep: Option<(bool, u32)>) -> Result<[u8; 
         None => op::OMIT,
         _ => return Err("Brightness must be 0–100%.".into()),
     };
+    let limit = crate::hardware::headset::model()?.max_sleep;
     let (on, minutes) = match sleep {
-        Some((enabled, mins @ 1..=90)) => (enabled as u8, mins as u8),
+        Some((enabled, mins @ 1..)) if mins <= limit => (enabled as u8, mins as u8),
         None if brightness != op::OMIT => (op::OMIT, 0),
-        _ => return Err("Sleep must be 1–90 minutes or omitted with brightness set.".into()),
+        _ => return Err(format!("Sleep must be 1 to {limit} minutes or omitted with brightness set.").into()),
     };
     Ok([brightness, on, minutes])
 }

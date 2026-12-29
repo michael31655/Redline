@@ -11,7 +11,7 @@ pub(crate) use eq::{
 };
 
 use super::{appearance, control, set_text, text, wide, HWND};
-use crate::Result;
+use crate::{hardware::headset::model, Result};
 use device::PairingEndpoint;
 pub(super) use device::mic_light;
 pub const LOGO: usize = 597;
@@ -96,8 +96,9 @@ pub(crate) fn install_headset_boost() -> Result<()> {
 pub(crate) fn check_receiver() -> Result<()> {
     require_headset()?;
     let status = device::receiver_status(true)?;
-    println!("Virtuoso SE wireless receiver: {}", status.receiver.label());
-    println!("Virtuoso SE USB headset: {}", status.wired_headset.label());
+    let model = model()?;
+    println!("{} wireless receiver: {}", model.short, status.receiver.label());
+    println!("{} USB headset: {}", model.short, status.wired_headset.label());
     println!(
         "Wireless link: {}",
         if status.wireless_link {
@@ -812,7 +813,7 @@ pub(super) fn update_gauge(root: HWND) {
         remove_gauge(root);
         return;
     };
-    let label = format!("Virtuoso SE · {}", battery.label());
+    let label = format!("{} \u{b7} {}", model().map_or("Headset", |m| &m.short), battery.label());
     let mut data = NOTIFYICONDATAW {
         cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: root,
@@ -1202,7 +1203,9 @@ impl Controls {
         }
         let autoeq = add(EQ, "COMBOBOX", "", WS_TABSTOP | CBS_DROPDOWNLIST as u32,
             [685, 247, 163, 145], EQ_AUTOEQ);
-        for label in std::iter::once("AutoEq presets").chain(eq::AUTOEQ_PRESETS) {
+        let presets = model().map_or(&[][..], |m| m.presets.as_slice());
+        enabled(autoeq, !presets.is_empty());
+        for label in std::iter::once("AutoEq presets").chain(presets.iter().map(String::as_str)) {
             unsafe { SendMessageW(autoeq, CB_ADDSTRING, 0, wide(label).as_ptr() as isize) };
         }
         unsafe { SendMessageW(autoeq, CB_SETCURSEL, 0, 0) };
@@ -1366,7 +1369,7 @@ impl Controls {
         set_text(
             self.connection,
             match (state.device.connected, state.device.wireless) {
-                (true, true) => "Slipstream",
+                (true, true) => model().map_or("Wireless", |m| m.radio.as_str()),
                 (true, false) => "USB cable",
                 (false, _) => "Unavailable",
             },
@@ -1603,10 +1606,15 @@ impl Controls {
             return;
         }
         let index = (selected - 1) as usize;
-        match eq::virtuoso_autoeq(index) {
+        let Some(label) = model().ok().and_then(|m| m.presets.get(index)) else {
+            self.feedback("Headset preset unavailable.");
+            unsafe { SendMessageW(control, CB_SETCURSEL, 0, 0) };
+            return;
+        };
+        match eq::module_autoeq(index) {
             Ok(profile) => {
                 self.load_eq(profile);
-                self.feedback(&format!("{} ready to apply.", eq::AUTOEQ_PRESETS[index]));
+                self.feedback(&format!("{label} ready to apply."));
             }
             Err(error) => self.feedback(&error.to_string()),
         }

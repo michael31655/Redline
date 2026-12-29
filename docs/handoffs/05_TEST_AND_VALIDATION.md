@@ -193,6 +193,30 @@ check Ctrl-click, cancellation followed by a late release, and a replacement
 drag with Shift alone. Before the fix the first Ctrl-drag lost both DIMM 1
 LEDs. Real pointer capture and physical lighting are outside this test.
 
+## Headset module offline checks
+
+Follow the [offline validation recipe](#offline-validation) using the split
+directory. The isolated release passed 303 workspace tests and all-target
+Clippy with warnings denied. The separate 16-case selection test used the
+fresh DLLs. Ordinary unit tests use local metadata fixtures. Do not run
+the live recovery test, receiver probe or audio setup in this pass.
+
+- Load the headset alone, omit it, remove its DLL and substitute another
+  role. Check op 0 and [ops 6 through 8](../modular/CONTRACT.md#offline-headset-operations).
+  Reject invalid sizes, truncated labels, unknown versions, bad UTF-8,
+  duplicate IDs and a changed model after the first successful load.
+- Test USB and wireless names, generic receiver labels, wrong interfaces,
+  both ID list orders, conflicting VID entries and duplicate outputs.
+  Test pinned wireless capture separately from general endpoint selection.
+- Check both bundled source files byte for byte in the release DLL and
+  confirm neither appears in the EXE. Check full, fixed and gentle gains,
+  preamp, filter shape and rejection of an unknown preset index.
+- Leave the [staged wireless EQ test](#wireless-eq-first) first next
+  session when the owner is ready outside a call. On a matched build of
+  this revision also test physical mute and unmute, saved LED preference,
+  startup replay, reconnect, clean firmware return and USB fallback.
+  Verify actual audio and device behavior before marking acceptance.
+
 ## Mouse module offline checks
 
 The source-only release, all 297 offline workspace tests and all-target

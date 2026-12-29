@@ -215,7 +215,7 @@ fn playback_filters_follow_wireless_and_usb_with_one_shared_curve() {
     let both = [radio.clone(), usb.clone()];
     let original = "# Local settings\nInclude: local.txt\n";
     for profile in [Profile { enabled: true, bands: [2; 10], parametric: None },
-        super::virtuoso_autoeq(0).unwrap()] {
+        super::module_autoeq(0).unwrap()] {
         let prior = update(original, std::slice::from_ref(&usb), profile).unwrap();
         let next = update(&prior, &both, profile).unwrap();
         assert!(!matches_profile(&prior, &radio, profile));

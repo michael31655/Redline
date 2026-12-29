@@ -56,7 +56,7 @@ mod tests {
         for profile in [
             Profile::default(),
             Profile::parse("1\n0 0 0 0 0 -8 0 0 0 0").unwrap(),
-            super::super::virtuoso_autoeq(0).unwrap(),
+            super::super::module_autoeq(0).unwrap(),
         ] {
             let mut sent = None;
             restore_if_needed(

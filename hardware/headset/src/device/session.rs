@@ -56,6 +56,9 @@ fn settings(bytes: &[u8]) -> Result<Settings> {
 }
 
 pub(crate) fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
+    if matches!(operation, crate::description_wire::MODEL | crate::description_wire::ENDPOINT | crate::description_wire::PRESET) {
+        return crate::metadata::dispatch(operation, input, output);
+    }
     let size = match operation {
         op::IDENTIFY | op::PREPARE => 8,
         op::RECEIVER | op::BATTERY => 3,

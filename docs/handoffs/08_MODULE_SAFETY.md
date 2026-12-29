@@ -13,6 +13,12 @@ until calls, sessions and cleanup have finished.
 | `redline_keyboard_v1` | C ABI. Empty input for probe or firmware playback. A color write requires a full 144-key RGB frame. Zero means success, one means failure. |
 | `redline_firefly_v1` | C ABI. The RGB value is passed by value. Operation 0 opens the interface. Operation 1 sets a solid color. Zero means success, one means failure. |
 
+For the headset DLL, use only op 0 and ops 6 through 8 offline. These
+describe the model, classify supplied strings and return embedded presets.
+Do not enumerate live audio or call receiver, settings, session or recovery
+operations in offline checks. Reject a changed description before opening
+a hardware session. Keep consent and recovery receipts out of module data.
+
 For the Naga DLL, offline inspection uses identity op 0 and ops 11 through
 21. Check the mouse role before dispatch. Ops 14 through 21 describe the
 model or prepare and validate bytes. None authorizes a write. Never open a

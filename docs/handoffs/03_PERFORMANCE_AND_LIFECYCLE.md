@@ -1,5 +1,13 @@
 # 03_PERFORMANCE_AND_LIFECYCLE.md
 
+## Headset model lifetime
+
+Cache the first validated model and its bytes for the process. Recheck them
+on each module open. Keep one reader per Windows audio enumeration and
+fetch preset text only when requested. Release endpoint handles with their
+COM apartment. Keep an active mic session on its original DLL through
+handback. Model queries bypass that session lock and add no polling timer.
+
 ## Astra editor lifecycle
 
 Keep only the small, validated mouse descriptor and its bytes for the

@@ -214,25 +214,14 @@ fn property_strings(properties: &Com, key: &PROPERTYKEY, allow_list: bool) -> Re
     result
 }
 
-#[path = "../../../hardware/headset/src/audio_identity.rs"]
-mod audio_identity;
-use audio_identity::{matches_endpoint, transport_name, usb_transport};
-
-fn identify_endpoint(endpoint: &Com) -> Result<Option<Option<bool>>> {
+fn endpoint_properties(endpoint: &Com) -> Result<(String, String, String)> {
     let properties = Com::create(|out| unsafe {
         (endpoint.table::<Endpoint>().properties)(endpoint.0, STGM_READ, out)
     })?;
-    for key in [&USB_HARDWARE_ID, &USB_INTERFACE] {
-        let id = property_text(&properties, key).unwrap_or_default();
-        if let Some(wireless) = usb_transport(&id) {
-            return Ok(Some(Some(wireless)));
-        }
-        if id.to_ascii_uppercase().contains("VID_") {
-            return Ok(None);
-        }
-    }
-    let name = property_text(&properties, &FRIENDLY_NAME)?;
-    Ok(matches_endpoint(&name).then(|| transport_name(&name)))
+    let hardware = property_strings(&properties, &USB_HARDWARE_ID, true)?;
+    let interface = property_strings(&properties, &USB_INTERFACE, true)?;
+    let name = property_text(&properties, &FRIENDLY_NAME).unwrap_or_default();
+    Ok((name, hardware, interface))
 }
 
 fn endpoint(capture: bool) -> Result<Option<Com>> {
@@ -240,7 +229,7 @@ fn endpoint(capture: bool) -> Result<Option<Com>> {
 }
 
 fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Option<Com>> {
-    choose_endpoint(enumerate(capture, DEVICE_STATE_ACTIVE, identify_endpoint)?, required_wireless, || {
+    choose_endpoint(enumerate(capture, DEVICE_STATE_ACTIVE)?, required_wireless, || {
         match super::mic_light::snapshot() {
             Some(status) => Ok(status.wireless),
             None => super::device::wireless(),
@@ -251,8 +240,8 @@ fn select_endpoint(capture: bool, required_wireless: Option<bool>) -> Result<Opt
 fn enumerate(
     capture: bool,
     states: u32,
-    identify: fn(&Com) -> Result<Option<Option<bool>>>,
 ) -> Result<Vec<(Com, Option<bool>)>> {
+    let reader = crate::hardware::headset::Reader::open()?;
     let manager = Com::create(|out| unsafe {
         CoCreateInstance(
             &MMDeviceEnumerator,
@@ -272,7 +261,8 @@ fn enumerate(
     for index in 0..count {
         let entry =
             Com::create(|out| unsafe { (list.table::<Collection>().item)(list.0, index, out) })?;
-        if let Ok(Some(transport)) = identify(&entry) {
+        let Ok((name, hardware, interface)) = endpoint_properties(&entry) else { continue };
+        if let Some(transport) = reader.endpoint(&name, &hardware, &interface)? {
             found.push((entry, transport));
         }
     }
@@ -347,7 +337,7 @@ impl WirelessMic {
     pub fn open() -> Result<Self> {
         let apartment = Apartment::enter()?;
         let entry = select_endpoint(true, Some(true))?
-            .ok_or("Connect the Virtuoso SE wireless microphone first.")?;
+            .ok_or("Connect the wireless headset microphone first.")?;
         Ok(Self { volume: activate(&entry)?, _apartment: apartment })
     }
 
@@ -375,9 +365,9 @@ fn activate(entry: &Com) -> Result<Com> {
 pub(super) fn endpoint_guid(capture: bool) -> Result<String> {
     connected_endpoint_guid(capture)?.ok_or_else(|| {
         if capture {
-            "Connect the Virtuoso SE microphone first."
+            "Connect the headset microphone first."
         } else {
-            "Connect the Virtuoso SE playback device first."
+            "Connect the headset playback device first."
         }
         .into()
     })

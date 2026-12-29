@@ -1,5 +1,11 @@
 # 01_UI_DESIGN_SYSTEM.md
 
+Read headset headings, the wireless label, gauge name and AutoEq choices
+from the [selected model](../modular/CONTRACT.md#offline-headset-operations).
+Keep generic fallback labels. Disable the preset list if the module supplies
+no choices. Selecting a correction edits the draft. Preserve Save and apply
+as the deliberate action. Never probe HID while drawing these controls.
+
 See [Astra UI changes](../audits/15-astra.md#editor-pass). Use a separate white
 focus ring on selected LED controls. Label every individual LED for assistive
 technology. Missing modules must explain the failure and disable their footer.

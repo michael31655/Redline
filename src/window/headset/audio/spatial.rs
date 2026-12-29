@@ -15,7 +15,7 @@ pub(in crate::window::headset) enum State {
 }
 
 fn playback_id() -> Result<String> {
-    let id = connected_endpoint_id(false)?.ok_or("Connect the Virtuoso SE playback device first.")?;
+    let id = connected_endpoint_id(false)?.ok_or("Connect the headset playback device first.")?;
     let guid = id
         .strip_prefix("{0.0.0.00000000}.")
         .filter(|guid| is_guid(guid));
@@ -59,7 +59,7 @@ pub(in crate::window::headset) fn open_settings(owner: HWND) -> Result<()> {
         )
     };
     if result as usize <= 32 {
-        return Err("Windows could not open the Virtuoso SE playback settings.".into());
+        return Err("Windows could not open the headset playback settings.".into());
     }
     Ok(())
 }
@@ -265,13 +265,13 @@ mod native {
 
     #[cfg(test)]
     #[test]
-    #[ignore = "queries the connected Virtuoso SE and does not change Windows audio settings"]
+    #[ignore = "queries the connected headset and does not change Windows audio settings"]
     fn live_spatial_readback() -> Result<()> {
         assert!(supported_build(), "expected the verified x64 Windows build");
         let id = super::playback_id()?;
         let state = access(&id, None)?;
         assert!(state.is_some(), "Windows did not offer Sonic for the playback endpoint");
-        eprintln!("Virtuoso SE spatial sound: {state:?}");
+        eprintln!("Headset spatial sound: {state:?}");
         Ok(())
     }
 }

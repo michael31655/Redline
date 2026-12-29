@@ -15,7 +15,10 @@ Module page creation must work before scan completion. Keep inventory
 reads on workers and never reset a selection when a reading arrives.
 The common footer, navigation and picker lifecycle remain host-owned.
 
-Astra now separates Virtuoso HID in `hardware/headset/` from Windows audio, EQ and consent.
+The headset DLL owns HID, model limits, endpoint matching and AutoEq data.
+The [host reader](../modular/CONTRACT.md#offline-headset-operations) verifies
+the model before device operations. Windows handles, consent and EQ
+processing remain in the host and audio components.
 The Naga DLL owns HID plus [model and recovery rules](../modular/CONTRACT.md#offline-mouse-operations).
 The host bridge in `hardware/naga.rs` owns file I/O, serial matching,
 transaction ordering and rollback. Shared controls consume the descriptor.
@@ -27,7 +30,8 @@ owns Win32 controls and caches the resulting bitmap. The DLL validates writes.
 Do not describe this as complete removal of hardware-specific UI from the host.
 For the next headset, change the USB identity constants in
 `hardware/headset/src/identity.rs` and the Windows model rules in
-`hardware/headset/src/audio_identity.rs`. Update the discovery and response
+`hardware/headset/src/audio_identity.rs`. Supply labels and correction
+presets through `metadata.rs`. Update the discovery and response
 tests together. Keep COM ownership and endpoint lifetime in the host.
 Keep the physical mic button functional across every headset replacement.
 Independent earcup work remains deferred until after the module split.
