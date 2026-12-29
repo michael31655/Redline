@@ -4,7 +4,6 @@ mod eq_parametric;
 mod eq_shared;
 
 use eq_dsp::{Curve, MicGain, Playback, Processor, MAX_CHANNELS};
-use eq_parametric::Parametric;
 use eq_shared::{Effect, SharedCurve, SharedParametric, CAPTURE_CLSID_VALUE, CLSID_VALUE};
 use std::{
     cell::UnsafeCell,
@@ -225,7 +224,7 @@ enum Processing {
 struct PlaybackState {
     processor: Processor,
     mapping: Option<SharedParametric>,
-    parametric: Option<Parametric>,
+    profile: Playback,
     version: u64,
 }
 
@@ -237,18 +236,21 @@ impl Processing {
         }
     }
 
-    fn apply(&mut self, samples: &mut [f32], channels: usize, setting: Option<u64>) {
+    fn apply(&mut self, samples: &mut [f32], channels: usize, shared: Option<&SharedCurve>) {
         match self {
             Self::Playback(playback) => {
-                if let Some(mapping) = &playback.mapping {
-                    mapping.update(&mut playback.version, &mut playback.parametric);
+                if let (Some(mapping), Some(curve)) = (&playback.mapping, shared) {
+                    if let Some((bits, filters)) = mapping.read_change(curve, &mut playback.version) {
+                        playback.profile = filters.map(Playback::Parametric)
+                            .unwrap_or_else(|| Playback::Graphic(Curve::unpack(bits)));
+                    }
                 }
-                let profile = playback.parametric.map(Playback::Parametric)
-                    .unwrap_or_else(|| Playback::Graphic(Curve::unpack(setting.unwrap_or(0))));
-                playback.processor.set_curve(profile);
+                // A previous change may still be crossfading. Retry the newest
+                // complete snapshot until the processor can accept it.
+                playback.processor.set_curve(playback.profile);
                 playback.processor.process(samples);
             }
-            Self::Capture(gain) => gain.process(samples, channels, setting),
+            Self::Capture(gain) => gain.process(samples, channels, shared.map(SharedCurve::read)),
         }
     }
 }
@@ -510,26 +512,24 @@ unsafe extern "system" fn lock(
     }
     let effect = (*object(this)).effect;
     let shared = SharedCurve::reader(effect).ok();
-    let setting = shared.as_ref().map_or(0, SharedCurve::read);
     let channels = format.channels as usize;
     let processor = match effect {
         Effect::Playback => {
             let mapping = SharedParametric::reader().ok();
-            let mut parametric = None;
-            let mut version = 0;
-            if let Some(mapping) = &mapping {
-                mapping.update(&mut version, &mut parametric);
-            }
-            let profile = parametric.map(Playback::Parametric)
-                .unwrap_or_else(|| Playback::Graphic(Curve::unpack(setting)));
+            let mut version = 1;
+            let (bits, filters) = mapping.as_ref().zip(shared.as_ref())
+                .and_then(|(map, curve)| map.read_change(curve, &mut version))
+                .unwrap_or_default();
+            let profile = filters.map(Playback::Parametric)
+                .unwrap_or_else(|| Playback::Graphic(Curve::unpack(bits)));
             let Some(processor) =
                 Processor::new(f64::from(format.rate), channels, profile)
             else {
                 return FORMAT_UNSUPPORTED;
             };
-            Processing::Playback(Box::new(PlaybackState { processor, mapping, parametric, version }))
+            Processing::Playback(Box::new(PlaybackState { processor, mapping, profile, version }))
         }
-        Effect::Capture => Processing::Capture(MicGain::new(format.rate, setting)),
+        Effect::Capture => Processing::Capture(MicGain::new(format.rate, shared.as_ref().map_or(0, SharedCurve::read))),
     };
     *state = Some(Box::new(Runtime {
         processor,
@@ -627,6 +627,6 @@ unsafe extern "system" fn process(
     runtime.processor.apply(
         std::slice::from_raw_parts_mut(output, count),
         runtime.channels,
-        runtime.shared.as_ref().map(SharedCurve::read),
+        runtime.shared.as_ref(),
     );
 }

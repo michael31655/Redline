@@ -7,10 +7,20 @@ target their controls.
 
 ## Wireless EQ first
 
-Use the [beta evidence](../audits/15-astra.md#wireless-eq-status-beta) and keep
+Use the [beta evidence](../audits/15-astra.md#wireless-eq-restore-beta) and keep
 the daily release untouched. Wait for explicit permission before opening
 the app, running endpoint diagnostics or installing a package. Never run
 both Redline copies together. Test outside calls.
+
+The owner approved the read-only diagnostic. It identified wireless playback
+with no EQ engine installed. No Setup or listening test has run. With separate
+approval, test matching regular Setup first with the headset selected. Setup
+can also attach the mic boost component. Verify that a missing headset does
+not block installation, a missing settings file is provisioned and invalid
+registration or unsafe settings permissions stop preparation. Check automatic
+restore on first launch before saving manually. An unlinked output can require
+an explicit Save and apply. If effects are off, report the Windows setting
+without changing it. Private Setup has its own consent and policy requirements.
 
 1. Start with USB unplugged and the receiver connected. Record the current
    output and EQ. Run `check-headset-eq` on the approved test build.

@@ -462,38 +462,99 @@ impl SharedParametric {
     }
 
     #[allow(dead_code)]
-    pub fn publish(setting: Option<Parametric>) -> io::Result<()> {
+    pub fn publish_playback(bits: u64, setting: Option<Parametric>) -> io::Result<()> {
         let file = Mapping::<22>::file(Self::FILE, true)?;
+        let graphic = Mapping::<1>::file(Effect::Playback.state_file(), true)?;
+        Self::publish_pair(&graphic, &file, bits, setting)
+    }
+
+    fn publish_pair(
+        graphic: &fs::File,
+        file: &fs::File,
+        bits: u64,
+        setting: Option<Parametric>,
+    ) -> io::Result<()> {
         // Serialize publishers, including across account switches. The file
         // handle releases the lock if the process ends mid-update.
         if unsafe { LockFile(file.as_raw_handle(), 0, 0, Mapping::<22>::BYTES as u32, 0) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        let mapping: Mapping<22> = Mapping::map(&file, true)?;
+        // Validate and map both controls before changing either one.
+        let mapping: Mapping<22> = Mapping::map(file, true)?;
+        let curve: Mapping<1> = Mapping::map(graphic, true)?;
         let (version, data) = mapping.words().split_first().unwrap();
         let writing = version.load(Ordering::SeqCst) | 1;
         version.store(writing, Ordering::SeqCst);
+        curve.words()[0].store(bits, Ordering::SeqCst);
         for (word, value) in data.iter().zip(setting.map_or([0; 21], Parametric::encode)) {
             word.store(value, Ordering::SeqCst);
         }
         version.store(writing.wrapping_add(1), Ordering::SeqCst);
-        mapping.flush()
+        let flushed = curve.flush();
+        flushed.and(mapping.flush())
     }
 
     #[allow(dead_code)]
-    pub fn update(&self, version: &mut u64, setting: &mut Option<Parametric>) {
+    pub fn read_change(
+        &self,
+        curve: &SharedCurve,
+        version: &mut u64,
+    ) -> Option<(u64, Option<Parametric>)> {
         let (sequence, data) = self.0.words().split_first().unwrap();
         let before = sequence.load(Ordering::SeqCst);
         if before == *version || before & 1 != 0 {
-            return;
+            return None;
         }
+        let bits = curve.0.words()[0].load(Ordering::SeqCst);
         let mut snapshot = [0; 21];
         for (target, word) in snapshot.iter_mut().zip(data) {
             *target = word.load(Ordering::SeqCst);
         }
-        if sequence.load(Ordering::SeqCst) == before {
-            *setting = Parametric::decode(snapshot);
-            *version = before;
+        if sequence.load(Ordering::SeqCst) != before {
+            return None;
         }
+        *version = before;
+        Some((bits, Parametric::decode(snapshot)))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn mapped_playback_never_combines_two_revisions() {
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
+    let temporary = |suffix: &str, bytes: usize| {
+        let path = std::env::current_exe()
+            .unwrap()
+            .with_file_name(format!("eq-fixture-{}-{suffix}", std::process::id()));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+            .open(path)
+            .unwrap();
+        file.set_len(bytes as u64).unwrap();
+        file
+    };
+    let graphic = temporary("bands", Mapping::<1>::BYTES);
+    let bank = temporary("filters", Mapping::<22>::BYTES);
+    let receiver = SharedCurve(Mapping::map(&graphic, false).unwrap());
+    let filters = SharedParametric(Mapping::map(&bank, false).unwrap());
+    let preset =
+        Parametric::parse_config("Preamp: -2 dB\nFilter 1: ON PK Fc 1000 Hz Gain -6 dB Q 1")
+            .unwrap();
+    let mut seen = 1;
+    assert_eq!(filters.read_change(&receiver, &mut seen), Some((0, None)));
+    SharedParametric::publish_pair(&graphic, &bank, 17, Some(preset)).unwrap();
+    assert_eq!(
+        filters.read_change(&receiver, &mut seen),
+        Some((17, Some(preset)))
+    );
+    assert_eq!(filters.read_change(&receiver, &mut seen), None);
+    // A writer stopped between updating the graphic value and its filters.
+    let writing = Mapping::<22>::map(&bank, true).unwrap();
+    writing.words()[0].store(seen + 1, Ordering::SeqCst);
+    Mapping::<1>::map(&graphic, true).unwrap().words()[0].store(99, Ordering::SeqCst);
+    assert_eq!(filters.read_change(&receiver, &mut seen), None);
+    assert_eq!(seen, 2);
 }

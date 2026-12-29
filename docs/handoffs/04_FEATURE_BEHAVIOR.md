@@ -159,6 +159,13 @@ the page discards the proposal.
   precedence over graphic bands. Check only Redline's marked block for
   Equalizer APO. Missing bindings, stale curves, bypass and setup failures
   have distinct messages. Never infer audible playback from a match.
+- Native playback restores a saved curve or bypass on startup, profile
+  reload and device changes when the matching engine is already linked to
+  an active output. Skip missing presets and unchanged state. Read the bands
+  and parametric filters together. Ignore incomplete updates during streaming.
+  Never start an installer, change Windows enhancements or request elevation
+  from automatic restore. Private and external engines retain their own
+  configuration and require an explicit save for a new preset.
 - An installed helper must identify the same active outputs again before
   attaching the effect. A previous helper may require an installer update.
   Private and external Equalizer APO filters use one shared curve. External

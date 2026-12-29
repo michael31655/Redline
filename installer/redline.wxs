@@ -65,6 +65,10 @@
       <ComponentRef Id="DeviceCatalog" />
       <?include $(DeviceFeatures) ?>
     </Feature>
+    <!-- Fail setup on broken registration or missing control files. No
+         connected headset is required to prepare the engine. -->
+    <CustomAction Id="PrepareAudio" FileRef="RedlineExe" ExeCommand="--prepare-installed-audio"
+                  Execute="deferred" Impersonate="no" Return="check" />
     <!-- Bind only after files and registration are ready. Setup can still
          finish when the headset is absent or a vendor has taken the slots. -->
     <CustomAction Id="AttachAudio" FileRef="RedlineExe" ExeCommand="--attach-installed-audio"
@@ -72,6 +76,7 @@
     <CustomAction Id="DetachAudio" FileRef="RedlineExe" ExeCommand="--detach-installed-audio"
                   Execute="deferred" Impersonate="no" Return="check" />
     <InstallExecuteSequence>
+      <Custom Action="PrepareAudio" Before="AttachAudio" Condition="&amp;Device_headset = 3" />
       <Custom Action="AttachAudio" Before="InstallFinalize" Condition="&amp;Device_headset = 3" />
       <Custom Action="DetachAudio" Before="RemoveRegistryValues"
               Condition='(!Device_headset = 3) AND (&amp;Device_headset = 2)' />

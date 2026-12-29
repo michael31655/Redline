@@ -2,6 +2,8 @@ use super::audio::{self, playback::Outputs};
 mod equalizer_apo;
 mod private_audio;
 pub(super) mod health;
+mod restore;
+pub(super) use restore::restore_native;
 pub(crate) use private_audio::{apply_elevated as apply_private_audio, detach as detach_private_audio};
 use crate::{
     eq_dsp::{Curve, Playback},
@@ -108,11 +110,26 @@ impl Profile {
     }
 
     fn read_path(path: &Path) -> Result<Self> {
-        match fs::read_to_string(path) {
-            Ok(text) => Self::parse(&text),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(error.into()),
+        Ok(Self::existing(path)?.unwrap_or_default())
+    }
+
+    fn existing(path: &Path) -> Result<Option<Self>> {
+        let file = match fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        Self::read_preset(file).map(Some)
+    }
+
+    fn read_preset(reader: impl Read) -> Result<Self> {
+        const LIMIT: u64 = 64 * 1024;
+        let mut text = String::new();
+        reader.take(LIMIT + 1).read_to_string(&mut text)?;
+        if text.len() as u64 > LIMIT {
+            return Err("The saved EQ preset is larger than 64 KiB.".into());
         }
+        Self::parse(&text)
     }
 
     fn encode(self) -> String {
@@ -205,7 +222,11 @@ pub fn import_config(owner: HWND) -> Result<Option<Profile>> {
     Profile::from_config(&input).map(Some)
 }
 
+pub(super) const SETUP_REQUIRED: &str = "Install audio via Redline Setup";
+static PLAYBACK_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
+    let _guard = PLAYBACK_WRITE.lock().map_err(|_| "Restart Redline before saving EQ.")?;
     profile.save()?;
     super::super::profile_backup::save_section(super::super::profile_backup::Section::HeadsetEq)?;
     if let Some(engine) = private_audio::Engine::find()? {
@@ -214,17 +235,35 @@ pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
     if let Some(installation) = equalizer_apo::Installation::find()? {
         return installation.apply(profile);
     }
+    if !native_registered()? {
+        return if profile.enabled {
+            Err(format!("Preset saved. {SETUP_REQUIRED}.").into())
+        } else {
+            Ok("EQ saved. No playback engine installed.")
+        };
+    }
     let outputs = if profile.enabled {
         prepare_native_playback(owner).map_err(|error| format!("EQ saved. {error}"))?
     } else {
         Outputs::default()
     };
-    SharedCurve::publish(Effect::Playback, profile.signal())?;
-    SharedParametric::publish(profile.parametric.map(|mut parametric| {
+    publish_native(profile).map_err(|error| format!("Preset saved. {error}"))?;
+    Ok(outputs.saved_message())
+}
+
+fn native_registered() -> Result<bool> {
+    Ok(Key::open(&com_key(Effect::Playback), KEY_QUERY_VALUE)?.is_some())
+}
+
+fn publish_native(profile: Profile) -> Result<()> {
+    SharedParametric::publish_playback(profile.signal(), profile.parametric.map(|mut parametric| {
         parametric.enabled = profile.enabled;
         parametric
     }))?;
-    Ok(outputs.saved_message())
+    if !health::native_profile(profile)? {
+        return Err("Playback settings did not match after writing. Check Redline Setup.".into());
+    }
+    Ok(())
 }
 
 fn prepare_native_playback(owner: HWND) -> Result<Outputs> {
@@ -488,44 +527,40 @@ pub(crate) fn export_component(path: &Path) -> Result<()> {
     Ok(fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(DLL)?)
 }
 
-pub(crate) fn attach_installed_audio() -> Result<()> {
-    if !crate::hardware::Device::Headset.enabled() {
+// Setup checks these prerequisites before it touches any endpoints. Never
+// import a user's preset from this elevated context.
+pub(crate) fn prepare_installed_audio() -> Result<()> {
+    super::require_headset()?;
+    verify_installed_host(Effect::Capture)?;
+    if private_audio::Engine::find()?.is_none() {
+        check_registration(Effect::Playback, &install_directory()?.join("Redline"), Some(DLL))?;
+    }
+    crate::eq_shared::provision()?;
+    Ok(())
+}
+
+fn attach_installed_playback() -> Result<()> {
+    if let Some(engine) = private_audio::Engine::find()? {
+        return engine.attach_connected();
+    }
+    if equalizer_apo::Installation::find()?.is_some() {
         return Ok(());
     }
-    let directory = install_directory()?.join("Redline");
-    crate::eq_shared::provision()?;
-    let mut first_error = None;
-    for effect in [Effect::Playback, Effect::Capture] {
-        let result = if matches!(effect, Effect::Playback) {
-            match private_audio::Engine::find() {
-                Ok(Some(engine)) => {
-                    if let Err(error) = engine.attach_connected() {
-                        eprintln!("Private playback EQ: {error}");
-                        first_error.get_or_insert(error);
-                    }
-                    continue;
-                }
-                Ok(None) if equalizer_apo::Installation::find()?.is_some() => continue,
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            }
-        } else {
-            Ok(())
-        };
-        let result = result.and_then(|()| check_registration(effect, &directory, Some(DLL)))
-            .and_then(|()| match effect {
-                Effect::Playback => attach_playback(&Outputs::connected()?),
-                Effect::Capture => match audio::connected_endpoint_guid(true)? {
-                    Some(guid) => bind_endpoint(effect, &endpoint_key(effect, &guid)),
-                    None => Ok(()),
-                },
-            });
-        if let Err(error) = result {
-            eprintln!("{}: {error}", effect.name());
-            first_error.get_or_insert(error);
-        }
-    }
-    first_error.map_or(Ok(()), Err)
+    check_registration(Effect::Playback, &install_directory()?.join("Redline"), Some(DLL))?;
+    attach_playback(&Outputs::connected()?)
+}
+
+pub(crate) fn attach_installed_audio() -> Result<()> {
+    super::require_headset()?;
+    verify_installed_host(Effect::Capture)?;
+    // Missing hardware or an occupied effect slot can be resolved later.
+    // Always try both paths, even when discovery fails on one of them.
+    let playback = attach_installed_playback();
+    let capture = audio::connected_endpoint_guid(true).and_then(|id| match id {
+        Some(guid) => bind_endpoint(Effect::Capture, &endpoint_key(Effect::Capture, &guid)),
+        None => Ok(()),
+    });
+    playback.and(capture)
 }
 
 pub(crate) fn detach_installed_audio() -> Result<()> {
@@ -818,6 +853,15 @@ fn check(code: u32) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_rejects_oversized_or_incomplete_saved_eq() {
+        let preset = "1\n0 0 0 0 0 -5 0 0 0 0";
+        let oversized = format!("{preset}{}", " ".repeat(64 * 1024));
+        assert!(Profile::read_preset(oversized.as_bytes()).is_err());
+        assert!(Profile::read_preset("1\nparametric\n".as_bytes()).is_err());
+        assert_eq!(Profile::read_preset(preset.as_bytes()).unwrap().bands[5], -5);
+    }
 
     #[test]
     fn native_eq_preset_validates_and_packs_all_ten_bands() {

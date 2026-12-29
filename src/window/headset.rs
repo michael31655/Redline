@@ -6,7 +6,7 @@ use mic_plan::MicPlan;
 use std::time::Instant;
 pub(super) mod eq;
 pub(crate) use eq::{
-    apply_private_audio, attach_installed_audio, check_headset_audio, check_headset_eq, detach_installed_audio, detach_private_audio,
+    apply_private_audio, attach_installed_audio, prepare_installed_audio, check_headset_audio, check_headset_eq, detach_installed_audio, detach_private_audio,
     export_component as export_audio_component,
 };
 
@@ -598,6 +598,7 @@ fn preferences() -> Preferences {
 }
 
 pub fn initialize(root: HWND) {
+    eq_check::restore(root);
     let prefs = preferences();
     GAUGE_ENABLED.set(prefs.gauge);
     PROMPTS_ENABLED.set(prefs.prompts);
@@ -783,7 +784,7 @@ pub fn close_editor(root: HWND) {
 
 pub fn refresh_if_active(root: HWND) {
     if MIC_PLAN.get().suspended { return; }
-    if super::active_page() == EQ { eq_check::refresh(root, None); }
+    eq_check::restore(root);
     // On a device-change event, a paused tray session needs actual
     // receiver enumeration to distinguish removal from a read timeout.
     let action = if device_page(super::active_page()) || MIC_PLAN.get().blocked() {
@@ -2078,6 +2079,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                     std::thread::yield_now();
                 }
                 assert_eq!(text(controls.eq_status), "Wireless · EQ not linked    /    USB · preset linked");
+                set_text(controls.eq_status, &format!("Wireless + USB · {}", eq::SETUP_REQUIRED));
                 assert_eq!(text(controls.status), "EQ preset imported. Save and apply when ready.");
                 controls.feedback("");
                 let memory = CreateCompatibleDC(dc);

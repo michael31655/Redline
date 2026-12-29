@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- [Wireless EQ restore](../audits/15-astra.md#wireless-eq-restore-beta)
+  adds a required Setup preparation check and automatic restore for an
+  already linked native engine. The read-only check found wireless playback
+  with no installed engine. Keep installation and listening tests pending.
+
 - [Wireless EQ status](../audits/15-astra.md#wireless-eq-status-beta)
   checks the saved preset against playback configuration. No extra
   tray timer or audio capture. 254 offline tests, Clippy, module selection

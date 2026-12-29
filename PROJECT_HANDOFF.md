@@ -8,10 +8,12 @@ All nine files and the previous daily backup in
 [release record](docs/audits/15-astra.md#daily-astra-update). No new
 headset testing is pending unless a problem recurs.
 
-**Current beta.** [Wireless EQ status](docs/audits/15-astra.md#wireless-eq-status-beta)
-is staged in `target/astra/beta`. Use `check-headset-eq` for the playback-only
-check when approved. The EQ page reads the same status. Verify audible results
-separately. Keep the approved `7c11489` daily build in place.
+**Current beta.** [Wireless EQ restore](docs/audits/15-astra.md#wireless-eq-restore-beta)
+is staged in `target/astra/beta`. The approved read-only check found an active
+wireless output and an enabled parametric preset. No playback engine was
+installed. The portable executable alone cannot filter Windows playback.
+Wait for approval to install the matching Setup and test the actual sound.
+Keep the approved `7c11489` daily build and audio settings unchanged.
 
 ## Current work order
 

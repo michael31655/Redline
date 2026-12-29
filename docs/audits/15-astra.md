@@ -8,6 +8,43 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
+### Wireless EQ restore beta
+
+Staged after `0eb70c4`. The approved read-only diagnostic found a wireless
+Virtuoso SE playback output. The wired output was absent. The saved preset
+was enabled and parametric. Neither the native nor private or external
+playback engine was registered. The beta reported “Wireless · Install audio
+via Redline Setup” and exited 1 as expected. The earlier USB listening report
+remains unexplained. No installation, sound playback, audio setting change,
+microphone test or daily promotion took place.
+
+- Native playback restores an existing saved preset on launch, profile reload
+  and device changes. It checks registration, library bytes, shared settings
+  and a verified active link before writing. No startup binding or elevation.
+  Manual saves take priority. A shared sequence number protects both curves.
+  The EQ page distinguishes missing Setup from disabled Windows effects.
+- Setup now requires `PrepareAudio` after registry writes for the selected
+  headset. It validates the installed helper and engine and provisions the
+  protected settings files. Device binding remains best effort at commit.
+  The private engine starts bypassed on a fresh install and needs an explicit
+  Save and apply. Do not change system audio policy without separate approval.
+- 259 offline tests passed, nine ignored and the live RAM round-trip filtered
+  out. The separate module selection test and all-target GNU Clippy checks
+  passed. Used the installed matching Clippy driver for target crates and
+  the GNU compiler for host build scripts. The mapped-file test simulated
+  an interrupted publish with temporary files. All nine daily hashes matched.
+- Beta EXE SHA-256 `3E89797A4CD102761C9A630800D1E731A4C30840755B0355AC38626C68AE883F`.
+  The isolated package root is `target/validation/astra/eq-restore-0eb70c4/target/astra`.
+  Keep binaries local. Regular Setup verified eight choices, 18 MSI files,
+  action ordering, the embedded payload and ten portable ZIP entries.
+  SHA-256 `5331C2FE35943C1EDEE9AFC4928C2D18D860FAB338A767DAE1A745A49D92BDD8`.
+- Private Setup verified 25 MSI files, nine private components confined to
+  the headset feature, four actions, the helper hash, MSI and attached
+  container. SHA-256 `EFB00AD6A1E3AB0F568EC80AAB3DDCA88B3AB4F5066A9DCD648F65DD3BE760BF`.
+  Package inspection cannot prove Windows loaded the effect. Follow the
+  [live checklist](../handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first)
+  after approval.
+
 ### Wireless EQ status beta
 
 Built after `c27debd`. The EQ tab and `check-headset-eq` report playback

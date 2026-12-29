@@ -1,7 +1,7 @@
 use super::audio::playback::Outputs;
 use super::{
     audio, check, check_install_path, endpoint_key, equalizer_apo, install_directory, Effect,
-    Key, Profile, SharedCurve, SharedParametric, Slot, DEFAULT_MODE, PLAYBACK_SLOTS,
+    Key, Profile, SharedParametric, Slot, DEFAULT_MODE, PLAYBACK_SLOTS,
 };
 use crate::Result;
 use std::{fmt::Write, fs, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}};
@@ -74,8 +74,7 @@ impl Engine {
                 return Err("EQ saved. The installed audio helper did not apply the current output selection.".into());
             }
         }
-        SharedCurve::publish(Effect::Playback, 0)?;
-        SharedParametric::publish(None)?;
+        SharedParametric::publish_playback(0, None)?;
         Ok(active.saved_message())
     }
 }

@@ -80,6 +80,8 @@ fn run() -> Result<()> {
             return window::export_audio_component(std::path::Path::new(&args[1]));
         }
         #[cfg(windows)]
+        Some("--prepare-installed-audio") if args.len() == 1 => return window::prepare_installed_audio(),
+        #[cfg(windows)]
         Some("--attach-installed-audio") if args.len() == 1 => return window::attach_installed_audio(),
         #[cfg(windows)]
         Some("--detach-installed-audio") if args.len() == 1 => return window::detach_installed_audio(),

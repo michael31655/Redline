@@ -1,6 +1,6 @@
 use super::audio::playback::Outputs;
 use super::{
-    audio, check, check_install_path, endpoint_key, Effect, Key, Profile, SharedCurve, SharedParametric,
+    audio, check, check_install_path, endpoint_key, Effect, Key, Profile, SharedParametric,
 };
 use crate::{eq_dsp::FREQUENCIES, Result};
 use std::{
@@ -58,13 +58,18 @@ impl Installation {
             if read_config(&self.0)? != current {
                 return Err("Equalizer APO settings changed while Redline was saving. Try Save and apply again.".into());
             }
+            if updated.len() as u64 > MAX_CONFIG_BYTES {
+                return Err("EQ saved. The updated Equalizer APO file would exceed 1 MiB.".into());
+            }
             crate::settings::atomic_write(&self.0, updated.as_bytes())?;
+            if self.current_config()? != updated {
+                return Err("EQ saved. The Equalizer APO file changed during verification.".into());
+            }
         }
         // Bypass Redline's previous Windows playback effect if an earlier build
         // attached it. The capture effect has a separate control channel.
         if Key::open(r"SOFTWARE\Redline\Audio", KEY_QUERY_VALUE)?.is_some() {
-            SharedCurve::publish(Effect::Playback, 0)?;
-            SharedParametric::publish(None)?;
+            SharedParametric::publish_playback(0, None)?;
         }
         Ok(outputs.saved_message())
     }

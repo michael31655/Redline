@@ -44,12 +44,13 @@ Assert-Contents 'Start menu icon' @('StartMenuShortcut=Redline.ico') (Read-Insta
 $secure = ($properties -clike 'SecureCustomProperties=*') -split '[=;]'
 $conditions = Read-InstallerPairs 'SELECT Feature_,Condition FROM Condition'
 Assert-Contents 'Omit levels' ($devices | ForEach-Object { "Device_$_=0" }) (Read-InstallerPairs 'SELECT Feature_,Level FROM Condition')
-Assert-Contents 'Audio helper modes' @('AttachAudio=3666','DetachAudio=3090') (Read-InstallerPairs 'SELECT Action,Type FROM CustomAction')
-Assert-Contents 'Audio helper executable' @('AttachAudio=RedlineExe','DetachAudio=RedlineExe') (Read-InstallerPairs 'SELECT Action,Source FROM CustomAction')
+Assert-Contents 'Audio helper modes' @('PrepareAudio=3090','AttachAudio=3666','DetachAudio=3090') (Read-InstallerPairs 'SELECT Action,Type FROM CustomAction')
+Assert-Contents 'Audio helper executable' @('PrepareAudio=RedlineExe','AttachAudio=RedlineExe','DetachAudio=RedlineExe') (Read-InstallerPairs 'SELECT Action,Source FROM CustomAction')
 $commands = Read-InstallerPairs 'SELECT Action,Target FROM CustomAction'
-Assert-Contents 'Installer helpers' @('AttachAudio=--attach-installed-audio','DetachAudio=--detach-installed-audio') $commands
+Assert-Contents 'Installer helpers' @('PrepareAudio=--prepare-installed-audio','AttachAudio=--attach-installed-audio','DetachAudio=--detach-installed-audio') $commands
 $actions = Read-InstallerPairs 'SELECT Action,Condition FROM InstallExecuteSequence'
-if ($actions -cnotcontains 'AttachAudio=&Device_headset = 3' -or
+if ($actions -cnotcontains 'PrepareAudio=&Device_headset = 3' -or
+    $actions -cnotcontains 'AttachAudio=&Device_headset = 3' -or
     $actions -cnotcontains 'DetachAudio=(!Device_headset = 3) AND (&Device_headset = 2)') {
     throw 'Audio actions must follow the selected headset feature.'
 }
@@ -59,7 +60,7 @@ Read-InstallerPairs 'SELECT Action,Sequence FROM InstallExecuteSequence' | ForEa
     $order[$name] = [int]$position
 }
 $last = 0
-foreach ($step in 'InstallInitialize','RemoveExistingProducts','DetachAudio','RemoveRegistryValues','InstallFiles','AttachAudio','InstallFinalize') {
+foreach ($step in 'InstallInitialize','RemoveExistingProducts','DetachAudio','RemoveRegistryValues','InstallFiles','WriteRegistryValues','PrepareAudio','AttachAudio','InstallFinalize') {
     if ($order[$step] -le $last) { throw "Missing or out-of-order installer step: $step" }
     $last = $order[$step]
 }
