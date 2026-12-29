@@ -2,6 +2,12 @@
 
 ## Current Astra milestones
 
+- **RAM editor split verified offline.** The eighth DLL uses the new
+  `ram_ui02` role. It preserves local presets, keeps physical commands
+  disabled and shares its reference with the picker. The host caches
+  slot states for reopening. [RAM validation](05_TEST_AND_VALIDATION.md#ram-editor-selection)
+  covers the hidden editor and module isolation. No driver or release change.
+
 - **Headset source split verified.** The selected DLL supplies audio
   matching, model data and correction presets. The host checks the same
   description before HID and audio work. [Offline verification](05_TEST_AND_VALIDATION.md#headset-module-offline-checks)
@@ -166,12 +172,12 @@ Keep the previous checkpoints below as historical evidence. Use
 - `acbbe60` and `725679f` improve macro input handling, duplicate validation,
   focus checks, and retention of unsaved mouse assignments.
 - `8dd934f` separates branch builds and packaging under target/astra.
-  Keep the release marker and matching seven DLLs. Never replace target/release.
+  Keep each release marker and its matching DLL set. Never replace target/release.
 - `702c2de` protects saved presets and permits complete lighting recovery.
 - `a81ac7d` introduces the simulated RGB-only core. No Windows driver adapter,
   service or approved hardware test exists. Keep Flydigi untouched.
 - `6c7f862` and `f18b7a9` retire shared RAM driver access and packaging.
-  The RAM editor is built in and saves local presets only.
+  That revision built the preset editor into the EXE. Current source uses a DLL.
 - Commander handoff still needs live verification. Firmware owns headset mute
   by default. The original software test started muted and required explicit
   activation on the matching wireless capture endpoint.

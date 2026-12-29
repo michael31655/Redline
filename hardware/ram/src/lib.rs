@@ -1,10 +1,16 @@
 #![cfg(windows)]
 
+#[path = "../../backend.rs"]
+mod backend;
 mod ui;
+mod wire;
+
+export_role!(b"ram_ui02");
+export_backend!(dispatch);
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-pub const PRESET_ONLY: &str = "Presets only. Live RAM lighting is unavailable.";
+use wire::PRESET_ONLY;
 
 const INVALID: &str = "Invalid RAM lighting module command.";
 const TRUNCATED: &str = "Invalid RAM lighting module input.";
@@ -105,15 +111,18 @@ impl<'a> Writer<'a> {
     }
 }
 
-pub fn call(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
-    if input.len() > 16_384 || output.len() > 16_384 {
-        return Err(INVALID.into());
-    }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(operation, input, output)))
-        .map_err(|_| "The RAM module failed unexpectedly.")?
-}
-
 fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
+    let required = match operation {
+        14 => 17,
+        15 => 8,
+        18 | 21 | 22 | 26 | 27 => 1,
+        23 | 24 => 76,
+        29 if input.get(8) == Some(&1) => 76,
+        _ => 0,
+    };
+    if output.len() < required {
+        return Err(OVERFLOW.into());
+    }
     match (operation, input, output) {
         (0..=2 | 4, _, _) => Err(PRESET_ONLY.into()),
         (3, [], out) if out.len() == 4 => {
@@ -123,14 +132,13 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             }
             Ok(4)
         }
-        (14, meta, output) => {
-            let _ = read_u32(meta)?;
+        (14, meta, output) if meta == 4u32.to_le_bytes() => {
             let mut writer = Writer::new(output);
             writer.u32(ui::PAGE_ID)?;
             writer.u8(ui::DEVICE_BIT)?;
             writer.u32(ui::BUTTON_ID)?;
             writer.u32(ui::TIMER_ID)?;
-            writer.u32(1)?;
+            writer.u32(wire::VERSION)?;
             writer.done()
         }
         (15, input, output) => {
@@ -173,8 +181,15 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(0)
         }
         (17, input, _) => {
-            let handle = read_handle(input)?;
-            let code = unsafe { ui::timer(handle) };
+            let (handle, data) = read_u64(input)?;
+            let slots = match data {
+                [] => None,
+                [a, b, c, d] if data.iter().all(|&state| state <= 3) => {
+                    Some([*a, *b, *c, *d].map(ui::Dimm::from_byte))
+                }
+                _ => return Err(INVALID.into()),
+            };
+            let code = ui::update_inventory(handle, slots);
             if code != 0 {
                 return Err(ui_error(code).into());
             }
@@ -388,12 +403,33 @@ mod tests {
         let mut frame = [0; 74];
         frame[..2].copy_from_slice(&[15, 15]);
         for op in [0, 2] {
-            assert_eq!(call(op, &[], &mut []).unwrap_err().to_string(), PRESET_ONLY);
+            assert_eq!(dispatch(op, &[], &mut []).unwrap_err().to_string(), PRESET_ONLY);
         }
-        assert!(call(1, &frame, &mut written).is_err());
-        assert!(call(4, &[], &mut written).is_err());
+        assert!(dispatch(1, &frame, &mut written).is_err());
+        assert!(dispatch(4, &[], &mut written).is_err());
         assert_eq!(written, [0xaa]);
-        assert!(call(14, &[0; 16_385], &mut [0; 17]).is_err());
+    }
+
+    #[test]
+    fn verify_exports_and_reject_malformed_page_messages() {
+        assert_eq!(redline_module_role_v1().to_le_bytes(), *b"ram_ui02");
+        let mut reply = [0xaa; 17];
+        let mut error = [0xaa; 12];
+        let input = [0; 16_385];
+        let status = unsafe {
+            redline_backend_v1(14, input.as_ptr(), input.len() as u32, reply.as_mut_ptr(),
+                17, error.as_mut_ptr(), 12)
+        };
+        assert_eq!(status, -1);
+        assert_eq!(reply, [0xaa; 17]);
+        assert_eq!(error[11], 0);
+        assert!(dispatch(14, &[0; 4], &mut reply).is_err());
+        assert!(dispatch(14, &4u32.to_le_bytes(), &mut reply[..16]).is_err());
+        assert!(dispatch(17, &[0; 11], &mut []).is_err());
+        assert!(dispatch(17, &[4; 12], &mut []).is_err());
+        for (op, minimum) in [(15, 8), (24, 76), (29, 76)] {
+            assert_eq!(dispatch(op, &[1; 80], &mut [0; 76][..minimum - 1]).unwrap_err().to_string(), OVERFLOW);
+        }
     }
 
     #[test]
@@ -404,7 +440,7 @@ mod tests {
         assert_eq!(output[4], 2);
         assert_eq!(u32::from_le_bytes(output[5..9].try_into().unwrap()), 0x1040);
         assert_eq!(u32::from_le_bytes(output[9..13].try_into().unwrap()), 0x4910);
-        assert_eq!(u32::from_le_bytes(output[13..17].try_into().unwrap()), 1);
+        assert_eq!(u32::from_le_bytes(output[13..17].try_into().unwrap()), 2);
     }
 
     #[test]
@@ -439,6 +475,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "reads the local SMBIOS inventory"]
     fn dimm_states_round_trip_through_op_3() {
         let mut output = [0u8; 4];
         match dispatch(3, &[], &mut output) {

@@ -1,4 +1,4 @@
-use super::{loader, Backend, Device, Module};
+use super::{loader, Device, Module};
 use crate::{Color, Result};
 use std::sync::Mutex;
 
@@ -14,10 +14,7 @@ static REPORTS: Mutex<()> = Mutex::new(());
 type Command = unsafe extern "C" fn(u32, u32, *mut u8, u32) -> u32;
 
 fn command(module: &Module) -> Result<loader::Entry> {
-    let Backend::Library(library) = &module.0 else {
-        return Err(INVALID.into());
-    };
-    library.entry(c"redline_firefly_v1")
+    module.0.entry(c"redline_firefly_v1")
 }
 
 pub fn dispatch(color: Option<Color>) -> Result<()> {

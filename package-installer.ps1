@@ -52,6 +52,7 @@ foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScript
             '<?include audio-registration.wxi ?><ComponentRef Id="HeadsetBackend" /><ComponentRef Id="AudioLibraryComponent" />'
             if ($PrivateAudio) { '<ComponentGroupRef Id="PrivatePlayback" />' }
         }
+        'ram' { '<ComponentRef Id="RamBackend" />' }
         'mouse' { '<ComponentRef Id="NagaBackend" />' }
         'firefly' { '<ComponentRef Id="FireflyBackend" />' }
         'pump' { '<ComponentRef Id="AioBackend" /><ComponentRef Id="CommanderBackend" />' }
@@ -99,7 +100,7 @@ if ([regex]::Matches($theme, [regex]::Escape($deviceMarker)).Count -ne 1) {
 }
 Set-Content -LiteralPath $themePath -Value $theme.Replace($deviceMarker, ($checkboxes -join "`r`n")) -Encoding UTF8
 $backendArgs = @()
-foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga')) {
+foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga', 'Ram')) {
     $library = Join-Path $target "release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."

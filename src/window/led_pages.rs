@@ -18,8 +18,8 @@ use windows_sys::Win32::{
 };
 
 pub(crate) fn check_ram_driver() -> Result<()> {
-    crate::hardware::Device::Ram.module()?;
-    Err(redline_ram::PRESET_ONLY.into())
+    crate::hardware::ram::open()?;
+    Err(crate::hardware::ram::PRESET_ONLY.into())
 }
 
 pub const RAM: usize = 178;

@@ -1,6 +1,6 @@
 use super::{color_picker, led_pages, profile_backup};
 use crate::{
-    hardware::{Device, Module},
+    hardware::{ram, Module},
     Color, Result,
 };
 use std::{
@@ -23,7 +23,7 @@ const RAM_FILE: &str = "ram-leds.txt";
 pub const POINTER_DOWN: u32 = WM_APP + 0x100;
 
 pub struct Bridge {
-    module: Module,
+    module: Rc<Module>,
     handle: u64,
     page_id: u32,
     dashboard: HWND,
@@ -38,27 +38,16 @@ impl Bridge {
     }
 
     fn create(dashboard: HWND) -> Option<Self> {
-        let module = crate::hardware::Device::Ram.module().ok()?;
-        let mut meta = vec![0u8; 24];
-        if module.call(14, &4u32.to_le_bytes(), &mut meta).ok()? != 17 {
-            return None;
-        }
-        let page_id = u32::from_le_bytes(meta[..4].try_into().ok()?);
-        let timer_id = u32::from_le_bytes(meta[9..13].try_into().ok()?) as usize;
-        let version = u32::from_le_bytes(meta[13..17].try_into().ok()?);
-        if page_id as usize != led_pages::RAM || version != 1
-            || !(0x4910..=0x491f).contains(&timer_id)
-        {
-            return None;
-        }
+        let module = Rc::new(ram::open().ok()?);
+        let page_id = led_pages::RAM as u32;
         let mut input = (dashboard as u64).to_le_bytes().to_vec();
         input.extend_from_slice(&1u32.to_le_bytes());
         input.push(0);
-        let mut output = vec![0u8; 8];
+        let mut output = [0u8; 8];
         if module.call(15, &input, &mut output).ok()? != 8 {
             return None;
         }
-        let handle = u64::from_le_bytes(output.try_into().ok()?);
+        let handle = u64::from_le_bytes(output);
         if handle == 0 {
             return None;
         }
@@ -116,7 +105,18 @@ impl Bridge {
     }
 
     pub fn update_inventory(&self) {
-        let _ = self.call(17, &self.base(), &mut []);
+        if let Some(slots) = ram::inventory() {
+            let _ = self.deliver_inventory(slots);
+        }
+    }
+
+    fn deliver_inventory(&self, slots: Option<[u8; 4]>) -> Result<()> {
+        let mut input = self.base();
+        if let Some(slots) = slots {
+            input.extend(slots);
+        }
+        self.call(17, &input, &mut [])?;
+        Ok(())
     }
 
     pub fn show(&self, visible: bool) {
@@ -125,7 +125,8 @@ impl Bridge {
         input.push(u8::from(visible));
         let _ = self.call(16, &input, &mut []);
         if visible {
-            self.set_text(1, redline_ram::PRESET_ONLY);
+            self.update_inventory();
+            self.set_text(1, ram::PRESET_ONLY);
         }
     }
 
@@ -221,8 +222,7 @@ impl Bridge {
         let dirty = Rc::clone(&self.dirty);
         let dashboard = self.dashboard;
         let handle = self.handle;
-        let Ok(picker) = Device::Ram.module() else { return };
-        let preview_picker = Rc::new(picker);
+        let preview_picker = Rc::clone(&self.module);
         let finish_picker = Rc::clone(&preview_picker);
         color_picker::open_color(root, selected_color, "LED color", color_picker::Callbacks {
             preview: Box::new(move |color| {
@@ -357,8 +357,8 @@ fn picker_preview_and_cancel_preserve_leds_outside_the_selection() {
     assert_eq!(picker_frame(original, selected, None), original);
 }
 
-#[test]
-fn ram_ctrl_drag_adds_to_selection_across_scales() {
+#[cfg(test)]
+pub(crate) fn check_ram_only() {
     use super::panels::{scale, SIDEBAR_WIDTH};
     use windows_sys::Win32::{
         Foundation::{POINT, RECT},
@@ -384,7 +384,22 @@ fn ram_ctrl_drag_adds_to_selection_across_scales() {
     };
     assert!(!dashboard.is_null());
     let _page = TestPage(dashboard);
+    let loaded = || unsafe {
+        !windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(
+            windows_sys::core::w!("RedlineRam.dll"),
+        ).is_null()
+    };
+    let slot_text = || unsafe {
+        let mut text = [0; 64];
+        let slot = GetDlgItem(dashboard, 904);
+        let length = windows_sys::Win32::UI::WindowsAndMessaging::GetWindowTextW(
+            slot, text.as_mut_ptr(), text.len() as i32,
+        );
+        String::from_utf16(&text[..length as usize]).unwrap()
+    };
+    assert!(!loaded());
     let bridge = Bridge::create(dashboard).unwrap();
+    assert!(loaded());
     scale::capture_children(dashboard);
     let center = |index: i32| {
         let mut rect = RECT::default();
@@ -400,6 +415,16 @@ fn ram_ctrl_drag_adds_to_selection_across_scales() {
         }
     };
     let selected = || bridge.export_frame().unwrap().0;
+    assert_eq!(selected(), 0x00ff_ffff);
+    let original = std::array::from_fn(|i| [i as u8, 36, 49]);
+    bridge.import_frame(&original).unwrap();
+    bridge.show(true);
+    assert_eq!(slot_text(), "Editable");
+    ram::simulate_inventory([2, 1, 3, 0]);
+    bridge.update_inventory();
+    assert_eq!(slot_text(), "Installed");
+    assert_eq!(bridge.export_frame().unwrap().1, original);
+    assert!(bridge.deliver_inventory(Some([2, 1, 3, 9])).is_err());
     let plain = MK_LBUTTON as WPARAM;
     let ctrl = (MK_LBUTTON | MK_CONTROL) as WPARAM;
     for percent in [100, 67, 125] {
@@ -409,6 +434,23 @@ fn ram_ctrl_drag_adds_to_selection_across_scales() {
         assert!(bridge.pointer_down(plain, center(0)));
         assert!(bridge.pointer_move(center(1), true));
         assert_eq!(selected(), 0b11);
+        bridge.deliver_inventory(None).unwrap();
+        assert_eq!(slot_text(), "Editable");
+        bridge.update_inventory();
+        assert_eq!(slot_text(), "Installed");
+        assert_eq!(selected(), 0b11);
+        let mut preview = bridge.base();
+        preview.extend([1, 7, 8, 9]);
+        let mut result = [0; 76];
+        assert_eq!(bridge.call(29, &preview, &mut result).unwrap(), 76);
+        assert_eq!(reply_frame(&result).1, picker_frame(original, 3, Some([7,8,9])));
+        assert_eq!(bridge.export_frame().unwrap().1, original);
+        let mut short = [0; 75];
+        let mut update = bridge.base();
+        update.extend([0; 72]);
+        assert!(bridge.call(24, &update, &mut short).is_err());
+        assert_eq!(bridge.export_frame().unwrap().1, original);
+        bridge.import_frame(&original).unwrap();
 
         assert!(bridge.pointer_down(ctrl, center(23)));
         assert!(bridge.pointer_move(center(20), false));
@@ -431,4 +473,18 @@ fn ram_ctrl_drag_adds_to_selection_across_scales() {
         assert!(bridge.pointer_move(center(14), true));
         assert_eq!(selected(), 0b111 << 12);
     }
+    let handle = bridge.handle;
+    let retained = Rc::clone(&bridge.module);
+    drop(bridge);
+    assert!(unsafe { GetDlgItem(dashboard, 0x1040) }.is_null());
+    assert!(preview_with(&retained, handle, [1, 2, 3]).is_err());
+    assert!(loaded());
+    drop(retained);
+    assert!(!loaded());
+    let reopened = Bridge::create(dashboard).unwrap();
+    reopened.show(true);
+    assert_eq!(slot_text(), "Installed");
+    assert_eq!(reopened.export_frame().unwrap().0, 0x00ff_ffff);
+    drop(reopened);
+    assert!(!loaded());
 }

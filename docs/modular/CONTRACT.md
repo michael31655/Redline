@@ -32,7 +32,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 | Device(s)      | DLL                     | Entry point             | ABI    |
 |----------------|-------------------------|-------------------------|--------|
 | Aura           | `RedlineAura.dll`       | `redline_backend_v1`    | v1     |
-| Ram            | built-in Rust crate     | redline_ram::call       | UI v1  |
+| RAM            | `RedlineRam.dll`        | `redline_backend_v1`    | UI v2  |
 | Headset        | `RedlineHeadset.dll`    | `redline_backend_v1`    | v1 (§13) |
 | Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1 (§12) |
 | AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
@@ -92,7 +92,7 @@ Never probe hardware for identity here. Op 0 can access hardware in some
 modules. This check catches packaging mistakes after LoadLibrary and
 provides no authentication of untrusted code. Keep the whole release together.
 Pump-only selection authorizes the cooling transport role, independently
-of the Cooling feature. Built-in RAM never loads a library.
+of the Cooling feature. RAM requires role `ram_ui02` and its v2 editor metadata.
 
 Read the [shared hardware export preconditions](../handoffs/08_MODULE_SAFETY.md)
 before changing an export. That handoff is also the Rust documentation for
@@ -266,7 +266,7 @@ a decision-log entry (note beside the constants in `appearance.rs`).
   changing wire frames.
 - Q2 resolved: Pump Lighting uses the shared Commander transport. D14
   keeps the generic editor in the host and moves the layout and model
-  checks to RedlineAio.dll. Astra links the separate D16 RAM crate into the host.
+  checks to RedlineAio.dll. RAM uses a separate editor DLL.
 
 - Q3 resolved (D8): Cooling exposes **lighting + fan curves only**; other
   firmware features are out of scope.
@@ -383,7 +383,10 @@ count and colors. Untagged presets require the module's explicit legacy flag.
 ## RAM Lighting module (Astra revision to D16)
 
 The hardware/ram Rust crate owns the page and read-only SMBIOS scan.
-Device::Ram.module() honors the setup marker and routes directly to Rust.
+Setup maps `Device_ram` to `RamBackend` and `Marker_ram`. The portable ZIP
+always includes the DLL. The loader requires `ram_ui02` before dispatch.
+`src/hardware/ram.rs` checks every op 14 field before inventory or page creation.
+The shared v1 function signature is unchanged. Do not load old RAM binaries.
 The host bridge keeps the picker, ram-leds.txt, preset export and Save preset
 button. Operations 0, 1, 2 and 4 always return a preset-only error. The page
 command format remains little-endian and has a 16 KiB buffer limit.
@@ -391,10 +394,10 @@ command format remains little-endian and has a 16 KiB buffer limit.
 | Op | Input | Output | Notes |
 |----|-------|--------|-------|
 | 3 | Empty | `u8 states[4]` | SMBIOS scan: 0 editable/unknown, 1 empty, 2 Corsair RGB, 3 other RAM; errors when Windows exposes no memory table |
-| 14 | `u32` (ignored) | 17 B: page 178, device bit 2, button `0x1040`, timer `0x4910`, version 1 | metadata |
+| 14 | `u32` value 4 | 17 B, page 178, device bit 2, button `0x1040`, timer `0x4910`, version 2 | metadata |
 | 15 | parent HWND `u64`, `u32 len` + NUL-terminated UTF-8 dir (accepted, never read) | `u64` handle | ui_create |
 | 16 | handle, `u32` page, `u8` visible | Empty | Show reads the cached inventory, refills labels and resets status |
-| 17 | handle | Empty | Render cached inventory labels only. Keep edits and selection intact |
+| 17 | handle plus four op 3 bytes, or just handle if unavailable | Empty | Update labels only. Reject invalid states. Keep edits and selection intact |
 | 18 | handle, `u32` command id | `u8` picker flag | 1 = host must open its color picker (PICK with a selection) |
 | 19 | handle, `i32` w, `i32` h | Empty | ui_resize no-op (panels::scale relayouts captured children) |
 | 20 | handle | Empty | ui_destroy |
@@ -411,6 +414,11 @@ command format remains little-endian and has a 16 KiB buffer limit.
 
 Host bridge contract: `owns_command` = `0x1040..=0x105D`; pointer messages
 arrive as `WM_APP+0x100` on the dashboard. RAM has no active timer.
+The scan worker caches the four bytes or the unavailable result in the host.
+Before scan completion there is no delivery. On opening or returning to the
+page, send the cached result again. The page and picker retain the same
+module handle. Destroy page controls with op 20 before unloading. Check
+reply capacity before creating controls or changing an edit.
 
 ## 11. Versioning
 

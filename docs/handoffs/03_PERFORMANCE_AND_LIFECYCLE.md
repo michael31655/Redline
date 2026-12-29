@@ -1,5 +1,15 @@
 # 03_PERFORMANCE_AND_LIFECYCLE.md
 
+## RAM editor lifetime
+
+Only the scan worker calls op 3. The host caches the validated summary or
+unavailable result once. Hidden and reopened pages receive it through
+op 17. No message on the paint path should query firmware. The page and
+picker callbacks share one DLL reference. Drop the page through op 20
+before releasing the reference. A late picker callback must reject an
+expired handle. The [RAM-only fixture](05_TEST_AND_VALIDATION.md#ram-editor-selection)
+checks the DLL leaves memory when the last reference drops.
+
 ## Headset model lifetime
 
 Cache the first validated model and its bytes for the process. Recheck them

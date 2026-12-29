@@ -103,10 +103,22 @@ and staged wireless EQ beta are unchanged.
 - During this pass use [isolated validation](../audits/15-astra.md).
   Do not publish over target/release or touch live devices.
 
+## RAM editor DLL
+
+`Hardware/RedlineRam.dll` is an independent in-process component. Setup can
+omit it. The portable ZIP includes it. The editor keeps four editable
+slots with six LEDs each. The host stores a four-byte inventory summary,
+runs the shared picker and persists the existing 24-color preset.
+[Editor checks](../handoffs/05_TEST_AND_VALIDATION.md#ram-editor-selection)
+exercise the real DLL with synthetic inventory, including late delivery,
+unload and reopen. Physical writes and startup replay remain unavailable.
+See the [offline package audit](../audits/15-astra.md#ram-dll-source-verification).
+Keep the [driver milestone](RAM_MODULE_REPORT.md#dedicated-driver-milestone)
+separate from the module split.
+
 ## Replacement status
 
-Astra has eight choices in Setup, seven hardware DLLs and one built-in RAM
-crate. A selectable backend alone does not meet the [completion criteria](../../PROJECT_HANDOFF.md#module-completion-requirement).
+Astra has eight choices in Setup and eight on-demand hardware DLLs. A selectable backend alone does not meet the [completion criteria](../../PROJECT_HANDOFF.md#module-completion-requirement).
 The host intentionally keeps shared services and common controls.
 
 | Device | Already separate | Remaining work |
@@ -118,7 +130,7 @@ The host intentionally keeps shared services and common controls.
 | Headset | [HID, model, audio identification, AutoEq data and LED session](#headset-module) | Offline split verified. Host retains Windows audio access, shared UI and consent. Verify wireless EQ, physical mute, reconnect and startup live. |
 | Keyboard | K70 protocol, LED addresses, key geometry and labels | Frozen HID export. Host renders generic grid and retains the 144-slot profile format. Test physical mapping. |
 | Mousepad | [Firefly discovery, solid RGB, identity, labels and preview layers](#mousepad-editor) | Offline split verified. Host owns shared controls, rendering, setup selection and single-color profile storage. Physical color, startup and reconnect checks pending. |
-| RAM | Separate source crate for inventory, editor and presets | The executable links it directly. No physical output until the dedicated driver is ready. |
+| RAM | [Read-only slot detection, editor, selection and preview](#ram-editor-dll) | Offline split verified. Host stores presets. Physical RGB needs a signed dedicated interface and separate acceptance. |
 
 See [module contracts](CONTRACT.md) and
 [replacement steps](MODULE_GUIDE.md). For supported replacements, distinguish
@@ -170,7 +182,7 @@ copy without the Firefly DLL cannot control a mousepad through host code.
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
 | 11 | Motherboard module | **Live isolation and shutdown retention passed** for the logo and header 3. Both power-on and Restart showed rainbow before Windows. Physical checks for headers 1 and 2 remain open. |
-| 12 | RAM Lighting page port (D16) | **Superseded.** The DLL at `677cca1` was retired. Astra links the RAM crate into the executable and gates its page with the RAM marker. [Current RAM scope](RAM_MODULE_REPORT.md) covers inventory and local presets only. |
+| 12 | RAM Lighting page port (D16) | **Replaced.** Astra uses a preset-only v2 DLL. Earlier hardware-writing builds and the intermediate static crate are historical. [Current RAM scope](RAM_MODULE_REPORT.md) covers inventory and local presets only. |
 
 ## Decision log
 

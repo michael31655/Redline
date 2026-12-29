@@ -30,6 +30,8 @@ mod work;
 mod color_picker;
 mod commander_bridge;
 mod ram_bridge;
+#[cfg(test)]
+pub(crate) use ram_bridge::check_ram_only;
 mod cooling;
 mod dpi_toast;
 mod fields;
@@ -1360,9 +1362,7 @@ fn release_controls(window: HWND) {
 fn scan_devices() -> ScanOutcome {
     let mut statuses: [Option<String>; 4] = [const { None }; 4];
     let mut board = None;
-    if let Ok(ram) = hardware::Device::Ram.module() {
-        let _ = ram.call(3, &[], &mut [0; 4]);
-    }
+    hardware::ram::scan();
     let mut initial_dpi = None;
     use hardware::Device;
     for (index, device) in Device::LIGHTING.into_iter().enumerate() {
@@ -1685,7 +1685,7 @@ impl Controls {
             });
         }
         if page == led_pages::RAM && self.ram().is_none() {
-            set_text(self.caption, "RAM module unavailable. Check the RAM selection in Setup.");
+            set_text(self.caption, "RAM module unavailable. Check Setup and the matching RAM DLL.");
         }
         if touches(COOLING) {
             if page != COOLING {

@@ -131,6 +131,15 @@ pub enum Dimm {
 }
 
 impl Dimm {
+    pub fn from_byte(value: u8) -> Self {
+        match value {
+            1 => Self::Empty,
+            2 => Self::Rgb,
+            3 => Self::Unsupported,
+            _ => Self::Unknown,
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Unknown => "Editable",
@@ -216,6 +225,7 @@ struct Page {
     status: Hwnd,
     selection: Hwnd,
     dimm_state: [Hwnd; 4],
+    inventory: Option<Option<[Dimm; 4]>>,
     font: Font,
     small: Font,
     section: Font,
@@ -288,13 +298,7 @@ extern "system" {
     fn GetSystemFirmwareTable(provider: u32, id: u32, data: *mut u8, len: u32) -> u32;
 }
 
-static INVENTORY: std::sync::OnceLock<Option<[Dimm; 4]>> = std::sync::OnceLock::new();
-
 pub fn scan() -> Option<[Dimm; 4]> {
-    *INVENTORY.get_or_init(read_inventory)
-}
-
-fn read_inventory() -> Option<[Dimm; 4]> {
     let provider = u32::from_be_bytes(*b"RSMB");
     let size = unsafe { GetSystemFirmwareTable(provider, 0, std::ptr::null_mut(), 0) };
     if !(8..=1024 * 1024).contains(&size) {
@@ -581,14 +585,17 @@ pub unsafe fn create(
             PICK, WS_TABSTOP | WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, PICK_BTN,
         )));
         for index in 0..24 {
-            let widget = create_control(
+            let mut widget = create_control(
                 hwnd, wide("BUTTON").as_ptr(),
                 wide(&led_caption(index)).as_ptr(),
                 LED + index as u32, WS_TABSTOP | WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                 led_btn(index),
             );
-            if !widget.is_null() {
-                unsafe { SetWindowSubclass(widget, Some(led_pointer), 1, dashboard as usize) };
+            if !widget.is_null()
+                && unsafe { SetWindowSubclass(widget, Some(led_pointer), 1, dashboard as usize) } == 0
+            {
+                unsafe { DestroyWindow(widget) };
+                widget = std::ptr::null_mut();
             }
             created.push(Hwnd(widget));
         }
@@ -635,6 +642,7 @@ pub unsafe fn create(
             status,
             selection,
             dimm_state,
+            inventory: None,
             font,
             small,
             section,
@@ -702,16 +710,16 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
     0
 }
 
-pub unsafe extern "system" fn timer(handle: u64) -> i32 {
-    let Some(index) = find(handle) else { return 1 };
-    let Ok(pages) = PAGES.try_lock() else { return 2 };
-    let Some(page) = pages.get(index) else { return 2 };
+pub fn update_inventory(handle: u64, slots: Option<[Dimm; 4]>) -> i32 {
+    let Ok(mut pages) = PAGES.try_lock() else { return 2 };
+    let Some(page) = pages.iter_mut().find(|page| page.handle == handle) else { return 1 };
+    page.inventory = Some(slots);
     render_inventory(page);
     0
 }
 
 fn render_inventory(page: &Page) {
-    let inventory = INVENTORY.get();
+    let inventory = page.inventory.as_ref();
     let slots = inventory.copied().flatten().unwrap_or_default();
     for (widget, state) in page.dimm_state.iter().zip(slots) {
         set_control_text(*widget, state.label());
@@ -1093,6 +1101,7 @@ mod tests {
             status: Hwnd(std::ptr::null_mut()),
             selection: Hwnd(std::ptr::null_mut()),
             dimm_state: [Hwnd(std::ptr::null_mut()); 4],
+            inventory: None,
             font,
             small,
             section,
@@ -1142,7 +1151,7 @@ mod tests {
     fn lifecycle_is_rejected_when_not_found() {
         let handle = u64::MAX;
         assert_eq!(unsafe { show(handle, PAGE_ID, 1) }, 1);
-        assert_eq!(unsafe { timer(handle) }, 1);
+        assert_eq!(update_inventory(handle, None), 1);
         assert_eq!(unsafe { command(handle, 0) }, (1, false));
         assert_eq!(unsafe { resize(handle, 100, 50) }, 1);
         assert_eq!(unsafe { destroy(handle) }, 1);

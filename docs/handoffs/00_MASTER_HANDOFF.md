@@ -20,6 +20,12 @@ Recheck desktop alignment while shrinking the window. The [release record](../au
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 
+**RAM source checkpoint.** The [eighth hardware DLL](../modular/PROGRESS.md#ram-editor-dll)
+separates the preset editor and read-only inventory. The [offline checks](05_TEST_AND_VALIDATION.md#ram-editor-selection)
+use a hidden window and synthetic slots. The [package audit](../audits/15-astra.md#ram-dll-source-verification)
+passed for the regular installer and ZIP. Keep the older daily and EQ beta
+with their own seven DLLs. No live RAM writes, driver install or service.
+
 **Headset source checkpoint.** The [module](../modular/PROGRESS.md#headset-module)
 owns model data, USB identities, audio matching and bundled AutoEq presets.
 The [offline suite](05_TEST_AND_VALIDATION.md#headset-module-offline-checks)
@@ -72,8 +78,7 @@ for the reproducible test recipe. Record the exact revision tested.
 - Run `build-astra.ps1` for `target/astra/beta/Redline.exe`. Daily remains at
   `target/astra/release/Redline.exe`. Only promote a reviewed beta with
   owner approval and after full Exit. See [validation](05_TEST_AND_VALIDATION.md).
-  Keep the seven
-  matching DLLs under Hardware and the .no-startup-sync marker beside the EXE.
+  Keep all eight matching DLLs for new builds under Hardware and the .no-startup-sync marker beside the EXE.
 - Keep target/release, the running program, Flydigi, other vendor software,
   drivers, user settings and startup entries untouched. The marker only
   suppresses automatic startup repair. A normal launch can still apply real
@@ -119,10 +124,10 @@ Main includes the retired modular branch at 28476f4. Use astra for the
 [current fixes and acceptance tests](../audits/15-astra.md).
 Avoid build.cmd, deployment and hardware probes during the isolated audit.
 
-The RAM crate is now part of Redline.exe. Four editable DIMMs, read-only
+The RAM editor runs from `RedlineRam.dll` in the same process. Four editable DIMMs, read-only
 inventory and local presets remain. Physical preview and writes are deferred
 until a signed RGB-only interface supports one ordinary Redline process
-without approval prompts. Astra Setup and ZIP omit PawnIO and the RAM DLL.
+without approval prompts. Setup and ZIP omit PawnIO. Setup gates the RAM DLL with the RAM feature.
 The old notice is historical. Do not change any shared driver settings.
 [RAM evidence](../modular/RAM_MODULE_REPORT.md)
 
@@ -172,10 +177,10 @@ returned on power-on and Restart before Windows. See the
   `headset` (+`audio`, `spatial`, `eq`), `color_picker`, `appearance`, `background`
   (tray via `Shell_NotifyIconW`), `game_profiles`, `profile_backup`, `dpi_toast`,
   `fields`, module bridges `ram_bridge` + `commander_bridge`) and hardware DLLs in
-  `hardware/{aio,aura,commander,firefly,keyboard,naga,headset}` loaded on demand by absolute path.
-  The RAM editor links into the host. Naga owns mouse HID, device rules and packet validation. The headset DLL owns HID, model rules, audio device recognition and bundled presets.
+  `hardware/{aio,aura,commander,firefly,keyboard,naga,headset,ram}` loaded on demand by absolute path.
+  The RAM DLL owns its editor. Naga owns mouse HID, device rules and packet validation. The headset DLL owns HID, model rules, audio device recognition and bundled presets.
   The host owns backups, Windows input, audio endpoints and user consent.
-  Check [the ABI](../modular/CONTRACT.md#13-headset) before replacing either DLL.
+  Check [the ABI](../modular/CONTRACT.md#13-headset) before replacing a DLL.
 - Storage uses the Windows Documents known folder or a marked Local AppData
   fallback. Both keep shareable files in Redline/Presets. Never commit personal
   settings or machine details. See src/settings.rs and src/window/profile_backup.rs.

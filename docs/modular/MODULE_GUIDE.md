@@ -177,10 +177,21 @@ Redline configures the policy again. [Validation log](PROGRESS.md#validation-log
 
 ## RAM module
 
-Keep the Rust crate in hardware/ram. It links directly into Redline.exe.
+Build `hardware/ram` as `RedlineRam.dll`. Keep role `ram_ui02` and the
+[editor protocol](CONTRACT.md#ram-lighting-module-astra-revision-to-d16)
+together. The DLL owns slot parsing, the LED grid, hit testing and preview.
+The host validates metadata and caches four slot bytes across DLL unloading.
 The host bridge owns the shared picker and the local preset. Startup and
 editing must never open a general-purpose hardware driver. See the
 [RAM report](RAM_MODULE_REPORT.md) before planning physical LED support.
+
+**RAM replacement prompt.** "Implement the new kit in `hardware/ram` using
+synthetic SMBIOS tables. Preserve all four editable slots and the six RGB
+triples per slot. If the layout changes, design an explicit profile migration
+and version the contract first. Run the RAM-only, omitted, missing and
+wrong-role fixtures. Confirm delayed labels preserve edits, Ctrl-drag works
+at all scales, cancellation restores the draft and the DLL unloads on close.
+Keep physical commands disabled without a separately approved transport."
 
 ## Verification commands
 
@@ -243,7 +254,7 @@ firmware takeover or RGB writes on live hardware.
 
 Use [the v1 contract](CONTRACT.md#12-naga) for the hardware boundary and
 [offline validation](../handoffs/05_TEST_AND_VALIDATION.md#offline-validation)
-for the 16 selection fixtures. The host supplies common UI and storage. The
+for the 17 selection fixtures. The host supplies common UI and storage. The
 [mouse checkpoint](PROGRESS.md#astra-mouse-checkpoint) covers a single
 selectable model using the current slot and packet sizes. Keep the mouse
 and mousepad independent. A new device with different capabilities may

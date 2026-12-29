@@ -27,6 +27,8 @@ if errorlevel 1 (
     exit /b 1
 )
 if not exist "%releaseDir%\Hardware" mkdir "%releaseDir%\Hardware"
+copy /y "%buildDir%\release\redline_ram.dll" "%releaseDir%\Hardware\RedlineRam.dll" >nul
+if errorlevel 1 exit /b 1
 copy /y "%buildDir%\release\redline_firefly.dll" "%releaseDir%\Hardware\RedlineFirefly.dll" >nul
 if errorlevel 1 exit /b 1
 copy /y "%buildDir%\release\redline_keyboard.dll" "%releaseDir%\Hardware\RedlineKeyboard.dll" >nul

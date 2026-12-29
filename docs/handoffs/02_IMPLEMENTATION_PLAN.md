@@ -62,7 +62,7 @@ requirements may never exceed `Implemented` without an official hardware session
 
 > The register above records the earlier requirements. During the modular
 > work, the 35% Cooling plan passed Windows Restart and the one-click
-> save build passed automated checks. Astra keeps RAM presets built in while physical lighting awaits a signed RGB-only path. The original plan records a firmware-logo picker that has since been removed. See [modular START](../modular/START.md)
+> save build passed automated checks. Astra uses a selectable RAM preset DLL while physical lighting awaits a signed RGB-only path. The original plan records a firmware-logo picker that has since been removed. See [modular START](../modular/START.md)
 > and [PROGRESS](../modular/PROGRESS.md) for current status.
 
 ## Traceability matrix (first pass)

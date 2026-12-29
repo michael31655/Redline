@@ -257,7 +257,7 @@ when extending module-owned controls.
 ## 7. Choose Color buttons (DS-003 / KB-001)
 
 The host uses `appearance::color_button` for its **Choose color** controls.
-The built-in RAM crate mirrors the **140×46** size and visual states in its own painter.
+The RAM DLL mirrors the **140×46** size and visual states in its own painter.
 The old startup/firmware color picker has been removed.
 
 Layout contract (values shared by both states; geometry never differs between

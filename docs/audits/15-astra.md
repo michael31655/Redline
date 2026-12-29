@@ -6,6 +6,36 @@ offline builds and an isolated LOCALAPPDATA marker. The owner authorized
 the wireless headset test below. Keep all other devices and setup out of
 scope. Do not repeat live tests without authorization.
 
+## RAM DLL source verification
+
+Based on `d08cb3e`. The locked offline Windows release and 304 workspace
+tests passed. Clippy passed for all targets with warnings denied. The
+separate 17-case selection check loaded the real release DLLs, including
+a RAM-only hidden page and an otherwise complete set missing RAM. See
+[selection and lifecycle coverage](../handoffs/05_TEST_AND_VALIDATION.md#ram-editor-selection).
+Both real SMBIOS tests stayed ignored. The slot scan import and editor
+status string appeared only in the RAM library when comparing the EXE and
+DLL. Neither binary contained the old PawnIO or SmbusPIIX4 names.
+
+A disposable copy of the release under `target/validation/astra` passed
+regular Setup and portable package inspection with cached WiX 6.0.2.
+The verifier checked eight override choices, 19 MSI files, 30 registry
+rows, feature ownership, action ordering, the attached payload and all
+11 ZIP entries. The RAM feature owns its marker and DLL. Packaging used
+the validation EXE's file-only audio export. No Setup launch, hardware
+query, audio registration, app launch in editor mode or daily/beta update.
+
+| Validation artifact | SHA-256 |
+|---|---|
+| Redline.exe | `5FED133DC08E41929D91047A9FD6B46A5A41C5408A2DDE2A549253A78946F3EA` |
+| RedlineRam.dll | `FA735AC2DC30669219DB5299875BBB9BCB32069CEE38DA14BE7C7F859341B3D0` |
+| Portable ZIP | `2E037C396EA776FEAD8CF99440EA9F102006D5406813AA7DB72BF4767134BFF3` |
+| Regular Setup | `EDA831AFE685C9F25EF7BE2D53AADCB3466A117631CAA35141768BD7D63C1ECB` |
+
+These hashes apply only to the isolated validation run. Physical lighting,
+real slot labels, installation and uninstall, private audio packaging and
+live headset testing remain outside this check.
+
 ## Headset source verification
 
 The [headset split](../modular/PROGRESS.md#headset-module) builds on
@@ -351,15 +381,14 @@ Do not open it alongside the owner's running build.
   MSVC Clippy driver and the explicit Windows GNU target. The compiler and
   optimized build used Windows GNU. No packages were downloaded.
 - The earlier build verified six hardware DLLs and the old signed RAM
-  payload. Those checks are historical. The current RAM page is statically
-  linked. Its diagnostic ran with just the new EXE and the startup guard,
+  payload. Those checks are historical. That build linked the RAM page statically. Its diagnostic ran with just the new EXE and the startup guard,
   then with RAM omitted and selected. The two enabled configurations
   reported preset-only mode. The omitted one reported omission. The EXE
   scan found no references to PawnIO, SmbusPIIX4 or the RAM DLL.
 - Before the change a verified signed module still met access denied at
   driver open in the normal Windows session. No bus traffic was issued.
   The RAM driver is no longer accessed. No installer ran, and no device
-  policy, service or startup setting changed. Astra packaging now omits the
+  policy, service or startup setting changed. That historical package omitted the
   old driver and RAM DLL. Existing installations remain untouched.
 - Built a separate regular Setup and portable ZIP from isolated release files.
   The manifest contains a single Redline MSI whose SHA-512 matched the file.

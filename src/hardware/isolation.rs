@@ -1,20 +1,12 @@
-use super::{Backend, Device};
+use super::Device;
 use std::{env, fs, path::Path, process::Command};
 
 const PROBE: &str = "REDLINE_TEST_MODULE_FIXTURE";
-const DLLS: [Device; 7] = [
-    Device::Aura,
-    Device::Pump,
-    Device::Cooling,
-    Device::Keyboard,
-    Device::Mouse,
-    Device::Firefly,
-    Device::Headset,
-];
+const DLLS: [Device; 8] = Device::ALL;
 
 fn selected(case: &str, device: Device) -> bool {
     match case {
-        "portable" | "all" | "missing" | "swapped" | "portable-missing" => true,
+        "portable" | "all" | "missing" | "missing-ram" | "swapped" | "portable-missing" => true,
         "missing-transport" => device == Device::Pump,
         "both" => matches!(device, Device::Mouse | Device::Headset),
         _ => case == device.id(),
@@ -26,11 +18,14 @@ fn check_fixture(case: &str) {
         let enabled = selected(case, device);
         assert_eq!(device.enabled(), enabled, "{case}: {device:?}");
         let available = enabled
-            && (device == Device::Ram
-                || !matches!(case, "missing" | "swapped" | "portable-missing"));
+            && !matches!(case, "missing" | "swapped" | "portable-missing")
+            && !(case == "missing-ram" && device == Device::Ram);
         let result = device.module();
         assert_eq!(result.is_ok(), available, "{case}: {device:?}");
         if !available {
+            if device == Device::Ram {
+                assert!(super::ram::open().is_err());
+            }
             if device == Device::Headset {
                 assert!(super::headset::model().is_err());
                 assert!(super::headset::Reader::open().is_err());
@@ -100,22 +95,29 @@ fn check_fixture(case: &str) {
             Device::Pump => {
                 super::aio::manifest().unwrap();
             }
-            Device::Ram => assert!(matches!(module.0, Backend::Ram)),
-            _ => {}
-        }
-        if let Backend::Library(lib) = &module.0 {
-            match device {
-                Device::Keyboard => {
-                    lib.entry(c"redline_keyboard_v1").unwrap();
-                }
-                Device::Firefly => {
-                    lib.entry(c"redline_firefly_v1").unwrap();
-                }
-                _ => {
-                    lib.entry(c"redline_backend_v1").unwrap();
+            Device::Ram => {
+                let ram = super::ram::open().unwrap();
+                assert!(ram.call(14, &[0; 4], &mut [0; 17]).is_err());
+                assert!(ram.call(14, &4u32.to_le_bytes(), &mut [0; 16]).is_err());
+                let mut frame = [0; 74];
+                frame[..2].fill(15);
+                for op in [0, 1, 2, 4] {
+                    let mut out = [0xaa];
+                    assert_eq!(ram.call(op, &frame, &mut out).unwrap_err().to_string(), super::ram::PRESET_ONLY);
+                    assert_eq!(out, [0xaa]);
                 }
             }
+            _ => {}
         }
+        let entry = match device {
+            Device::Keyboard => c"redline_keyboard_v1",
+            Device::Firefly => c"redline_firefly_v1",
+            _ => c"redline_backend_v1",
+        };
+        module.0.entry(entry).unwrap();
+    }
+    if case == "ram" {
+        crate::window::check_ram_only();
     }
     if case == "firefly" {
         crate::window::check_mousepad_only();
@@ -145,7 +147,7 @@ fn check_fixture(case: &str) {
 }
 
 #[test]
-#[ignore = "requires freshly built Astra DLLs, calls only offline identity, layout and profile planning"]
+#[ignore = "requires freshly built Astra DLLs, offline metadata, hidden editor and profile checks only"]
 fn astra_selection() {
     if let Ok(case) = env::var(PROBE) {
         return check_fixture(&case);
@@ -172,6 +174,7 @@ fn astra_selection() {
         "swapped",
         "portable-missing",
         "missing-transport",
+        "missing-ram",
     ]
     .into_iter()
     .chain(Device::ALL.map(Device::id))
@@ -190,17 +193,19 @@ fn astra_selection() {
         for (i, device) in DLLS.into_iter().enumerate() {
             if matches!(case, "missing" | "portable-missing")
                 || (device == Device::Cooling && case == "missing-transport")
+                || (device == Device::Ram && case == "missing-ram")
                 || (case == "pump" && !matches!(device, Device::Pump | Device::Cooling))
                 || (case == "cooling" && device != Device::Cooling)
                 || (case == "firefly" && device != Device::Firefly)
                 || (case == "mouse" && device != Device::Mouse)
                 || (case == "headset" && device != Device::Headset)
+                || (case == "ram" && device != Device::Ram)
             {
                 continue;
             }
-            let file = device.binary().unwrap().0;
+            let file = device.binary().0;
             let input = if case == "swapped" {
-                DLLS[(i + 1) % DLLS.len()].binary().unwrap().0
+                DLLS[(i + 1) % DLLS.len()].binary().0
             } else {
                 file
             };

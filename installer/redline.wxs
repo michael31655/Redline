@@ -35,6 +35,9 @@
           <Component Id="DeviceCatalog">
             <File Source="$(DeviceCatalog)" Name="catalog-v1" />
           </Component>
+          <Component Id="RamBackend">
+            <File Source="$(RamBackend)" Name="RedlineRam.dll" />
+          </Component>
           <Component Id="FireflyBackend">
             <File Source="$(FireflyBackend)" Name="RedlineFirefly.dll" />
           </Component>

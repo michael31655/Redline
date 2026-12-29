@@ -50,7 +50,7 @@ because the hardware crates read it at compile time.
 
 ## Current state
 
-- **RAM.** The separate Rust crate links into the executable. Editor preview
+- **RAM.** The optional [RAM DLL](PROGRESS.md#ram-editor-dll) runs in process. Editor preview
   and local presets work without a driver. Physical output awaits a signed
   RGB-only interface. [RAM report](RAM_MODULE_REPORT.md)
 - **Presets.** Startup fills missing presets and preserves existing files.
@@ -72,8 +72,10 @@ because the hardware crates read it at compile time.
   checks. Windows Restart reapplied the existing 35% plan. A full shutdown
   and power-on check, individual pump LED mapping, and other cooling modes
   still need physical verification.
-- **Packaging.** Astra packages seven hardware DLLs. The RAM marker controls
-  the built-in page. Setup and the ZIP omit PawnIO and the RAM DLL. Clean installation and hardware acceptance
+- **Packaging.** New Astra packages contain eight hardware DLLs. Setup
+  installs `RedlineRam.dll` only for RAM. The ZIP includes it. Neither
+  ships a RAM driver. Keep the seven-DLL daily and EQ beta intact.
+  Clean installation and hardware acceptance
   remain in the [official checklist](../../PROJECT_HANDOFF.md#official-test-checklist).
 
 - **Mouse and headset.** Both HID backends are selectable. The [mouse module](PROGRESS.md#astra-mouse-checkpoint) owns DPI rules, button assignments, recovery packet checks, map data and artwork. Preserve host file storage, rollback coordination and Windows audio. See [Naga](CONTRACT.md#12-naga) and

@@ -6,11 +6,18 @@ results through op 17. Neither operation polls the device. The chip comes from
 the selected LEDs or the active preview. Shared control 1302 was removed.
 The original implementation report below describes the retired hardware path.
 
-The RAM crate is now linked into Redline.exe. It keeps slot inventory, drag
+The optional `RedlineRam.dll` runs in Redline. It keeps slot inventory, drag
 selection and the color editor. Save preset stores the same 24 RGB values in
 ram-leds.txt and the shareable preset. No physical RAM preview, write, or
 sign-in replay is available. The CLI check-ram-driver returns failure with a
-preset-only explanation. No RAM DLL, device handle, worker or prompt is needed.
+preset-only explanation when the DLL is present. No RAM driver, service or
+approval prompt is needed. The older hardware-writing DLL is incompatible.
+
+The [v2 editor](CONTRACT.md#ram-lighting-module-astra-revision-to-d16)
+requires role `ram_ui02`. The host keeps only the slot summary between
+loads. The page receives labels on op 17 even if the scan DLL unloaded
+before the page opened. Only the shared scan worker requests op 3. Keep
+the picker and child controls on the page's original library handle.
 
 The previous Astra build verified its module hash and hit access denied before
 any bus traffic. Windows registered a shared PawnIO device through game

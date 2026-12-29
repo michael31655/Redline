@@ -13,6 +13,13 @@ until calls, sessions and cleanup have finished.
 | `redline_keyboard_v1` | C ABI. Empty input for probe or firmware playback. A color write requires a full 144-key RGB frame. Zero means success, one means failure. |
 | `redline_firefly_v1` | C ABI. The RGB value is passed by value. Operation 0 opens the interface. Operation 1 sets a solid color. Zero means success, one means failure. |
 
+For RAM require `ram_ui02` and the complete op 14 metadata before use.
+Op 3 reads real SMBIOS data. Skip it in offline tests. Use op 17 with
+synthetic slots instead. Ops 0, 1, 2 and 4 must reject requests. Only
+supply UI handles owned by the editor thread. Keep the original DLL
+loaded through control destruction and the final picker callback.
+Validate output capacity before any state change.
+
 For the headset DLL, use only op 0 and ops 6 through 8 offline. These
 describe the model, classify supplied strings and return embedded presets.
 Do not enumerate live audio or call receiver, settings, session or recovery

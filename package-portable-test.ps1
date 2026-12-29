@@ -11,7 +11,7 @@ $release = Join-Path $target 'release/Redline.exe'
 if (-not (Test-Path -LiteralPath $release -PathType Leaf)) {
     throw 'Build Redline with build.cmd before packaging.'
 }
-$backends = foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga')) {
+$backends = foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga', 'Ram')) {
     $library = Join-Path $target "release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."

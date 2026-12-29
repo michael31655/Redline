@@ -54,7 +54,7 @@ function Copy-VerifiedAstraBinary($Name, $Destination) {
     }
 }
 Copy-VerifiedAstraBinary 'redline.exe' 'Redline.exe'
-foreach ($module in 'Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga') {
+foreach ($module in 'Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga', 'Ram') {
     Copy-VerifiedAstraBinary "redline_$module.dll" "Hardware\Redline$module.dll"
 }
 if (Test-Path -LiteralPath $release) {

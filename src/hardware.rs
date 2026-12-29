@@ -52,15 +52,12 @@ impl Device {
         if !self.enabled() {
             return Err(format!("The {} module was omitted during setup.", self.id()).into());
         }
-        if self == Self::Ram {
-            return Ok(Module(Backend::Ram));
-        }
         open_module(self)
     }
 
     #[cfg(windows)]
-    fn binary(self) -> Option<(&'static str, &'static [u8; 8])> {
-        Some(match self {
+    fn binary(self) -> (&'static str, &'static [u8; 8]) {
+        match self {
             Self::Aura => ("RedlineAura.dll", b"aura____"),
             Self::Pump => ("RedlineAio.dll", b"pump____"),
             Self::Cooling => ("RedlineCommander.dll", b"cooling_"),
@@ -68,8 +65,8 @@ impl Device {
             Self::Mouse => ("RedlineNaga.dll", b"mouse___"),
             Self::Firefly => ("RedlineFirefly.dll", b"mousepad"),
             Self::Headset => ("RedlineHeadset.dll", b"headset_"),
-            Self::Ram => return None,
-        })
+            Self::Ram => ("RedlineRam.dll", b"ram_ui02"),
+        }
     }
 
     #[cfg(windows)]
@@ -83,24 +80,16 @@ impl Device {
 
 #[cfg(windows)]
 fn open_module(device: Device) -> crate::Result<Module> {
-    Ok(Module(Backend::Library(loader::Library::load(device)?)))
+    loader::Library::load(device).map(Module)
 }
 
 #[cfg(windows)]
-pub struct Module(Backend);
-
-#[cfg(windows)]
-enum Backend {
-    Library(loader::Library),
-    Ram,
-}
+pub struct Module(loader::Library);
 
 #[cfg(windows)]
 impl Module {
     pub fn call(&self, operation: u32, input: &[u8], output: &mut [u8]) -> crate::Result<usize> {
-        let Backend::Library(library) = &self.0 else {
-            return redline_ram::call(operation, input, output);
-        };
+        let library = &self.0;
         type Dispatch = unsafe extern "C" fn(u32, *const u8, u32, *mut u8, u32, *mut u8, u32) -> i32;
         let call = unsafe { std::mem::transmute::<loader::Entry, Dispatch>(library.entry(c"redline_backend_v1")?) };
         let mut error = [0; 256];
@@ -122,17 +111,8 @@ impl Module {
     }
 }
 
-#[cfg(all(windows, test))]
-#[test]
-fn built_in_ram_accepts_metadata_and_refuses_legacy_writes() {
-    let module = Module(Backend::Ram);
-    let mut meta = [0; 17];
-    assert_eq!(module.call(14, &4u32.to_le_bytes(), &mut meta).unwrap(), 17);
-    assert_eq!(meta[4], Device::Ram as u8);
-    let mut frame = [0; 74];
-    frame[..2].fill(15);
-    assert_eq!(module.call(1, &frame, &mut [0]).unwrap_err().to_string(), redline_ram::PRESET_ONLY);
-}
+#[cfg(windows)]
+pub(crate) mod ram;
 
 static SELECTION: OnceLock<Selection> = OnceLock::new();
 
@@ -247,7 +227,7 @@ mod loader {
 
     impl Library {
         pub(super) fn load(device: Device) -> Result<Self> {
-            let (file, expected) = device.binary().ok_or("Built-in device has no DLL.")?;
+            let (file, expected) = device.binary();
             let path = module_directory().ok_or("Could not locate the hardware modules.")?.join(file);
             let path: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
             let library = unsafe { LoadLibraryExW(

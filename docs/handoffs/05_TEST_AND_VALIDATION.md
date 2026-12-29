@@ -181,10 +181,16 @@ still requires owner approval.
 
 ## RAM editor selection
 
-Run `window::ram_bridge::ram_ctrl_drag_adds_to_selection_across_scales`
-in the isolated host tests. The hidden page uses actual LED button bounds
+Run the exact `hardware::isolation::astra_selection` test from the
+[offline recipe](#offline-validation). Its RAM-only case now runs
+`window::ram_bridge::check_ram_only` against the isolated release DLL.
+The hidden page uses actual LED button bounds
 and the real bridge for ops 26, 27 and 28. It skips loading a profile and
-never requests slot inventory or sends system input.
+never requests real slot inventory or sends system input. Verify default
+selection, synthetic slot text arriving after edits, an unavailable scan,
+a preview without a commit, short-buffer rejection, an expired callback,
+unload after the final reference and correct labels after reopening. The
+missing-RAM case leaves the other seven DLLs present and usable.
 
 At 100%, 67% and 125% scale, plain-drag two LEDs on DIMM 1. Ctrl-drag four
 on DIMM 4 in reverse. The exported selection must contain all six LEDs.
@@ -280,7 +286,7 @@ Use [Astra evidence](../audits/15-astra.md) for current test totals and known
 limitations. Run these commands from the Astra repository root in a dedicated
 PowerShell session. The redirected fixture folder keeps tests away from personal
 profiles. The guard rejects an existing unmarked fixture location. Leave ignored
-hardware probes disabled and filter out the host memory inventory test.
+hardware probes disabled. Both SMBIOS probes are ignored by default.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -297,12 +303,12 @@ if (!(Test-Path -LiteralPath $store)) {
     $null = New-Item -ItemType File -Path $marker
 }
 if (!(Test-Path -LiteralPath $marker -PathType Leaf)) { throw 'Check fixture isolation' }
-cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline -- --test-threads=1 --skip dimm_states_round_trip_through_op_3
+cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline -- --test-threads=1
 if ($LASTEXITCODE) { throw 'Offline tests failed' }
 git diff --check
 if ($LASTEXITCODE) { throw 'Review whitespace changes' }
 .\build-astra.ps1
-# Only use the seven DLLs just built from reviewed source. Never run every ignored test.
+# Only use the eight DLLs just built from reviewed source. Never run every ignored test.
 cargo +stable-x86_64-pc-windows-gnu test --offline --locked -p redline --bin redline -- --ignored --exact hardware::isolation::astra_selection
 if ($LASTEXITCODE) { throw 'Module isolation checks failed' }
 ```
@@ -311,13 +317,13 @@ Keep `target/validation/astra` for scratch work. The candidate is under
 `target/astra/beta`. Never overwrite the daily release or target/release. The .no-startup-sync
 marker does not isolate hardware or storage. Do not launch the editor.
 
-The selection test copies the Rust test harness and seven reviewed DLLs into
-temporary fixtures. Its 16 cases cover every single selection, all, neither,
+The selection test copies the Rust test harness and eight reviewed DLLs into
+temporary fixtures. Its 17 cases cover every single selection, all, neither,
 mouse plus headset, portable, missing files, swapped roles and the shared
 Commander dependency. It checks roles, symbols, metadata, preview pixels, mouse recovery plans and rejection without opening hardware.
 For a source-only check without publishing beta, skip build-astra.ps1.
 Build the locked offline workspace in target/validation/astra/split with
---release, stage the seven DLLs under split/modules using the package names,
+--release, stage the eight DLLs under split/modules using the package names,
 and set REDLINE_TEST_SPLIT=1 for the exact ignored test above. Clear the
 variable before validating a beta. Never substitute external files.
 
@@ -325,7 +331,7 @@ variable before validating a beta. Never substitute external files.
 
 - Only after explicit owner approval and tray Exit, run
   `./build-astra.ps1 -PublishDaily` to copy the reviewed beta to
-  `target/astra/release`. Verify the EXE and all seven DLL hashes match
+  `target/astra/release`. Verify the EXE and all eight DLL hashes for new candidates match
   the approved beta. Retain the previous folder for rollback. Packaging
   with `-Astra` reads the daily release. Never claim it tested a newer beta.
 
@@ -340,10 +346,11 @@ variable before validating a beta. Never substitute external files.
   runs. Upgrade with the headset checked, then uncheck it for the next
   upgrade. Verify endpoint cleanup, repair and a forced rollback. Confirm
   all eight current choices survive elevation. Check private audio separately.
-- Compare ZIP binary hashes with the staged EXE and seven DLLs. Require the
+- Compare ZIP binary hashes with the staged EXE and eight DLLs. Require the
   Astra marker, Read Me and no additional payloads. Inspect the MSI feature
-  map and action list. The RAM feature controls a built-in page and must
-  ship no RAM DLL, shared driver, helper process or driver installer.
+  map and action list. Require `Device_ram` to own `Marker_ram` and `RamBackend`.
+  The ZIP needs `Hardware/RedlineRam.dll`. Exclude any RAM driver, helper
+  process or driver installer. Keep older seven-DLL builds as matched sets.
 - For profile changes, exercise a fresh store, missing preset, corrupt input,
   cancelled import, stale confirmation and full recovery in fixtures. Preserve
   unrelated preset bytes. For input changes, inspect emitted event plans only.

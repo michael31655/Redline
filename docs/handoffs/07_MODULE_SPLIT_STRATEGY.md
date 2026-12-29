@@ -1,6 +1,6 @@
 # 07_MODULE_SPLIT_STRATEGY.md
 
-**Current source.** All seven DLLs identify their role before dispatch. The K70
+**Current source.** All eight DLLs identify their role before dispatch. The K70
 DLL supplies the complete key map. Firefly requires its DLL on Windows even
 for portable builds. Its [descriptor](../modular/CONTRACT.md#mousepad-editor)
 supplies model identity and the preview through a separate metadata export.
@@ -38,8 +38,7 @@ Independent earcup work remains deferred until after the module split.
 
 This records the early design. See the [current ABI](../modular/CONTRACT.md)
 and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses
-the AIO descriptor and Commander transport. The RAM editor is linked
-into the executable. Never replace the active release or a loaded DLL during offline development. Work on astra
+the AIO descriptor and Commander transport. The RAM editor runs in its own DLL. Never replace the active release or a loaded DLL during offline development. Work on astra
 and merge to main when requested. The [current review](../audits/15-astra.md)
 records remaining module UI and hardware-lifecycle work.
 
@@ -70,7 +69,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 | Catalog key | Device | Implementation today | ABI | DLL | Notes |
 |---|---|---|---|---|---|
 | aura | ASUS Aura motherboard | `hardware/aura` crate and `src/hardware/aura.rs` wrapper | `redline_backend_v1` | `RedlineAura.dll` | Backend shipped. Host owns the page. Next for review. |
-| ram | Corsair Vengeance DDR5 | hardware/ram crate | Rust | built into EXE | Presets and SMBIOS only. [RAM evidence](../modular/RAM_MODULE_REPORT.md). |
+| ram | Corsair Vengeance DDR5 | hardware/ram crate | `redline_backend_v1` | `RedlineRam.dll` | Presets and SMBIOS only. [RAM evidence](../modular/RAM_MODULE_REPORT.md). |
 | keyboard | K70 RGB MK.2 | `hardware/keyboard` crate; dispatch `src/hardware.rs:203–223` | `redline_keyboard_v1` (legacy) | `RedlineKeyboard.dll` (built) | Bypasses `Device::module`; host holds the `REPORTS` mutex. |
 | firefly | Razer Firefly V2 | `hardware/firefly` crate; dispatch `src/hardware.rs:184–200` | `redline_firefly_v1` (legacy) | `RedlineFirefly.dll` (built) | Vendors `razer.rs` via `#[path]` (`firefly/src/lib.rs:3`); legacy fallback for pre-catalog portable layouts. |
 | pump | Capellix XT pump | AIO model module and shared Commander transport | `redline_backend_v1` | `RedlineAio.dll` and `RedlineCommander.dll` | Frame acknowledged live. Individual LED mapping deferred. |
@@ -185,8 +184,8 @@ modules, profiles, and installer features must need no changes. Concretely:
   cleanup and a failed operation followed by a valid one. Never probe devices
   or exercise a physical write before the owner approves testing.
 - Stage with build-astra.ps1 in target/astra/beta. Only package after approval
-  and promotion. Verify marker selection and the seven-DLL delivery set.
-  RAM uses the built-in editor and the separate
+  and promotion. Verify marker selection and the eight-DLL delivery set.
+  RAM uses the optional editor DLL and the separate
   [offline core](../../drivers/redline-rgb/README.md). Do not ship a driver
   or expose raw bus operations.
 

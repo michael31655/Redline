@@ -56,7 +56,7 @@ uses real profiles and hardware. Setup installs to the usual system path.
 
 Fonts [Oxanium](https://github.com/sevmeyer/oxanium) /
 [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (OFL, in
-`assets`). RAM editing is built in. Setup and the portable ZIP
+`assets`). RAM editing uses the optional `RedlineRam.dll`. Setup and the portable ZIP
 include no RAM driver. Headset protocol:
 [HeadsetControl PR #570](https://github.com/Sapd/HeadsetControl/pull/570).
 EQ presets: [AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT, in
