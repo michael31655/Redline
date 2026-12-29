@@ -89,6 +89,23 @@ fn documents() -> Result<PathBuf> {
     Ok(PathBuf::from(env::var_os("HOME").ok_or("Home folder is unavailable")?).join("Documents"))
 }
 
+// Diagnostics must never initialize a profile, run a write probe or
+// switch storage locations. Honor the same existing fallback marker.
+#[cfg(windows)]
+pub fn existing_directory() -> Result<PathBuf> {
+    if let Some(path) = DIRECTORY.get() { return Ok(path.clone()); }
+    let fallback = env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("Redline"));
+    if let Some(path) = marked_location(fallback.as_deref())? { return Ok(path.to_owned()); }
+    Ok(documents()?.join("Redline"))
+}
+
+fn marked_location(local: Option<&Path>) -> Result<Option<&Path>> {
+    match local {
+        Some(path) if path.join(".local-storage").try_exists()? => Ok(Some(path)),
+        _ => Ok(None),
+    }
+}
+
 pub fn directory() -> Result<&'static Path> {
     if let Some(path) = DIRECTORY.get() {
         return Ok(path);
@@ -111,10 +128,8 @@ fn choose_location(preferred: Result<PathBuf>) -> Result<PathBuf> {
     let fallback = env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("Redline"));
     // Keep a single authoritative location across launches, including when
     // Documents becomes available again after a redirected folder outage.
-    if let Some(local) = &fallback {
-        if local.join(".local-storage").try_exists()? {
-            return Ok(local.clone());
-        }
+    if let Some(local) = marked_location(fallback.as_deref())? {
+        return Ok(local.to_owned());
     }
     let result = match &preferred {
         Ok(path) => probe_folder(path),

@@ -2,6 +2,11 @@
 
 ## Current Astra milestones
 
+- [Wireless EQ status](../audits/15-astra.md#wireless-eq-status-beta)
+  checks the saved preset against playback configuration. No extra
+  tray timer or audio capture. 254 offline tests, Clippy, module selection
+  and both package inspections passed. Live signal verification remains open.
+
 - [Wireless EQ beta](../audits/15-astra.md#wireless-eq-beta) is the first
   acceptance priority. Resolve wireless and wired playback separately
   from capture. Share one preset and verify active targets before helper

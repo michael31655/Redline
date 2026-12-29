@@ -7,14 +7,16 @@ target their controls.
 
 ## Wireless EQ first
 
-Use the [beta evidence](../audits/15-astra.md#wireless-eq-beta) and keep
+Use the [beta evidence](../audits/15-astra.md#wireless-eq-status-beta) and keep
 the daily release untouched. Wait for explicit permission before opening
 the app, running endpoint diagnostics or installing a package. Never run
 both Redline copies together. Test outside calls.
 
 1. Start with USB unplugged and the receiver connected. Record the current
-   output and EQ. Run `check-headset-audio` on the approved test build.
-   Check its playback line independently of capture. A missing effect or
+   output and EQ. Run `check-headset-eq` on the approved test build.
+   This mode reads playback only. Reserve `check-headset-audio` for a
+   separately approved check that includes the microphone. Compare both
+   route labels on the EQ tab when both are available. A missing effect or
    an older installed helper may need the matching Setup. Do not switch
    Windows defaults or turn on a disabled endpoint.
 2. Play the same audio at a comfortable level. Compare bypass with a clear

@@ -120,6 +120,10 @@ Logo color applies only during this test mode.
   If you first connect an output after installation, save EQ again with
   that output connected. The portable EXE alone cannot install the Windows
   audio effect. An older installed helper may need matching Setup.
+  Check the line above the response graph. **Preset linked** means the
+  saved EQ matches the effect configuration. **Reapply EQ** means the
+  settings differ. **EQ not linked** means the output lacks the effect.
+  **EQ off** indicates bypass. Check actual playback separately.
 - **Lighting** controls logo brightness. Custom logo color is unavailable
   with the firmware-owned mute button. **Receiver pairing** reports the
   detected link and receiver state. The **check-receiver** diagnostic reads

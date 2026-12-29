@@ -1,11 +1,12 @@
 mod audio;
 mod device;
 mod mic_plan;
+mod eq_check;
 use mic_plan::MicPlan;
 use std::time::Instant;
 pub(super) mod eq;
 pub(crate) use eq::{
-    apply_private_audio, attach_installed_audio, check_headset_audio, detach_installed_audio, detach_private_audio,
+    apply_private_audio, attach_installed_audio, check_headset_audio, check_headset_eq, detach_installed_audio, detach_private_audio,
     export_component as export_audio_component,
 };
 
@@ -398,6 +399,7 @@ fn reconcile_mic(level: &mut Option<audio::Level>, live: Option<bool>) {
 }
 
 pub fn complete(root: HWND, controls: Option<&Controls>) {
+    eq_check::complete(root, controls);
     let Some(task) = TASK.take() else { return };
     let (reply, save_page) = match task.receive.try_recv() {
         Ok(reply) => reply,
@@ -414,6 +416,9 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     if task.interrupted {
         if !MIC_PLAN.get().suspended { refresh_if_active(root); }
         return;
+    }
+    if super::active_page() == EQ && save_page.is_some_and(|(page, _)| page == EQ) {
+        eq_check::refresh(root, controls.map(|view| view.eq_status));
     }
     let stale = save_page.is_some_and(|(page, revision)| {
         page != super::active_page() || revision != super::save_revision()
@@ -461,7 +466,7 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
                 if state.is_some() {
                     controls.update_spatial(state);
                 }
-                controls.feedback(note);
+                if super::active_page() == AUDIO { controls.feedback(note); }
             }
         }
         Reply::Eq(note) => {
@@ -475,7 +480,11 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
         }
         Reply::Error(error) => {
             if let Some(controls) = controls {
-                controls.feedback(&error);
+                if save_page.is_some_and(|(page, _)| page != super::active_page()) {
+                    crate::settings::log("headset-save", &error);
+                } else {
+                    controls.feedback(&error);
+                }
             }
         }
     }
@@ -699,6 +708,7 @@ fn reconcile_link(root: HWND, controls: Option<&Controls>, status: device::Statu
 }
 
 pub fn suspend() {
+    eq_check::release();
     change_plan(|p| p.suspended = true);
     TASK.with_borrow_mut(|task| {
         if let Some(task) = task { task.interrupted = true; }
@@ -763,6 +773,7 @@ pub fn poll(root: HWND) {
 }
 
 pub fn close_editor(root: HWND) {
+    eq_check::release();
     FILLED_WINDOW.set(null_mut());
     EQ_PREVIEW.set(None);
     EQ_CURVE.replace(None);
@@ -772,6 +783,7 @@ pub fn close_editor(root: HWND) {
 
 pub fn refresh_if_active(root: HWND) {
     if MIC_PLAN.get().suspended { return; }
+    if super::active_page() == EQ { eq_check::refresh(root, None); }
     // On a device-change event, a paused tray session needs actual
     // receiver enumeration to distinguish removal from a read timeout.
     let action = if device_page(super::active_page()) || MIC_PLAN.get().blocked() {
@@ -973,6 +985,7 @@ pub struct Controls {
     boost_value: HWND,
     audio_levels: Cell<[Option<audio::Level>; 2]>,
     eq_check: HWND,
+    eq_status: HWND,
     eq_sliders: [HWND; 10],
     eq_values: [HWND; 10],
     eq_frequency: [HWND; 10],
@@ -1256,6 +1269,9 @@ impl Controls {
             );
         }
         label(&mut add, EQ, "Response at 48 kHz", [269, 487, 183, 17]);
+        let eq_status = add(EQ, "STATIC", "", windows_sys::Win32::System::SystemServices::SS_RIGHT
+            | windows_sys::Win32::System::SystemServices::SS_CENTERIMAGE,
+            [456, 487, 479, 17], appearance::LABEL_CARD_MUTED);
 
         let brightness = [primary_brightness, secondary_brightness];
         for handle in brightness.into_iter().chain(sliders) {
@@ -1291,6 +1307,7 @@ impl Controls {
             boost_value,
             audio_levels: Cell::new([None; 2]),
             eq_check,
+            eq_status,
             eq_sliders,
             eq_values,
             eq_frequency,
@@ -1314,6 +1331,10 @@ impl Controls {
             if (unsafe { GetWindowLongW(widget, GWL_STYLE) as u32 } & WS_VISIBLE != 0) != visible {
                 unsafe { ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE }) };
             }
+        }
+        if page == EQ && !MIC_PLAN.get().suspended {
+            self.feedback("");
+            eq_check::refresh(root, Some(self.eq_status));
         }
         if page == DEVICE {
             self.update_mic();
@@ -1340,7 +1361,7 @@ impl Controls {
         let previous = self.present.replace(state.device);
         let same_link = (previous.connected, previous.wireless)
             == (state.device.connected, state.device.wireless);
-        self.feedback(&state.note);
+        if super::active_page() != EQ { self.feedback(&state.note); }
         self.battery(state.device.battery);
         let receiver = &state.receiver;
         set_text(
@@ -2049,6 +2070,16 @@ fn headset_controls_fit_at_the_minimum_window_size() {
             GetClientRect(window, &mut view);
             let dc = GetDC(window);
             if tab == EQ {
+                controls.feedback("EQ preset imported. Save and apply when ready.");
+                controls.update(&Report { note: "Late audio read".to_string(), ..Report::default() });
+                let deadline = Instant::now() + std::time::Duration::from_secs(3);
+                while text(controls.eq_status) == "Checking playback…" && Instant::now() < deadline {
+                    complete(root, Some(&controls));
+                    std::thread::yield_now();
+                }
+                assert_eq!(text(controls.eq_status), "Wireless · EQ not linked    /    USB · preset linked");
+                assert_eq!(text(controls.status), "EQ preset imported. Save and apply when ready.");
+                controls.feedback("");
                 let memory = CreateCompatibleDC(dc);
                 let bitmap = CreateCompatibleBitmap(dc, 1000, 600);
                 let old = SelectObject(memory, bitmap);

@@ -8,10 +8,10 @@ All nine files and the previous daily backup in
 [release record](docs/audits/15-astra.md#daily-astra-update). No new
 headset testing is pending unless a problem recurs.
 
-**Current beta.** [Wireless EQ](docs/audits/15-astra.md#wireless-eq-beta)
-is staged in `target/astra/beta`. This includes the previous DPI and headset
-safeguards. Regular and private audio packages were inspected in isolation.
-No installation, live playback test or promotion. Keep `7c11489` in daily use.
+**Current beta.** [Wireless EQ status](docs/audits/15-astra.md#wireless-eq-status-beta)
+is staged in `target/astra/beta`. Use `check-headset-eq` for the playback-only
+check when approved. The EQ page reads the same status. Verify audible results
+separately. Keep the approved `7c11489` daily build in place.
 
 ## Current work order
 

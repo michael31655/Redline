@@ -206,6 +206,10 @@ when extending module-owned controls.
   height 48. Caption y 64, height 21. Keyboard selection help y 86.
 - Keyboard toolbar y 117, grid y 187. Keep the 28 px horizontal and 18 px
   vertical selection gutters. Show the selection count on the right.
+- Headset EQ shows playback configuration to the right of the graph title
+  at [456, 487, 479, 17]. Keep it right-aligned, on the card background and
+  independent of the footer. Check both transport labels together at the
+  smallest window. Reserve the footer for actions, errors and save feedback.
 - DPI shows 1–5 profiles. Remove 43 px of body and footer offset for each
   hidden row. Preserve the values of hidden profiles. The painted frame is
   part of each field's click target. Never recenter the slider after typing.

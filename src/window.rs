@@ -40,7 +40,7 @@ pub(crate) mod led_pages;
 mod lighting_stage;
 pub(crate) mod appearance;
 pub(crate) use headset::{
-    apply_private_audio, attach_installed_audio, check_headset_audio, check_receiver, detach_installed_audio, detach_private_audio,
+    apply_private_audio, attach_installed_audio, check_headset_audio, check_headset_eq, check_receiver, detach_installed_audio, detach_private_audio,
     export_audio_component, install_headset_boost, install_headset_eq,
 };
 pub(crate) use led_pages::check_ram_driver;

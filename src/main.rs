@@ -90,6 +90,8 @@ fn run() -> Result<()> {
         #[cfg(windows)]
         Some("check-receiver") if args.len() == 1 => return window::check_receiver(),
         #[cfg(windows)]
+        Some("check-headset-eq") if args.len() == 1 => return window::check_headset_eq(),
+        #[cfg(windows)]
         Some("check-headset-audio") if args.len() == 1 => return window::check_headset_audio(),
         #[cfg(windows)]
         Some("check-ram-driver") if args.len() == 1 => return window::check_ram_driver(),
@@ -189,6 +191,7 @@ fn print_help() {
     #[cfg(windows)]
     {
         println!("redline check-receiver");
+        println!("redline check-headset-eq");
         println!("redline check-headset-audio");
         println!("redline check-ram-driver");
         println!("redline check-module-ui");

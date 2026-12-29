@@ -51,6 +51,10 @@ impl Engine {
         Ok(Some(Self { root, config }))
     }
 
+    pub(super) fn current_config(&self) -> Result<String> {
+        equalizer_apo::read_config(&self.config)
+    }
+
     pub(super) fn attach_connected(&self) -> Result<()> {
         let _access = lock(&self.root)?;
         Outputs::connected()?.attach(bind)
@@ -196,7 +200,7 @@ fn owned_binding(key: &Key, slot: Slot) -> Result<bool> {
         .is_some_and(|value| value.eq_ignore_ascii_case(equalizer_apo::POST_MIX)))
 }
 
-fn journalled_binding(guid: &str) -> Result<bool> {
+pub(super) fn journalled_binding(guid: &str) -> Result<bool> {
     let Some(record) = journal(guid, KEY_QUERY_VALUE)? else { return Ok(false) };
     let Some(binding) = record.text("Binding")?.and_then(|text| Binding::parse(&text)) else { return Ok(false) };
     let Some(endpoint) = Key::open(&endpoint_key(Effect::Playback, guid), KEY_QUERY_VALUE)? else { return Ok(false) };

@@ -52,9 +52,7 @@ impl Installation {
             "EQ saved. {error} Check the post-mix selection in Equalizer APO."
         ))?;
         let ids = outputs.filter_ids(post_mix_bound)?;
-        check_install_path(self.0.parent().ok_or("Equalizer APO config folder is unavailable.")?)?;
-        check_install_path(&self.0)?;
-        let current = read_config(&self.0)?;
+        let current = self.current_config()?;
         let updated = update(&current, &ids, profile)?;
         if current != updated {
             if read_config(&self.0)? != current {
@@ -71,32 +69,42 @@ impl Installation {
         Ok(outputs.saved_message())
     }
 
-    pub(super) fn check_endpoint(&self) -> Result<&'static str> {
-        let outputs = Outputs::connected()?;
-        outputs.verify(post_mix_bound)?;
-        if !outputs.is_empty() && Profile::read()?.enabled {
-            let config = read_config(&self.0)?;
-            outputs.verify(|id| Ok(includes_output(&config, id))).map_err(|_| {
-                format!("The Redline filter does not cover all detected outputs ({}). Save and apply EQ again.", outputs.label())
-            })?;
-        }
-        Ok(outputs.label())
+    pub(super) fn current_config(&self) -> Result<String> {
+        check_install_path(self.0.parent().ok_or("Equalizer APO config folder is unavailable.")?)?;
+        check_install_path(&self.0)?;
+        read_config(&self.0)
     }
 }
 
-// Check only the block Redline owns. A match in a comment, another app's
-// filters or a different endpoint must not hide a stale USB-only preset.
-fn includes_output(config: &str, guid: &str) -> bool {
-    let mut lines = config.lines().skip_while(|line| *line != BEGIN).skip(1);
-    let Some(ids) = lines.next().and_then(|line| line.strip_prefix("Device: ")) else {
+// Read only our marked block. Both the endpoint and the saved filters
+// must match. Ignore everything outside the block, including other apps.
+pub(super) fn matches_profile(config: &str, guid: &str, profile: Profile) -> bool {
+    let mut lines = config.lines();
+    if !lines.by_ref().any(|line| line == BEGIN) {
+        return !profile.enabled && !config.lines().any(|line| line == END);
+    }
+    // Bypass removes the entire managed block, including unknown scopes.
+    if !profile.enabled || config.lines().filter(|line| *line == BEGIN).count() != 1
+        || config.lines().filter(|line| *line == END).count() != 1 {
+        return false;
+    }
+    let Some(scope) = lines.next().and_then(|line| line.strip_prefix("Device: ")) else {
         return false;
     };
-    ids.split(';').any(|id| id.trim().eq_ignore_ascii_case(guid))
-        && lines.next() == Some("Stage: post-mix")
-        && lines.any(|line| line == END)
+    if scope.len() > 80 { return false; }
+    let ids: Vec<_> = scope.split(';').map(str::trim).map(str::to_owned).collect();
+    if !ids.iter().any(|id| id.eq_ignore_ascii_case(guid)) { return false; }
+    let Ok(expected) = update("", &ids, profile) else { return false };
+    // Compare after the scope so harmless variations in its spacing pass.
+    let mut expected_lines = expected.lines().skip(2);
+    for actual in lines {
+        if Some(actual) != expected_lines.next() { return false; }
+        if actual == END { return expected_lines.next().is_none(); }
+    }
+    false
 }
 
-fn read_config(path: &Path) -> Result<String> {
+pub(super) fn read_config(path: &Path) -> Result<String> {
     let mut input = Vec::new();
     fs::File::open(path)?.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut input)?;
     if input.len() as u64 > MAX_CONFIG_BYTES || input.contains(&0) {
@@ -105,7 +113,7 @@ fn read_config(path: &Path) -> Result<String> {
     Ok(String::from_utf8(input)?)
 }
 
-fn post_mix_bound(guid: &str) -> Result<bool> {
+pub(super) fn post_mix_bound(guid: &str) -> Result<bool> {
     let Some(key) = Key::open(&endpoint_key(Effect::Playback, guid), KEY_QUERY_VALUE)? else {
         return Ok(false);
     };
@@ -212,10 +220,19 @@ fn playback_filters_follow_wireless_and_usb_with_one_shared_curve() {
         super::virtuoso_autoeq(0).unwrap()] {
         let prior = update(original, std::slice::from_ref(&usb), profile).unwrap();
         let next = update(&prior, &both, profile).unwrap();
-        assert!(!includes_output(&prior, &radio));
-        assert!(!includes_output(&format!("# {radio}\n{prior}"), &radio));
-        assert!(includes_output(&next, &radio));
-        assert!(includes_output(&next, &usb));
+        assert!(!matches_profile(&prior, &radio, profile));
+        assert!(!matches_profile(&format!("# {radio}\n{prior}"), &radio, profile));
+        assert!(matches_profile(&next, &radio, profile));
+        assert!(matches_profile(&next, &usb, profile));
+        assert!(!matches_profile(&next, &usb, Profile::default()));
+        assert!(!matches_profile(&next.replace(&radio, "all"), &radio, Profile::default()));
+        assert!(!matches_profile(&format!("{next}{next}"), &radio, profile));
+        let altered = next.replace(" Gain ", " Gain -1");
+        assert!(!matches_profile(&altered, &radio, profile));
+        assert!(!matches_profile(&next.replace(END, ""), &usb, profile));
+        assert!(!matches_profile(&next.replace(&usb, "all"), &radio, profile));
+        assert!(matches_profile(original, &usb, Profile::default()));
+        assert!(matches_profile(&next.replace('\n', "\r\n"), &radio, profile));
         assert_eq!(next.matches("Device: ").count(), 1);
         assert!(next.contains(&format!("Device: {radio}; {usb}\nStage: post-mix\nChannel: all\n")));
         assert_eq!(prior.matches(": ON ").count(), next.matches(": ON ").count());

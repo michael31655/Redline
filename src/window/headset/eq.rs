@@ -1,6 +1,7 @@
 use super::audio::{self, playback::Outputs};
 mod equalizer_apo;
 mod private_audio;
+pub(super) mod health;
 pub(crate) use private_audio::{apply_elevated as apply_private_audio, detach as detach_private_audio};
 use crate::{
     eq_dsp::{Curve, Playback},
@@ -103,7 +104,11 @@ impl Profile {
     }
 
     pub fn read() -> Result<Self> {
-        match fs::read_to_string(crate::profile_path()?.with_file_name(FILE)) {
+        Self::read_path(&crate::profile_path()?.with_file_name(FILE))
+    }
+
+    fn read_path(path: &Path) -> Result<Self> {
+        match fs::read_to_string(path) {
             Ok(text) => Self::parse(&text),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error.into()),
@@ -357,54 +362,32 @@ fn check_registration(effect: Effect, directory: &Path, source: Option<&[u8]>) -
     Ok(())
 }
 
+pub(crate) fn check_headset_eq() -> Result<()> {
+    super::require_headset()?;
+    let playback = health::inspect();
+    println!("Playback EQ: {}", playback.text);
+    if playback.ok { Ok(()) } else { Err("Check the headset playback configuration.".into()) }
+}
+
 pub(crate) fn check_headset_audio() -> Result<()> {
     super::require_headset()?;
     let directory = install_directory()?.join("Redline");
-    let mut passed = true;
-    for effect in [Effect::Playback, Effect::Capture] {
-        if matches!(effect, Effect::Playback) {
-            match equalizer_apo::Installation::find() {
-                Ok(None) => {}
-                available => {
-                    match available.and_then(|installation| installation
-                        .ok_or_else(|| "Equalizer APO is unavailable.".into()))
-                        .and_then(|installation| installation.check_endpoint())
-                    {
-                        Ok(status) => println!("Equalizer APO playback: {status}"),
-                        Err(error) => {
-                            println!("Equalizer APO playback: {error}");
-                            passed = false;
-                        }
-                    }
-                    continue;
-                }
-            }
+    let playback = check_headset_eq();
+    let capture = check_registration(Effect::Capture, &directory, Some(DLL)).and_then(|()| {
+        match audio::connected_endpoint_guid(true)? {
+            Some(guid) if linked(Effect::Capture, &guid)? => Ok("Registered and linked to the active headset endpoint."),
+            Some(_) => Err("Registered, but the active headset microphone is not linked.".into()),
+            None => Ok("Registered. No active headset microphone detected."),
         }
-        let checked = check_registration(effect, &directory, Some(DLL)).and_then(|()| {
-            if matches!(effect, Effect::Playback) {
-                let outputs = Outputs::connected()?;
-                outputs.verify(|id| linked(effect, id))?;
-                return Ok(outputs.label());
-            }
-            match audio::connected_endpoint_guid(true)? {
-                Some(guid) if linked(effect, &guid)? => Ok("Registered and linked to the active headset endpoint."),
-                Some(_) => Err("Registered, but the active headset endpoint is not linked.".into()),
-                None => Ok("Registered. No active headset endpoint detected."),
-            }
-        });
-        match checked {
-            Ok(status) => println!("{}: {status}", effect.name()),
-            Err(error) => {
-                println!("{}: {error}", effect.name());
-                passed = false;
-            }
-        }
+    });
+    match &capture {
+        Ok(status) => println!("{}: {status}", Effect::Capture.name()),
+        Err(error) => println!("{}: {error}", Effect::Capture.name()),
     }
-    if passed {
-        Ok(())
-    } else {
-        Err("One or more headset audio checks failed.".into())
+    if playback.is_err() || capture.is_err() {
+        return Err("One or more headset audio checks failed.".into());
     }
+    Ok(())
 }
 
 fn verified_executable(folder: &Path) -> Result<PathBuf> {

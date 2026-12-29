@@ -154,6 +154,11 @@ the page discards the proposal.
   or charging. Setup and explicit save target render devices only for EQ.
   Capture boost still uses a separate path. Never change Windows defaults,
   mute state or the physical button session when changing EQ.
+- The EQ configuration line and `check-headset-eq` compare the saved preset
+  with each identified playback route. Native parametric settings take
+  precedence over graphic bands. Check only Redline's marked block for
+  Equalizer APO. Missing bindings, stale curves, bypass and setup failures
+  have distinct messages. Never infer audible playback from a match.
 - An installed helper must identify the same active outputs again before
   attaching the effect. A previous helper may require an installer update.
   Private and external Equalizer APO filters use one shared curve. External

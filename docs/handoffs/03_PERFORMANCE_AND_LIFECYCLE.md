@@ -16,6 +16,13 @@ after draining the pending worker. A failed read does not establish a
 disconnect and must not reset the automatic retry limit. Measure memory and
 latency on the real desktop separately from hidden-window checks.
 
+The EQ status check runs on demand when opening EQ, after a save attempt
+or on a device change while the tab is open. It uses a short-lived thread
+and the existing ready notification. Coalesce concurrent requests, discard
+superseded results and drop the receiver at suspend or tray close. Do not
+queue playback inspection behind the HID or microphone worker. There is
+no EQ timer or resident playback check in the tray.
+
 DPI Save and apply uses `work::interactive` in the existing profile worker.
 Keep Windows controls on the UI thread and send only values to the worker.
 The completion timer runs only during work. The lane rejects concurrent

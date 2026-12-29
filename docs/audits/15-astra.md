@@ -8,12 +8,40 @@ scope. Do not repeat live tests without authorization.
 
 ## Daily Astra update
 
+### Wireless EQ status beta
+
+Built after `c27debd`. The EQ tab and `check-headset-eq` report playback
+configuration independently of capture, physical mute and the HID receiver
+session. The read-only check honors the current settings location without
+initializing presets or probing write permissions. Compare native shared
+settings or the single managed Equalizer APO block against the saved EQ.
+Check both the device list and the filter values. A matching preset alone
+does not establish that Windows is processing the current stream.
+
+- Beta EXE SHA-256 `3B46C097EF0CBB0C3001B5A9CF4EC857B13A6D7B65F9FEC60282B898EC1B6FA6`.
+  All nine daily files and the headset DLL were unchanged.
+- 254 offline tests passed with the live RAM round-trip excluded. Clippy
+  passed with warnings denied. The separate module selection check passed.
+  Tests include mismatched filters, native parametric precedence, independent
+  wireless and USB status, repeated checks, disposal and minimum-window fit.
+- Scratch package root `target/validation/astra/eq-status-c27debd/target/astra`.
+  The beta was copied into isolated packaging inputs. Daily, production
+  installer outputs and hardware settings were left intact.
+- Regular Setup verified eight feature choices, 18 MSI files, upgrade
+  ordering, audio actions, embedded MSI and ten portable ZIP entries.
+  SHA-256 `470A257C48614707D4A1643036A8684E7A7B5F7020A8824963281BE680E792F1`.
+- Private Setup verified 25 MSI files, nine private components confined to
+  the headset feature, three audio actions, the helper hash and bundle.
+  SHA-256 `5CF6A1A6F2E7285DCB557ADAEDAD3D5B713878A6AD6720CE018C89945DA0DF23`.
+  No installer ran. Keep the packages local. Obtain approval for the
+  [live signal check](../handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first).
+
 ### Wireless EQ beta
 
 First priority after `4493e49`. Staged in `target/astra/beta`. The owner
 reported hearing EQ only on USB. The old paths could bind one output and
-keep an Equalizer APO filter on USB alone. The actual Windows installation
-and signal path have not been inspected. Keep this issue open until the
+keep an Equalizer APO filter on USB alone. This earlier build had no live installation
+or signal verification. Keep this issue open until the
 [wireless check](../handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first).
 
 - EXE SHA-256 `C63FF16E1E45074EF45B73FC3651DF6A23AB0A9FB50044573223AE0EBD454F5C`.

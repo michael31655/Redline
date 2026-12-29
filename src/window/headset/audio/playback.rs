@@ -76,13 +76,13 @@ impl Outputs {
             .chain(self.usb.as_deref())
     }
 
-    pub fn label(&self) -> &'static str {
-        match (self.wireless.is_some(), self.usb.is_some()) {
-            (true, true) => "Wireless and USB",
-            (true, false) => "Wireless",
-            (false, true) => "USB",
-            _ => "No active output",
-        }
+    pub fn routes(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        [
+            ("Wireless", self.wireless.as_deref()),
+            ("USB", self.usb.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(label, id)| id.map(|id| (label, id)))
     }
 
     pub fn saved_message(&self) -> &'static str {

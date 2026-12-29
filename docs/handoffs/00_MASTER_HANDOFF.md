@@ -8,7 +8,7 @@ major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-updat
 
 **Owner acceptance.** The owner approved the saved wireless LED setting
 in `7c11489`. This is now the daily release. Keep future changes in beta
-until separately approved. [Wireless EQ](../audits/15-astra.md#wireless-eq-beta)
+until separately approved. [Wireless EQ](../audits/15-astra.md#wireless-eq-status-beta)
 is first. The beta targets wireless and USB playback together. Real audio
 still needs a separate check with USB unplugged. Follow the
 [work order](../../PROJECT_HANDOFF.md#current-work-order). DPI typing and
