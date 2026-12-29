@@ -24,6 +24,8 @@ pub(crate) mod macros;
 pub(super) use macros::validate_macros;
 pub(super) mod mouse_art;
 mod resize_preview;
+#[cfg(test)]
+pub(crate) use resize_preview::check_cooling_resize;
 pub(super) mod scale;
 pub(crate) mod naga;
 pub use macros::{game_changed, install_saved_macros, play_pending, queue_macro, stop_watching_games, GAME_CHANGED, MACRO_TIMER};

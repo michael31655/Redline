@@ -27,7 +27,8 @@ installed. The portable executable alone cannot filter Windows playback.
 The next live step is the headset-only installation and listening check.
 Keep the approved `7c11489` daily build and audio settings unchanged.
 
-**Source ahead of beta.** [RAM editor DLL](docs/modular/PROGRESS.md#ram-editor-dll),
+**Source ahead of beta.** [Modular cleanup](docs/modular/PROGRESS.md#modular-cleanup),
+[RAM editor DLL](docs/modular/PROGRESS.md#ram-editor-dll),
 [Headset model and endpoint matching](docs/modular/PROGRESS.md#headset-module),
 [Mousepad identity and preview](docs/modular/PROGRESS.md#mousepad-editor),
 [RAM Ctrl-drag](docs/handoffs/05_TEST_AND_VALIDATION.md#ram-editor-selection),
@@ -42,7 +43,7 @@ Daily and wireless EQ beta are unchanged. Keep the staged headset test first.
 2. Verify DPI typing, saving and physical switching in beta.
    See [desktop checks](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
 3. Check UI consistency, resizing, Mobo Lighting, color buttons and mouse maps.
-4. Finish the module split, including device-specific UI.
+4. Verify the eight-module split on an installed candidate, including omission, reconnect and startup replay. See [module status](docs/modular/PROGRESS.md#replacement-status).
 5. Complete the dedicated RAM RGB driver.
 6. Verify cooling recovery, startup and profile persistence.
 7. Finish installer tests and resource profiling.

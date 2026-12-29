@@ -1,5 +1,22 @@
 # Redline hardware module guide
 
+## Replacing a device after the split
+
+For Aura, Keyboard or Commander, change the module's `src/identity.rs` and
+the matching transport guards together. Check the metadata against the
+model's actual supported capabilities. Commander has separate pump and full
+lists. Maintain existing saved key numbering. Keep model-specific IDs out
+of the Windows host. Update the expected names and IDs in
+`src/hardware/isolation.rs`, then run the [offline matrix](../handoffs/05_TEST_AND_VALIDATION.md#modular-cleanup-checks)
+with newly built DLLs. Keep the [inventory format](CONTRACT.md#usb-model-inventory)
+compatible. Update the installer catalog separately for visible name changes.
+
+For a replacement controller, keep the shared plan format compatible or
+provide a migration. Update the editor, simulation and control policy inside
+Commander. Preserve page 173 and the bridge metadata, or version them
+together. Keep the AIO model separate and test Pump alone, Cooling alone,
+both selected, missing transport and unexpected controller keys.
+
 Start with [current status](START.md), the [ABI contract](CONTRACT.md), and the
 [official test checklist](../../PROJECT_HANDOFF.md). Work in the active
 `astra` checkout. Read `git status --short --branch` before editing.

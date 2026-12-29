@@ -115,6 +115,9 @@ fn decode(bytes: &[u8]) -> Result<Layout> {
 }
 
 #[cfg(test)]
+#[path = "../../hardware/keyboard/src/identity.rs"]
+mod identity;
+#[cfg(test)]
 #[path = "../../hardware/keyboard/src/layout.rs"]
 mod sample;
 

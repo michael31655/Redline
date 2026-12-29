@@ -1,5 +1,11 @@
 # 01_UI_DESIGN_SYSTEM.md
 
+**Cooling ownership.** Draw fan cards, presets, field labels and history
+in `hardware/commander/src/ui.rs` only. Keep the shared Save footer,
+scale transform and resize snapshot in the host. With a missing module
+show one unavailable card and disable Save. Exercise the actual Fixed %
+edit in the [resize fixture](05_TEST_AND_VALIDATION.md#modular-cleanup-checks).
+
 Read headset headings, the wireless label, gauge name and AutoEq choices
 from the [selected model](../modular/CONTRACT.md#offline-headset-operations).
 Keep generic fallback labels. Disable the preset list if the module supplies
@@ -96,7 +102,7 @@ Semantic roles (all defined in `src/window/appearance.rs`):
 | Swatch empty fill / slash / chip edge | `rgb(30,30,30)` / `rgb(113,113,113)` / `rgb(67,67,67)` | `SWATCH_*`, `CHIP_EDGE` | appearance.rs:683,688,745 |
 
 Status.Warning / Status.Error / Status.Success are **not yet consolidated**: cooling sensor
-traces use `rgb(255,181,90)` (warn) and `rgb(103,205,255)` (cool) at `cooling.rs:1172,1174`;
+traces use `rgb(255,181,90)` (warn) and `rgb(103,205,255)` (cool) at `hardware/commander/src/ui.rs` in `sensor_color`;
 `fields.rs:230` uses `rgb(203,34,49)`. These stay page-local until Phase D documents their
 semantic role per usage (do not promote a one-off color to a global token without review).
 ## 2. Typography
@@ -134,7 +140,7 @@ Cut scale by component role (observed values → tokens in `appearance.rs`):
 | Role | Cut | Token | Current users |
 |------|-----|-------|---------------|
 | Micro (checkbox ticks) | 4 | `CUT_MICRO` | fields.rs:239 |
-| Small (fan cards) | 5 | `CUT_SMALL` | cooling.rs:1005 |
+| Small (fan cards) | 5 | `CUT_SMALL` | `hardware/commander/src/ui.rs` fan cards |
 | Field / input chrome | 6 | `CUT_FIELD` | fields.rs:200 |
 | Standard button | 7 | `CUT_BUTTON` | appearance.rs:438 (draw_button) |
 | Nav / settings button | 8–10 | `CUT_NAV` (10) | appearance.rs:362 (nav), :394 (gear, observed 8 — normalize to 10 during Phase D) |

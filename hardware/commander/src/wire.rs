@@ -140,23 +140,19 @@ pub fn enumerate() -> Result<Vec<Entry>, &'static str> {
     let api = HidApi::new().map_err(|_| BUSY)?;
     let mut sources: Vec<Entry> = Vec::new();
     for device in api.device_list().filter(|device| {
-        device.vendor_id() == 0x1b1c && device.interface_number() == 0
+        device.vendor_id() == crate::identity::VENDOR && device.interface_number() == 0
     }) {
         let pid = device.product_id();
-        let name = match pid {
-            0x0c32 => "Corsair Commander ST",
-            0x0c1c => "Corsair Commander Core",
-            0x0c2a => "Corsair Commander Core XT",
-            0x0c10 => "Corsair Commander Pro",
-            _ => continue,
+        let Some(&(_, _, name)) = crate::identity::ALL.iter().find(|model| model.1 == pid) else {
+            continue;
         };
         let suffix = sources.iter().filter(|entry| entry.name.starts_with(name)).count() + 1;
         sources.push(Entry {
             path: device.path().to_owned(),
             name: if suffix == 1 { name.into() } else { format!("{name} ({suffix})") },
             key: format!("{pid:04X}-{suffix}"),
-            controller: pid != 0x0c10,
-            pump: matches!(pid, 0x0c32 | 0x0c1c),
+            controller: pid != crate::identity::PRO.1,
+            pump: crate::identity::supports_pump(pid),
         });
     }
     Ok(sources)
@@ -167,11 +163,11 @@ impl Controller {
         let device = api.open_path(&self.path).map_err(|_| BUSY)?;
         let info = device.get_device_info().map_err(|_| BUSY)?;
         let correct_model = if self.pump {
-            matches!(info.product_id(), 0x0c32 | 0x0c1c)
+            crate::identity::supports_pump(info.product_id())
         } else {
-            info.product_id() == 0x0c2a
+            info.product_id() == crate::identity::XT.1
         };
-        if info.vendor_id() != 0x1b1c || info.interface_number() != 0 || !correct_model {
+        if info.vendor_id() != crate::identity::VENDOR || info.interface_number() != 0 || !correct_model {
             return Err("Commander identity did not match the selected controller.");
         }
         Ok(device)

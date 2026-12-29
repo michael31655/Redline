@@ -13,6 +13,18 @@ until calls, sessions and cleanup have finished.
 | `redline_keyboard_v1` | C ABI. Empty input for probe or firmware playback. A color write requires a full 144-key RGB frame. Zero means success, one means failure. |
 | `redline_firefly_v1` | C ABI. The RGB value is passed by value. Operation 0 opens the interface. Operation 1 sets a solid color. Zero means success, one means failure. |
 
+For Aura, Keyboard and Commander, `redline_backend_v1` op 33 returns
+[USB model metadata](../modular/CONTRACT.md#usb-model-inventory) without
+enumerating devices. Use empty input or Commander-only `[1]` for pump models.
+Never use `list` as an offline test. It opens HID and can query the board.
+
+For the offline Cooling fixture use only the Commander UI operations 14 to
+25 on a test window. Supply synthetic readings to op 17. Require page 173,
+device bit 3, base 0x1000, timer 0x4900 and version 1. Op 15 receives an
+empty NUL-terminated directory. No module needs a writable profile path.
+Keep the page loaded through op 20 and preserve the independent worker
+reference until the fan session has returned control to firmware.
+
 For RAM require `ram_ui02` and the complete op 14 metadata before use.
 Op 3 reads real SMBIOS data. Skip it in offline tests. Use op 17 with
 synthetic slots instead. Ops 0, 1, 2 and 4 must reject requests. Only

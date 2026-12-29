@@ -32,19 +32,14 @@ impl Bridge {
         let page_id = u32::from_le_bytes(meta[..4].try_into().ok()?);
         let timer_id = u32::from_le_bytes(meta[9..13].try_into().ok()?) as usize;
         let version = u32::from_le_bytes(meta[13..17].try_into().ok()?);
+        let base = u32::from_le_bytes(meta[5..9].try_into().ok()?);
         if page_id as usize != super::COOLING || version != 1
-            || !(0x4900..=0x490f).contains(&timer_id)
+            || meta[4] != 3 || base != 0x1000 || timer_id != 0x4900
         {
             return None;
         }
-        let dir = crate::profile_path()
-            .ok()
-            .and_then(|path| path.parent()?.to_str().map(str::to_owned));
         let mut input = (dashboard as u64).to_le_bytes().to_vec();
-        let dir_bytes = dir.map(|dir| dir.as_bytes().to_vec()).unwrap_or_default();
-        let dir_len = dir_bytes.len() + 1;
-        input.extend_from_slice(&u32::try_from(dir_len).ok()?.to_le_bytes());
-        input.extend_from_slice(&dir_bytes);
+        input.extend_from_slice(&1u32.to_le_bytes());
         input.push(0);
         let mut output = vec![0u8; 8];
         if module.call(15, &input, &mut output).ok()? != 8 {
@@ -92,7 +87,7 @@ impl Bridge {
     }
 
     pub fn owns_command(&self, id: u16) -> bool {
-        (0x1010..=0x1028).contains(&id) || id == self.run_control_id()
+        matches!(id, 0x1010..=0x1017 | 0x1020..=0x1028) || id == self.run_control_id()
     }
 
     pub fn timer(&self, controls: &cooling::Controls) {
@@ -226,26 +221,14 @@ impl Bridge {
         self.call(18, &input, &mut []).map(|_| ())
     }
 
-    fn export(&self) -> Result<Vec<u16>> {
-        let mut output = vec![0u8; 64];
+    pub(super) fn plan(&self) -> Result<[u16; 14]> {
+        let mut output = [0u8; 32];
         let count = self.call(23, &self.base(), &mut output)?;
         let len = u32::from_le_bytes(output[..4].try_into()?) as usize;
         if !matches!(len, 24 | 28) || count != len + 4 {
             return Err("Module plan export has an unexpected length".into());
         }
-        Ok(output[4..4 + len]
-            .chunks(2)
-            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-            .collect::<Vec<u16>>())
-    }
-
-    pub(super) fn plan(&self) -> Result<[u16; 14]> {
-        let values = self.export()?;
-        let mut plan = [0u16; 14];
-        plan[12] = 40;
-        plan[13] = 1000;
-        plan[..values.len()].copy_from_slice(&values);
-        Ok(plan)
+        cooling::exported_plan(&output[4..count])
     }
 
     pub fn save(&self, controls: &cooling::Controls) -> Result<()> {

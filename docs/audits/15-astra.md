@@ -1,5 +1,13 @@
 # Astra review and test plan
 
+## Modular cleanup verification
+
+Source only. The [offline checks](../handoffs/05_TEST_AND_VALIDATION.md#modular-cleanup-checks)
+covered the actual Commander editor and all 17 installation simulations.
+The optimized build, 306 enabled tests and strict target lint passed.
+No installer, device checks or daily or beta deployment were performed.
+Keep the wireless EQ test deferred until the owner is ready.
+
 Astra starts at main 28476f4, which includes the former qwen-modular branch.
 Keep the existing running release intact. Use target/validation/astra for
 offline builds and an isolated LOCALAPPDATA marker. The owner authorized

@@ -6,6 +6,10 @@ The [OLED editor pass](../audits/15-astra.md#editor-pass) is implemented and
 offline-tested. Owner review is still required. Compare actual input-to-display
 latency and tray memory before treating either target as validated.
 
+**Source checkpoint.** [Module cleanup](../modular/PROGRESS.md#modular-cleanup)
+passed offline. Validate a clean install, feature removal and startup before
+closing the hardware milestones. Preserve the staged EQ candidate.
+
 **Next acceptance gates.** The owner accepted the persistent headset fix in `7c11489`.
 Check [wireless playback EQ first](05_TEST_AND_VALIDATION.md#wireless-eq-first).
 The user reports USB-only EQ. The new routing is implemented and has passed
@@ -40,8 +44,8 @@ requirements may never exceed `Implemented` without an official hardware session
 | ID | Area | Requirement (short) | Status | Files (evidence) |
 |----|------|--------------------|--------|------------------|
 | DS-001 | Design system | Token module + shared GDI helpers | **Implemented** (2026-12-14; spec finalized in 01, tokens consolidated in `appearance.rs`, build+tests green, user-reviewed 2026-12-14) | `src/window/appearance.rs:526–549` + literal swaps in `draw_button`/`color_button`/`status`/`swatch`/`card` |
-| COOL-001 | Cooling | Device selector removed per DEC-001 | **Implemented** (pending user manual test) | `cooling.rs` — `SELECT`=510 deleted; `source_index()` auto-select. Modular: `hardware/commander/src/ui.rs` page shows fan cards only for detected channels (`apply_presence`, step 5d) |
-| COOL-002 | Cooling | Show only fans detected on the Commander (DEC-004) | **Implemented** (2026-12-14; pending user manual test) | `cooling.rs` — `present` bitmask, `presence()`, `apply_presence()`; test `presence_marks_only_ports_with_a_fan` |
+| COOL-001 | Cooling | Device selector removed per DEC-001 | **Implemented** (pending user manual test) | `cooling.rs` — `SELECT`=510 deleted; `select_source()` retains the draft key across scans. Modular: `hardware/commander/src/ui.rs` page shows fan cards only for detected channels (`apply_presence`, step 5d) |
+| COOL-002 | Cooling | Show only fans detected on the Commander (DEC-004) | **Implemented** (2026-12-14; pending user manual test) | `hardware/commander/src/ui.rs` owns `presence()` and `apply_presence()`. See `presence_masks_the_sample_channels`. |
 | KB-001 | Keyboard | "Choose color" button malformed vs neighbors; button size varied per page | **Implemented** (2026-12-14, committed `e3f44be`+`34c5558`: canonical 140×46 stacked chip+caption "Choose color" button standardized at every call site; header stack shifted up 12px to keep the gutter above the key-grid card; capture-verified on Mobo/Keyboard/RAM pages) | `appearance.rs color_button`, `panels.rs`, `window.rs`, `led_pages.rs` |
 | UI-STD-002 | Design system | Empty Choose-color chip uses the same chip slot (fill + outline) as assigned chips; toolbar siblings top-flush with the picker | **Implemented** (2026-12-14, committed `b8b853b`; capture-verified on Mobo Lighting) | `appearance.rs color_button`, `window.rs` |
 | UI-STD-003 | Design system | Page-top tab/nav rows standardized to canonical 140×46 with 8px gaps (system row, mouse tabs, headset tabs); Save firmware color 159×46 for label fit | **Implemented** (2026-12-14, committed `18e1aad`; capture-verified on Lighting + Mouse pages; headset row code-identical, not capturable without a device) | `window.rs`, `panels/naga.rs MOUSE_TABS`, `headset.rs` |

@@ -2,6 +2,13 @@
 
 ## Current Astra milestones
 
+- **Cooling and inventory cleanup.** Retired the host editor, duplicate
+  history, scan mailbox and proof-of-concept file write. Commander owns
+  the sole page. Shared plan validation protects startup and saves.
+  Aura, Keyboard and Commander expose selected model inventory through
+  op 33. [Offline results](05_TEST_AND_VALIDATION.md#modular-cleanup-checks)
+  supersede the historical native fallback notes below.
+
 - **RAM editor split verified offline.** The eighth DLL uses the new
   `ram_ui02` role. It preserves local presets, keeps physical commands
   disabled and shares its reference with the picker. The host caches

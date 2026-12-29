@@ -14,6 +14,7 @@ fn selected(case: &str, device: Device) -> bool {
 }
 
 fn check_fixture(case: &str) {
+    let mut expected = Vec::new();
     for device in Device::ALL {
         let enabled = selected(case, device);
         assert_eq!(device.enabled(), enabled, "{case}: {device:?}");
@@ -40,6 +41,19 @@ fn check_fixture(case: &str) {
             continue;
         }
         let module = result.unwrap();
+        if matches!(device, Device::Aura | Device::Cooling | Device::Keyboard) {
+            assert!(module.call(33, &[], &mut [0; 4]).is_err());
+            assert!(module.call(33, &[2], &mut [0; 560]).is_err());
+        }
+        match device {
+            Device::Aura => expected.push((0x0b05, 0x19af, "ASUS Aura")),
+            Device::Keyboard => expected.push((0x1b1c, 0x1b49, "Corsair K70 RGB MK.2")),
+            Device::Cooling => expected.extend([
+                (0x1b1c, 0x0c2a, "Corsair Commander Core XT"),
+                (0x1b1c, 0x0c10, "Corsair Commander Pro"),
+            ]),
+            _ => {}
+        }
         match device {
             Device::Firefly => {
                 assert_eq!(super::firefly::layout().unwrap(), super::firefly::fixture());
@@ -115,6 +129,20 @@ fn check_fixture(case: &str) {
             _ => c"redline_backend_v1",
         };
         module.0.entry(entry).unwrap();
+    }
+    if expected.iter().any(|entry| entry.1 == 0x0c2a) || case == "pump" {
+        expected.extend([
+            (0x1b1c, 0x0c32, "Corsair Commander ST"),
+            (0x1b1c, 0x0c1c, "Corsair Commander Core"),
+        ]);
+    }
+    let inventory = super::inventory::models();
+    let mut actual: Vec<_> = inventory.iter().map(|(v, p, n)| (*v, *p, n.as_str())).collect();
+    expected.sort_unstable();
+    actual.sort_unstable();
+    assert_eq!(actual, expected, "{case}: USB model inventory");
+    if case == "cooling" {
+        crate::window::check_cooling_resize();
     }
     if case == "ram" {
         crate::window::check_ram_only();

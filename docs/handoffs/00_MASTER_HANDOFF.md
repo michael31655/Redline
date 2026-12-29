@@ -20,6 +20,12 @@ Recheck desktop alignment while shrinking the window. The [release record](../au
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 
+**Module cleanup.** The eight-module source passed [offline validation](05_TEST_AND_VALIDATION.md#modular-cleanup-checks).
+Cooling uses only Commander for its editor and selected modules provide
+USB model information. The older fallback and marker tests are retired.
+See [per-device limits](../modular/PROGRESS.md#replacement-status).
+This revision has not been deployed. Keep live checks deferred.
+
 **RAM source checkpoint.** The [eighth hardware DLL](../modular/PROGRESS.md#ram-editor-dll)
 separates the preset editor and read-only inventory. The [offline checks](05_TEST_AND_VALIDATION.md#ram-editor-selection)
 use a hidden window and synthetic slots. The [package audit](../audits/15-astra.md#ram-dll-source-verification)
@@ -262,8 +268,8 @@ hardware. Do not run them for Astra. Use the current offline recipe above.
 
 - **COOL-001 — DONE (2026-12-14):** the cooling device `COMBOBOX` `SELECT` = 510
   (`src/window/cooling.rs`) was **removed** per DEC-001 (single-cooler system). Cooling
-  sources are now auto-selected via `source_index()`. The multi-cooler guard in
-  `detect_pump_lighting()` (~line 234) remains as a safety error.
+  sources are now auto-selected via `select_source()`. The multi-cooler guard in
+  `detect_pump_lighting()` remains as a safety error.
 - **KB-001 — FIXED (commits `e3f44be`, `34c5558`, `b8b853b`):** `PICK_KEY_COLOR` = 412 is the
   canonical 140×46 button at `[27,117,140,46]` (`panels.rs`, action row at `TAB_ROW_Y`);
   the header stack sits 12px higher so the button clears the key-grid card

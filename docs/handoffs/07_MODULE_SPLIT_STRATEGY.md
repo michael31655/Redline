@@ -1,5 +1,13 @@
 # 07_MODULE_SPLIT_STRATEGY.md
 
+**Current split.** Commander is the only Cooling editor. Keep generic
+profile validation in `hardware/cooling_plan.rs`, startup and storage in
+the host, and fan policy and telemetry in Commander. Use the
+[model inventory contract](../modular/CONTRACT.md#usb-model-inventory)
+for Aura, Keyboard and Commander. The frozen keyboard HID entry remains
+separate from model metadata. Review [replacement limits](../modular/PROGRESS.md#replacement-status)
+before adding a new model.
+
 **Current source.** All eight DLLs identify their role before dispatch. The K70
 DLL supplies the complete key map. Firefly requires its DLL on Windows even
 for portable builds. Its [descriptor](../modular/CONTRACT.md#mousepad-editor)

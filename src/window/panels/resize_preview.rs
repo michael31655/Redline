@@ -74,8 +74,6 @@ impl Frame {
                 if let Some(controls) = controls.borrow().as_ref() {
                     if let Some(bridge) = controls.commander() {
                         bridge.paint_resize_inputs(dc);
-                    } else {
-                        controls.cooling.paint_resize_inputs(dc);
                     }
                 }
             });
@@ -251,8 +249,7 @@ unsafe extern "system" fn preview_proc(
 }
 
 #[cfg(test)]
-#[test]
-fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
+pub(crate) fn check_cooling_resize() {
     use crate::window as app;
     use std::ptr::null;
     use windows_sys::Win32::{Foundation::POINT, System::LibraryLoader::GetModuleHandleW};
@@ -309,8 +306,18 @@ fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
         );
         assert!(!root.is_null());
         let dashboard = super::create_dashboard(root).unwrap();
+        let module = crate::hardware::Device::Cooling.module().unwrap();
+        app::check_module_ui_lifecycle(&module, dashboard as usize, app::COOLING as u32).unwrap();
+        assert!(GetDlgItem(dashboard, 0x1010).is_null());
         let cooling = app::cooling::Controls::new(dashboard);
-        let field = cooling.resize_fixture();
+        let bridge = app::commander_bridge::Bridge::new(dashboard).unwrap();
+        let plan = [4, 4, 4, 4, 4, 4, 25, 40, 35, 65, 45, 100, 35, 1000];
+        bridge.import_plan(plan).unwrap();
+        bridge.show_with_flag(2).unwrap();
+        bridge.command(0x1010).unwrap();
+        assert_eq!(bridge.plan().unwrap(), plan);
+        let field = GetDlgItem(dashboard, 0x102f);
+        assert!(!field.is_null());
         app::CONTROLS.with(|controls| {
             controls.replace(Some(app::Controls {
                 lighting: app::LightingLayout::default(),
@@ -331,7 +338,7 @@ fn cooling_drag_keeps_one_frame_and_restores_the_live_fields() {
                 title: null_mut(),
                 caption: null_mut(),
                 cooling,
-                commander: Default::default(),
+                commander: std::cell::OnceCell::from(Some(bridge)),
                 ram: Default::default(),
                 headset: app::headset::Controls::new(dashboard),
                 leds: app::led_pages::Controls::new(dashboard),

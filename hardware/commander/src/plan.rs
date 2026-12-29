@@ -1,30 +1,12 @@
 use crate::wire::Sample;
 
-pub const FIXED_PERCENT: u8 = 4;
+#[path = "../../cooling_plan.rs"]
+mod format;
+pub use format::{validate_plan, valid_curve, Plan, FIXED_PERCENT};
+
 pub const FIXED_RPM: u8 = 5;
 pub const CUSTOM: u8 = 3;
 pub const UNHEALTHY: &str = "Cooling stopped. Check pump, coolant and fan readings.";
-
-pub type Curve = [(u8, u8); 3];
-
-#[derive(Clone, Copy)]
-pub struct Plan {
-    pub presets: [u8; 6],
-    pub custom: Curve,
-    pub fixed_percent: u8,
-    pub fixed_rpm: u16,
-}
-
-impl Default for Plan {
-    fn default() -> Self {
-        Self {
-            presets: [1; 6],
-            custom: [(25, 40), (35, 65), (45, 100)],
-            fixed_percent: 40,
-            fixed_rpm: 1000,
-        }
-    }
-}
 
 impl Plan {
     pub fn preview(self, fan: usize) -> ([(u8, u16); 3], u16) {
@@ -55,74 +37,8 @@ impl Plan {
     }
 
     pub fn to_bytes(self) -> Vec<u8> {
-        let mut values: Vec<u16> = Vec::with_capacity(14);
-        values.extend(self.presets.iter().map(|&preset| u16::from(preset)));
-        for &(temperature, speed) in &self.custom {
-            values.push(u16::from(temperature));
-            values.push(u16::from(speed));
-        }
-        values.push(u16::from(self.fixed_percent));
-        values.push(self.fixed_rpm);
-        values.iter().flat_map(|value| value.to_le_bytes()).collect()
+        format::plan_values(self).into_iter().flat_map(u16::to_le_bytes).collect()
     }
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, &'static str> {
-        if !matches!(bytes.len(), 24 | 28) {
-            return Err("Invalid fan-curve plan length.");
-        }
-        let values: Vec<u16> = bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| u16::from_le_bytes(*pair))
-            .collect();
-        if values[..12].iter().any(|&value| value > u8::MAX as u16) {
-            return Err("Fan-curve plan values are out of range.");
-        }
-        let mut plan = Plan::default();
-        for (preset, &value) in plan.presets.iter_mut().zip(&values[..6]) {
-            *preset = value as u8;
-        }
-        let curve = &values[6..12];
-        let custom = [
-            (curve[0] as u8, curve[1] as u8),
-            (curve[2] as u8, curve[3] as u8),
-            (curve[4] as u8, curve[5] as u8),
-        ];
-        if values.len() == 14 {
-            plan.fixed_percent = u8::try_from(values[12])
-                .ok()
-                .filter(|&value| value <= 100)
-                .ok_or("Fixed fan speed is out of range.")?;
-            plan.fixed_rpm = values[13];
-        }
-        plan.custom = custom;
-        if !plan
-            .presets
-            .iter()
-            .all(|&preset| preset < 8)
-            || !(1..=6000).contains(&plan.fixed_rpm)
-            || !valid_curve(custom)
-        {
-            return Err("Invalid fan-curve plan.");
-        }
-        Ok(plan)
-    }
-}
-
-pub fn valid_curve(points: Curve) -> bool {
-    points.iter().all(|&(temperature, speed)| {
-        (15..=65).contains(&temperature) && (30..=100).contains(&speed)
-    }) && points
-        .windows(2)
-        .all(|pair| pair[0].0 < pair[1].0 && pair[0].1 <= pair[1].1)
-}
-
-pub fn validate_plan(plan: Plan) -> Result<(), &'static str> {
-    if plan.presets.contains(&FIXED_PERCENT) && plan.fixed_percent < 30 {
-        return Err("Use at least 30% for fixed speed, or choose Zero RPM.");
-    }
-    Ok(())
 }
 
 pub fn demands(plan: Plan, sample: Sample, previous: [u8; 6]) -> Result<[Option<u8>; 6], &'static str> {
@@ -156,6 +72,18 @@ pub fn demands(plan: Plan, sample: Sample, previous: [u8; 6]) -> Result<[Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_targets_render_as_flat_lines_in_their_own_units() {
+        let mut plan = Plan { fixed_percent: 40, fixed_rpm: 2500, ..Plan::default() };
+        plan.presets[0] = FIXED_PERCENT;
+        plan.presets[1] = FIXED_RPM;
+        assert_eq!(plan.preview(0), ([(15, 40), (40, 40), (65, 40)], 100));
+        assert_eq!(
+            plan.preview(1),
+            ([(15, 2500), (40, 2500), (65, 2500)], 2500)
+        );
+    }
 
     #[test]
     fn duty_responds_to_coolant_and_sensor_failure() {

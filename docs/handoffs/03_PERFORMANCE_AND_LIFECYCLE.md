@@ -1,5 +1,17 @@
 # 03_PERFORMANCE_AND_LIFECYCLE.md
 
+## Cooling editor lifetime
+
+Open the DLL page lazily. Timer 0x4900 consumes discovery from this editor
+every 250 ms and forwards a new sample once. Timer 944 polls the monitor
+queue every 400 ms or retries discovery every two seconds without a hub.
+Discovery runs on a worker. Hiding the page drops the pending receiver
+and monitor and stops both page timers. Closing an editor cannot leave a
+global busy flag or supply a result to a later editor. The DLL owns history.
+Timer 949 and the independent session reference continue to protect active
+fan control and pending handback. Historical WM_APP+11 timings below
+describe a retired design. Re-measure on a future approved build.
+
 ## RAM editor lifetime
 
 Only the scan worker calls op 3. The host caches the validated summary or

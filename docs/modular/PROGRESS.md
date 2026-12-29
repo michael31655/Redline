@@ -12,6 +12,24 @@ Keep the DLL loaded through stop confirmation. Hardware testing is pending.
 Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 > Current state / next steps / rules / gotchas: `docs/modular/START.md`.
 
+## Modular cleanup
+
+The Windows editor now creates one Cooling page on demand. Commander owns
+its controls, history, graph, fan rules and draft. The host saves the preset,
+runs startup matching, forwards samples and coordinates verified handback.
+The common plan schema in `hardware/cooling_plan.rs` keeps legacy 12-value
+imports and current 14-value saves compatible. Reject the whole file on
+duplicate or invalid rows. Detection belongs to one open editor. Preserve
+the draft key across disconnects. A key identifies a model and enumeration
+suffix, so identical units can still exchange positions after a reconnect.
+
+[Aura, keyboard and controller inventory](CONTRACT.md#usb-model-inventory)
+now comes from the selected DLLs. Earlier native fallback, proof-of-concept
+button and marker-file notes below are historical. See the
+[offline checks](../handoffs/05_TEST_AND_VALIDATION.md#modular-cleanup-checks).
+Keep the EXE with matching modules. Live startup, handback, installation and
+profile checks remain open. Leave wireless playback first when testing resumes.
+
 ## Astra headset checkpoint
 
 The headset feature includes its own HID DLL and the existing audio payload.
@@ -123,7 +141,7 @@ The host intentionally keeps shared services and common controls.
 
 | Device | Already separate | Remaining work |
 |---|---|---|
-| Commander | Cooling page, plans, telemetry and fan control | Host fallback and startup coordination remain. Verify cold boot and remaining fan modes. |
+| Commander | Cooling page, plans, telemetry and fan control | Host coordinates startup, storage and handback. Verify cold boot, reconnect, handback and remaining fan modes. |
 | AIO pump | Replaceable RGB model, zones and layout | Uses the shared Commander connection. Other transports need support. Verify startup replay. |
 | Motherboard | Discovery, writes, [editor zones and status](#motherboard-editor) | Shared rendering, fixed profile capacity and setup tracking remain in the host. Verify physical headers 1 and 2, omission and boot behavior. |
 | Mouse | [Naga identity, DPI rules, assignments, packet recovery checks, HID, maps and artwork](#astra-mouse-checkpoint) | Offline split verified. Host owns shared controls, Windows input and recovery transactions. Verify DPI, remaps, lighting, startup and restore live. |
@@ -176,7 +194,7 @@ copy without the Firefly DLL cannot control a mousepad through host code.
 | 3 | Cooling UI page module (ui_* ops) | **done (PoC)** 2026-12-15 — full 1393-line page port is incremental on top |
 | 4 | Host wiring and registry | **Done.** Navigation and tab routing use `src/modules.rs`. Commander production transport landed in task 7. |
 | 5 | Full Cooling page port | **Done.** The Commander DLL owns page render, planner fields, draft operations, and resize paint. The host bridge forwards lifecycle, paint, and command messages. |
-| 6 | Commander host UI integration and packaging | **Portable UI verified.** Module renders Cooling with a native fallback. Setup and portable bundles were inspected. Physical feature selections are open. |
+| 6 | Commander host UI integration and packaging | **Portable UI verified.** Current source requires the DLL for Cooling. Setup and portable bundles were inspected. Physical feature selections are open. |
 | 7 | Commander production transport | **Live fan duty, pump frame acknowledgement, and firmware return passed**, including the desktop **Use firmware** button. |
 | 8 | Independently replaceable AIO RGB and Commander attachments | **Implemented.** Separate AIO payload and model presets. Commander snapshot covers fan RPM, pump tach, coolant, and reported RGB ports. Physical pump LED mapping is deferred. |
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |

@@ -1,5 +1,7 @@
 #[path = "../../backend.rs"]
 mod backend;
+#[path = "../../inventory.rs"]
+mod inventory;
 export_role!(b"aura____");
 #[path = "identity.rs"]
 mod aura_identity;
@@ -10,6 +12,7 @@ use protocol::{Result, Profile};
 
 fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
     match (operation, input, output) {
+        (33, [], out) => Ok(inventory::encode(&[aura_identity::INVENTORY], out)?),
         (0, [], [headers, r0, r1, r2]) => {
             let topology = protocol::aura_topology(&protocol::identify()?.0)?;
             *headers = topology.headers;

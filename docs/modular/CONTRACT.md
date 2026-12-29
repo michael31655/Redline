@@ -37,8 +37,27 @@ re-verified against the module implementation during the task 6 host-bridge reco
 | Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1 (§12) |
 | AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
 | Pump + Cooling | `RedlineCommander.dll`  | `redline_backend_v1`    | v1 (exists since 2026-12-15 — ops in §10) |
-| Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1` and `redline_backend_v1` | frozen HID plus layout op 32 |
+| Keyboard       | `RedlineKeyboard.dll`   | `redline_keyboard_v1` and `redline_backend_v1` | frozen HID plus layout op 32 and inventory op 33 |
 | Firefly        | `RedlineFirefly.dll`    | `redline_firefly_v1` and `redline_backend_v1` | frozen HID plus layout op 32 |
+
+### USB model inventory
+
+Windows `list` obtains supported models from the selected DLLs. Aura,
+Keyboard and Commander use `redline_backend_v1` op 33 with empty input.
+Pump alone requires the AIO model and Commander transport and requests
+only pump-capable models with `[1]`. Both features together query Commander
+once. Missing or malformed replies contribute no models. The other roles
+retain their existing model operations. This lookup grants no device access.
+
+The response starts with version `1` and a count of 1 to 8, both u8.
+Each record contains a nonzero u16 vendor ID, a u16 product ID (both little
+endian), one byte of length and 1 to 64 bytes of UTF-8 display name.
+Reject duplicate ID pairs, blank or control-bearing names, malformed lengths
+and trailing bytes. A complete reply fits in 554 bytes. See `hardware/inventory.rs`
+and `src/hardware/inventory.rs`. The CLI separately enumerates attached HID
+devices, so only exercise the metadata calls offline.
+
+### Aura operations
 
 The Pump choice includes the optional AIO model DLL and the shared Commander transport. Cooling alone needs the Commander transport. Aura operations are topology (0), runtime RGB (1), legacy firmware snapshot
 (2) and save (3), plus shutdown capabilities/identity (4) and guarded shutdown
@@ -47,7 +66,7 @@ layout followed by a capability byte (bit 0 logo, bit 1 header 3). Op 5 takes
 that 11-byte token, a one-byte selected-zone mask, and logo and header RGB
 triples. It revalidates the token and writes the selected shutdown-bank
 reports before a single commit. Operations 2–5 remain for older hosts.
-The current host uses 0 (CLI), 1, 6, 7, 8 and 9. Op 7 takes empty input and returns the
+The current host uses 0 (CLI), 1, 6, 7, 8, 9 and 33. Op 7 takes empty input and returns the
 8-byte controller identity. The host records each completed setup in its settings folder, outside the shareable preset data and calls op 6 automatically for a controller that is new to
 Redline. Op 6 takes that identity as input and no output, and verifies identity,
 firmware, and topology before one lighting-settings commit. The original
@@ -179,13 +198,14 @@ state in its DLL. RAM keeps its own page registry lock. It never opens a bus dev
 ## 7. ID reservations (verified host message usage 2026-12-17)
 
 Host WM_APP in use: `+1` (panels KEYBOARD_DOWN), `+8` (TRAY_CALLBACK), `+9`
-(REOPEN), `+10` (window SCAN_DONE), `+11` (cooling SCAN_DONE),
+(REOPEN), `+10` (window SCAN_DONE),
 `+16` (macros GAME_CHANGED), `+17` (macros RECORDING_DONE), `+18` (DPI_READBACK),
 `+19` (headset READY), `+20` (headset TRAY), `+21` (cooling startup READY),
 `+46` (led_pages POINTER_DOWN). Module-to-host `WM_APP+0x100` (0x8100) is the
 RAM module's LED-pointer message (D16): its subclassed LED buttons post it to
 the dashboard with dashboard x/y in `l`, and the bridge routes it into op 26.
-WM_APP+0x101 is retired with the old physical preview worker.
+WM_APP+0x101 is retired with the old physical preview worker. The old
+Cooling scan message +11 is retired. Each editor receives its own result.
 
 Host timer IDs in use: `1` (dpi_toast), `944` (cooling), `945` (window RESIZE),
 `949` (cooling session, `cooling::SESSION_TIMER`), `950` (led_pages), `0x4741` ('GA', game_profiles), `0x4853` ('HS', headset),
@@ -198,7 +218,7 @@ Reserved for modules (declared here before first use, decision D3):
 - **Timers `0x4900..=0x49FF`** — module-owned `SetTimer` ids, allocated per module
   in 16-id blocks. The module never calls `SetTimer` itself: the host arms the id returned by op 14 (Commander: one 250 ms timer at `0x4900`, task 6 bridge).
 - **Control ids `0x1000..=0x103F`** — module-owned owner-draw control ids
-  (Commander: PoC button `0x1000`, fan cards `0x1010..=0x1017`, preset
+  (Commander: reserved base `0x1000`, fan cards `0x1010..=0x1017`, preset
   options `0x1020..=0x1027`, planner point EDITs `0x1029..=0x102E`, fixed
   EDITs `0x102F..=0x1030`, RUN button `0x1031`, planner labels
   `0x1032..=0x1036` — assigned 2026-12-15, step 5d).
@@ -290,8 +310,8 @@ a decision-log entry (note beside the constants in `appearance.rs`).
   | 11 | — | `u8 active`, `u8 finished` | session status |
   | 12 | path | `u8` | session owns this path |
   | 13 | — | `u8 ready` (+`u8 firmware[3]` +`u16×7`) | session-cached topology (op 2 is busy while a session holds ACCESS) |
-  | 14 | `u32 struct_size` | `u32 page_id`, `u8 device_bit`, `u32 button_id`, `u32 timer_id`, `u32 version` | module UI metadata (§8); PoC: 173 / 3 / `0x1000` / `0x4900` / 1 |
-  | 15 | `u64 parent_hwnd` + path (dir) | `u64 page_handle` | `ui_create`: module makes its child controls under the parent |
+  | 14 | `u32 struct_size` | `u32 page_id`, `u8 device_bit`, `u32 button_id`, `u32 timer_id`, `u32 version` | module UI metadata (§8); require 173 / 3 / `0x1000` / `0x4900` / 1 |
+  | 15 | `u64 parent_hwnd` + `u32 1` + NUL | `u64 page_handle` | `ui_create` accepts a legacy directory field but ignores its contents |
   | 16 | `u64 page_handle` + `u32 page_id` + `u8 flag` | — | `ui_show`: `flag` 0=hide, 1=show, 2=show + force `has_hub` (host hub hint before any module session samples) |
   | 17 | `u64 page_handle` optionally followed by `u8 flags` and `u16×8` if bit 2 is set | — | Tick. No flags reads the module session. With flags: bit 0 = pump channels, bit 1 = host session active, bit 2 = one new host sample, bit 3 = legacy Read sensors button, left clear by hosts that poll automatically. Sample order and missing-value sentinel match op 3. |
   | 18 | `u64 page_handle` + `u32 command_id` | — | `ui_command` (WM_COMMAND forwarded) |
@@ -307,6 +327,7 @@ a decision-log entry (note beside the constants in `appearance.rs`).
   | 28 | Controller path plus pump flag | 3 firmware version bytes, 7 mode bytes, 7 LE fixed-duty values | Read-only firmware fan table. Supported liquid cooler in firmware mode only. Temporarily enter software mode and verify return. Table order is pump followed by fans 1–6. |
   | 29 | Controller path plus pump flag | Two 216-byte diagnostic records | Read-only curve selector probe on Commander ST 2.0.19. Each record contains selector, two type bytes, LE u16 received length, and space for up to 211 bytes of captured data. An unsuccessful read has type FF FF. The controller must enter and return to firmware control as for op 28. The probe establishes readback only. |
   | 30 | — | — | Request session stop and wake the worker. Keep this module loaded until op 11 reports completion, then join with op 5 and check the result. A successful request does not confirm firmware return. |
+  | 33 | empty or one byte `1` | [USB models](#usb-model-inventory) | Empty lists all known controller models. `1` limits the list to pump transports. |
 
   Plan = 12 or 14 LE `u16`s in `cooling-plans.txt` value order (6 presets,
   6 curve values, optional fixed_percent + fixed_rpm). `build.cmd` publishes
@@ -317,12 +338,12 @@ a decision-log entry (note beside the constants in `appearance.rs`).
   alive while the controller worker runs. `check-module-ui` exercises the UI
   and dashboard without hardware. Unknown ops fail without opening a device (§4).
 
-  **Paint addendum (ops 21–22, decision D11, 2026-12-15).** Ops 14–20 cover
-  lifecycle + `WM_COMMAND` only; the full Cooling page port additionally needs
-  page-body paint (`cooling::paint(dc)` from the dashboard `WM_PAINT`) and
-  owner-draw buttons (`WM_DRAWITEM` → `cooling::draw_button`,
-  `window.rs`). Rules pinned here, amending D10's "no owner-draw until
-  the full page ports":
+  **Cooling editor ownership.** The Commander DLL is the sole editor.
+  The bridge validates the complete 17-byte descriptor. The host forwards
+  page and item painting to ops 21 and 22. A missing or incompatible editor
+  disables its footer and leaves other pages operational. Both sides compile
+  `hardware/cooling_plan.rs` for profile and ABI validation. Only Commander
+  computes preview curves and duty targets.
 
 - **Handle lifetime** — the module can retain its parent HWND from op 15
     until the page is destroyed. HDC and item HWND values supplied for paint

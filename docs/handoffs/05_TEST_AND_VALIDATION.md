@@ -66,6 +66,32 @@ The verifier checks the eight opt-outs, audio registration, helper identity,
 action order, cleanup rows, bundle and portable ZIP. It cannot establish
 which features a live installation actually selected or how Windows sounds.
 
+## Modular cleanup checks
+
+Locked, offline Windows GNU validation under `target/validation/astra/split`
+passed the optimized workspace build and 306 enabled tests. Ten tests were
+ignored by the normal run. Run only `hardware::isolation::astra_selection`
+separately with `--ignored --exact`, `REDLINE_TEST_SPLIT=1` and all eight
+fresh DLLs staged under `split/modules`. The validation LOCALAPPDATA must
+point at `split/fixtures` with `Redline/.local-storage` present. All 17
+subprocess configurations passed. Target-side Clippy passed with warnings
+denied through the existing validation wrapper.
+
+- Compare reported USB model names and IDs with each selection. Exercise
+  pump-only, cooling-only, missing, swapped and omitted modules. Test
+  truncated inventory, invalid names, duplicates and extra bytes.
+- The Cooling-only fixture creates a hidden DLL page, feeds synthetic RPM
+  and coolant data, checks the Fixed % command/export and stale handles,
+  then checks a 35 percent draft at 740x558, 1460x900 and 896x622.
+  The resize snapshot retains the numeric field. Check missing-module Save
+  and re-enabling on the next available page.
+- Cover discarded scan results, failed worker retry, changed keys,
+  duplicate source entries, unsafe plan values and legacy import.
+- Later with approval, check the installed selection, startup, real RPM
+  and reconnect, pump lighting during active cooling and verified firmware
+  return. The normal `list` command accesses hardware. Skip it offline.
+  Keep wireless playback and physical mute first when live work resumes.
+
 ## Mouse preview checks
 
 Check Mouse → Lighting, then Hot Keys → Top controls with and without the

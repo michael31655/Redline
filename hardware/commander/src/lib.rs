@@ -2,6 +2,9 @@
 
 #[path = "../../backend.rs"]
 mod backend;
+#[path = "../../inventory.rs"]
+mod inventory;
+mod identity;
 export_role!(b"cooling_");
 mod attachments;
 mod plan;
@@ -147,6 +150,11 @@ impl<'a> Writer<'a> {
 
 fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'static str> {
     match operation {
+        33 => match input {
+            [] => inventory::encode(&identity::ALL, output),
+            [1] => inventory::encode(&identity::PUMP, output),
+            _ => Err(INVALID),
+        },
         0 if input.is_empty() && output.is_empty() => Ok(0),
         1 | 26 if input.is_empty() => {
             let mut writer = Writer::new(output);
@@ -331,12 +339,12 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize, &'
             if dir.last() != Some(&0) {
                 return Err(INVALID);
             }
-            let dir = std::str::from_utf8(&dir[..dir.len() - 1]).map_err(|_| INVALID)?;
+            std::str::from_utf8(&dir[..dir.len() - 1]).map_err(|_| INVALID)?;
             if !rest.is_empty() {
                 return Err(INVALID);
             }
             let mut handle = 0u64;
-            let code = unsafe { ui::create(hwnd, if dir.is_empty() { None } else { Some(dir) }, &mut handle) };
+            let code = unsafe { ui::create(hwnd, &mut handle) };
             if code != 0 {
                 return Err(ui_error(code));
             }

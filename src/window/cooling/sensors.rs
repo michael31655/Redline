@@ -65,7 +65,9 @@ fn read_sources(input: &[u8]) -> Result<Vec<Source>> {
         let path = CString::new(read_field(&mut rest)?)?;
         let key = std::str::from_utf8(read_field(&mut rest)?)?.to_owned();
         let ([supported, pump], tail) = rest.split_first_chunk::<2>().ok_or(INVALID)?;
-        if *supported > 1 || *pump > *supported || key.is_empty() {
+        if *supported > 1 || *pump > *supported || key.is_empty() || key.chars().any(char::is_control)
+            || sources.iter().any(|source: &Source| source.key == key)
+        {
             return Err(INVALID.into());
         }
         rest = tail;
@@ -407,5 +409,13 @@ mod tests {
         let device = sources[0].controller.as_ref().unwrap();
         assert_eq!(device.input(), b"\x0c\0\0\0device-path\0\x01");
         assert!(read_sources(&wire[..wire.len() - 1]).is_err());
+        let mut duplicate = wire.clone();
+        duplicate[0] = 2;
+        duplicate.extend_from_slice(&wire[4..]);
+        assert!(read_sources(&duplicate).is_err());
+        let mut invalid = wire.clone();
+        let index = invalid.len() - 3;
+        invalid[index] = b'\t';
+        assert!(read_sources(&invalid).is_err());
     }
 }

@@ -32,6 +32,8 @@ mod commander_bridge;
 mod ram_bridge;
 #[cfg(test)]
 pub(crate) use ram_bridge::check_ram_only;
+#[cfg(test)]
+pub(crate) use panels::check_cooling_resize;
 mod cooling;
 mod dpi_toast;
 mod fields;
@@ -555,7 +557,7 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
         WM_TIMER if w == cooling::TIMER => {
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
-                    controls.cooling.tick();
+                    if controls.commander().is_some() { controls.cooling.tick(); }
                 }
             });
             0
@@ -572,7 +574,11 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     if let Some(bridge) = controls.commander() {
-                        bridge.timer(&controls.cooling);
+                        if active_page() == COOLING && controls.cooling.apply_scan() {
+                            bridge.show(true, &controls.cooling);
+                        } else if active_page() == COOLING {
+                            bridge.timer(&controls.cooling);
+                        }
                     }
                 }
             });
@@ -799,14 +805,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             });
             0
         }
-        WM_COMMAND if active_page() == COOLING && cooling::handles(w) => {
-            CONTROLS.with(|stored| {
-                if let Some(controls) = stored.borrow().as_ref() {
-                    controls.cooling.handle(w);
-                }
-            });
-            0
-        }
         WM_COMMAND if active_page() == led_pages::RAM && w >> 16 == BN_CLICKED as usize
             && CONTROLS.with_borrow(|stored| stored.as_ref().is_some_and(|controls| {
                 let id = w & 0xffff;
@@ -862,23 +860,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         cooling::STARTUP_READY => {
             cooling::complete_startup(window);
-            0
-        }
-        cooling::SCAN_DONE => {
-            CONTROLS.with(|stored| {
-                if let Some(controls) = stored.borrow().as_ref() {
-                    controls.cooling.apply_scan();
-                    if let Some(bridge) = controls.commander() {
-                        controls.cooling.show(false);
-                        if active_page() == COOLING {
-                            bridge.show(true, &controls.cooling);
-                            let interval =
-                                if controls.cooling.hub_present() { 400 } else { 2_000 };
-                            unsafe { SetTimer(controls.dashboard, cooling::TIMER, interval, None) };
-                        }
-                    }
-                }
-            });
             0
         }
         message if background::taskbar_created(message) => {
@@ -1095,13 +1076,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }) {
                 return 1;
             }
-            if cooling::owns_button(item.CtlID as usize) {
-                CONTROLS.with(|stored| {
-                    if let Some(controls) = stored.borrow().as_ref() {
-                        controls.cooling.draw_button(item);
-                    }
-                });
-            } else if active_page() == led_pages::RAM
+            if active_page() == led_pages::RAM
                 && CONTROLS.with_borrow(|stored| {
                     stored.as_ref().is_some_and(|controls| {
                         controls.ram().is_some_and(|bridge| bridge.paint_item(item))
@@ -1216,7 +1191,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             if let Some(message) = cooling::poll_session(window) {
                 CONTROLS.with_borrow(|stored| {
                     if let Some(view) = stored {
-                        view.cooling.transition(&message);
+                        view.cooling.transition();
                         if let Some(bridge) = view.commander() {
                             bridge.set_status(&message);
                             bridge.timer(&view.cooling);
@@ -1276,6 +1251,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
 }
 
 fn footer_available(page: usize) -> bool {
+    if page == COOLING {
+        return CONTROLS.with_borrow(|view| view.as_ref().is_some_and(|view| view.commander().is_some()));
+    }
     if matches!(page, LIGHTING | MOUSEPAD | MOUSE_LIGHTING) {
         return CONTROLS.with(|slot| slot.try_borrow().is_ok_and(|view| {
             view.as_ref().is_some_and(|controls| controls.lighting.scope(page).contains(&true))
@@ -1304,8 +1282,6 @@ fn save_editor_profile() -> Result<()> {
             let colors = controls.editor_colors(None)?;
             if let Some(bridge) = controls.commander() {
                 bridge.save(&controls.cooling)?;
-            } else {
-                controls.cooling.save_plan()?;
             }
             panels::save_open_editors()?;
             if let Some(bridge) = controls.ram() { bridge.save_draft()?; }
@@ -1689,12 +1665,9 @@ impl Controls {
         }
         if touches(COOLING) {
             if page != COOLING {
-                self.cooling.pause_monitor();
+                self.cooling.hide();
             }
             if let Some(bridge) = self.commander() {
-                if previous.is_none() {
-                    self.cooling.show(false);
-                }
                 if page == COOLING {
                     self.cooling.load_saved_plans();
                     let has_hub = self.cooling.hub_present();
@@ -1705,8 +1678,8 @@ impl Controls {
                     unsafe { SetTimer(self.dashboard, cooling::TIMER, interval, None) };
                 }
                 bridge.show(page == COOLING, &self.cooling);
-            } else {
-                self.cooling.show(page == COOLING);
+            } else if page == COOLING {
+                set_text(self.caption, "Cooling module unavailable. Check Setup and the matching DLL.");
             }
         }
         if previous.is_none() || previous.is_some_and(headset::is_page) || headset::is_page(page) {
@@ -2007,7 +1980,12 @@ fn paint_dashboard(dc: HDC) {
                         bridge.paint(dc as u64, [0, 0, client.right, client.bottom])
                     });
                     if !painted {
-                        controls.cooling.paint(dc);
+                        use windows_sys::Win32::Graphics::Gdi::{DT_LEFT, DT_VCENTER, DT_SINGLELINE};
+                        appearance::card(dc, [247, 174, 711, 140]);
+                        appearance::draw_text(dc, [270, 202, 663, 32], "Cooling is unavailable",
+                            appearance::TEXT, appearance::font(), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                        appearance::draw_text(dc, [270, 249, 663, 27], "Check the Cooling selection in Setup and reopen the editor.",
+                            appearance::MUTED, appearance::font(), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                     }
                 }
             }
@@ -2360,6 +2338,9 @@ fn resize_paint_smoke() {
         let footer = GetDlgItem(root, SAVE_APPLY as i32);
         assert!(!footer.is_null());
         assert_eq!(IsWindowEnabled(footer), 0, "missing RAM bridge must disable Save");
+        panels::show(root, COOLING, [255, 0, 0]).unwrap();
+        panels::layout(root, COOLING);
+        assert_eq!(IsWindowEnabled(footer), 0, "missing Cooling bridge must disable Save");
         panels::show(root, LIGHTING, [255, 0, 0]).unwrap();
         panels::layout(root, LIGHTING);
         assert_eq!(IsWindowEnabled(footer), 0, "missing board layout must disable Save");
@@ -2429,7 +2410,7 @@ pub fn check_module_ui() -> Result<()> {
     let button_id = u32::from_le_bytes(meta[5..9].try_into().unwrap());
     let timer_id = u32::from_le_bytes(meta[9..13].try_into().unwrap());
     let version = u32::from_le_bytes(meta[13..17].try_into().unwrap());
-    if page_id != COOLING as u32 || device_bit != 3 {
+    if page_id != COOLING as u32 || device_bit != 3 || button_id != 0x1000 || timer_id != 0x4900 {
         return Err("module UI metadata does not match the Cooling page".into());
     }
     if version != 1 {
@@ -2457,7 +2438,7 @@ pub fn check_module_ui() -> Result<()> {
         if root.is_null() {
             return Err(io::Error::last_os_error().into());
         }
-        let result = check_module_ui_lifecycle(&module, root as usize, button_id, page_id);
+        let result = check_module_ui_lifecycle(&module, root as usize, page_id);
         DestroyWindow(root);
         result?;
         check_commander_dashboard()
@@ -2465,20 +2446,14 @@ pub fn check_module_ui() -> Result<()> {
 }
 
 #[cfg(windows)]
-fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: u32, page_id: u32) -> Result<()> {
-    let dir = std::env::temp_dir().join(format!("redline-ui-check-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
-    let mut input = Vec::new();
-    input.extend_from_slice(&(hwnd as u64).to_le_bytes());
-    let dir_bytes: Vec<u8> = dir.as_os_str().to_str().ok_or("profile directory is not UTF-8")?
-        .as_bytes().iter().copied().chain([0]).collect();
-    input.extend_from_slice(&(dir_bytes.len() as u32).to_le_bytes());
-    input.extend_from_slice(&dir_bytes);
+fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, page_id: u32) -> Result<()> {
+    let mut input = (hwnd as u64).to_le_bytes().to_vec();
+    input.extend_from_slice(&1u32.to_le_bytes());
+    input.push(0);
     let mut output = [0u8; 8];
     module.call(15, &input, &mut output)?;
     let handle = u64::from_le_bytes(output);
     if handle == 0 {
-        let _ = std::fs::remove_dir_all(&dir);
         return Err("the module did not return a page handle".into());
     }
     let mut input = Vec::new();
@@ -2507,7 +2482,7 @@ fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: 
         if output[0] != 1 {
             return Err("ui_paint did not report the page handled".into());
         }
-        for (ctl, expect) in [(button_id, 1u8), (0x9999, 0u8)] {
+        for (ctl, expect) in [(0x1010u32, 1u8), (0x9999, 0u8)] {
             let mut input = Vec::new();
             input.extend_from_slice(&handle.to_le_bytes());
             input.extend_from_slice(&ctl.to_le_bytes());
@@ -2546,22 +2521,24 @@ fn check_module_ui_lifecycle(module: &hardware::Module, hwnd: usize, button_id: 
     if !visible(read) || visible(firmware) {
         return Err("Firmware idle state did not expose Read sensors".into());
     }
-    state[8] = 0b0011;
+    state[8] = 0b0111;
+    for value in [850u16, 840, 830, 820, 810, 800, 2300, 305] {
+        state.extend_from_slice(&value.to_le_bytes());
+    }
     module.call(17, &state, &mut [])?;
     if visible(read) || !visible(firmware) {
         return Err("Running cooling state did not expose Use firmware".into());
     }
     let mut input = Vec::new();
     input.extend_from_slice(&handle.to_le_bytes());
-    input.extend_from_slice(&button_id.to_le_bytes());
+    input.extend_from_slice(&0x1024u32.to_le_bytes());
     module.call(18, &input, &mut [])?;
-    let marker = dir.join("commander-poc.txt");
-    let written = marker.is_file();
-    let input = handle.to_le_bytes().to_vec();
+    let input = handle.to_le_bytes();
+    let mut exported = [0u8; 32];
+    let count = module.call(23, &input, &mut exported)?;
     module.call(20, &input, &mut [])?;
-    let _ = std::fs::remove_dir_all(&dir);
-    if !written {
-        return Err("the module page did not write its marker file".into());
+    if count != 32 || exported[..6] != [28, 0, 0, 0, 4, 0] {
+        return Err("Cooling did not export the selected fixed duty preset".into());
     }
     if module.call(17, &input, &mut []).is_ok() {
         return Err("a destroyed page handle was still accepted".into());

@@ -1,11 +1,17 @@
 #[path = "../../backend.rs"]
 mod backend;
+#[path = "../../inventory.rs"]
+mod inventory;
+mod identity;
 export_role!(b"keyboard");
 mod layout;
 mod protocol;
 use protocol::{open, Result, FRAME_LEN};
 
 fn metadata(op: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
+    if op == 33 && input.is_empty() {
+        return Ok(inventory::encode(&[identity::INVENTORY], output)?);
+    }
     if op != 32 || !input.is_empty() {
         return Err("Unknown keyboard metadata request.".into());
     }

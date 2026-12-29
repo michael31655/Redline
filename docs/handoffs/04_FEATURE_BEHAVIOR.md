@@ -1,5 +1,15 @@
 # 04_FEATURE_BEHAVIOR.md
 
+## Cooling profiles
+
+A missing Commander editor disables Cooling saves. The open draft keeps
+its original controller key during a disconnect. Reopen the editor to switch
+to a different key. Both launch and save check the whole `cooling-plans.txt`
+file. Duplicate or malformed rows block automatic use and prevent overwriting
+the file. Recover with a valid preset. Existing 12-value plans use 40 percent
+and 1000 RPM as the defaults for the two omitted fields. New saves use all
+14 values. One key represents a model and enumeration suffix. It contains no serial number.
+
 Playback and capture use the same [headset identification rules](../modular/CONTRACT.md#offline-headset-operations).
 Conflicting USB identities disqualify the endpoint. A generic receiver name
 alone cannot enable EQ or mic takeover. Firmware owns mute by default.

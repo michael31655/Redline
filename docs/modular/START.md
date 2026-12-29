@@ -50,6 +50,10 @@ because the hardware crates read it at compile time.
 
 ## Current state
 
+- **[Modular cleanup](PROGRESS.md#modular-cleanup).** Use the Commander DLL for
+  the entire Cooling editor. Keep discovery scoped to the open editor. Selected
+  modules supply Windows USB model labels. Live acceptance remains pending.
+
 - **RAM.** The optional [RAM DLL](PROGRESS.md#ram-editor-dll) runs in process. Editor preview
   and local presets work without a driver. Physical output awaits a signed
   RGB-only interface. [RAM report](RAM_MODULE_REPORT.md)

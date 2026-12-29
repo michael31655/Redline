@@ -16,23 +16,18 @@ use windows_sys::Win32::{
     UI::Input::KeyboardAndMouse::GetFocus,
     UI::WindowsAndMessaging::{
         GetParent, GetWindowLongW, GetWindowTextW,
-        CreateWindowExW, DestroyWindow, SendMessageW, SetWindowLongW, SetWindowPos,
-        SetWindowTextW, ShowWindow, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
+        CreateWindowExW, DestroyWindow, SendMessageW, SetWindowLongW,
+        SetWindowTextW, ShowWindow, SW_HIDE,
         SW_SHOWNA, WS_CHILD, WS_EX_RIGHT, GWL_ID, GWL_STYLE, ES_NUMBER, WM_SETFONT, WS_TABSTOP, WS_VISIBLE,
     },
 };
 
-const BS_PUSHBUTTON: u32 = 0;
 const BS_OWNERDRAW: u32 = 0x0B;
 
 pub const PAGE_ID: u32 = 173;
 pub const DEVICE_BIT: u8 = 3;
 pub const BUTTON_ID: u32 = 0x1000;
 pub const TIMER_ID: u32 = 0x4900;
-
-const LABEL_TEXT: &str = "Redline module page";
-const BUTTON_TEXT: &str = "Module UI check";
-pub const MARKER_FILE: &str = "commander-poc.txt";
 
 pub const FAN_CARDS: u32 = 0x1010;
 pub const OPTIONS: u32 = 0x1020;
@@ -126,9 +121,6 @@ impl Default for PageState {
 
 struct Page {
     handle: u64,
-    dir: Option<std::path::PathBuf>,
-    label: Hwnd,
-    button: Hwnd,
     controls: Vec<Hwnd>,
     points: [Hwnd; 6],
     fixed: [Hwnd; 2],
@@ -142,9 +134,6 @@ struct Page {
     brand: Font,
     fonts: [Registration; 2],
     state: PageState,
-    ticks: u32,
-    width: i32,
-    height: i32,
 }
 
 static PAGES: Mutex<Vec<Page>> = Mutex::new(Vec::new());
@@ -192,19 +181,13 @@ fn find(handle: u64) -> Option<usize> {
     PAGES.try_lock().ok()?.iter().position(|page| page.handle == handle)
 }
 
-fn button_text(ticks: u32) -> String {
-    format!("{BUTTON_TEXT} ({ticks})")
-}
-
 pub unsafe fn create(
     hwnd: u64,
-    profile_dir: Option<&str>,
     page_handle: *mut u64,
 ) -> i32 {
     if hwnd == 0 || page_handle.is_null() {
         return 2;
     }
-    let dir = profile_dir.map(std::path::PathBuf::from);
     let id = match next() {
         Some(id) => id,
         None => return 4,
@@ -218,19 +201,6 @@ pub unsafe fn create(
         }
         return 5;
     }
-    let label = unsafe {
-        CreateWindowExW(
-            0, wide("STATIC").as_ptr(), wide(LABEL_TEXT).as_ptr(),
-            WS_CHILD, 20, 40, 300, 30, hwnd as HWND, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
-        )
-    };
-    let button = unsafe {
-        CreateWindowExW(
-            0, wide("BUTTON").as_ptr(), wide(BUTTON_TEXT).as_ptr(),
-            WS_CHILD | BS_PUSHBUTTON, 20, 90, 200, 34,
-            hwnd as HWND, BUTTON_ID as _, std::ptr::null_mut(), std::ptr::null(),
-        )
-    };
     let created: Vec<Hwnd> = {
         let mut created = Vec::with_capacity(32);
         for index in 0..8 {
@@ -290,12 +260,9 @@ pub unsafe fn create(
             SendMessageW(control.0, WM_SETFONT, font.0 as usize, 1);
         }
     }
-    let label_ok = !label.is_null() && !button.is_null();
     let control_ok = created.iter().all(|control| !control.0.is_null());
-    if !label_ok || !control_ok {
+    if !control_ok {
         unsafe {
-            DestroyWindow(label);
-            DestroyWindow(button);
             for control in created {
                 if !control.0.is_null() {
                     DestroyWindow(control.0);
@@ -309,14 +276,11 @@ pub unsafe fn create(
                 }
             }
         }
-        return if label_ok { 5 } else { 2 };
+        return 5;
     }
     match PAGES.try_lock() {
         Ok(mut pages) => pages.push(Page {
             handle: id,
-            dir,
-            label: Hwnd(label),
-            button: Hwnd(button),
             points: created[16..22].try_into().unwrap(),
             fixed: created[22..24].try_into().unwrap(),
             run: created[24],
@@ -330,14 +294,9 @@ pub unsafe fn create(
             brand,
             fonts,
             state: PageState::default(),
-            ticks: 0,
-            width: 0,
-            height: 0,
         }),
         Err(_) => {
             unsafe {
-                DestroyWindow(label);
-                DestroyWindow(button);
                 for control in created {
                     if !control.0.is_null() {
                         DestroyWindow(control.0);
@@ -353,10 +312,6 @@ pub unsafe fn create(
             }
             return 4;
         }
-    }
-    unsafe {
-        ShowWindow(label, SW_HIDE);
-        ShowWindow(button, SW_HIDE);
     }
     *page_handle = id;
     0
@@ -397,10 +352,6 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
                 ShowWindow(control.0, if flag != 0 { SW_SHOWNA } else { SW_HIDE });
             }
         }
-        unsafe {
-            ShowWindow(page_ref.label.0, SW_HIDE);
-            ShowWindow(page_ref.button.0, SW_HIDE);
-        }
         if flag != 0 {
             if page_ref.state.has_hub {
                 if !page_ref.state.seeded {
@@ -436,7 +387,7 @@ pub unsafe extern "system" fn show(handle: u64, page: u32, flag: u8) -> i32 {
                     ] {
                         ShowWindow(control.0, SW_HIDE);
                     }
-                    set_control_text(page_ref.detail, "No supported USB fan controller detected.");
+                    set_control_text(page_ref.detail, "Detecting cooling controller\u{2026}");
                 }
             }
         }
@@ -453,8 +404,6 @@ pub unsafe extern "system" fn timer(handle: u64) -> i32 {
     let Some(index) = find(handle) else { return 1 };
     let Ok(mut pages) = PAGES.try_lock() else { return 2 };
     let Some(page) = pages.get_mut(index) else { return 2 };
-    unsafe { SetWindowTextW(page.button.0, wide(&button_text(page.ticks)).as_ptr()) };
-    page.ticks = page.ticks.saturating_add(1);
     if let Some(reading) = crate::session::latest() {
         observe(page, &reading, crate::session::pump(), Instant::now());
     }
@@ -521,27 +470,11 @@ pub unsafe extern "system" fn command(handle: u64, command_id: u32) -> i32 {
         show_editor(page);
         unsafe { InvalidateRect(GetParent(page.run.0), std::ptr::null(), 0) };
     }
-    if command_id == BUTTON_ID {
-        if let Some(dir) = &page.dir {
-            let _ = std::fs::write(dir.join(MARKER_FILE), b"clicked\n");
-        }
-    }
     0
 }
 
-pub unsafe extern "system" fn resize(handle: u64, width: i32, height: i32) -> i32 {
-    let Some(index) = find(handle) else { return 1 };
-    let Ok(mut pages) = PAGES.try_lock() else { return 2 };
-    let Some(page) = pages.get_mut(index) else { return 2 };
-    unsafe {
-        SetWindowPos(
-            page.label.0, std::ptr::null_mut(), 20, 40, width.saturating_sub(40).max(0), 30,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-    }
-    page.width = width;
-    page.height = height;
-    0
+pub unsafe extern "system" fn resize(handle: u64, _width: i32, _height: i32) -> i32 {
+    if find(handle).is_some() { 0 } else { 1 }
 }
 
 pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
@@ -553,8 +486,6 @@ pub unsafe extern "system" fn destroy(handle: u64) -> i32 {
         pages.remove(index)
     };
     unsafe {
-        DestroyWindow(page.label.0);
-        DestroyWindow(page.button.0);
         for control in &page.controls {
             if !control.0.is_null() {
                 DestroyWindow(control.0);
@@ -1203,8 +1134,7 @@ fn paint_item_page(
     dc: HDC,
     hwnd_item: u64,
 ) -> bool {
-    let owned = ctl_id == BUTTON_ID
-        || ctl_id == RUN_BUTTON
+    let owned = ctl_id == RUN_BUTTON
         || ctl_id == VIEW_COMMAND
         || ctl_id == READ_SENSORS
         || (FAN_CARDS..FAN_CARDS + 8).contains(&ctl_id)
@@ -1233,14 +1163,13 @@ fn paint_item_page(
     let hot = item_state & windows_sys::Win32::UI::Controls::ODS_HOTLIGHT != 0;
     let hover = rgb(37, 29, 32);
     match ctl_id {
-        BUTTON_ID | RUN_BUTTON | VIEW_COMMAND | READ_SENSORS => {
+        RUN_BUTTON | VIEW_COMMAND | READ_SENSORS => {
             let mut title = [0u16; 64];
             let length = unsafe {
                 GetWindowTextW(hwnd_item as HWND, title.as_mut_ptr(), title.len() as i32)
             };
             let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
             let fallback = match ctl_id {
-                BUTTON_ID => BUTTON_TEXT,
                 RUN_BUTTON => RUN_TEXT,
                 READ_SENSORS => "Read sensors",
                 _ => "Preview",
@@ -1311,7 +1240,6 @@ pub unsafe fn paint(handle: u64, hdc: u64, rect: [i32; 4], percent: u32, origin:
             paint_page(page, dc);
         } else {
             block(dc, rect, FIELD);
-            draw_text(dc, [rect[0] + 12, rect[1] + 10, 320, 24], LABEL_TEXT, page.font.0, TEXT, DT_SINGLELINE);
         }
         if state != 0 {
             RestoreDC(dc, state);
@@ -1388,9 +1316,6 @@ mod tests {
     fn empty_page() -> Page {
         Page {
             handle: 0,
-            dir: None,
-            label: Hwnd(std::ptr::null_mut()),
-            button: Hwnd(std::ptr::null_mut()),
             points: [Hwnd(std::ptr::null_mut()); 6],
             fixed: [Hwnd(std::ptr::null_mut()); 2],
             run: Hwnd(std::ptr::null_mut()),
@@ -1404,9 +1329,6 @@ mod tests {
             brand: Font(std::ptr::null_mut()),
             fonts: [Registration(std::ptr::null_mut()); 2],
             state: PageState::default(),
-            ticks: 0,
-            width: 0,
-            height: 0,
         }
     }
 
@@ -1494,7 +1416,7 @@ mod tests {
     #[test]
     fn create_rejects_null_parent() {
         let mut handle = 0;
-        assert_eq!(unsafe { create(0, None, &mut handle) }, 2);
+        assert_eq!(unsafe { create(0, &mut handle) }, 2);
         assert_eq!(handle, 0);
     }
 
@@ -1502,9 +1424,6 @@ mod tests {
         let (font, brand, fonts) = theme_fonts();
         Page {
             handle: 0,
-            dir: None,
-            label: Hwnd(std::ptr::null_mut()),
-            button: Hwnd(std::ptr::null_mut()),
             points: [Hwnd(std::ptr::null_mut()); 6],
             fixed: [Hwnd(std::ptr::null_mut()); 2],
             run: Hwnd(std::ptr::null_mut()),
@@ -1535,9 +1454,6 @@ mod tests {
             active: false,
             can_snapshot: false,
             },
-            ticks: 0,
-            width: 0,
-            height: 0,
         }
     }
 
@@ -1714,7 +1630,7 @@ mod tests {
     fn cooling_item_paint_dispatches_module_ids_only() {
         let page = fixture(false);
         let (dc, screen, bitmap) = memory_dc(200, 100);
-        assert!(paint_item_page(&page, BUTTON_ID, 0x10, [0, 0, 200, 34], dc, 0));
+        assert!(!paint_item_page(&page, BUTTON_ID, 0x10, [0, 0, 200, 34], dc, 0));
         assert!(paint_item_page(&page, RUN_BUTTON, 0x10, [0, 0, 136, 36], dc, 0));
         assert!(paint_item_page(&page, FAN_CARDS, 0x11, [0, 0, 178, 82], dc, 0));
         assert!(paint_item_page(&page, OPTIONS + 1, 0, [0, 0, 136, 24], dc, 0));

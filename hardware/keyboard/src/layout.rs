@@ -193,7 +193,7 @@ fn compact(name: &str) -> &str {
 }
 
 pub fn encode() -> Vec<u8> {
-    let model = b"Corsair K70 RGB MK.2";
+    let model = super::identity::INVENTORY.2.as_bytes();
     let mut bytes = vec![1, model.len() as u8];
     bytes.extend_from_slice(model);
     bytes.push(ROWS.iter().map(|row| row.len()).sum::<usize>() as u8);

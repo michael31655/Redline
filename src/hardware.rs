@@ -3,6 +3,8 @@ use std::{path::PathBuf, sync::OnceLock};
 #[cfg(windows)]
 pub(crate) mod aura;
 #[cfg(windows)]
+pub(crate) mod inventory;
+#[cfg(windows)]
 pub(crate) mod aio;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

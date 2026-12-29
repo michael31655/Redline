@@ -41,14 +41,17 @@ mod eq_shared;
 #[cfg(windows)]
 mod window;
 
+#[cfg(not(windows))]
 #[path = "../hardware/aura/src/identity.rs"]
 mod aura_identity;
 
-const DEVICES: [(u16, u16, &str); 3] = [
-    aura_identity::INVENTORY,
-    (0x1b1c, 0x1b49, "Corsair K70 RGB MK.2"),
-    (0x1b1c, 0x0c32, "Corsair Commander ST"),
-];
+#[cfg(not(windows))]
+#[path = "../hardware/keyboard/src/identity.rs"]
+mod keyboard_identity;
+#[cfg(not(windows))]
+#[path = "../hardware/commander/src/identity.rs"]
+#[allow(dead_code)]
+mod commander_identity;
 
 fn main() -> ExitCode {
     match run() {
@@ -112,9 +115,18 @@ fn run() -> Result<()> {
             let mousepad = Some(model::INVENTORY);
             let mouse = devices::mouse_model().ok().map(|m| (m.vendor, m.product, m.name.as_str()));
             let headset = hardware::headset::model().ok().map(|model| model.inventory());
+            #[cfg(windows)]
+            let inventory = hardware::inventory::models();
+            #[cfg(windows)]
+            let devices = inventory.iter().map(|(vid, pid, name)| (*vid, *pid, name.as_str()));
+            #[cfg(not(windows))]
+            let devices = [
+                aura_identity::INVENTORY,
+                keyboard_identity::INVENTORY,
+                commander_identity::PUMP[0],
+            ].into_iter();
             for info in api.device_list() {
-                if let Some((vid, pid, name)) = DEVICES
-                    .into_iter()
+                if let Some((vid, pid, name)) = devices.clone()
                     .chain(mouse)
                     .chain(mousepad)
                     .chain(headset.iter().flatten().map(|(vid, pid, label)| (*vid, *pid, label.as_str())))
@@ -389,7 +401,7 @@ fn apply_saved_settings(mut profile: Profile, counts: [u8; 3], apply_dpi: bool) 
     let mut messages = vec![lighting.unwrap_or_else(|message| message)];
     for (name, result) in [
         (
-            "K70 per-key profile",
+            "Keyboard per-key profile",
             keyboard.and_then(|keys| {
                 let Some(keys) = keys else { return Ok(false) };
                 devices::write_keys(&keys)?;

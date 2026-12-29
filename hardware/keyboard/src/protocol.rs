@@ -7,8 +7,8 @@ pub const FRAME_LEN: usize = 144 * 3;
 pub fn open() -> Result<HidDevice> {
     let api = HidApi::new()?;
     let mut matches = api.device_list().filter(|device| {
-        device.vendor_id() == 0x1b1c
-            && device.product_id() == 0x1b49
+        device.vendor_id() == crate::identity::INVENTORY.0
+            && device.product_id() == crate::identity::INVENTORY.1
             && device.interface_number() == 1
             && (device.usage_page(), device.usage()) == (0xffc2, 4)
     });
