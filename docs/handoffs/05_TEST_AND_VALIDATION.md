@@ -379,5 +379,5 @@ these historical entries record compilation only. Release staging needs its own 
 - Shell integration for AI-agent command observation was broken by `ExecutionPolicy =
   Restricted`; fixed via `RemoteSigned` (CurrentUser). If "completion could not be observed"
   reappears, check `Get-ExecutionPolicy -List` first.
-- Project root: `E:\Local AI Projects\RGB Tool - qwen test`; modular worktree: `E:\Local AI Projects\RGB Tool - qwen modular` (branch `astra`). Do not move it back into
+- [Check the workspace](../../PROJECT_HANDOFF.md#starting-a-session) on `astra`. Keep the checkout outside
   OneDrive (sync locks corrupt `target/` deletes; MOTW triggers publisher prompts).

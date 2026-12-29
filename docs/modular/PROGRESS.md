@@ -29,8 +29,8 @@ colors, DPI readback, remaps and restore only after permission.
 
 ## Ground rules
 
-- Use astra in E:\Local AI Projects\RGB Tool - qwen modular.
-- Main includes qwen-modular at 28476f4. That branch was retired.
+- Use the [verified `astra` checkout](../../PROJECT_HANDOFF.md#starting-a-session).
+- Main includes the earlier modular work at `28476f4`. The predecessor branch was retired.
 - During this pass use [isolated validation](../audits/15-astra.md).
   Do not publish over target/release or touch live devices.
 
@@ -68,8 +68,8 @@ colors, DPI readback, remaps and restore only after permission.
   the Commander module; the RAM page stays host-side.
 - **D6** — Legacy keyboard/firefly ABIs are frozen; no migration without an
   explicit approved task.
-- **D7** — Worktree separation (`RGB Tool - qwen modular`) instead of checking out
-  `qwen-modular` in the qwen-test folder, keeping that folder's build intact.
+- **D7** — Modular development used a separate worktree to keep the original
+  checkout and its build intact.
 - **D8** — Cooling module scope (Q3): **lighting + fan curves only** for now;
   other firmware features are explicitly out of scope.
 - **D9** — Commander session ownership: the **module** owns the control
@@ -217,10 +217,10 @@ colors, DPI readback, remaps and restore only after permission.
 
 - **Audit at `6472016`.** Fresh GNU release build and workspace tests passed (107/0/6). The isolated UI lifecycle probe passed. Dashboard callback reentry, Run/Save routing, installer contents, and live device behavior require separate checks.
 
-- **2026-12-15, baseline @ `8c20ec2`** — worktree created from `qwen-test`;
+- **2026-12-15, baseline @ `8c20ec2`** — created the modular worktree.
   `cargo test --workspace --locked`: 70 passed / 0 failed (66 host + 2 aura +
   1 keyboard + 1 ram, 6 ignored); `build.cmd --windows-gnu`: OK in 38 s,
-  `Redline.exe` + 4 DLLs in `target\release`. No behavior change from `qwen-test`.
+  `Redline.exe` + 4 DLLs in `target\release`. No behavior change from the baseline.
 - **2026-12-15, host-prep infra** — `src/modules.rs` (nav/system-page/tab/glyph
   registry, WM_APP + timer reservations, theme re-export) + `Debug` derives on
   `Device`/`NavGate` + `pub(crate)` on `window::{appearance, led_pages}`. Tests:

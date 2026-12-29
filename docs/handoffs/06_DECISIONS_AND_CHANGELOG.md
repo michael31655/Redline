@@ -109,7 +109,7 @@ Keep the previous checkpoints below as historical evidence. Use
 
 > Historical checkpoint. D16 landed in 677cca1 and GitHub main was
 > fast-forwarded there. The user requires one Redline process and declined
-> a RAM service and runtime approval prompts. The qwen-modular build removes
+> a RAM service and runtime approval prompts. The modular build removed
 > the RAM approval commands and pipe. Standard-session driver access remains
 > open. [RAM evidence](../modular/RAM_MODULE_REPORT.md) · [Baseline review](../audits/14-security-ui-performance-review.md)
 
@@ -177,7 +177,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   just want to implement some of their functionality into redline."** Decision: the built-in
   macro editor (`panels/macros.rs`) stays; Redline software functionality is to be ported
   into it. Specific feature list pending from user.
-- **2026-12-14 — Project moved to `E:\Local AI Projects\RGB Tool - qwen test`** (user).
+- **2026-12-14 — Project moved outside OneDrive** (user).
   Reason: OneDrive sync locks and Mark-of-the-Web/publisher prompts. Original repo in
   `Documents\ChatGPT\RGB Tool` untouched.
 - **2026-12-14 — Execution policy set to `RemoteSigned` (CurrentUser)** (agent, to fix AI
@@ -238,7 +238,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   missing presets regardless of whether the Presets folder already exists.
   Existing files keep their settings. The isolated release check verified all
   17 files on empty storage and unchanged hashes for the other 16 after
-  rebuilding one missing file. [Qwen research](../audits/12-preset-creation.md)
+  rebuilding one missing file. [Preset creation review](../audits/12-preset-creation.md)
 
 - **2026-12-17 — Dark boot follow-up deferred.** The user confirmed dark
   shutdown and rainbow on power-on and Restart in the automatic build.
@@ -271,12 +271,12 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
 - **Shared Commander transport.** Moved the production fan and pump paths behind the same DLL, removed the native HID copy, and preserved the legacy plan keys. The tray retains the active module until a stop and worker join. Live controller and installer selection checks are still open.
 - **Commander dashboard and Setup milestone.** The DLL is loaded on Cooling entry, receives native readings, and uses the host controller session for fan changes while Pump Lighting remains native. Passed the extended dashboard diagnostic and 108 tests (6 ignored). Fixed the synchronous audio export in Setup and verified both build variants. The standard embedded MSI and portable ZIP contain the matching Commander DLL. Live device and install checks remain open.
 - **2026-12-15 — Commander integration audit.** The GNU release build and isolated module UI probe passed. Dashboard callback reentry remained a likely cause of the reported freeze. Confirmed host framing errors, a hidden Run action, missing active-plan updates from Save, and a missing DLL in both packaging paths. Pump Lighting remained native. See [modular START](../modular/START.md) for current status.
-- **2026-12-15 — Modular workstream (qwen-modular), task 6 follow-ups:** hub-presence hotfix (`099658f`) — with the bridge armed the module page showed "No supported USB fan controller detected." forever because the hidden native page never ran detection, so op 16 always got hub flag 1; host now kicks `cooling.detect_async()` on Cooling entry and `cooling::SCAN_DONE` re-hides leaked native widgets, re-shows the module with the fresh flag and re-arms the native retry/drain timer (`detect_async` is `pub`; op-17 sample forwarding still not wired). Workspace-ownership docs (`be4b89a`) — Codex owns the ChatGPT/OneDrive tree; qwen sessions work only in this worktree, scratch stays in `%TEMP%`. WIP checkpoint (`7af4668`, pushed) — first-paint freeze diagnosis: missing `WS_CHILD` on all 30 module controls fixed at the six creation sites in `hardware/commander/src/ui.rs`, and the host-injected `page_id` removed from the op 21/22 framing in `src/window/commander_bridge.rs` per CONTRACT §10; op 21 now reaches `ui::paint` but the app still freezes on the first Cooling paint; temporary dbg probes are committed scaffolding, to be stripped before the final commit; gates intentionally not re-run for the checkpoint per user instruction. Diagnosis plan + decision table: `docs/modular/PROGRESS.md` validation log; `docs/modular/START.md` STATE rewritten.
+- **2026-12-15 — Modular workstream, task 6 follow-ups:** hub-presence hotfix (`099658f`) — with the bridge armed the module page showed "No supported USB fan controller detected." forever because the hidden native page never ran detection, so op 16 always got hub flag 1; host now kicks `cooling.detect_async()` on Cooling entry and `cooling::SCAN_DONE` re-hides leaked native widgets, re-shows the module with the fresh flag and re-arms the native retry/drain timer (`detect_async` is `pub`; op-17 sample forwarding still not wired). Workspace-ownership docs (`be4b89a`) — recorded the separate checkout and `%TEMP%` scratch directory. WIP checkpoint (`7af4668`, pushed) — first-paint freeze diagnosis: missing `WS_CHILD` on all 30 module controls fixed at the six creation sites in `hardware/commander/src/ui.rs`, and the host-injected `page_id` removed from the op 21/22 framing in `src/window/commander_bridge.rs` per CONTRACT §10; op 21 now reaches `ui::paint` but the app still freezes on the first Cooling paint; temporary dbg probes are committed scaffolding, to be stripped before the final commit; gates intentionally not re-run for the checkpoint per user instruction. Diagnosis plan + decision table: `docs/modular/PROGRESS.md` validation log; `docs/modular/START.md` STATE rewritten.
 
 
-- **2026-12-15 — Modular workstream (qwen-modular), task 6 host bridge (Cooling rendered by `RedlineCommander.dll`; code done, committed 2026-12-15):** new `src/window/commander_bridge.rs` — loads the Commander DLL, creates the page (op 15), arms one 250 ms `SetTimer` with the op-14 id (the module never self-arms), forwards WM_TIMER→17 / WM_PAINT→21 / WM_DRAWITEM→22 / WM_COMMAND→18 / WM_SIZE→19, plus nav show/hide, scan ticks and session start/stop (ops 4/5); the native cooling path stays the fallback while the bridge is disarmed. ABI reconciled against the module op table (op 4 layout, ops 5/11 empty inputs, op 15 NUL-terminated dir, op 18 `u32` command id, op 22 raw `item_state`); CONTRACT §7/§8/§10 updated to match. Gate: `cargo check --workspace` clean, commander 31/31, `check-module-ui` exit 0 (`CARGO_TARGET_DIR=target\build-cache`). Gates green at commit: workspace tests 107 passed / 0 failed / 6 ignored, `build.cmd --windows-gnu` OK (publish included); on-screen pass pending — see `docs/modular/PROGRESS.md` task 6.
-- **2026-12-15 — Modular workstream (qwen-modular), Cooling plan editor + draft ops 23–25 (step 5d complete):** `hardware/commander` page gains the host planner's standard controls (6 point EDITs `0x1029..=0x102E`, 2 fixed EDITs `0x102F..=0x1030`, RUN `0x1031` owner-draw, labels `0x1032..=0x1036`) with host-mirrored visibility/seeding/status behavior, plus ops 23 `ui_export_plan` / 24 `ui_import_plan` / 25 `ui_set_text` (CONTRACT §7/§10). Harness fixed (`4e33c27`) and `check-module-ui` passes. Gate: commander **31 passed / 0 failed**; workspace **107 passed / 0 failed**; `build.cmd --windows-gnu` OK.
-- **2026-12-15 — Modular workstream (branch `qwen-modular`, worktree `RGB Tool - qwen modular`):**
+- **2026-12-15 — Modular workstream, task 6 host bridge (Cooling rendered by `RedlineCommander.dll`; code done, committed 2026-12-15):** new `src/window/commander_bridge.rs` — loads the Commander DLL, creates the page (op 15), arms one 250 ms `SetTimer` with the op-14 id (the module never self-arms), forwards WM_TIMER→17 / WM_PAINT→21 / WM_DRAWITEM→22 / WM_COMMAND→18 / WM_SIZE→19, plus nav show/hide, scan ticks and session start/stop (ops 4/5); the native cooling path stays the fallback while the bridge is disarmed. ABI reconciled against the module op table (op 4 layout, ops 5/11 empty inputs, op 15 NUL-terminated dir, op 18 `u32` command id, op 22 raw `item_state`); CONTRACT §7/§8/§10 updated to match. Gate: `cargo check --workspace` clean, commander 31/31, `check-module-ui` exit 0 (`CARGO_TARGET_DIR=target\build-cache`). Gates green at commit: workspace tests 107 passed / 0 failed / 6 ignored, `build.cmd --windows-gnu` OK (publish included); on-screen pass pending — see `docs/modular/PROGRESS.md` task 6.
+- **2026-12-15 — Modular workstream, Cooling plan editor + draft ops 23–25 (step 5d complete):** `hardware/commander` page gains the host planner's standard controls (6 point EDITs `0x1029..=0x102E`, 2 fixed EDITs `0x102F..=0x1030`, RUN `0x1031` owner-draw, labels `0x1032..=0x1036`) with host-mirrored visibility/seeding/status behavior, plus ops 23 `ui_export_plan` / 24 `ui_import_plan` / 25 `ui_set_text` (CONTRACT §7/§10). Harness fixed (`4e33c27`) and `check-module-ui` passes. Gate: commander **31 passed / 0 failed**; workspace **107 passed / 0 failed**; `build.cmd --windows-gnu` OK.
+- **2026-12-15 — Modular workstream in a separate worktree:**
   new workstream splitting hardware families and pages into loadable DLL modules.
   Authoritative logs: `docs/modular/CONTRACT.md` (ABI/registry contract, supersedes 07 §3)
   and `docs/modular/PROGRESS.md` (task board, decisions D1–D11, validation log). Landed:
@@ -314,7 +314,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   DLLs + exe; `cargo test --workspace --locked` 0 failures. `src/window.rs`: `apply_scan` repaints
   the status pill, summary, and availability rows after `set_text` (Mobo Lighting pill previously
   kept the stale boot render until the next paint). Merge resolved `src/window.rs` in favor of the
-  qwen-test async scan structure (PERF-002).
+  existing async scan structure (PERF-002).
 
 - **2026-12-15 — PERF-003 (cooling page lag):** `src/window/cooling.rs` — `detect()` (HidApi::new + product-string lookups, ~0.5 s on this machine) moved off the UI thread: `detect_async()` spawns the enumeration, publishes `Vec<Source>` via `Mutex` (`DETECT_RESULT`) and posts `WM_APP+11` (`SCAN_DONE`, handled next to the dashboard scan in `window.rs`); `apply_scan()` applies sources + `show_source()` on the UI thread only, coalesced by `AtomicBool DETECT_BUSY`. `show(false)` now only `KillTimer`s — the sensor worker and 60 s history survive page switches, so re-opening shows the chart immediately (previously: worker torn down, ~800 ms to first sample, empty cards). The no-hub `tick()` retry calls `detect_async()` instead of the synchronous `refresh()` (removed). Measured (harness `cooling_perf.ps1`, 3 open/re-open cycles): open 99–156 ms, re-open 150–178 ms — in line with other pages (123–195 ms); background poll while hidden costs +0.015–0.03 s CPU / 12 s idle (noise-level; before/after recorded per docs/03 Rules). Tests: workspace 61 pass + plugin suites, 0 fail; release build via `build.cmd --windows-gnu`.
 
@@ -371,10 +371,9 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   workspace tests re-run post-fix (60/0/5 + 2/0/1 + 1/0/0 + 1/0/0); 3× zoom capture shows
   both items centered, band aligned, nothing clipped. User desktop review pending.
   See 04 (contract), 05 (capture recipe).
-- **2026-12-14 — `qwen-test` pushed to GitHub (origin = `michael31655/Redline`):** new
-  remote branch at `9d9d2e7` with upstream tracking; `origin/main` stays at baseline
-  `236204b`, so a later merge into `main` is a fast-forward (GitHub offered a PR link:
-  `pull/new/qwen-test`). Pre-push scan of all 91 tracked files for tokens/keys/passwords:
+- **2026-12-14 — Test branch pushed to GitHub (`michael31655/Redline`).** The
+  new remote branch tracked `9d9d2e7` while `origin/main` stayed at `236204b`.
+  Pre-push scan of all 91 tracked files for tokens/keys/passwords:
   no matches. Git-state line in 00 updated to include `9d9d2e7`. No code changes.
 - **2026-12-14 — Capture helpers persisted into the repo:** `tab_cap.ps1` and `tab_diag.ps1`
   copied from `%TEMP%` (volatile) into `scripts\` so the sub-tab capture tooling survives
@@ -436,12 +435,12 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   code-identical to the verified system row). Docs: 01 §7/§11, 02 register, 05 table.
 
 - **2026-12-14 — Commit map (docs audit):** the "(uncommitted…)" labels below are historical;
-  current commit state on `qwen-test`: `e3f44be` swept the former uncommitted working tree
+  `e3f44be` swept the former uncommitted working tree
   (hardware split, docs creation, COOL-001, DS-001, TRAY-001, DEC-004, shared-save fixes,
   KB-001/KB-002 geometry, UI-STD-001); `34c5558` = KB-001 gutter follow-up;
   `b8b853b` = UI-STD-002. Entries above remain append-only history.
 
-- **2026-12-14 — KB-001 + KB-002/UI-003 (uncommitted, branch `qwen-test`):** keyboard-page
+- **2026-12-14 — KB-001 + KB-002/UI-003 (uncommitted):** keyboard-page
   geometry and the redundant Lighting page. `panels.rs`: deleted the Lighting button (id 174);
   dropped `KEYBOARD_LIGHTING` from the post-message forward arm, the resize-test page list and
   `Keyboard::resize`; aligned creation-time bounds with the resize layout — help caption
@@ -457,7 +456,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   now carries the only-working build/test recipe (GNU toolchain; MSVC has no linker on this
   machine) and the capture script lives in-repo at `scripts\capture_window.ps1` so UI changes
   can be reviewed hands-free.
-- **2026-12-14 — Shared Save button white-rectangle fix (uncommitted, branch `qwen-test`):** the
+- **2026-12-14 — Shared Save button white-rectangle fix (uncommitted):** the
   shared `SAVE_APPLY` button is a direct child of the viewport, so its owner-draw `WM_DRAWITEM` is
   delivered to `viewport_proc` (`panels.rs`), which previously handled only `WM_NCDESTROY` and
   forwarded everything to `DefWindowProcW` — owner-draw buttons are never painted, so the button
@@ -465,14 +464,14 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   `viewport_proc` that dereferences the `DRAWITEMSTRUCT`, tries `fields::draw_combo_item` first and
   falls back to `appearance::draw_button` (which already styles `SAVE_APPLY` as the red primary).
   `cargo check` clean; redline tests 60/0/5.
-- **2026-12-14 — Mobo-lighting page migrated to the shared Save button (uncommitted, branch
-  `qwen-test`; user decision above):** `LIGHTING` added to `save_apply` `has_save` (`panels.rs`) and
+- **2026-12-14 — Mobo-lighting page migrated to the shared Save button (uncommitted,
+  user decision above):** `LIGHTING` added to `save_apply` `has_save` (`panels.rs`) and
   mapped `LIGHTING => APPLY` in `save_apply_command` (`window.rs`) so the shared button triggers the
   existing lighting save. The old fixed `APPLY` button (id 101) moved from `Group::Lighting` to a
   new `Group::LightingApply` visible only on `KEYBOARD_LIGHTING | MOUSE_LIGHTING | MOUSEPAD`, so it
   is hidden on `LIGHTING` (now uses the shared button) while `feedback`/`summary` stay visible.
   `cargo check` clean; redline tests 60/0/5; release binary rebuilt.
-- **2026-12-14 — DEC-004 (uncommitted, branch `qwen-test`):** cooling page shows only fans
+- **2026-12-14 — DEC-004 (uncommitted):** cooling page shows only fans
   actually detected on the Commander. `cooling.rs`: new `present: Cell<u8>` bitmask (default
   0xFF = show all until first sample), pure `presence(&Sample) -> u8` helper, `apply_presence()`
   hides fan cards whose port reports no fan (pump/coolant cards keep the pump-topology rule),
@@ -480,27 +479,27 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   every Ok sample, `show_source()` resets to all-visible on rescan, `paint()` skips hidden
   cards. New test `presence_marks_only_ports_with_a_fan`. `cargo check` clean; redline tests
   60/0/5 (baseline 59 + 1).
-- **2026-12-14 — TRAY-001 (uncommitted, branch `qwen-test`):** tray right-click menu reduced
+- **2026-12-14 — TRAY-001 (uncommitted):** tray right-click menu reduced
   to exactly two items — "Open Redline" and "Exit Redline" (`background.rs`). Removed the
   Pause/Resume, Reapply saved settings, and Return fans to firmware items plus the
   `PAUSE`/`REAPPLY`/`FIRMWARE` constants and match arms. The `PAUSED` mechanism remains but
   is no longer settable from the tray (always false); `stop_control` still runs on the exit
   paths in `window.rs`.
-- **2026-12-14 — Shared Save-and-apply button (uncommitted, branch `qwen-test`):** removed
+- **2026-12-14 — Shared Save-and-apply button (uncommitted):** removed
   all 10 legacy per-page save buttons (`headset.rs` ×4, `cooling.rs` ×1, `led_pages.rs` ×1,
   `panels.rs` ×1, `panels/macros.rs` ×1, `panels/naga.rs` ×2); pages now rely on the shared
   fixed-position button (`panels.rs` `save_apply`) with `SAVE_APPLY` remapped to
   `save_apply_command(active_page())`. `cargo check` clean. Enter-key behavior unchanged
   (no removed button used `BS_DEFPUSHBUTTON`). Known leftover: `window.rs` Lighting *settings*
   page keeps its own `APPLY` button (out of removal scope; folding decision pending).
-- **2026-12-14 — DS-001 + Phase B design spec (uncommitted, branch `qwen-test`):**
+- **2026-12-14 — DS-001 + Phase B design spec (uncommitted):**
   finalized `01_UI_DESIGN_SYSTEM.md` (full token/typography/geometry/button/layout spec
   audited from code). Consolidated scattered color literals and cut values in
   `src/window/appearance.rs` into named tokens (`ACTION_*`, `NAV_SELECTED_*`,
   `STATUS_*`, `COLOR_PRESSED`, `SWATCH_*`, `CHIP_EDGE`, `CUT_BUTTON/NAV/CARD`) — values
   identical, zero visual change. Build exit 0; tests identical to baseline
   (redline 59/0/5, aura 2/0/1, keyboard 1/0/0, ram 1/0/0) — see 05.
-- **2026-12-14 — COOL-001 (uncommitted, branch `qwen-test`):** removed the cooling device
+- **2026-12-14 — COOL-001 (uncommitted):** removed the cooling device
   selector combobox (`SELECT` = 510) from `src/window/cooling.rs` per DEC-001. Deleted the
   control creation, `selector` field, layout entry, combobox population in `refresh()`, and
   the `SELECT` command arm; added `source_index()` (remembered key, else first detected
@@ -508,7 +507,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   `show_source()`. Updated `handles()` and the COOLING page subtitle in `src/window.rs`.
   Build `build.cmd --windows-gnu` exit 0; workspace tests green (redline 59/0/5, aura 2/0/1,
   keyboard 1/0/0, ram 1/0/0) — see 05.
-- **Uncommitted (working tree, branch `qwen-test`):** `hardware/` backend split
+- **Uncommitted (working tree):** `hardware/` backend split
   (`hardware/aura.rs` → `hardware/aura/`, new `hardware/backend.rs`, `hardware/ram/`,
   `src/hardware/`), `docs/` handoff set created; modified `Cargo.toml`, `Cargo.lock`,
   `build.cmd`, `installer/redline.wxs`, `package-installer.ps1`,
@@ -517,7 +516,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
 - **Docs (this session):** created `docs/handoffs/00_MASTER_HANDOFF.md`,
   `01_UI_DESIGN_SYSTEM.md`, `02_IMPLEMENTATION_PLAN.md`, `03_PERFORMANCE_AND_LIFECYCLE.md`,
   `04_FEATURE_BEHAVIOR.md`, `05_TEST_AND_VALIDATION.md`, `06_DECISIONS_AND_CHANGELOG.md`.
-- **2026-12-14 — UI-STD-001 (committed `e3f44be`, branch `qwen-test`):** standardized every
+- **2026-12-14 — UI-STD-001 (committed `e3f44be`):** standardized every
   "Choose color" button to one canonical stacked design (color chip on top, centered
   "Choose color" caption below) at 140×46 — ≈30% smaller than the original Mobo
   Lighting reference. Deleted the side-by-side compact variant from
@@ -533,7 +532,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   y=121→109, siblings `[179,109,142,34]` / `[333,109,120,34]`); `KEY_GRID.top`
   stays 166 so the minimum-size grid-height contracts in the resize tests hold.
   Tests 60 pass / 0 fail / 5 ignored; capture-verified gutter restored.
-- **2026-12-14 — UI-STD-002 (uncommitted, branch `qwen-test`):** empty-state chip
+- **2026-12-14 — UI-STD-002 (uncommitted):** empty-state chip
   consistency. `appearance::color_button` drew unassigned chips as a flat `SURFACE`
   text box; they now use the exact same chip slot as assigned chips
   (`SWATCH_EMPTY` fill + `CHIP_EDGE` outline, radius 9) and keep the "No color"
@@ -549,7 +548,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   top-flush rule, KB-001 marked fixed); §6 gained the keyboard header-stack
   exception; new §11 "Consistency protocol" so any future agent edits UI through
   tokens/painters and the documented verify loop.
-- **2026-12-14 — Headset > Device simplification (`qwen-test`):** removed the
+- **2026-12-14 — Headset > Device simplification:** removed the
   minutes-of-inactivity EDIT + label, the `SLEEP_MINUTES` id, the `sleep_minutes` /
   `sleep_unit` HWND fields, `update_sleep()`, and the `SLEEP` message arm from
   `src/window/headset.rs`; `SAVE_DEVICE` now maps sleep to `(checked, current)` so
@@ -561,7 +560,7 @@ Preserve the earlier dated decisions and changelog. Append new decisions with a 
   `BM_CLICK` on nav 107 from `capture_window.ps1` did not register (also on a
   restored window); direct `SendMessage(WM_COMMAND, 107 | BN_CLICKED << 16)`
   navigates reliably — use that fallback when a nav id refuses to click.
-- **2026-12-14 — Phase D start + TRAY-003/PERF-001 baseline (`qwen-test`, uncommitted):**
+- **2026-12-14 — Phase D start + TRAY-003/PERF-001 baseline (uncommitted):**
   RAM page migrated (DIMM cards centered in 1044×688 viewport), empty DIMM slot renders the
   standard `SWATCH_EMPTY` chip, Macros subtitle fixed; all three capture-verified via the
   rewritten `%TEMP%\cap.ps1` (EnumWindows + CopyFromScreen; old `FindWindowW("R","R")`

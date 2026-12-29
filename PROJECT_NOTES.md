@@ -26,8 +26,8 @@ reference only.
       ~40 lines of CLI-only shims (main.rs x7 + settings HOME fallback); handoff doc calls
       them compile-inclusion-only. No CI, untested branches. Recommend keep or add Linux CI.
 - [x] Item 6: Repo/artifact hygiene — DONE. Report: docs/audits/06-repo-hygiene.md
-      KEY FINDING: .git is a dangling gitfile -> orphaned worktree of deleted
-      'RGB Tool - qwen test' repo; git commands fail. target/ = 2.24 GB (888 MB of it is
+      The original worktree lost its parent repository and Git commands failed.
+      The link was later repaired. At the time, target/ = 2.24 GB (888 MB of it was
       today's cargo test debug dir). Phantom modular/ not reproducible; docs/modular is real.
 
 ---
@@ -118,9 +118,9 @@ the earlier security and performance snapshots for the issues it covers.
   With the newest 4th DIMM installed the write fails `os error 433` (0 slots
   written) — hardware-level, not the port (`protocol.rs` committed state =
   origin/main). Per-address bus diagnostics staged in `protocol::send_buffer`.
-- Open: elevated run to capture the per-address failure, strip ALL TEMP
-  DIAGNOSTIC blocks (`ram_bridge.rs`, `ram_hardware.rs`, `protocol.rs`), re-run
-  gate, commit on `qwen-modular` (4 pre-existing doc edits left untouched).
+- At the time, the remaining tasks were an elevated diagnostic run, cleanup
+  of temporary logs in `ram_bridge.rs`, `ram_hardware.rs` and `protocol.rs`,
+  and validation before committing. Four existing documentation edits were left untouched.
   Handoff audit: `docs/modular/RAM_MODULE_REPORT.md`.
 
 ### Report files (docs/audits/)
@@ -132,7 +132,7 @@ the earlier security and performance snapshots for the issues it covers.
 - 05-nonwindows-paths.md
 - 06-repo-hygiene.md
 
-## Session handoff (2026-12-17, qwen4 → Codex)
+## Session handoff (2026-12-17)
 
 - Wrote `docs/audits/13-security-performance-review.md` (full-codebase
   security/perf sweep; no exploitable holes; top item = headset worker lacks
@@ -146,7 +146,7 @@ the earlier security and performance snapshots for the issues it covers.
 
 ### Key context
 
-- Project root: E:\Local AI Projects\RGB Tool - qwen modular
+- Current checkout instructions are in [Starting a session](PROJECT_HANDOFF.md#starting-a-session).
 - Rust workspace: root crate `redline` + hardware/{aio,aura,commander,firefly,keyboard,ram}
 - Prior work: malware scan (clean) + security audit (clean, minor notes only)
 - If resuming: read this file, find first unchecked item, do that item, write its report,

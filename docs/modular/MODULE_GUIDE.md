@@ -108,7 +108,7 @@ running copy available until the user is ready to switch. Package with
 single Commander component shared by Pump and Cooling, and an AIO component
 referenced by Pump only. Use the same release DLLs in the portable package.
 
-## Handoff prompts for Qwen or another local model
+## Example module tasks
 
 **Replace an AIO**
 
@@ -139,11 +139,10 @@ referenced by Pump only. Use the same release DLLs in the portable package.
 > evidence. Separate verified behavior from questions and do not mark live
 > hardware checks complete based on mocks.
 
-Use local Qwen for a focused plan or review. Give it the goal, evidence,
-constraints, and a few relevant excerpts. Verify its findings against the
-code and tests. Keep credentials, serials, raw device paths and profiles out
-of prompts and Git. Keep vendor apps installed and their startup settings
-alone. Use explicitly authorized live tests for firmware takeover or RGB writes.
+Verify findings against the code and tests. Keep credentials, serials, raw
+device paths and profiles out of Git and review material. Leave vendor apps
+and their startup settings alone. Obtain explicit approval before testing
+firmware takeover or RGB writes on live hardware.
 
 ## Mouse and headset
 

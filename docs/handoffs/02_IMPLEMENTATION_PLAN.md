@@ -60,8 +60,8 @@ requirements may never exceed `Implemented` without an official hardware session
 | UI-002 | Window | Mobo-lighting page missing the shared Save button | **Implemented** (2026-12-14; pending user visual review) | `window.rs` `save_apply_command` LIGHTING⇒APPLY, `Group::LightingApply`; `panels.rs` has_save |
 | UI-003 | Window | Build/test recipe + hands-free window capture documented so agents never lose the toolchain knowledge | **Implemented** (2026-12-14) | `docs/handoffs/00_MASTER_HANDOFF.md` build block; `docs/handoffs/05_TEST_AND_VALIDATION.md`; `scripts/capture_window.ps1` |
 
-> The register above records the earlier `qwen-test` requirements. On
-> `qwen-modular`, the 35% Cooling plan passed Windows Restart and the one-click
+> The register above records the earlier requirements. During the modular
+> work, the 35% Cooling plan passed Windows Restart and the one-click
 > save build passed automated checks. Astra keeps RAM presets built in while physical lighting awaits a signed RGB-only path. The original plan records a firmware-logo picker that has since been removed. See [modular START](../modular/START.md)
 > and [PROGRESS](../modular/PROGRESS.md) for current status.
 

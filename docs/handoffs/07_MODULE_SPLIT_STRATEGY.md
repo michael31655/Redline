@@ -32,8 +32,8 @@ records remaining module UI and hardware-lifecycle work.
 loadable module so any module can be dropped, replaced, or swapped for new hardware without
 breaking other systems. Written as an executable brief: exact paths, line references, no
 ambiguity. Related: `PROJECT_HANDOFF.md` §Hardware modules and installer; `hardware/backend.rs`.
-> Historical proposal. The predecessor branch has been merged. Use astra in
-> the RGB Tool - qwen modular folder. Consult [modular START](../modular/START.md)
+> Historical proposal. The predecessor branch has been merged. Use the
+> `astra` checkout. Consult [modular START](../modular/START.md)
 > for current implementation status and remaining work.
 
 ## Goal

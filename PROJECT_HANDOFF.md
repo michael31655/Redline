@@ -63,11 +63,10 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 ## Starting a session
 
-- Workspace ownership: Codex is the only agent allowed to touch the ChatGPT/OneDrive
-  folder (`c:\Users\micha\OneDrive\Documents\ChatGPT\RGB Tool`); qwen4/qwen-model
-  sessions work only in `E:\Local AI Projects\RGB Tool - qwen modular`
-  (branch `astra`). If the shell starts in the ChatGPT folder, never write
-  there — scratch files (capture scripts, PNGs) go to `%TEMP%`.
+- Use the Redline checkout under `E:\Local AI Projects`. Confirm the root
+  with `git rev-parse --show-toplevel`, the remote with `git remote get-url origin`
+  (`michael31655/Redline`), and the branch with `git branch --show-current`
+  (`astra`). Leave the older OneDrive copy untouched. Keep scratch files in `%TEMP%`.
 
 - Check the current branch, commit, and working tree. A local build may include work that has yet to reach GitHub. Update this file when a milestone ships or a hardware test changes what we know.
 - Agent working state lives in `docs/handoffs/` — start with `00_MASTER_HANDOFF.md` (reading order, build recipe, git state, do-not-change list). This file tracks product milestones and the official hardware checklist; the agent session log is at the bottom.
@@ -82,7 +81,7 @@ Physical LED writes await a signed RGB-only interface. Never elevate the app,
 change shared driver permissions, add a service or prompt at runtime.
 [RAM evidence](docs/modular/RAM_MODULE_REPORT.md)
 
-**Astra.** Main includes the retired qwen-modular branch at 28476f4.
+**Astra.** Main includes the earlier modular work at `28476f4`.
 Work on astra only. Keep the working release and hardware untouched until
 the owner requests testing. [Current fixes and checks](docs/audits/15-astra.md)
 
@@ -131,7 +130,7 @@ Build locally with `build.cmd` and `package-installer.ps1 -PrivateAudio` plus th
 ### Hardware modules second
 
 Use the [hardware module guide](docs/modular/MODULE_GUIDE.md) for model replacement,
-ABI and package checks, and prompts for local Qwen.
+ABI and package checks, and example tasks.
 
 The Commander DLL owns the current controller session. The AIO RGB editor is independently replaceable through its own module. Commander owns attached-fan control and telemetry and reports attachment RGB counts. Cooling refreshes sensors automatically while its page is visible, including with iCUE closed. Each temporary firmware-mode read verifies the return to firmware, and its live history continues as new samples arrive. See [modular START](docs/modular/START.md).
 
@@ -322,14 +321,14 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 
 - Lazy Cooling DLL activation, reentrant paint handling, draft import, and live reading forwarding landed. Save and apply still uses the common host controller session. Standard and private Setup both package successfully. The standard Setup's embedded MSI has one Commander DLL shared only by the Pump and Cooling features. The attached-device control and physical installation checks remain pending.
 
-### 2026-12-15 — Task 6 follow-ups: hub-presence hotfix, workspace-ownership docs, first-paint freeze WIP (qwen-modular)
+### 2026-12-15 — Task 6 follow-ups: hub-presence hotfix, workspace-ownership docs, first-paint freeze WIP
 
 - `099658f`: bridge-armed Cooling showed "No supported USB fan controller detected." forever — the hidden native page never ran detection, so op 16 always got hub flag 1. Host now kicks `cooling.detect_async()` on Cooling entry via the bridge; `cooling::SCAN_DONE` re-hides leaked native widgets, re-shows the module with the fresh flag and re-arms the native retry/drain timer; `detect_async` is `pub`. Op-17 sample forwarding still not wired.
-- `be4b89a`: docs record workspace ownership — Codex owns the ChatGPT/OneDrive tree; qwen sessions work only in this worktree, scratch stays in `%TEMP%`.
+- `be4b89a` recorded the separate checkout and `%TEMP%` scratch directory.
 - `7af4668` (WIP checkpoint, pushed): first-paint freeze diagnosis in progress. Two defects fixed — missing `WS_CHILD` on all 30 module controls (`hardware/commander/src/ui.rs`, six creation sites) and a host-injected `page_id` in the op 21/22 framing (`src/window/commander_bridge.rs`) removed per CONTRACT §10. The app now reaches `ui::paint` but freezes on the first Cooling paint; temporary dbg probes are committed scaffolding to strip before the final commit. Diagnosis plan + decision table: `docs/modular/PROGRESS.md` validation log.
 
 
-### 2026-12-15 — Host bridge: the Cooling page runs from `RedlineCommander.dll` (qwen-modular)
+### 2026-12-15 — Host bridge: the Cooling page runs from `RedlineCommander.dll`
 
 - New `src/window/commander_bridge.rs` on top of the task-5 module port: the
   host loads the Commander DLL (module bit 3, nav 173), creates the page
@@ -355,7 +354,7 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
   wiring for the status text, `panels::scale::percent` at module child
   creation/relayout, then the commit. Details: `docs/modular/PROGRESS.md`
   task 6.
-### 2026-12-15 — Cooling plan editor in the module + ops 23–25 (step 5d complete, qwen-modular)
+### 2026-12-15 — Cooling plan editor in the module + ops 23–25 (step 5d complete)
 
 - Completed the module side of the Cooling page port on top of `74529b5`
   (5d owner-draw cards/options): the planner's standard controls now exist in
@@ -379,10 +378,10 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
   ignored); `build.cmd --windows-gnu` OK; `check-module-ui` passes (harness
   fixed by `4e33c27`).
 
-### 2026-12-15 — Modular workstream: Commander DLL + host registry wiring + Cooling page port (qwen-modular)
+### 2026-12-15 — Modular workstream: Commander DLL + host registry wiring + Cooling page port
 
-- New branch `qwen-modular` in worktree `E:\Local AI Projects\RGB Tool - qwen modular`
-  (project folder and `qwen-test` untouched). Authoritative docs: `docs/modular/CONTRACT.md`
+- Started the modular work in a separate worktree, leaving the original build intact.
+  Authoritative docs: `docs/modular/CONTRACT.md`
   + `docs/modular/PROGRESS.md` (task board, decisions D1–D11, validation log).
 - Landed: `hardware/commander` DLL (backend ops 0–13; `ui_*` PoC ops 14–20;
   `Redline.exe check-module-ui` harness passes) and host wiring — nav/system pages/tab
@@ -406,9 +405,9 @@ Keep common settings, tray, input, and editor code in the Rust executable. Give 
 
 ### 2026-12-15 — Backend split merged (Aura + RAM DLLs) and Mobo pill repaint
 
-- Merged the Aura/RAM backend split into qwen-test (merge commit `59f43d8`): `hardware/aura` and `hardware/ram` are independent workspace DLL crates (`RedlineAura.dll`, `RedlineRam.dll`) sharing the `redline_backend_v1` C ABI macro in `hardware/backend.rs`; host wrappers live in `src/hardware/aura.rs` and `src/hardware.rs`. `build.cmd`, `installer/redline.wxs`, `package-installer.ps1`, and `package-portable-test.ps1` carry both DLLs. Verified: `build.cmd --windows-gnu` builds all four DLLs and the executable; `cargo test --workspace --locked` passes with 0 failures.
+- Merged the Aura/RAM backend split (merge commit `59f43d8`): `hardware/aura` and `hardware/ram` are independent workspace DLL crates (`RedlineAura.dll`, `RedlineRam.dll`) sharing the `redline_backend_v1` C ABI macro in `hardware/backend.rs`; host wrappers live in `src/hardware/aura.rs` and `src/hardware.rs`. `build.cmd`, `installer/redline.wxs`, `package-installer.ps1`, and `package-portable-test.ps1` carry both DLLs. Verified: `build.cmd --windows-gnu` builds all four DLLs and the executable; `cargo test --workspace --locked` passes with 0 failures.
 - Fixed the Mobo Lighting status pill not repainting after a scan: `apply_scan` invalidates the field after `set_text` (`src/window.rs`), extended to the summary and availability rows. Verified with a pixel snapshot that the boot render matches the flipped state.
-- Conflict note: the merge resolved `src/window.rs` by keeping the qwen-test async `apply_scan`/`ScanOutcome` structure (PERF-002); the merged tree is byte-identical to `2f07659` for all split files.
+- Conflict note: the merge resolved `src/window.rs` by keeping the existing async `apply_scan`/`ScanOutcome` structure (PERF-002); the merged tree is byte-identical to `2f07659` for all split files.
 
 ### 2026-12-14 — Tray menu sizing and text clipping fix
 

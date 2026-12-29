@@ -1,15 +1,15 @@
 # Redline Module Contract (v1)
 > Start here for current state / next steps / rules / gotchas: `docs/modular/START.md`.
 
-Status: **draft, governing**. Written 2026-12-15 against `qwen-modular` @ `8c20ec2`.
+Status: **draft, governing**. Written 2026-12-15 against `8c20ec2`.
 Where this differs from `docs/handoffs/07_MODULE_SPLIT_STRATEGY.md`, this file wins
 (decision log: `docs/modular/PROGRESS.md` D1/D2). Original line references are from that baseline. The module inventory includes later additions. §7/§8/§10 were
 re-verified against the module implementation during the task 6 host-bridge reconciliation (2026-12-15).
 
 ## 1. Branch and repo rules
 
-- Use astra in E:\Local AI Projects\RGB Tool - qwen modular.
-- Main includes checkpoint 28476f4. Do not recreate qwen-modular.
+- Use the [verified `astra` checkout](../../PROJECT_HANDOFF.md#starting-a-session).
+- Main includes checkpoint `28476f4`. Keep the predecessor branch retired.
 - Stage validation under target/validation/astra, never over the live release.
 
 ## 2. Physical layout and loading (verified: `src/hardware.rs`)

@@ -51,11 +51,9 @@ Keep the active release intact.
 
 **All future AI agents and developers must read this file first.**
 
-**Workspace ownership:** Codex is the only agent allowed to touch the ChatGPT/OneDrive
-tree (`c:\Users\micha\OneDrive\Documents\ChatGPT\RGB Tool`). qwen4/qwen-model LLM
-sessions work only in `E:\Local AI Projects\RGB Tool - qwen modular` (branch
-`astra`); if the IDE shell starts in the ChatGPT folder, that is Codex's tree —
-never write there, keep scratch in `%TEMP%`.
+**Workspace.** Use the `astra` checkout of `michael31655/Redline` under
+`E:\Local AI Projects`. [Check the root, remote and branch](../../PROJECT_HANDOFF.md#starting-a-session)
+before editing. Leave the older OneDrive copy untouched and keep scratch files in `%TEMP%`.
 
 Reading order after this file:
 
@@ -92,10 +90,10 @@ The automatic motherboard build stayed dark while powered off. Rainbow
 returned on power-on and Restart before Windows. See the
 [motherboard verification history](../modular/MODULE_GUIDE.md#motherboard-module).
 
-## Historical qwen-test baseline (2026-12-14 to 2026-12-15)
+## Historical baseline (2026-12-14 to 2026-12-15)
 
-- On `qwen-test`: last code commit `91da7be` (custom tray menu window + geometry fix), then
-  qwen-test has since moved on: HEAD `8c20ec2`, in sync with `origin/qwen-test`, tree clean.
+- The custom tray menu and geometry fix landed in `91da7be`. The test branch
+  later reached `8c20ec2` with a clean working tree and matching upstream.
 - The phase-D fixes once listed as uncommitted were swept into later commits (e.g. `01e8697`
   Phase D capture sweep); full chain since `91da7be`: `git log 91da7be..8c20ec2` (19 commits).
 - Phase D started: all top-level pages capture-verified inside the 1044×688 viewport
@@ -114,7 +112,7 @@ returned on power-on and Restart before Windows. See the
 - Pending user review: tray menu on the real desktop at 125% DPI (capture-verified only);
   COOL-001/COOL-002 manual hardware tests; UI-001/UI-002 visual review.
 - Pending user input: MAC-001 feature list; DEC-002 question restatement (06 register).
-- The active modular branch uses [modular START](../modular/START.md) for current status, [PROGRESS](../modular/PROGRESS.md) for evidence, and [CONTRACT](../modular/CONTRACT.md) for the DLL ABI. The entries above describe the frozen qwen-test baseline.
+- The active modular branch uses [modular START](../modular/START.md) for current status, [PROGRESS](../modular/PROGRESS.md) for evidence, and [CONTRACT](../modular/CONTRACT.md) for the DLL ABI. The entries above describe the frozen `8c20ec2` baseline.
 
 ## Application overview
 
@@ -187,18 +185,16 @@ hardware. Do not run them for Astra. Use the current offline recipe above.
 
 ## Environment & workspace notes (2026-12-14)
 
-- Project lives at `E:\Local AI Projects\RGB Tool - qwen test` (moved out of OneDrive at user
-  request; avoids sync locks and Mark-of-the-Web issues). The original repo in
-  `Documents\ChatGPT\RGB Tool` is untouched.
+- The project moved out of OneDrive at the user's request to avoid sync locks
+  and Mark-of-the-Web issues. The original `Documents\ChatGPT\RGB Tool` copy was untouched.
 - Execution policy was `Restricted` (LocalMachine + CurrentUser), which silently blocked VS
   Code's `shellIntegration.ps1` so AI agents could not observe command completion. Fixed with
   `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`. Do not set it back.
 - A PSReadLine 2.4.5 install into the OneDrive Documents module path was removed; the built-in
   PSReadLine 2.0.0 is active again.
-- Git: branch `qwen-test`, baseline commit `236204b` (= `origin/main`, `main`). Pushed to
-  GitHub (`origin` = `github.com/michael31655/Redline`) as the new remote branch `qwen-test`
-  at `9d9d2e7` with upstream tracking; `origin/main` untouched, so merging later is a
-  fast-forward. Working tree clean and in sync at `8c20ec2` (2026-12-15); the chain below is
+- The test branch started at `236204b`, then the tip of `main`. Its first push
+  to `github.com/michael31655/Redline` at `9d9d2e7` left `origin/main` untouched.
+  The working tree was clean and in sync at `8c20ec2` (2026-12-15). The chain below is
   historical (ends at `91da7be`). On top of the headset-device
   simplification `00ab558` (minutes-of-inactivity field removed) and the tray-menu fix `91da7be`;
   code before that at `4be77e4` (App profile combo removed from

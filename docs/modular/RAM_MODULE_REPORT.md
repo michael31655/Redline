@@ -54,7 +54,7 @@ The sections below describe earlier builds only. The final pre-removal host
 used timer 952 for RAM, distinct from pump timer 950. Neither the old packaging
 instructions nor the old hardware checks describe the current runtime.
 
-Date: 2026-12-17 · Branch: `qwen-modular` · Decision: D16 (supersedes D5's host-side RAM)
+Date: 2026-12-17 · Checkpoint: `677cca1` · Decision: D16 (supersedes D5's host-side RAM)
 
 ## 1. What was done
 
