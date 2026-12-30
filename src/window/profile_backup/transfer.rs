@@ -144,6 +144,7 @@ mod tests {
         let ram = crate::window::led_pages::encode(&[[20, 30, 40]; 24]);
         fs::write(source.join(FILES[20]), &ram).unwrap();
         fs::write(source.join("mic-session-v1"), b"never").unwrap();
+        fs::write(source.join("mic-session-usb-v1"), b"never").unwrap();
         fs::write(source.join("rogue.dll"), b"never").unwrap();
         ensure_presets(&source).unwrap();
         fs::write(source.join(FILES[0]), &blue).unwrap();
@@ -154,6 +155,7 @@ mod tests {
             fs::read_dir(target.join(PRESET_FOLDER)).unwrap().count(),
             17
         );
+        assert!(!target.join("mic-session-usb-v1").exists());
         assert!(!target.join("mic-session-v1").exists() && !target.join("rogue.dll").exists());
         assert_eq!(
             prepare_load(&target).unwrap().after[0].as_deref(),

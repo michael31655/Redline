@@ -18,23 +18,23 @@ gentle AutoEq choice scales the parametric preamp and gains to 65 percent.
 
 The Device and Lighting tabs share one headset logo draft and two brightness controls.
 A Lighting save keeps the on-disk battery and voice choices. Live logo color
-requires an explicitly started wireless software session. Editing or saving a
+requires an opted-in software session on the active link. Editing or saving a
 color alone never transfers mic ownership. Standard RAM mode saves presets only. The [administrator RAM handoff](../audits/19-admin-ram-startup.md) covers the separate sign-in profile, volatile preview, Cancel and saved-color restore.
 Mouse lighting pages display the draft even if the hardware is offline.
 
-Astra adds an explicitly opt-in wireless mic LED test. The Device switch
+The saved mic LED preference covers wireless and USB in development. The Device switch
 is the consent action. It can queue or cancel a request during a status read.
 Match the SE receiver by USB identity even with the Slipstream display name.
 Do not treat a generic receiver name by itself as a match. Firmware owns the
 button by default. During software ownership the DLL reads the button
 separately on FF42:2. Commands and their replies remain on FF42:1.
-The beta probes wireless before USB, opens the lighting buffer directly,
+The headset module probes wireless before USB, opens the lighting buffer directly,
 and on open rejection 0x03 releases RGB handle zero and retries once.
 Other failures abort. If Redline was killed, the next launch can return
 its interrupted session to firmware. It cannot enable the switch by itself.
 Recheck mute after recovery.
-The beta preserves the existing Windows mute, uses only the matching
-wireless capture endpoint and can resume the owner's saved Device opt-in
+The worker preserves the existing Windows mute, uses only the matching
+capture endpoint and can resume the owner's saved Device opt-in
 after a verified reconnect. Saving or importing EQ never grants that opt-in. Follow
 [the acceptance checklist](../audits/15-astra.md#wireless-microphone).
 Use the [Astra audit](../audits/15-astra.md) for current verification and deferred tests.
@@ -192,7 +192,7 @@ the page discards the proposal.
   submitted value if the user changes them again before the save completes.
   Losing a reading disables the field. Changing USB/wireless mode resets drafts.
 - A pending headset save cannot confirm a later edit. Voice prompts and
-  battery gauge choices initialize with the editor. The wireless test's
+  battery gauge choices initialize with the editor. The active session's
   latest mute reading takes precedence over a stale worker response.
 - Windows Sonic uses an action button and a separate state line. Keep both in
   sync in `update_spatial` for Off, Sonic, another format, Windows Settings
@@ -268,7 +268,7 @@ the page discards the proposal.
   Virtuoso HID require their matching DLLs even in portable mode. Firmware
   owns mute by default. Headset → Device → Hide active mic LED changes the
   current choice immediately. Save and apply remembers it for startup and
-  wireless reconnect. A checked box represents the choice. The separate
+  wireless or USB reconnect. A checked box represents the choice. The separate
   status row reports whether control is active, waiting or paused.
   A saved choice never restores a mute or unmute value. Turning it off
   hands the button back to firmware. Save again to keep it off.
@@ -342,15 +342,18 @@ the page discards the proposal.
   and Bragi framing is [HeadsetControl PR 570](https://github.com/Sapd/HeadsetControl/pull/570).
 - Keep consent separate from current ownership. Drain a pre-suspend reader
   before starting another and discard its stale reply. Confirm a current
-  wireless link, opt-in and idle reader at takeover. Pin the exact wireless
-  capture interface until handback. Never substitute the default or wired
-  microphone. Save only the tab's submitted settings and reconcile a newer
+  connection, opt-in and idle reader at takeover. Pin the matching wireless
+  or USB capture interface until handback. A missing or duplicate capture
+  endpoint blocks takeover. Never substitute the default or the other link.
+  The [USB mic LED check](05_TEST_AND_VALIDATION.md#usb-mic-led) is still pending.
+  Save only the tab's submitted settings and reconcile a newer
   physical mute or editor change after worker completion.
 - In `mic_light.rs` a physical press may already have changed Windows mute.
   Count it once. Concurrent mute takes priority. Only a single fresh physical
   press may request unmute. Preserve existing mute through LED setup.
-  Recovery requests mute before handback and confirms it afterward, even
-  when the first request fails. Recovery alone grants no new session.
+  Worker failure requests mute before handback and checks it afterward.
+  Crash recovery preserves existing mute and grants no new session.
+  Each connection has a separate receipt. Recheck mute after a route change.
 - `audio.rs` keeps Windows SDK COM slots in order. A conflicting hardware ID
   overrides a friendly name. Only playback routing accepts multi-string
   identity lists. During mic ownership use the existing session. EQ checks

@@ -21,6 +21,11 @@ The owner uses Astra daily. Only update the launch directory after Redline
 exits. Keep astra as the working branch and merge into main only at an agreed
 major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-update).
 
+**Wired microphone light.** Astra development follows the saved Hide active
+mic LED choice on USB as well as wireless. [USB button and LED behavior](05_TEST_AND_VALIDATION.md#usb-mic-led)
+still needs live confirmation. Use a matching host and DLL. Neither the daily
+build nor the staged EQ package includes the USB change.
+
 **Owner acceptance.** The owner approved the saved wireless LED setting
 in `7c11489`. This is now the daily release. Keep future changes in beta
 until separately approved. [Wireless EQ](../audits/15-astra.md#wireless-eq-restore-beta)

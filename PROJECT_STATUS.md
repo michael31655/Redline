@@ -37,7 +37,7 @@ All eight passed offline isolation checks. A [standalone template](docs/modular/
 | Fan control and live monitoring | ✅ Fixed percentage and firmware return tested on hardware |
 | Automatic 35% cooling profile | ✅ Windows Restart passed. Cold power-on still pending |
 | Headset battery tray indicator | ✅ Implemented |
-| Hide active microphone LED | ✅ Saved preference tested and approved on daily build |
+| Hide active microphone LED | ✅ Wireless approved on daily build. 🟡 [Wired support](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) tested offline only |
 | Physical microphone mute button | ✅ Working on daily build. Retest after EQ installation |
 | Wireless headset EQ | 🟡 Audio engine installation and listening test pending |
 | AutoEQ presets | ✅ Implemented |
@@ -81,7 +81,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 
 | Last recorded check | Result |
 |---|---|
-| Rust workspace | ✅ 361 passed, 10 ignored |
+| Rust workspace | ✅ 366 passed, 11 ignored |
 | Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full 23/23 and both fallback 19/19 MSI source checks passed, including audio |
@@ -93,7 +93,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 ## 6. Next steps
 
-- [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available.
+- [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Test the [USB mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.
 - [ ] **2. RAM lighting** — Test the [opt-in installer](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates), prompt count, sign-in, four DIMMs, live colors, brightness, Cancel and Save and apply.
 - [ ] **3. Mouse** — [Retest DPI typing](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression), saving, button switching, active highlight and remaps.
 - [ ] **4. UI inspection** — Resize every page. Check motherboard alignment, color buttons and mouse maps.
@@ -110,7 +110,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 |---|---|
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
 | Beta `d2d6b3f` | 🟡 Staged for wireless EQ testing in `target/astra/beta` |
-| Latest implementation | ✅ Source `ac0eff3` passed [offline release checks](docs/audits/16-offline-hardening.md#8-astra-release-verification). No installation or promotion |
+| Latest implementation | ✅ Wired mic LED source passed offline build, tests, isolation and lint. [Installer evidence](docs/audits/16-offline-hardening.md#8-astra-release-verification) predates this change. No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The newer source has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.

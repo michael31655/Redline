@@ -86,16 +86,16 @@ impl Lease {
         })
     }
 
-    pub(super) fn begin(receiver: u64) -> Result<Option<Self>> {
-        let Some(path) = wire::recovery_path() else {
+    pub(super) fn begin(receiver: u64, wireless: bool) -> Result<Option<Self>> {
+        let Some(path) = wire::recovery_path(wireless) else {
             return Ok(None);
         };
         fs::create_dir_all(path.parent().ok_or("Missing local Redline folder.")?)?;
         Self::begin_at(&path, receiver, boot_epoch()?).map(Some)
     }
 
-    pub(super) fn interrupted(receiver: u64) -> Result<Option<Self>> {
-        let Some(path) = wire::recovery_path() else {
+    pub(super) fn interrupted(receiver: u64, wireless: bool) -> Result<Option<Self>> {
+        let Some(path) = wire::recovery_path(wireless) else {
             return Ok(None);
         };
         Self::matching(&path, receiver, boot_epoch()?)

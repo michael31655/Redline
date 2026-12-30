@@ -1,5 +1,5 @@
-use super::super::audio::WirelessMic;
-use super::{Status, WirelessSession};
+use super::super::audio::PinnedMic;
+use super::{Status, MicSession};
 use crate::Result;
 use std::sync::mpsc;
 use std::{
@@ -85,8 +85,8 @@ fn notify(owner: usize) {
 }
 
 pub(in crate::window::headset) fn start(root: HWND, status: Status, logo: [u8; 3]) -> Result<()> {
-    if active() || !status.wireless || !status.connected {
-        return Err("Connect the wireless headset first.".into());
+    if active() || !status.connected {
+        return Err("Connect the headset first.".into());
     }
     let owner = root as usize;
     let stop = Arc::new(AtomicBool::new(false));
@@ -106,7 +106,7 @@ pub(in crate::window::headset) fn start(root: HWND, status: Status, logo: [u8; 3
     let worker = std::thread::Builder::new()
         .name("redline-mic-led".into())
         .spawn(move || {
-            let result = std::panic::catch_unwind(|| run(owner, &done, updates))
+            let result = std::panic::catch_unwind(|| run(owner, &done, updates, status.wireless))
                 .unwrap_or_else(|_| Err("Microphone worker stopped unexpectedly.".into()))
                 .map_err(|e| e.to_string());
             if let Err(error) = &result {
@@ -166,8 +166,12 @@ pub(in crate::window::headset) fn recover() -> Result<()> {
     if !super::recovery_pending() || snapshot().is_some() {
         return Ok(());
     }
-    let mic = WirelessMic::open()?;
-    recover_with(&mic)
+    let wireless = super::wireless()?;
+    if !super::recovery_for(wireless) {
+        return Ok(());
+    }
+    let mic = PinnedMic::open(wireless)?;
+    recover_with(&mic, wireless)
 }
 
 fn require_exclusive_controller() -> Result<()> {
@@ -178,15 +182,15 @@ fn require_exclusive_controller() -> Result<()> {
             || (pid != std::process::id() && name.eq_ignore_ascii_case("Redline.exe"));
     })?;
     if busy {
-        return Err("Another controller is running. Wireless mic control paused.".into());
+        return Err("Another controller is running. Mic control paused.".into());
     }
     Ok(())
 }
 
-fn recover_with(mic: &WirelessMic) -> Result<()> {
+fn recover_with(mic: &PinnedMic, wireless: bool) -> Result<()> {
     require_exclusive_controller()?;
     let muted = mic.muted()?;
-    let result = super::recover_interrupted();
+    let result = super::recover_interrupted(wireless);
     if muted && !mic.muted().unwrap_or(false) {
         mic.set(true)?;
     }
@@ -205,17 +209,17 @@ fn another_headset_controller_blocks_recovery() {
     assert!(!competing_controller("explorer.exe", model));
 }
 
-fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>) -> Result<()> {
-    let mic = WirelessMic::open()?;
-    if super::recovery_pending() {
-        recover_with(&mic)?;
+fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>, wireless: bool) -> Result<()> {
+    let mic = PinnedMic::open(wireless)?;
+    if super::recovery_for(wireless) {
+        recover_with(&mic, wireless)?;
     } else {
         require_exclusive_controller()?;
     }
     if stop.load(Ordering::Acquire) {
         return Ok(());
     }
-    let mut session = WirelessSession::prepare()?;
+    let mut session = MicSession::prepare(wireless)?;
     if stop.load(Ordering::Acquire) {
         return session.restore();
     }
@@ -329,10 +333,10 @@ fn interrupted_wireless_session_returns_to_firmware() -> Result<()> {
         busy |= competing_controller(name, model) || name.eq_ignore_ascii_case("Redline.exe")
     })?;
     if busy { return Err("Close Redline and other controllers before the live test.".into()); }
-    let mic = WirelessMic::open()?;
+    let mic = PinnedMic::open(true)?;
     let before = mic.muted()?;
     if env::var_os(CHILD).is_some() {
-        let session = WirelessSession::prepare()?;
+        let session = MicSession::prepare(true)?;
         session.take()?;
         session.initialize()?;
         if !super::recovery_pending() || mic.muted()? != before {
@@ -353,7 +357,7 @@ fn interrupted_wireless_session_returns_to_firmware() -> Result<()> {
     if !status.success() || !interrupted || super::recovery_pending() {
         return Err("Missing or uncleared ownership receipt.".into());
     }
-    WirelessSession::prepare()?.restore()?;
+    MicSession::prepare(true)?.restore()?;
     assert_eq!(mic.muted()?, before);
     println!("Verified initial firmware mode, takeover, abrupt child exit, recovery, firmware readback and unchanged Windows mute.");
     Ok(())

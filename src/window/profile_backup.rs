@@ -581,7 +581,7 @@ impl Restore {
             snapshot.get(Headset.files()[0]).and_then(Option::as_deref)
         );
         if !mic(&self.before) && mic(&self.after) {
-            changes.insert_str(0, "\nRedline will handle the wireless mute button and hide the active mic LED.");
+            changes.insert_str(0, "\nRedline will handle the mute button on wireless and USB and hide the active mic LED.");
         }
         let text = format!("{question}\nUnsaved editor changes will be discarded.{changes}");
         Ok(text.replace('\n', "\r\n"))
@@ -903,7 +903,7 @@ mod tests {
         fs::write(dir.join(PRESET_FOLDER).join(Headset.filename()), &preset).unwrap();
         let restore = prepare_load(&dir).unwrap();
         assert_eq!(restore.after[i], saved[i]);
-        assert!(restore.review_text("Load?").unwrap().contains("wireless mute button"));
+        assert!(restore.review_text("Load?").unwrap().contains("mute button on wireless and USB"));
         let import = prepare_import(&dir, Preset::parse(&preset).unwrap()).unwrap();
         assert_eq!(import.after[i].as_deref(), Some(b"0 0 #123456".as_slice()));
         restore.commit(&dir).unwrap();

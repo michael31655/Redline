@@ -1,5 +1,11 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**21. Wired mic LED.** The owner reported the green mic light returning
+in USB mode. Apply the existing local choice to the active link. Keep
+wireless first, pin Windows capture and HID to the same route and use
+separate recovery receipts. The USB report pattern and physical behavior
+are [pending live confirmation](05_TEST_AND_VALIDATION.md#usb-mic-led).
+
 **20. Regular installer verification.** Check the embedded audio component
 even when the caller omits the optional standalone DLL. Check the generated
 catalog and each device marker against the runtime selection rules.

@@ -168,11 +168,16 @@ pub(super) fn battery() -> Result<Battery> {
 }
 
 pub(super) fn recovery_pending() -> bool {
-    op::recovery_path().is_some_and(|path| path.is_file())
+    recovery_for(true) || recovery_for(false)
 }
 
-fn recover_interrupted() -> Result<bool> {
-    flag(Backend::open()?.request::<1>(op::RECOVER, &[])?[0])
+fn recovery_for(wireless: bool) -> bool {
+    op::recovery_path(wireless).is_some_and(|path| path.is_file())
+}
+
+fn recover_interrupted(wireless: bool) -> Result<bool> {
+    let operation = if wireless { op::RECOVER } else { op::RECOVER_USB };
+    flag(Backend::open()?.request::<1>(operation, &[])?[0])
 }
 
 pub(super) fn wireless() -> Result<bool> {
@@ -185,17 +190,20 @@ pub(super) fn apply(brightness: Option<u32>, sleep: Option<(bool, u32)>) -> Resu
     Ok(())
 }
 
-struct WirelessSession {
+struct MicSession {
+    wireless: bool,
     backend: Backend,
     token: [u8; 8],
     closed: bool,
 }
 
-impl WirelessSession {
-    fn prepare() -> Result<Self> {
+impl MicSession {
+    fn prepare(wireless: bool) -> Result<Self> {
         let backend = Backend::open()?;
-        let token = backend.request(op::PREPARE, &[])?;
+        let operation = if wireless { op::PREPARE } else { op::PREPARE_USB };
+        let token = backend.request(operation, &[])?;
         Ok(Self {
+            wireless,
             backend,
             token,
             closed: false,
@@ -218,8 +226,8 @@ impl WirelessSession {
         request[8] = wait as u8;
         let [presses, percent, charging, wireless] = self.backend.request(op::POLL, &request)?;
         let battery = decode_battery([percent, charging, wireless])?;
-        if !battery.wireless {
-            return Err("The wireless headset disconnected.".into());
+        if battery.wireless != self.wireless {
+            return Err("The headset connection changed.".into());
         }
         Ok((presses, battery))
     }
@@ -248,7 +256,7 @@ impl WirelessSession {
     }
 }
 
-impl Drop for WirelessSession {
+impl Drop for MicSession {
     fn drop(&mut self) {
         if !self.closed {
             if let Err(error) = self.restore() {

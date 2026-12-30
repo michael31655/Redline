@@ -69,46 +69,48 @@ pub(super) fn receiver_status(check_link: bool) -> Result<ReceiverStatus> {
 }
 
 pub(super) fn receiver_status_with(api: &HidApi, check_link: bool) -> Result<ReceiverStatus> {
-    let probe = |pid, wireless| {
-        let mut devices = interfaces(api, pid);
-        let Some(info) = devices.next() else {
-            return (PairingEndpoint::Missing, false);
-        };
-        if devices.next().is_some() {
-            return (PairingEndpoint::Ambiguous, false);
-        }
-        let Ok(hid) = info.open_device(api) else {
-            return (PairingEndpoint::Unverified, false);
-        };
-        let device = Device {
-            hid,
-            wireless,
-            level: 0,
-        };
-        if device.get(RECEIVER, DEVICE_VENDOR).ok() != Some(u32::from(CORSAIR))
-            || device.get(RECEIVER, DEVICE_PRODUCT).ok() != Some(u32::from(pid))
-            || !device
-                .get(RECEIVER, FIRMWARE)
-                .is_ok_and(|version| version != 0)
-        {
-            return (PairingEndpoint::Unverified, false);
-        }
-        let linked = wireless
-            && check_link
-            && device
-                .get_headset(BATTERY)
-                .ok()
-                .and_then(battery_percent)
-                .is_some();
-        (PairingEndpoint::Verified, linked)
-    };
-    let (wired_headset, _) = probe(USB_HEADSET, false);
-    let (receiver, wireless_link) = probe(WIRELESS_RECEIVER, true);
+    let (wired_headset, _) = probe(api, USB_HEADSET, false);
+    let (receiver, wireless_link) = probe(api, WIRELESS_RECEIVER, check_link);
     Ok(ReceiverStatus {
         receiver,
         wired_headset,
         wireless_link,
     })
+}
+
+fn probe(api: &HidApi, pid: u16, check_link: bool) -> (PairingEndpoint, bool) {
+    let wireless = pid == WIRELESS_RECEIVER;
+    let mut devices = interfaces(api, pid);
+    let Some(info) = devices.next() else {
+        return (PairingEndpoint::Missing, false);
+    };
+    if devices.next().is_some() {
+        return (PairingEndpoint::Ambiguous, false);
+    }
+    let Ok(hid) = info.open_device(api) else {
+        return (PairingEndpoint::Unverified, false);
+    };
+    let device = Device {
+        hid,
+        wireless,
+        level: 0,
+    };
+    if device.get(RECEIVER, DEVICE_VENDOR).ok() != Some(u32::from(CORSAIR))
+        || device.get(RECEIVER, DEVICE_PRODUCT).ok() != Some(u32::from(pid))
+        || !device
+            .get(RECEIVER, FIRMWARE)
+            .is_ok_and(|version| version != 0)
+    {
+        return (PairingEndpoint::Unverified, false);
+    }
+    let linked = wireless
+        && check_link
+        && device
+            .get_headset(BATTERY)
+            .ok()
+            .and_then(battery_percent)
+            .is_some();
+    (PairingEndpoint::Verified, linked)
 }
 
 fn prefer_link<T, U>(
@@ -127,6 +129,10 @@ fn prefer_link<T, U>(
     Err(problem.unwrap_or_else(|| "Connect or power on your Virtuoso SE.".into()))
 }
 
+fn target(wireless: bool) -> u8 {
+    if wireless { HEADSET } else { RECEIVER }
+}
+
 pub(super) struct Device {
     hid: HidDevice,
     wireless: bool,
@@ -139,11 +145,7 @@ impl Device {
     }
 
     fn headset_target(&self) -> u8 {
-        if self.wireless {
-            HEADSET
-        } else {
-            RECEIVER
-        }
+        target(self.wireless)
     }
 
     fn get_headset(&self, property: u8) -> Result<u32> {
@@ -362,13 +364,17 @@ fn decode(bytes: &[u8], target: u8, command: u8) -> Result<Option<u32>> {
     Ok(Some(u32::from_le_bytes(value.try_into().unwrap())))
 }
 
-#[derive(Default)]
 struct Button {
+    source: u8,
     held: bool,
     pending: u8,
 }
 
 impl Button {
+    fn new(wireless: bool) -> Self {
+        Self { source: target(wireless) & 1, held: false, pending: 0 }
+    }
+
     fn drain(
         &mut self,
         wait: bool,
@@ -380,20 +386,25 @@ impl Button {
             if count == 0 {
                 return Ok(std::mem::take(&mut self.pending));
             }
-            self.report(&report[..count]);
+            self.report(&report[..count])?;
         }
         Err("Too many queued headset events to determine microphone state.".into())
     }
 
-    fn report(&mut self, bytes: &[u8]) {
-        match bytes {
-            [3, 1, 2, 1, ..] if !self.held => {
-                self.held = true;
+    fn report(&mut self, bytes: &[u8]) -> Result<()> {
+        if let [3, source, 2, state, ..] = bytes {
+            if self.source == 1 && *source != 1 {
+                return Ok(());
+            }
+            if *source != self.source || *state > 1 {
+                return Err("Unexpected microphone button report. Check mute.".into());
+            }
+            if *state == 1 && !self.held {
                 self.pending = self.pending.saturating_add(1);
             }
-            [3, 1, 2, 0, ..] => self.held = false,
-            _ => {}
+            self.held = *state == 1;
         }
+        Ok(())
     }
 }
 
@@ -427,8 +438,8 @@ fn light_step(op: u8) -> &'static str {
     }
 }
 
-fn light_ack(op: u8, reply: &[u8]) -> Result<bool> {
-    if reply.len() < 4 || reply[..3] != [1, HEADSET & 1, op] {
+fn light_ack(route: u8, op: u8, reply: &[u8]) -> Result<bool> {
+    if reply.len() < 4 || reply[..3] != [1, route & 1, op] {
         return Ok(false);
     }
     if reply[3] != 0 {
@@ -439,6 +450,9 @@ fn light_ack(op: u8, reply: &[u8]) -> Result<bool> {
 
 impl Device {
     fn send_led(&self, frame: &[u8; 64]) -> Result<()> {
+        if frame[1] != self.headset_target() {
+            return Err("Headset lighting route changed.".into());
+        }
         let op = frame[2];
         if self.hid.write(frame)? != frame.len() {
             return Err(format!("Mic LED: incomplete {} report.", light_step(op)).into());
@@ -449,7 +463,7 @@ impl Device {
             let count = self
                 .hid
                 .read_timeout(&mut reply, left.as_millis().max(1) as i32)?;
-            if light_ack(op, &reply[..count])? {
+            if light_ack(frame[1], op, &reply[..count])? {
                 return Ok(());
             }
         }
@@ -457,15 +471,15 @@ impl Device {
     }
 }
 
-fn command(bytes: &[u8]) -> [u8; 64] {
+fn command(route: u8, bytes: &[u8]) -> [u8; 64] {
     let mut report = [0; 64];
-    report[..2].copy_from_slice(&[2, HEADSET]);
+    report[..2].copy_from_slice(&[2, route]);
     report[2..2 + bytes.len()].copy_from_slice(bytes);
     report
 }
 
 fn lighting(muted: bool, battery: Battery, logo: [u8; 3]) -> [u8; 64] {
-    let mut frame = command(&[WRITE_LIGHT, 0, 9, 0, 0, 0]);
+    let mut frame = command(target(battery.wireless), &[WRITE_LIGHT, 0, 9, 0, 0, 0]);
     let indicator = if battery.charging {
         [0, 90, 0]
     } else if battery.percent <= 15 {
@@ -606,12 +620,39 @@ mod mic_tests {
                 &[1, 1, 5, 3],
                 &[3, 1, 2, 1],
             ] {
-                assert!(!light_ack(op, unrelated).unwrap());
+                assert!(!light_ack(HEADSET, op, unrelated).unwrap());
             }
-            assert!(light_ack(op, &[1, 1, op, 0]).unwrap());
-            let rejection = light_ack(op, &[1, 1, op, 3]).unwrap_err().to_string();
+            assert!(light_ack(HEADSET, op, &[1, 1, op, 0]).unwrap());
+            let rejection = light_ack(HEADSET, op, &[1, 1, op, 3]).unwrap_err().to_string();
             assert!(rejection.contains(name) && rejection.contains("0x03"));
         }
+    }
+
+    #[test]
+    fn usb_frames_confirm_only_direct_replies_and_keep_the_mic_dark_until_muted() {
+        let battery = Battery { percent: 100, charging: true, wireless: false };
+        for muted in [true, false] {
+            let frame = lighting(muted, battery, [4, 5, 6]);
+            assert_eq!(frame[..8], [2, 8, 6, 0, 9, 0, 0, 0]);
+            assert_eq!([frame[8], frame[11], frame[14]], [4, 5, 6]);
+            assert_eq!([frame[10], frame[13], frame[16]], [if muted { 255 } else { 0 }, 0, 0]);
+        }
+        for op in [OPEN_LIGHT, RELEASE_LIGHT, WRITE_LIGHT] {
+            assert!(!light_ack(RECEIVER, op, &[1, 1, op, 0]).unwrap());
+            assert!(light_ack(RECEIVER, op, &[1, 0, op, 0]).unwrap());
+            assert!(light_ack(RECEIVER, op, &[1, 0, op, 3]).is_err());
+        }
+    }
+
+    #[test]
+    fn usb_button_rejects_unexpected_sources_and_counts_only_press_edges() {
+        let mut button = Button::new(false);
+        for state in [1, 1, 0, 0, 1, 0] {
+            button.report(&[3, 0, 2, state]).unwrap();
+        }
+        assert!(button.report(&[3, 1, 2, 1]).is_err());
+        assert!(button.report(&[3, 0, 2, 2]).is_err());
+        assert_eq!(button.pending, 2);
     }
 
     #[test]
@@ -663,7 +704,7 @@ mod mic_tests {
 
     #[test]
     fn down_and_release_are_one_press_even_around_other_reports() {
-        let mut b = Button::default();
+        let mut b = Button::new(true);
         for packet in [
             &[3, 1, 2, 0][..],
             &[3, 1, 2],
@@ -672,10 +713,10 @@ mod mic_tests {
             &[3, 1, 2, 1],
             &[3, 1, 2, 0],
         ] {
-            b.report(packet);
+            b.report(packet).unwrap();
         }
         assert_eq!(b.pending, 1);
-        b.report(&[3, 1, 2, 1]);
+        b.report(&[3, 1, 2, 1]).unwrap();
         assert_eq!(b.pending, 2);
     }
 }

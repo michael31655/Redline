@@ -12,6 +12,7 @@ pub(super) struct MicPlan {
     pub wanted: bool,
     pub logo: crate::Color,
     pub suspended: bool,
+    last_wireless: Option<bool>,
     failures: u8,
     retry: Option<Instant>,
 }
@@ -22,6 +23,7 @@ impl MicPlan {
             wanted,
             logo,
             suspended: false,
+            last_wireless: None,
             failures: 0,
             retry: None,
         }
@@ -53,10 +55,15 @@ impl MicPlan {
         busy: bool,
         now: Instant,
     ) -> LinkAction {
-        if !status.connected || !status.wireless {
+        if !status.connected {
+            self.last_wireless = None;
             self.reset();
-            LinkAction::Wait
-        } else if !self.ready(busy, now) {
+            return LinkAction::Wait;
+        }
+        if self.last_wireless.replace(status.wireless).is_some_and(|old| old != status.wireless) {
+            self.reset();
+        }
+        if !self.ready(busy, now) {
             LinkAction::Wait
         } else if battery_only {
             LinkAction::ReadStatus
@@ -93,7 +100,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_profile_restarts_on_wireless_only_after_a_full_read() {
+    fn saved_profile_restarts_on_either_link_only_after_a_full_read() {
         use super::super::device::Status;
         use LinkAction::*;
         let prefs = super::super::parse_preferences("0 0 #123456 1").unwrap();
@@ -107,7 +114,9 @@ mod tests {
             wireless: true,
             ..usb
         };
-        assert_eq!(plan.on_read(usb, false, false, now), Wait);
+        assert_eq!(plan.on_read(usb, true, false, now), ReadStatus);
+        assert_eq!(plan.on_read(usb, false, true, now), Wait);
+        assert_eq!(plan.on_read(usb, false, false, now), Start);
         assert_eq!(plan.on_read(wireless, true, false, now), ReadStatus);
         assert_eq!(plan.on_read(wireless, false, true, now), Wait);
         assert_eq!(plan.on_read(wireless, false, false, now), Start);
@@ -124,21 +133,21 @@ mod tests {
     }
 
     #[test]
-    fn usb_and_out_of_range_reset_backoff_without_taking_the_mute_button() {
+    fn only_a_fresh_transport_or_disconnect_rearms_a_paused_link() {
         use super::super::device::Status;
         use LinkAction::*;
         let now = Instant::now();
-        let wireless = Status { connected: true, wireless: true, ..Default::default() };
         let mut plan = MicPlan::new(true, [4, 5, 6]);
-        for status in [Status { wireless: false, ..wireless }, Status { connected: false, ..wireless }] {
+        for wireless in [true, false, true] {
+            let status = Status { connected: true, wireless, ..Default::default() };
+            assert_eq!(plan.on_read(status, true, false, now), ReadStatus);
+            assert_eq!(plan.on_read(status, false, false, now), Start);
             for _ in 0..4 { plan.failed(now); }
             assert!(plan.blocked());
             assert_eq!(plan.on_read(status, false, false, now), Wait);
-            assert!(!plan.blocked());
-            assert_eq!(plan.on_read(wireless, true, false, now), ReadStatus);
-            assert_eq!(plan.on_read(wireless, false, true, now), Wait);
-            assert_eq!(plan.on_read(wireless, false, false, now), Start);
         }
+        assert_eq!(plan.on_read(Status::default(), false, false, now), Wait);
+        assert!(!plan.blocked());
     }
 
     #[test]

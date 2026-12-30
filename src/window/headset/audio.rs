@@ -277,7 +277,7 @@ fn choose_endpoint<T>(
     if let Some(wireless) = required_wireless {
         found.retain(|(_, transport)| *transport == Some(wireless));
         if found.len() > 1 {
-            return Err("Multiple wireless headset microphones are connected.".into());
+            return Err("Multiple matching headset microphones are connected.".into());
         }
     }
     if found.len() <= 1 {
@@ -296,6 +296,17 @@ fn choose_endpoint<T>(
         );
     }
     Ok(Some(result))
+}
+
+#[test]
+fn pinned_usb_mic_never_uses_wireless_default_or_ambiguous_inputs() {
+    let choose = |list| choose_endpoint(list, Some(false), || panic!("pinned mic must not probe"));
+    let usb = ("USB", Some(false));
+    let receiver = ("receiver", Some(true));
+    let unknown = ("default", None);
+    assert_eq!(choose(vec![receiver, unknown]).unwrap(), None);
+    assert_eq!(choose(vec![receiver, usb, unknown]).unwrap(), Some("USB"));
+    assert!(choose(vec![usb, usb]).is_err());
 }
 
 #[test]
@@ -328,16 +339,19 @@ fn audio_tracks_dual_connections_in_either_enumeration_order() {
     }
 }
 
-pub(super) struct WirelessMic {
+pub(super) struct PinnedMic {
     volume: Com,
     _apartment: Apartment,
 }
 
-impl WirelessMic {
-    pub fn open() -> Result<Self> {
+impl PinnedMic {
+    pub fn open(wireless: bool) -> Result<Self> {
         let apartment = Apartment::enter()?;
-        let entry = select_endpoint(true, Some(true))?
-            .ok_or("Connect the wireless headset microphone first.")?;
+        let entry = select_endpoint(true, Some(wireless))?.ok_or(if wireless {
+            "Connect the wireless headset microphone first."
+        } else {
+            "Enable the Virtuoso SE USB microphone in Windows."
+        })?;
         Ok(Self { volume: activate(&entry)?, _apartment: apartment })
     }
 

@@ -8,6 +8,11 @@ See the [current totals](PROJECT_STATUS.md#5-automated-testing) and
 [decisions](docs/handoffs/06_DECISIONS_AND_CHANGELOG.md).
 The daily release and staged wireless EQ beta are unchanged.
 
+**Wired microphone light.** Astra development follows the saved Hide active
+mic LED choice on USB as well as wireless. [USB button and LED behavior](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led)
+still needs live confirmation. Use a matching host and DLL. Neither the daily
+build nor the staged EQ package includes the USB change.
+
 **First task next session — wireless EQ and physical mute.** The owner
 deferred the live test during a call. Wait for the owner to be ready and
 outside a call. Setup has not run. Use the [test sequence](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first)

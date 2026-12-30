@@ -172,6 +172,33 @@ unreadable battery, a failed status read and a later wireless response.
 The pause must survive until positive disconnect evidence or explicit
 rearming. Also drain pre-suspend replies without applying their state.
 
+## USB mic LED
+
+Development source only. The approved daily build and the staged EQ beta
+still handle this setting over wireless only. Wait for explicit live approval
+outside a call. Keep Redline exited during the observation step.
+
+1. Leave the receiver attached. Use a data cable and switch to USB. Only
+   run the ignored `device::session::tests::inspect_usb_button` test in
+   `redline-headset` with `--exact --nocapture`. It reads the event descriptor
+   and listens for 15 seconds without sending control reports or recording
+   audio. Press the physical button twice when prompted. Check actual mute
+   afterward. The expected report is `03 00 02 01` then `03 00 02 00` twice.
+   Firmware may not emit these events outside software mode. Missing events
+   are inconclusive. Investigate before using this during calls.
+2. With a matching development host and headset DLL, check that a disabled
+   USB microphone leaves firmware in control. Do not change Windows defaults.
+   With the USB mic available, start muted and verify no automatic unmute.
+   With the saved option on, check red while muted and dark while active.
+   Verify one toggle per press and actual speech or silence independently.
+3. Repeat wireless to USB to wireless with the receiver present and with
+   Redline in the tray. A charging cable alone should leave wireless active.
+   Verify the inactive endpoint was never used to handle a button. Failed
+   handback may leave the previous input muted. Check both before a call.
+4. Uncheck the option, exit cleanly and verify firmware control. Test
+   interrupted sessions separately using isolated profiles. Never reuse
+   one connection's receipt to recover the other.
+
 ## Live interrupted-session test
 
 Only with owner approval outside calls, after Exit from Redline. Never
@@ -285,7 +312,7 @@ the live recovery test, receiver probe or audio setup in this pass.
   duplicate IDs and a changed model after the first successful load.
 - Test USB and wireless names, generic receiver labels, wrong interfaces,
   both ID list orders, conflicting VID entries and duplicate outputs.
-  Test pinned wireless capture separately from general endpoint selection.
+  Test pinned USB and wireless capture separately from general endpoint selection.
 - Check both bundled source files byte for byte in the release DLL and
   confirm neither appears in the EXE. Check full, fixed and gentle gains,
   preamp, filter shape and rejection of an unknown preset index.

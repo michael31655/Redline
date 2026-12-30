@@ -60,10 +60,10 @@ pub(crate) fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Resul
         return crate::metadata::dispatch(operation, input, output);
     }
     let size = match operation {
-        op::IDENTIFY | op::PREPARE => 8,
+        op::IDENTIFY | op::PREPARE | op::PREPARE_USB => 8,
         op::RECEIVER | op::BATTERY => 3,
         op::STATUS => 11,
-        op::WIRELESS | op::RECOVER => 1,
+        op::WIRELESS | op::RECOVER | op::RECOVER_USB => 1,
         op::POLL => 4,
         op::APPLY | op::TAKE | op::INITIALIZE | op::LIGHT | op::CONFIGURE | op::RESTORE => 0,
         _ => return Err("Unsupported headset request.".into()),
@@ -103,9 +103,11 @@ pub(crate) fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Resul
             let requested = settings(bytes)?;
             Device::open()?.apply(requested.brightness, requested.sleep)?;
         }
-        (op::RECOVER, []) => reply[0] = recover_interrupted()? as u8,
-        (op::PREPARE, []) => {
-            let session = Session::prepare()?;
+        (op::RECOVER | op::RECOVER_USB, []) => {
+            reply[0] = recover_interrupted(operation == op::RECOVER)? as u8;
+        }
+        (op::PREPARE | op::PREPARE_USB, []) => {
+            let session = Session::prepare(operation == op::PREPARE)?;
             reply.copy_from_slice(&session.token);
             *current = Some(session);
         }
@@ -130,8 +132,8 @@ impl Phase {
         Ok(())
     }
 
-    fn initialize(&mut self, mut send: impl FnMut(&[u8; 64]) -> Result<()>) -> Result<()> {
-        let open = command(&[OPEN_LIGHT, 0, 1]);
+    fn initialize(&mut self, route: u8, mut send: impl FnMut(&[u8; 64]) -> Result<()>) -> Result<()> {
+        let open = command(route, &[OPEN_LIGHT, 0, 1]);
         if let Err(error) = send(&open) {
             if !matches!(
                 error.downcast_ref::<LedRejection>(),
@@ -139,7 +141,7 @@ impl Phase {
             ) {
                 return Err(error);
             }
-            send(&command(&[RELEASE_LIGHT, 1, 0]))?;
+            send(&command(route, &[RELEASE_LIGHT, 1, 0]))?;
             std::thread::sleep(Duration::from_millis(20));
             send(&open)?;
         }
@@ -156,8 +158,47 @@ impl Phase {
     }
 }
 
-fn mic_input(vid: u16, pid: u16, interface: i32, page: u16, usage: u16) -> bool {
-    vid == CORSAIR && pid == WIRELESS_RECEIVER && interface == 3 && page == 0xff42 && usage == 2
+fn product(wireless: bool) -> u16 {
+    if wireless { WIRELESS_RECEIVER } else { USB_HEADSET }
+}
+
+fn mic_input(wireless: bool, vid: u16, pid: u16, interface: i32, page: u16, usage: u16) -> bool {
+    vid == CORSAIR && pid == product(wireless) && interface == 3 && page == 0xff42 && usage == 2
+}
+
+fn has_button_report(mut descriptor: &[u8]) -> bool {
+    let (mut id, mut width, mut count) = (0, 0, 0);
+    let mut bits = 0u32;
+    while let Some((&tag, rest)) = descriptor.split_first() {
+        let size = [0, 1, 2, 4][(tag & 3) as usize];
+        if tag == 0xfe || rest.len() < size {
+            return false;
+        }
+        let mut data = [0; 4];
+        data[..size].copy_from_slice(&rest[..size]);
+        let value = u32::from_le_bytes(data);
+        descriptor = &rest[size..];
+        match tag & 0xfc {
+            0x84 => id = value,
+            0x74 => width = value,
+            0x94 => count = value,
+            0xa4 | 0xb4 => return false,
+            0x80 if id == 3 && value & 1 == 0 => {
+                bits = bits.saturating_add(width.saturating_mul(count));
+            }
+            _ => {}
+        }
+    }
+    (24..=504).contains(&bits)
+}
+
+fn verify_usb_events(events: &HidDevice) -> Result<()> {
+    let mut data = [0; 4096];
+    let len = events.get_report_descriptor(&mut data)?;
+    if len == data.len() || !has_button_report(&data[..len]) {
+        return Err("USB microphone button report unavailable. Firmware retains control.".into());
+    }
+    Ok(())
 }
 
 fn receiver_key(info: &DeviceInfo) -> u64 {
@@ -168,15 +209,15 @@ fn receiver_key(info: &DeviceInfo) -> u64 {
     hash.finish()
 }
 
-fn verify_wireless(device: &Device) -> Result<()> {
-    if !device.wireless() {
-        return Err("Switch the headset to wireless mode.".into());
+fn verify_link(device: &Device, wireless: bool) -> Result<()> {
+    if device.wireless() != wireless {
+        return Err("Headset connection changed. Waiting for a fresh reading.".into());
     }
     if device.get(RECEIVER, DEVICE_VENDOR)? != u32::from(CORSAIR)
-        || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(WIRELESS_RECEIVER)
-        || device.get_headset(DEVICE_VENDOR)? != u32::from(CORSAIR)
+        || device.get(RECEIVER, DEVICE_PRODUCT)? != u32::from(product(wireless))
+        || (wireless && device.get_headset(DEVICE_VENDOR)? != u32::from(CORSAIR))
     {
-        return Err("Cannot verify the Virtuoso SE and its receiver.".into());
+        return Err("Cannot verify the Virtuoso SE connection.".into());
     }
     Ok(())
 }
@@ -188,7 +229,7 @@ fn require_firmware(mode: u32) -> Result<()> {
             "Mic already in software mode. Close other headset apps, then restart the headset."
                 .into(),
         ),
-        _ => Err("Headset mode unavailable. Check power and wireless connection.".into()),
+        _ => Err("Headset mode unavailable. Check power and connection.".into()),
     }
 }
 
@@ -203,24 +244,20 @@ fn hand_back(mode: u32, mut write: impl FnMut(u32) -> Result<()>) -> Result<bool
     }
 }
 
-fn recover_interrupted() -> Result<bool> {
+fn recover_interrupted(wireless: bool) -> Result<bool> {
     let api = HidApi::new()?;
-    let mut candidates = interfaces(&api, WIRELESS_RECEIVER);
+    let mut candidates = interfaces(&api, product(wireless));
     let Some(info) = candidates.next() else {
         return Ok(false);
     };
     if candidates.next().is_some() {
-        return Err("Multiple wireless receivers. Mic recovery skipped.".into());
+        return Err("Multiple headset connections. Mic recovery skipped.".into());
     }
-    let Some(lease) = recovery::Lease::interrupted(receiver_key(info))? else {
+    let Some(lease) = recovery::Lease::interrupted(receiver_key(info), wireless)? else {
         return Ok(false);
     };
-    let device = Device {
-        hid: info.open_device(&api)?,
-        wireless: true,
-        level: 0,
-    };
-    verify_wireless(&device)?;
+    let device = Device::open_with(&api)?;
+    verify_link(&device, wireless)?;
     let changed = hand_back(device.get_headset(MODE)?, |mode| {
         device.write_verified(MODE, mode)
     })?;
@@ -242,13 +279,14 @@ struct Session {
 }
 
 impl Session {
-    fn prepare() -> Result<Self> {
+    fn prepare(wireless: bool) -> Result<Self> {
         let api = HidApi::new()?;
         let device = Device::open_with(&api)?;
-        verify_wireless(&device)?;
+        verify_link(&device, wireless)?;
         require_firmware(device.get_headset(MODE)?)?;
         let mut inputs = api.device_list().filter(|i| {
             mic_input(
+                wireless,
                 i.vendor_id(),
                 i.product_id(),
                 i.interface_number(),
@@ -258,19 +296,22 @@ impl Session {
         });
         let input = inputs
             .next()
-            .ok_or("Wireless microphone button input missing.")?;
-        let control = interfaces(&api, WIRELESS_RECEIVER)
+            .ok_or("Headset microphone button input missing.")?;
+        let control = interfaces(&api, product(wireless))
             .next()
-            .ok_or("Wireless receiver missing.")?;
+            .ok_or("Headset control interface missing.")?;
         if inputs.next().is_some() || input.serial_number() != control.serial_number() {
-            return Err("Ambiguous wireless microphone button input.".into());
+            return Err("Ambiguous headset microphone button input.".into());
         }
         let events = input.open_device(&api)?;
+        if !wireless {
+            verify_usb_events(&events)?;
+        }
         Ok(Self {
             receiver: receiver_key(control),
             lease: None,
             events,
-            button: Button::default(),
+            button: Button::new(wireless),
             token: NEXT.fetch_add(1, Ordering::Relaxed).to_le_bytes(),
             battery: device.battery(),
             device,
@@ -288,11 +329,11 @@ impl Session {
                 self.button
                     .drain(false, |buf, ms| Ok(self.events.read_timeout(buf, ms)?))?;
                 self.phase.take(|mode| d.write_verified(MODE, mode))?;
-                self.lease = recovery::Lease::begin(self.receiver)?;
+                self.lease = recovery::Lease::begin(self.receiver, d.wireless())?;
             }
             (Phase::Taken, op::INITIALIZE, []) => {
                 std::thread::sleep(Duration::from_millis(20));
-                self.phase.initialize(|frame| d.send_led(frame))?;
+                self.phase.initialize(d.headset_target(), |frame| d.send_led(frame))?;
                 std::thread::sleep(Duration::from_millis(40));
             }
             (Phase::Ready, op::POLL, [wait @ 0..=1]) => {
@@ -300,11 +341,14 @@ impl Session {
                     Ok(self.events.read_timeout(buf, ms)?)
                 })?;
                 if self.refresh.elapsed() >= Duration::from_secs(5) {
+                    if !d.wireless() && probe(&HidApi::new()?, WIRELESS_RECEIVER, true).1 {
+                        return Err("Headset returned to wireless.".into());
+                    }
                     if d.get_headset(MODE)? != 2 {
                         return Err("Headset changed modes.".into());
                     }
                     self.battery.percent = battery_percent(d.get_headset(BATTERY)?)
-                        .ok_or("Invalid wireless battery reading.")?;
+                        .ok_or("Invalid headset battery reading.")?;
                     self.battery.charging = d.get_headset(CHARGE)? == 1;
                     self.refresh = Instant::now();
                 }
@@ -396,8 +440,55 @@ mod tests {
     }
 
     #[test]
-    fn only_the_wireless_event_collection_carries_presses() {
-        assert!(mic_input(0x1b1c, 0x0a3e, 3, 0xff42, 2));
+    fn usb_button_descriptor_requires_real_report_three_input() {
+        let valid = [0x85, 3, 0x75, 8, 0x95, 63, 0x81, 2];
+        assert!(has_button_report(&valid));
+        for length in 0..valid.len() {
+            assert!(!has_button_report(&valid[..length]));
+        }
+        for (offset, bad) in [(1, 1), (5, 2), (5, 64), (6, 0x91), (7, 3)] {
+            let mut invalid = valid;
+            invalid[offset] = bad;
+            assert!(!has_button_report(&invalid));
+        }
+    }
+
+    #[test]
+    #[ignore = "live USB headset button observation only, no control reports"]
+    fn inspect_usb_button() -> Result<()> {
+        let api = HidApi::new()?;
+        let mut inputs = api.device_list().filter(|i| {
+            mic_input(false, i.vendor_id(), i.product_id(), i.interface_number(), i.usage_page(), i.usage())
+        });
+        let input = inputs.next().ok_or("No USB headset button input")?;
+        if inputs.next().is_some() {
+            return Err("Multiple USB button interfaces".into());
+        }
+        let events = input.open_device(&api)?;
+        verify_usb_events(&events)?;
+        println!("USB button report present. Press mute twice within 15 seconds.");
+        let mut data = [0; 64];
+        let end = Instant::now() + Duration::from_secs(15);
+        let mut observed = Vec::new();
+        while Instant::now() < end && observed.len() < 4 {
+            let n = events.read_timeout(&mut data, 150)?;
+            if let [3, source, 2, state, ..] = data[..n] {
+                observed.push((source, state));
+            }
+        }
+        println!("USB mic events (source, state): {observed:?}");
+        if observed != [(0, 1), (0, 0), (0, 1), (0, 0)] {
+            return Err("Wired button pattern unconfirmed. Do not assume software mute works.".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn event_collection_must_match_the_selected_connection() {
+        assert!(mic_input(true, 0x1b1c, 0x0a3e, 3, 0xff42, 2));
+        assert!(mic_input(false, 0x1b1c, 0x0a3d, 3, 0xff42, 2));
+        assert!(!mic_input(false, CORSAIR, WIRELESS_RECEIVER, 3, 0xff42, 2));
+        assert!(!mic_input(false, CORSAIR, USB_HEADSET, 3, 0xff42, 1));
         for (vid, pid, iface, page, usage) in [
             (CORSAIR, WIRELESS_RECEIVER, 3, 0xff42, 1),
             (CORSAIR, USB_HEADSET, 3, 0xff42, 2),
@@ -405,13 +496,13 @@ mod tests {
             (CORSAIR, WIRELESS_RECEIVER, 3, 0x0c, 2),
             (0, WIRELESS_RECEIVER, 3, 0xff42, 2),
         ] {
-            assert!(!mic_input(vid, pid, iface, page, usage));
+            assert!(!mic_input(true, vid, pid, iface, page, usage));
         }
     }
 
     #[test]
     fn stale_hold_is_ignored_and_presses_during_initialization_survive() {
-        let mut state = Button::default();
+        let mut state = Button::new(true);
         let down = [3, 1, 2, 1];
         let up = [3, 1, 2, 0];
         let mut poll = |wait: bool, reports: &[[u8; 4]]| {
@@ -437,7 +528,7 @@ mod tests {
 
     #[test]
     fn input_failure_or_flood_stops_the_session() {
-        let mut button = Button::default();
+        let mut button = Button::new(true);
         assert!(button
             .drain(true, |_, _| Err("disconnected".into()))
             .is_err());
@@ -452,6 +543,9 @@ mod tests {
         for (operation, input, size) in [
             (op::RECOVER, &[][..], 0),
             (op::RECOVER, &[1], 1),
+            (op::RECOVER_USB, &[1], 1),
+            (op::PREPARE_USB, &[1], 8),
+            (op::PREPARE_USB, &[], 7),
             (op::PREPARE, &[][..], 7),
             (op::PREPARE, &[1], 8),
             (op::STATUS, &[], 10),
@@ -474,10 +568,10 @@ mod tests {
     fn fresh_takeover_opens_the_rgb_buffer_directly_and_requires_confirmation() {
         for status in [0, 4] {
             let mut phase = Phase::Taken;
-            let result = phase.initialize(|frame| {
+            let result = phase.initialize(HEADSET, |frame| {
                 assert_eq!(&frame[..5], &[2, 9, 0x0d, 0, 1]);
                 assert!(frame[5..].iter().all(|&v| v == 0));
-                assert!(light_ack(frame[2], &[1, 1, 0x0d, status])?);
+                assert!(light_ack(HEADSET, frame[2], &[1, 1, 0x0d, status])?);
                 Ok(())
             });
             assert_eq!(result.is_ok(), status == 0);
@@ -495,11 +589,27 @@ mod tests {
     }
 
     #[test]
+    fn usb_initialization_never_sends_to_the_receiver_link() {
+        let mut phase = Phase::Taken;
+        let mut sent = Vec::new();
+        phase.initialize(RECEIVER, |frame| {
+            assert_eq!(frame[..2], [2, 8]);
+            sent.push(frame[2]);
+            if sent.len() == 1 {
+                return Err(LedRejection(OPEN_LIGHT, 3).into());
+            }
+            Ok(())
+        }).unwrap();
+        assert_eq!(sent, [OPEN_LIGHT, RELEASE_LIGHT, OPEN_LIGHT]);
+        assert!(phase == Phase::Ready);
+    }
+
+    #[test]
     fn only_an_explicit_open_rejection_allows_one_release_and_reopen() {
         for failed in [0, 2, 3] {
             let mut phase = Phase::Taken;
             let mut commands = Vec::new();
-            let result = phase.initialize(|frame| {
+            let result = phase.initialize(HEADSET, |frame| {
                 commands.push(frame[2]);
                 if frame[2] == RELEASE_LIGHT {
                     assert_eq!(&frame[..5], &[2, 9, 5, 1, 0]);
@@ -517,7 +627,7 @@ mod tests {
         }
         let mut calls = 0;
         assert!(Phase::Taken
-            .initialize(|_| {
+            .initialize(HEADSET, |_| {
                 calls += 1;
                 Err("timeout".into())
             })

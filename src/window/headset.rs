@@ -260,8 +260,12 @@ fn collect() -> Report {
     }
     if let Some(status) = mic_light::snapshot() {
         report.device = status;
-        report.receiver.receiver = PairingEndpoint::Verified;
-        report.receiver.wireless_link = true;
+        if status.wireless {
+            report.receiver.receiver = PairingEndpoint::Verified;
+            report.receiver.wireless_link = true;
+        } else {
+            report.receiver.wired_headset = PairingEndpoint::Verified;
+        }
     } else {
         match device::status() {
             Ok((device, receiver)) => {
@@ -702,7 +706,7 @@ fn reconcile_link(root: HWND, controls: Option<&Controls>, status: device::Statu
     if let Some(view) = controls {
         view.update_mic();
         if mic_light::active() && super::active_page() == DEVICE && text(view.status).is_empty() {
-            view.feedback("Starting wireless mic control…");
+            view.feedback("Starting mic control…");
         }
     }
     update_timer(root);
@@ -1110,7 +1114,7 @@ impl Controls {
         let mic = add(DEVICE, "BUTTON", "Hide active mic LED", check, [640, 358, 293, 27], MIC_LIGHT);
         let mic_status = label(&mut add, DEVICE, "Redline mic control off", [640, 393, 295, 24]);
         label(&mut add, DEVICE, "Redline takes mute control", [640, 417, 295, 22]);
-        label(&mut add, DEVICE, "Physical button • wireless", [640, 439, 295, 22]);
+        label(&mut add, DEVICE, "Physical mute on USB + radio", [640, 439, 295, 22]);
         let logo = add(DEVICE, "BUTTON", "Choose logo color", WS_TABSTOP, appearance::color_rect(640, 472), LOGO);
         label(&mut add, DEVICE, "Logo color", [793, 470, 145, 24]);
         label(&mut add, DEVICE, "Software mode", [793, 495, 145, 24]);
@@ -1375,6 +1379,8 @@ impl Controls {
                 "Both pairing devices verified."
             } else if state.device.wireless {
                 "Paired over wireless."
+            } else if state.device.connected && receiver.wired_headset == PairingEndpoint::Verified {
+                "USB headset verified."
             } else if receiver.receiver == PairingEndpoint::Verified {
                 "Receiver verified."
             } else if receiver.receiver == PairingEndpoint::Unverified {
@@ -1436,7 +1442,12 @@ impl Controls {
         let state = self.present.get();
         let plan = MIC_PLAN.get();
         set_checked(self.mic, plan.wanted);
-        set_text(self.logo_mode, if active { "Live • wireless software mode" } else { "Preset only • software mode is off" });
+        set_text(self.logo_mode, match (mic_light::muted(), state.wireless) {
+            (Some(_), true) => "Live • wireless software mode",
+            (Some(_), false) => "Live • USB software mode",
+            (None, _) if active => "Starting mic control…",
+            _ => "Preset only • software mode is off",
+        });
         enabled(self.mic, !plan.suspended);
         enabled(self.sleep, state.sleep.is_some());
         for slider in self.brightness { enabled(slider, state.brightness.is_some()); }
@@ -1447,8 +1458,8 @@ impl Controls {
                 "Redline mic control off"
             } else if plan.blocked() {
                 "Paused • reconnect or retry"
-            } else if !state.connected || !state.wireless {
-                "Waiting for wireless…"
+            } else if !state.connected {
+                "Waiting for headset…"
             } else {
                 "Waiting for mic control…"
             });
@@ -1465,8 +1476,8 @@ impl Controls {
             set_text(self.mic_status, label);
         }
         unsafe { InvalidateRect(self.mic_status, null(), 1) };
-        if muted.is_some() && text(self.status) == "Starting wireless mic control…" {
-            self.feedback("Wireless mic control active.");
+        if muted.is_some() && text(self.status) == "Starting mic control…" {
+            self.feedback("Mic control active.");
         }
     }
 
@@ -2034,15 +2045,20 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 change_plan(|p| p.wanted = true);
                 controls.update(&Report::default());
                 assert!(checked(controls.mic));
-                assert_eq!(text(controls.mic_status), "Waiting for wireless…");
+                assert_eq!(text(controls.mic_status), "Waiting for headset…");
+                controls.update(&Report {
+                    device: device::Status { connected: true, wireless: false, ..Default::default() },
+                    ..Default::default()
+                });
+                assert_eq!(text(controls.mic_status), "Waiting for mic control…");
                 controls.command(root, MIC_LIGHT);
                 assert!(!checked(controls.mic));
-                controls.feedback("Starting wireless mic control…");
+                controls.feedback("Starting mic control…");
                 controls.refresh_mic_label(None);
                 assert_eq!(text(controls.mic_status), "Starting mic control…");
                 controls.refresh_mic_label(Some(false));
                 assert_eq!(text(controls.mic_status), "Redline • active (LED off)");
-                assert_eq!(text(controls.status), "Wireless mic control active.");
+                assert_eq!(text(controls.status), "Mic control active.");
                 controls.feedback("Settings saved.");
                 controls.refresh_mic_label(Some(true));
                 assert_eq!(text(controls.mic_status), "Redline • muted (red)");

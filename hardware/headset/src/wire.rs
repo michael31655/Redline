@@ -17,8 +17,11 @@ pub const RESTORE: u32 = 36;
 
 pub const RECOVER: u32 = 37;
 
-pub fn recovery_path() -> Option<std::path::PathBuf> {
+pub const PREPARE_USB: u32 = 38;
+pub const RECOVER_USB: u32 = 39;
+
+pub fn recovery_path(wireless: bool) -> Option<std::path::PathBuf> {
     let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
-    root.is_absolute()
-        .then(|| root.join("Redline").join("mic-session-v1"))
+    let name = if wireless { "mic-session-v1" } else { "mic-session-usb-v1" };
+    root.is_absolute().then(|| root.join("Redline").join(name))
 }

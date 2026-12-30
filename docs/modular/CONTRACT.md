@@ -571,20 +571,27 @@ sound stay with the host and audio components. No receiver pairing writes.
 - Firmware owns mute by default. A local opt-in can persist as field four
   of headset-preferences.txt. Missing means off. Import Preset preserves
   local opt-in. Load Profile reports a new opt-in during review. Require
-  a fresh session at each reconnect. Only a verified wireless path may call
-  op 30 to verify identity and reserve both receiver collections on interface 3.
-  Commands use FF42:1. Only FF42:2 supplies physical presses (report 3).
-  Reject a missing or ambiguous event stream before ownership changes.
+  a fresh session at each reconnect. Empty op 30 prepares only wireless,
+  empty op 38 only USB. Both return the eight-byte token. Recheck the live
+  link at preparation. Older DLLs must reject USB requests. Never retry
+  them as wireless requests. Use one matching control and one matching
+  button collection on interface 3 of the selected product. Commands use
+  FF42:1 and button events use FF42:2. Require report 3 input in the USB
+  descriptor before takeover. Reject ambiguous input. The direct USB
+  target is 8, wireless headset target 9. Match replies to the low bit of
+  the target. USB button bytes remain a [hardware test](../handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led).
   Ops 31–36 require the session token. Preserve the endpoint mute state across
   op 31 takeover and op 32 light initialization. Discard stale presses before
   op 31 only. Op 33 polls presses and battery, 34 updates LEDs,
   35 applies device settings and 36 returns control. During a session the DLL
   rejects competing HID work. Keep it loaded until handback is attempted.
-- Op 37 takes no payload and returns one byte (0 untouched, 1 restored).
-  The host checks the wireless capture endpoint and competing processes.
-  The DLL requires an unlocked 24-byte receipt matching the current
-  receiver collection fingerprint and boot estimate. It stores the receipt in
-  `%LOCALAPPDATA%/Redline/mic-session-v1` only during confirmed ownership.
+- Op 37 recovers wireless and op 39 recovers USB. Both take no payload
+  and return one byte (0 untouched, 1 restored). The host checks the
+  matching capture endpoint and competing processes. The DLL requires an
+  unlocked 24-byte receipt matching the current control collection fingerprint
+  and boot estimate. Under `%LOCALAPPDATA%/Redline`, `mic-session-v1` covers
+  wireless and `mic-session-usb-v1` covers wired. Never let one link
+  replace or authorize the other's recovery. Store only after takeover.
   Exclude it from profile save, restore, backup and import. This is runtime
   state, never a persisted LED preference. Recovery must only return to
   firmware, never take control. An absent, locked or mismatched receipt
