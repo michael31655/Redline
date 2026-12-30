@@ -93,11 +93,13 @@ The explicit approved Setup hash above selects the original seven-DLL manifest.
 The verifier checks the Setup and host hashes and the archived Read Me digest.
 Omitting the hash must reject this package. Keep the staged files unchanged.
 
-For a new package, use the current eight-module manifest. Pass `-AudioComponent`
-with the absolute path to `RedlineHeadsetEq.dll` from the matching isolated
-Cargo output for all 19 MSI source comparisons. Without that option only the
-temporary audio export is omitted from the source comparisons. Require nine
-matched application binaries, the device catalog and eight marker files.
+For a new package, use the current eight-module manifest. Expect all
+23 MSI file comparisons in a full build and 19 in each preset-only
+fallback. The verifier compares the MSI audio size and Windows Installer
+hash against the embedded DLL in the host without running the host.
+Pass `-AudioComponent` with the matching isolated Cargo output
+`RedlineHeadsetEq.dll` for an independent comparison. Confirm the device
+catalog contains version 1 and each marker contains its own role.
 MSI file hashes check build consistency. Record SHA-256 separately for release
 identity. A future signed bundle may require changes to container inspection.
 
@@ -107,14 +109,13 @@ which features a live installation actually selected or how Windows sounds.
 
 ## Modular cleanup checks
 
-Locked, offline Windows GNU validation under `target/validation/astra/split`
-passed the optimized workspace build and 324 enabled tests at `0028fee`. Ten tests were
-ignored by the normal run. Run only `hardware::isolation::astra_selection`
-separately with `--ignored --exact`, `REDLINE_TEST_SPLIT=1` and all eight
-fresh DLLs staged under `split/modules`. The validation LOCALAPPDATA must
-point at `split/fixtures` with `Redline/.local-storage` present. All 17
-subprocess configurations passed. Target-side Clippy passed with warnings
-denied through the existing validation wrapper.
+Use the [latest test totals](../../PROJECT_STATUS.md#5-automated-testing).
+Run only `hardware::isolation::astra_selection` separately with
+`--ignored --exact`, `REDLINE_TEST_SPLIT=1` and eight fresh DLLs staged
+under `target/validation/astra/split/modules`. Point LOCALAPPDATA at
+`split/fixtures` with `Redline/.local-storage` present. Expect all 297
+configurations, including 256 role combinations. Run strict target lint
+with warnings denied. Do not run all ignored tests.
 
 - Compare reported USB model names and IDs with each selection. Exercise
   pump-only, cooling-only, missing, swapped and omitted modules. Test

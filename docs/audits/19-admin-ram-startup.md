@@ -201,6 +201,10 @@ Installer recovery build `hardening-a9729cf1` passed the 346-test suite,
 17 module fixtures, lint and package checks. Its Setup SHA-256 is
 `E64233FB5EBC6C19E767F5763F21857C9D7A61D6F171A1704AC863C99E46DBD5`.
 
+The [latest regular-package verification](16-offline-hardening.md#8-astra-release-verification)
+now compares every MSI source including audio. The following counts are
+historical and predate automatic audio verification.
+
 Astra offline results included 346 passing tests, 10 ignored tests, a
 separate successful 17-case DLL matrix, clean lint and a checked release.
 The simulated task accepted the expected definition and rejected changed

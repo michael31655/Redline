@@ -51,3 +51,33 @@ The Rust-only driver core now requires an exclusive lighting binding for each su
 All 13 core tests passed, including 512 simulated cancellations and expirations across every nonempty slot mask. Covered resource reuse, aliasing an unselected slot, lost exclusivity, partial acknowledgements and repeated color frames. The optimized offline workspace build, 330 enabled tests, 17 isolated selections, Rust formatting for the core and strict target lint passed. The reverse Cargo dependency tree contains only `redline-rgb-core`. No shipping module links it.
 
 The simulated endpoints cannot prove real Windows exclusivity or interrupt a blocked device call. There is no physical adapter, installer change or new driver service. Do not probe, bind or claim a shared bus. A future adapter needs a dedicated OS-assigned lighting endpoint or a documented equivalent, independently enforced authorization, generation pinning, bounded waits and removal handling. Keep the editor preset-only until those can be established and separately tested. See the [driver handoff](../../drivers/redline-rgb/README.md).
+
+## 8. Astra release verification
+
+Application source `ac0eff3` on Astra. The following verifier update did
+not change the application. Windows GNU release and strict lint passed.
+361 tests passed, 10 ignored in the normal run. The separately selected
+module fixture passed 297 cases. Synthetic tests include both timer orders
+for the first cooling reading, RAM transaction and recovery failures,
+interrupted playback state publication and macro foreground changes.
+
+Disposable packages are under `target/validation/astra/hardening-<id>/target/astra`.
+All used eight current DLLs, 30 registration rows and 11 ZIP entries.
+The verifier checked all MSI files with and without an explicit Cargo
+audio DLL. The full setup included 96 simulated RAM installation scenarios.
+The archived wireless EQ validation copy passed 18/18 with its pinned
+hash. Three incorrect audio metadata cases and two invalid module markers
+were rejected.
+
+| Validation copy | Matched MSI files | Setup SHA-256 | ZIP SHA-256 |
+|---|---|---|---|
+| Full 58b54c7c | 23/23 | `5E11C57D4A86ADDA14859ED0974EE5312EE7D9732B93B0DE42BF17851908AC91` | `9F916882E82DC3F0BB87B18218B7D2FB57CF82BD31AADD75019DFBDCA5ED88CB` |
+| Empty cache 2ef38896 | 19/19 | `EE209500FB5EC246EBE7A2A6CAA7CD68CD9809473EE00A925E8774EB8B19D834` | `FE07D47D41F0761A9E24B9A18A85674A1C822E79A99D53F31FD75DB260755E71` |
+| Missing driver setup 9c553bad | 19/19 | `916B4DF2A7B381FC7696A703766340FD70B2970F62D4BB5FBD22B94F3EA71995` | `49D7E5B72F25E3B2C74C9449080E107D4EEF209CDE32420B1D9A58A8FA790477` |
+
+Host SHA-256 for all three copies is
+`5696BC7142BBD901DCC50D5D22A7725AAC35253EE8880B496BE5C02AD1ED8F4D`.
+Windows Installer file metadata is a build consistency check. Signing,
+private audio packaging, live installation, listening, physical controls,
+cold boot and actual process memory still need separate verification.
+No deployment, installer execution or promotion occurred.

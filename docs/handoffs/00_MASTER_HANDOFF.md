@@ -7,7 +7,9 @@ Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated
 core](../audits/16-offline-hardening.md#7-ram-driver-isolation) separate.
 
-**Offline development checks.** Eight hardware DLLs passed 297 isolated
+**Offline development checks.** [Latest release evidence](../audits/16-offline-hardening.md#8-astra-release-verification)
+covers cooling confirmation, RAM failures, EQ restore, macro cancellation
+and embedded audio verification. Eight hardware DLLs passed 297 isolated
 configurations. Check [the latest totals](../../PROJECT_STATUS.md#5-automated-testing)
 before reporting results. The staged EQ package still has seven DLLs. Use the explicit
 [hash check](05_TEST_AND_VALIDATION.md#offline-installer-verification) for that artifact.

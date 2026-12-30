@@ -30,7 +30,7 @@ All eight passed offline isolation checks. A [standalone template](docs/modular/
 | Automatic profile creation | ✅ [All 17 preset repairs checked offline](docs/audits/12-preset-creation.md#partial-repairs) |
 | Individual preset import and export | ✅ Implemented |
 | Automatic game detection | ✅ Implemented |
-| Macro creation and playback | ✅ Implemented |
+| Macro creation and playback | ✅ Focus and cancellation checks passed offline |
 | Mouse button remapping | 🟡 Final hardware verification |
 | DPI switching and notifications | ✅ Previously worked on hardware |
 | Exact DPI text entry | 🟡 Focus and slider tests passed offline. Retest desktop typing and saving |
@@ -84,8 +84,8 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Rust workspace | ✅ 361 passed, 10 ignored |
 | Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
-| Installer variants | ✅ Full package and two preset-only fallback cases passed |
-| Negative packaging checks | ✅ Rejected unexpected driver arguments and an invalid installer file |
+| Installer variants | ✅ Full 23/23 and both fallback 19/19 MSI source checks passed, including audio |
+| Negative packaging checks | ✅ Rejected wrong driver arguments, installer files, audio metadata and module markers |
 | Standalone module example | ✅ 2 tests passed, outside the release workspace |
 | Strict code linting | ✅ Passed |
 
@@ -110,7 +110,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 |---|---|
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
 | Beta `d2d6b3f` | 🟡 Staged for wireless EQ testing in `target/astra/beta` |
-| Latest implementation | ✅ Macro focus and cancellation verified offline. No installation or promotion |
+| Latest implementation | ✅ Source `ac0eff3` passed [offline release checks](docs/audits/16-offline-hardening.md#8-astra-release-verification). No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The newer source has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.

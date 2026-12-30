@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**20. Regular installer verification.** Check the embedded audio component
+even when the caller omits the optional standalone DLL. Check the generated
+catalog and each device marker against the runtime selection rules.
+[Release evidence](../audits/16-offline-hardening.md#8-astra-release-verification)
+
 **19. Input routing.** Select the game from the same window that owns
 playback. Cancel on scheduling failure or a successful macro list change.
 Keep key-up cleanup restricted to delivered key-down and mouse-down events.

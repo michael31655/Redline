@@ -28,6 +28,39 @@ function Assert-Contents($Label, $Expected, $Found) {
     $difference = Compare-Object -CaseSensitive -ReferenceObject @($Expected) -DifferenceObject @($Found)
     if ($difference) { throw "$Label mismatch: $($difference | Out-String)" }
 }
+function Assert-EmbeddedAudio([string]$HostPath, [int]$Length, [string]$MsiHash) {
+    $image = [IO.File]::ReadAllBytes($HostPath)
+    if ($Length -lt 88 -or $Length -gt $image.Length -or !$MsiHash) {
+        throw 'Missing or invalid MSI audio metadata.'
+    }
+    $bytes = [Text.Encoding]::GetEncoding(28591).GetString($image)
+    $offset = 0
+    $digest = [Security.Cryptography.MD5]::Create()
+    try {
+        while ($offset -lt $image.Length) {
+            $offset = $bytes.IndexOf('MZ', $offset + 1, [StringComparison]::Ordinal)
+            if ($offset -lt 0 -or $offset -gt $image.Length - $Length) { break }
+            $pe = [BitConverter]::ToInt32($image, $offset + 60)
+            if ($pe -lt 64 -or $pe -gt $Length - 24) { continue }
+            if ([BitConverter]::ToUInt32($image, $offset + $pe) -ne 0x4550 -or
+                !([BitConverter]::ToUInt16($image, $offset + $pe + 22) -band 0x2000)) { continue }
+            $hash = $digest.ComputeHash($image, $offset, $Length)
+            $parts = foreach ($i in 0,4,8,12) { [BitConverter]::ToInt32($hash, $i) }
+            if (($parts -join ',') -ceq $MsiHash) { return }
+        }
+    } finally { $digest.Dispose() }
+    throw 'The MSI audio metadata does not match the DLL embedded in Redline.exe.'
+}
+
+function Assert-ModuleMarker($Path, $Expected) {
+    $file = Get-Item -LiteralPath $Path
+    if ($file.PSIsContainer -or $file.Length -gt 64 -or
+        ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($file.FullName)).Trim() -cne $Expected) {
+        throw "Incorrect module marker for $Expected."
+    }
+}
+
 function Assert-RamStartupCases($Checkbox, $Driver, $Startup, $Theme) {
     $eligibility = $Checkbox.EnableCondition
     $success = $Theme.SelectNodes("//*[local-name()='Page' and @Name='Success']/*[local-name()='Label' and @VisibleCondition]")
@@ -136,7 +169,11 @@ if ($AudioComponent) {
     $expectedSources.AudioLibraryComponent = (Resolve-Path -LiteralPath $AudioComponent).ProviderPath
 }
 foreach ($module in $modules) { $expectedSources["${module}Backend"] = "$base/release/Hardware/Redline$module.dll" }
-foreach ($device in $devices) { $expectedSources["Marker_$device"] = "$build/hardware/$device.module" }
+Assert-ModuleMarker $expectedSources.DeviceCatalog '1'
+foreach ($device in $devices) {
+    $expectedSources["Marker_$device"] = "$build/hardware/$device.module"
+    Assert-ModuleMarker $expectedSources["Marker_$device"] $device
+}
 $keys = @{}
 Read-InstallerPairs 'SELECT Component_,File FROM File' | ForEach-Object {
     $component, $key = $_ -split '=',2
@@ -150,6 +187,12 @@ try {
         $fileHashes[$row.StringData(1)] = ($row.IntegerData(2),$row.IntegerData(3),$row.IntegerData(4),$row.IntegerData(5)) -join ','
     }
 } finally { [void]$view.Close() }
+$audioSizes = @(Read-InstallerPairs 'SELECT Component_,FileSize FROM File' | Where-Object { $_ -cmatch '^AudioLibraryComponent=' })
+if ($audioSizes.Count -ne 1) { throw 'Expected exactly one audio component.' }
+$audioLength = [int]($audioSizes[0] -split '=',2)[1]
+Assert-EmbeddedAudio $expectedSources.RedlineApp $audioLength $fileHashes[$keys.AudioLibraryComponent]
+$checkedSources = $expectedSources.Count + [int](!$AudioComponent)
+if ($checkedSources -ne $files.Count) { throw 'Incomplete MSI source comparisons.' }
 foreach ($component in $expectedSources.Keys) {
     $source = $expectedSources[$component]
     if ((Get-Item -LiteralPath $source).Length -eq 0) { throw "Empty package input: $component" }
@@ -266,12 +309,12 @@ if (!$pinnedEq) {
         $available = "$vendor AND (PawnIoService OR NOT (PawnIoRegistered64 OR PawnIoRegistered32))"
         $selected = 'Module_ram = 1 AND EnableRamStartup = 1'
         $present = 'PawnIoService OR PawnIoRegistered64 OR PawnIoRegistered32'
-        $keys = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
+        $uninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
         Assert-Contents 'RAM prerequisite detection' @(
             'ProcessorVendor|HKLM|HARDWARE\DESCRIPTION\System\CentralProcessor\0|VendorIdentifier|yes|value',
             'PawnIoService|HKLM|SYSTEM\CurrentControlSet\Services\PawnIO||yes|exists',
-            "PawnIoRegistered64|HKLM|$keys||yes|exists",
-            "PawnIoRegistered32|HKLM|$keys|||exists"
+            "PawnIoRegistered64|HKLM|$uninstallKey||yes|exists",
+            "PawnIoRegistered32|HKLM|$uninstallKey|||exists"
         ) ($searches | ForEach-Object {
             ($_.Variable,$_.Root,$_.Key,$_.Value,$_.Win64,$_.Type) -join '|'
         })
@@ -360,5 +403,5 @@ try {
         if ($hash -ne $sourceHash) { throw "Stale ZIP entry: $path" }
     }
 } finally { $archive.Dispose() }
-"Passed: $($devices.Count) overridable choices, $($files.Count) MSI files, $($expectedSources.Count) source matches, install paths, $($registry.Count) registry rows, uninstall cleanup, audio actions, upgrade ordering, WiX manifest, published Setup payload and $($paths.Count) ZIP entries."
+"Passed: $($devices.Count) overridable choices, $($files.Count) MSI files, $checkedSources source matches (including embedded audio), install paths, $($registry.Count) registry rows, uninstall cleanup, audio actions, upgrade ordering, WiX manifest, published Setup payload and $($paths.Count) ZIP entries."
 Get-FileHash -LiteralPath "$base/release/Redline.exe","$base/portable-test/Redline-portable-test.zip","$base/setup/Redline-Setup.exe"
