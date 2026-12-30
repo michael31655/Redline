@@ -23,6 +23,9 @@ All eight passed offline isolation checks. A [standalone template](docs/modular/
 
 ## 2. Core functionality
 
+Keep lighting static across all devices. Both headset logos share one color
+and brightness setting. Existing per-key and per-LED controls stay in scope.
+
 | Feature | Status |
 |---|---|
 | Individual device lighting profiles | ✅ Implemented |
@@ -43,7 +46,7 @@ All eight passed offline isolation checks. A [standalone template](docs/modular/
 | AutoEQ presets | ✅ Implemented |
 | Microphone boost | 🟡 Real recording and mute checks pending |
 | Headset receiver pairing | 🔴 Identity checks exist. Pairing and recovery remain incomplete |
-| Headset earcup RGB lighting | ⏸️ Low priority after higher-priority tests |
+| Headset earcup RGB lighting | ⏸️ Low priority. Verify both logos together over USB and wireless |
 | Windows Sonic | 🟡 Compatibility check pending |
 
 ## 3. Installer and startup

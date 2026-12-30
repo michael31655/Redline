@@ -17,8 +17,8 @@ offline checks. Keep the physical mute default and optional LED preference
 independent of EQ. Follow the [remaining work order](../../PROJECT_HANDOFF.md#current-work-order).
 Then retest [DPI entry](05_TEST_AND_VALIDATION.md#dpi-typing-regression),
 Mobo resizing, all side plates and picker consistency. Use the beta only.
-Complete the hardware module split before revisiting both headset earcup
-logos. The shared logo picker already exists. Independent zones are unproven.
+After higher-priority acceptance work, verify both headset earcup logos
+with the existing shared color picker and brightness control.
 
 1. Preserve the working build and the owner's settings. Reproduce defects
    against isolated fixtures before changing product behavior.

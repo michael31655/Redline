@@ -176,8 +176,8 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 
 - [ ] **Last priority, after the full modular project and other acceptance work.**
   Expand the existing Headset → Lighting page to show the Corsair RGB logo
-  on each earcup. Verify independent addressability before offering separate
-  left/right colors. The current protocol exposes one shared logo color.
+  on each earcup. Use one static color and brightness for both logos.
+  Verify both follow the saved settings over wireless and USB.
   Preserve physical mute and leave this feature out of the current beta work.
 
 - [ ] **Wireless first.** Owner reports EQ works only with USB plugged in. First verify playback over the receiver with the USB audio endpoint disabled. Treat charging over USB separately from wired operation. Detect genuine USB mode, use the same saved settings, and return to wireless automatically. EQ must never restore an unmute or enable software mute. Track both audio engines and test the connection matrix in the [Astra audit](docs/audits/15-astra.md#wireless-and-wired-headset-follow-up).

@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**22. Lighting scope.** Skip animated lighting effects for all devices.
+Both headset logos share a single static color and brightness setting.
+Drop independent earcup control from the backlog. Preserve the physical
+mic button, mute indicator and other devices' existing per-LED controls.
+
 **21. Wired mic LED.** The owner reported the green mic light returning
 in USB mode. Apply the existing local choice to the active link. Keep
 wireless first, pin Windows capture and HID to the same route and use

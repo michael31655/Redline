@@ -42,7 +42,7 @@ For the next headset, change the USB identity constants in
 presets through `metadata.rs`. Update the discovery and response
 tests together. Keep COM ownership and endpoint lifetime in the host.
 Keep the physical mic button functional across every headset replacement.
-Independent earcup work remains deferred until after the module split.
+Keep both earcup logos on one shared static color and brightness setting.
 
 This records the early design. See the [current ABI](../modular/CONTRACT.md)
 and [module guide](../modular/MODULE_GUIDE.md) for shipped behavior. Pump uses
