@@ -57,7 +57,7 @@ because the hardware crates read it at compile time.
   modules supply Windows USB model labels. Live acceptance remains pending.
 
 - **RAM.** The optional [RAM DLL](PROGRESS.md#ram-editor-dll) runs in process. Editor preview
-  and local presets work without a driver. The opt-in scheduled session has a separate protected profile and unverified hardware output. [RAM report](RAM_MODULE_REPORT.md)
+  and local presets work without a driver. Enable RAM startup copies trusted settings once into protected storage. Hardware output remains unverified. [RAM report](RAM_MODULE_REPORT.md)
 - **Presets.** Startup fills missing presets and preserves existing files.
   Empty-folder, one-missing-file, and legacy-backup checks passed.
   [Preset audit](../audits/12-preset-creation.md)

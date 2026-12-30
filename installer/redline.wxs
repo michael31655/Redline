@@ -19,6 +19,11 @@
                       Advertise="yes" Icon="Redline.ico" IconIndex="0" WorkingDirectory="RedlineFolder" />
           </File>
         </Component>
+        <?ifdef RamSetupScript ?>
+          <Component Id="RamStartup">
+            <File Source="$(RamSetupScript)" Name="admin-startup.ps1" />
+          </Component>
+        <?endif ?>
         <Directory Id="ComponentsFolder" Name="Components">
           <Component Id="AudioLibraryComponent">
             <RegistryValue Root="HKLM" Key="SOFTWARE\Redline\Audio" Name="WriterSid"
@@ -35,6 +40,11 @@
           <Component Id="DeviceCatalog">
             <File Source="$(DeviceCatalog)" Name="catalog-v1" />
           </Component>
+          <?ifdef RamSetupScript ?>
+            <Component Id="RamImage"><File Source="$(RamImage)" Name="SmbusPIIX4.bin" /></Component>
+            <Component Id="RamSource"><File Source="$(RamSource)" Name="PawnIO.Modules-0.2.12-source.zip" /></Component>
+            <Component Id="RamNotice"><File Source="$(RamNotice)" Name="PAWNIO-NOTICE.md" /></Component>
+          <?endif ?>
           <Component Id="RamBackend">
             <File Source="$(RamBackend)" Name="RedlineRam.dll" />
           </Component>

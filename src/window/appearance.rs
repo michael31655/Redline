@@ -459,7 +459,7 @@ pub fn draw_button(item: &windows_sys::Win32::UI::Controls::DRAWITEMSTRUCT) {
         || (434..=436).contains(&id)
         || matches!(id as usize, super::background::SAVE_PROFILE | super::background::LOAD_PROFILE
             | super::background::IMPORT_PRESET | super::background::APPLY_REVIEW
-            | super::background::CANCEL_REVIEW | super::game_profiles::PAGE)
+            | super::background::CANCEL_REVIEW | super::background::RAM_STARTUP | super::game_profiles::PAGE)
         || super::headset::button_on_card(id as usize)
     {
         SURFACE

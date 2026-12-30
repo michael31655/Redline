@@ -27,6 +27,8 @@ const MAGIC: &[u8] = b"RGBTOOL\x09";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = crate::settings::MAX_PROFILE_BYTES;
 
+pub(crate) mod transfer;
+
 type Snapshot = Vec<Option<Vec<u8>>>;
 
 fn capture(dir: &Path) -> Result<Snapshot> {

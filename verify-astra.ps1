@@ -1,6 +1,7 @@
 param(
     [string] $PackageRoot = (Join-Path $PSScriptRoot 'target/astra'),
     [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $ExpectedSetupHash,
+    [switch] $RequireRamStartup,
     [string] $AudioComponent
 )
 $ErrorActionPreference = 'Stop'
@@ -42,6 +43,11 @@ $payload = @('RedlineApp=Redline.exe', 'AudioLibraryComponent=RedlineAudio.dll',
     @($modules | ForEach-Object { "${_}Backend=Redline$_.dll" }) +
     @($devices | ForEach-Object { "Marker_$_=$_.module" })
 $files = Read-InstallerPairs 'SELECT Component_,FileName FROM File'
+$ramStartup = !$pinnedEq -and ($files -cmatch '^RamStartup=').Count -gt 0
+if ($RequireRamStartup -and !$ramStartup) { throw 'Expected the administrator RAM startup component.' }
+if ($ramStartup) {
+    $payload += 'RamStartup=admin-startup.ps1','RamImage=SmbusPIIX4.bin','RamSource=PawnIO.Modules-0.2.12-source.zip','RamNotice=PAWNIO-NOTICE.md'
+}
 Assert-Contents 'MSI files' $payload ($files | ForEach-Object { $_ -replace '=[^|]*[|]','=' })
 $locations = @(
     'RedlineApp=RedlineFolder','AudioLibraryComponent=ComponentsFolder',
@@ -49,6 +55,9 @@ $locations = @(
     'DeviceCatalog=HardwareFolder'
 ) + @($modules | ForEach-Object { "${_}Backend=HardwareFolder" }) +
     @($devices | ForEach-Object { "Marker_$_=HardwareFolder" })
+if ($ramStartup) {
+    $locations += 'RamStartup=RedlineFolder','RamImage=HardwareFolder','RamSource=HardwareFolder','RamNotice=HardwareFolder'
+}
 Assert-Contents 'Component destinations' $locations (Read-InstallerPairs 'SELECT Component,Directory_ FROM Component')
 Assert-Contents 'Directory parents' @(
     'RedlineFolder=ProgramFiles64Folder','HardwareFolder=RedlineFolder','ComponentsFolder=RedlineFolder',
@@ -60,6 +69,16 @@ Assert-Contents 'Application directories' @('RedlineFolder=Redline','HardwareFol
     ForEach-Object { $_ -replace '=[^|]*[|]','=' }
 )
 $expectedSources = @{ RedlineApp = "$base/release/Redline.exe"; DeviceCatalog = "$build/hardware/catalog-v1" }
+if ($ramStartup) {
+    $expectedSources.RamStartup = "$PSScriptRoot/admin-startup.ps1"
+    $expectedSources.RamImage = "$PSScriptRoot/target/portable-driver-cache/SmbusPIIX4.bin"
+    $expectedSources.RamSource = "$PSScriptRoot/target/portable-driver-cache/PawnIO.Modules-0.2.12-source.zip"
+    $expectedSources.RamNotice = "$PSScriptRoot/PAWNIO-NOTICE.md"
+    if ((Get-FileHash -LiteralPath $expectedSources.RamImage).Hash -ne '91F9B4B1C39E3D399CE48477A89D8F6BD3E58A2241064A4DAEC3A1513DFF56E5' -or
+        (Get-FileHash -LiteralPath $expectedSources.RamSource).Hash -ne '7EF5858098C1FF117319037401662182C3CC16D17CAC900EDE5370ED62FB64C6') {
+        throw 'Unexpected RAM module or matching source.'
+    }
+}
 if ($AudioComponent) {
     $expectedSources.AudioLibraryComponent = (Resolve-Path -LiteralPath $AudioComponent).ProviderPath
 }
@@ -95,6 +114,9 @@ $features = @(
     'Device_headset=AudioRegistrationPlayback'
 ) + @($devices | ForEach-Object { "Device_$_=Marker_$_" })
 if (!$pinnedEq) { $features += 'Device_ram=RamBackend' }
+if ($ramStartup) {
+    $features += 'Device_ram=RamStartup','Device_ram=RamImage','Device_ram=RamSource','Device_ram=RamNotice'
+}
 Assert-Contents 'Feature mapping' $features (Read-InstallerPairs 'SELECT Feature_,Component_ FROM FeatureComponents')
 $properties = Read-InstallerPairs 'SELECT Property,Value FROM Property'
 if ($properties -cnotcontains 'ALLUSERS=1') { throw 'Expected a per-machine installation.' }

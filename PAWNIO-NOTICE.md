@@ -1,11 +1,11 @@
-# Historical PawnIO components in older Redline packages
+# Optional RAM lighting component
 
-The optional administrator startup script can separately stage an existing local copy of the signed SMBus module below. It neither installs nor distributes the kernel driver. See [administrator sign-in](docs/audits/19-admin-ram-startup.md).
+When the verified local assets are available, the RAM feature includes
+SmbusPIIX4.bin, the matching source archive with COPYING, and this notice.
+Current Redline packages do not install the kernel driver. The portable
+ZIP includes no PawnIO components. See [administrator sign-in](https://github.com/michael31655/Redline/blob/astra/docs/audits/19-admin-ram-startup.md).
 
-
-The redistribution notes below describe previous packages. Current Astra packages contain no PawnIO components.
-
-- The official PawnIO Setup 2.2.0 executable is redistributed unmodified.
+- Historical packages redistributed the unmodified PawnIO Setup 2.2.0 executable.
   The official builds include a signed kernel driver. The separate source
   project describes the GPL-2.0 driver and its userspace IOCTL exception.
   [Official installer release](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0) ·

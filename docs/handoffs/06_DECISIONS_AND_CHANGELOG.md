@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**9. Automatic transfer.** The installed Settings button now requests one
+approval and transfers current and saved values separately. The owner
+should not run a setup script or recreate profiles. The [test record](../audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates)
+covers 343 passing tests and both packaging modes. No live acceptance yet.
+
 **8. Optional administrator sign-in.** The owner changed the prior no-elevation requirement for an installed interactive task only. See the [administrator RAM handoff](../audits/19-admin-ram-startup.md) for the v3 transport, separate profile and outstanding acceptance checks. Historical preset-only decisions below still apply to normal runs.
 
 

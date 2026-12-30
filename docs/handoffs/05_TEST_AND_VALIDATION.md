@@ -394,6 +394,9 @@ session before checking that beta. Never substitute external files.
 - Compare ZIP binary hashes with the staged EXE and eight DLLs. Require the
   Astra marker, Read Me and no additional payloads. Inspect the MSI feature
   map and action list. Require `Device_ram` to own `Marker_ram` and `RamBackend`.
+  For full Setup use `-RequireRamStartup` to require the four optional
+  RAM components and the pinned module and source hashes. Verify the
+  no-cache build still works as a preset editor.
   The ZIP needs `Hardware/RedlineRam.dll`. Exclude any RAM driver, helper
   process or driver installer. Keep older seven-DLL builds as matched sets.
 - For profile changes, exercise a fresh store, missing preset, corrupt input,

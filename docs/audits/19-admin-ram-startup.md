@@ -14,47 +14,69 @@ driver core remains a simulation. PawnIO can access a shared bus.
 Redline's checks narrow what Redline requests. They cannot enforce
 exclusive access or prevent another tool from interfering.
 
-## Future deployment, only after approval
+## First setup, only after test approval
 
-1. Review the installed build and the account. Require an administrator
-   account with UAC enabled, an installed signed PawnIO driver and a
-   reviewed x64 Redline install with the matching RAM feature. Use the
-   new EXE and DLLs together. Never point a privileged task at a portable
-   folder, developer build or editable script. Check which product owns
-   the driver. Do not install over it, adjust its ACL or modify Flydigi.
-2. After separate consent, exit other copies. Turn off the ordinary
-   Redline startup option first. Setup rejects conflicting Run values
-   and existing task names. Check for unrelated startup shortcuts manually.
-3. Review `admin-startup.ps1`. From the trusted source tree use a single
-   approved 64-bit administrator PowerShell session under the intended
-   account with `.\admin-startup.ps1 -Action Enable`. No execution policy
-   or UAC changes. The script needs the previous signed module at
-   `target\portable-driver-cache\SmbusPIIX4.bin` or an identical staged
-   copy in the installed Hardware directory. No download or installer
-   is invoked. It checks a 42,404-byte image against the pinned SHA-256
-   for PawnIO.Modules 0.2.12 and copies verified bytes only. Do not commit
-   the cache. See [component provenance](../../PAWNIO-NOTICE.md).
-4. The task starts in the tray at this account's interactive sign-in with the highest
-   available privileges. It runs only the installed `Redline.exe` with
-   `--admin-startup`, ignores a second instance and stores no password.
-   The task ACL grants administrators and SYSTEM control. No extra
-   resident process or per-frame elevation. This is an opt-in setup
-   action. A normal Start menu launch still uses ordinary settings.
-   See [Microsoft task security](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks)
-   and [registration options](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskfolder-registertaskdefinition).
-5. The protected profile starts **empty** under
-   `Program Files\Redline\AdminProfiles\<account SID>\Redline`. Review and
-   recreate trusted settings before relying on startup, especially the
-   fan plan, headset and mouse. No automatic migration or merging from
-   Documents. Never copy a whole user-writable directory, recovery
-   receipts, links or ACLs into this location. The first RAM save creates
-   `ram-leds.txt`. A missing RAM file sends no colors at launch.
-6. Before uninstall or repair, exit the scheduled copy and run
-   `.\admin-startup.ps1 -Action Disable` in the same approved account.
-   Removal matches the exact task first. It removes the task and marker,
-   preserving profiles, signed module and driver. MSI does not manage
-   these optional files. Check leftover files separately. Re-enable the
-   ordinary startup option only if requested.
+1. Use a reviewed x64 installed build with RAM selected and the signed
+   PawnIO driver already present. Keep the driver registration, ACL and
+   other vendor software unchanged. A standard user without a linked
+   administrator account cannot use this mode.
+2. Save your changes in ordinary Redline and exit any other copy. Use
+   **Settings > Enable RAM startup** in the installed app. Approve Windows
+   once using your own account. Only enable this with trusted profiles.
+   This is a separate approval from any Windows prompt to install the MSI.
+   No commands, manual copying or new profile creation by the owner.
+3. Wait for the success message. Sign out and back in. The new task opens
+   Redline in the tray with the protected settings. Subsequent sign-ins
+   should require no prompt. Opening the ordinary executable independently
+   still uses the ordinary store. Keep editing in the scheduled copy.
+4. Before uninstalling, use **Disable RAM startup** in that session.
+   Exit after confirmation. The task and marker are removed. Profiles and
+   the existing driver remain. Ordinary launch at startup stays off until
+   explicitly re-enabled. MSI does not remove the per-account task.
+
+## One-time transfer
+
+- The standard app captures known runtime settings from its active folder,
+  including the Local AppData fallback. It separately parses the 17 saved
+  presets so unsaved differences between current and saved values survive.
+  Missing preset sections inherit current values. The legacy backup path
+  is considered only if there are no section presets.
+- A temporary session-local memory mapping carries two bounded snapshots.
+  The combined limit is 8 MiB. Only a process ID, length, SHA-256 digest
+  and account SID accompany the setup request. No settings payload is
+  written to a temporary user file or embedded in the task. The digest
+  checks integrity, not the origin or safety of macros.
+- The elevated installed EXE verifies the same account, installation path,
+  script bytes and transfer contents. Setup runs Windows PowerShell with
+  profiles disabled and respects execution policy. The installed EXE
+  validates the fields again, stages new files in the protected account
+  directory, then publishes the folder by rename. A preexisting protected
+  store wins. There is no recurring import. Do not delete that store on
+  upgrade, repair or re-enabling. A registration failure after publishing
+  may leave a protected snapshot available for the next attempt.
+- The transfer includes macros, hotkeys, game profiles, cooling, lighting,
+  EQ, tray behavior and mic LED consent. It excludes executables, logs,
+  transient mic sessions, hardware recovery records, Windows startup
+  entries and unknown files. Complete any pending hardware recovery
+  before switching modes. The source profile is left in place.
+- Only a matching ordinary Redline Run entry is removed after successful
+  registration. Conflicting or legacy entries and existing tasks stop
+  setup. No vendor startup entry is edited. One interactive task uses
+  the same SID and the fixed Program Files EXE with `--admin-startup`.
+  It ignores duplicate launches and stores no password. Setup uses
+  temporary processes. Normal lighting has one resident Redline process.
+  See [Microsoft task security](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks)
+  and [registration options](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskfolder-registertaskdefinition).
+
+## Packaging
+
+With the verified 42,404-byte `SmbusPIIX4.bin` and matching 0.2.12
+source ZIP in `target/portable-driver-cache`, the installer adds four
+RAM-only components. These are the setup script, signed module, source
+archive and [notice](../../PAWNIO-NOTICE.md). Missing assets produce a
+preset-only installer with a warning. Unexpected digests stop packaging.
+Use `verify-astra.ps1 -RequireRamStartup` for the full candidate.
+The portable ZIP remains unchanged. Neither package installs a driver.
 
 ## Security and scope
 
@@ -105,12 +127,15 @@ after upgrades. The script checks permissions, not Redline code signatures.
 
 ## Offline verification and remaining gates
 
-Astra offline results included 340 passing tests, 10 ignored tests, a
+Astra offline results included 343 passing tests, 10 ignored tests, a
 separate successful 17-case DLL matrix, clean lint and a checked release.
 The simulated task accepted the expected definition and rejected changed
 actions, accounts, triggers and privilege settings. The cache hash matched.
-The disposable package passed inspection of eight choices, 19 MSI files,
-18 source matches, 30 registry rows, published setup and 11 ZIP entries.
+Both disposable packages passed inspection of eight choices, 30 registry
+rows, published setup and 11 ZIP entries. The full MSI had 23 files and
+22 source matches. The fallback MSI had 19 files and 18 source matches.
+Synthetic tests covered exact transfer, edited and saved colors, all 17
+preset files, corruption, unrelated files and keeping a newer profile.
 No task, live driver, hardware, audio or installation test was run.
 
 Use `.\admin-startup.ps1 -Action VerifyOffline` to test the task policy
@@ -120,6 +145,10 @@ Run workspace tests, the isolated module matrix and packaged file checks
 in disposable validation directories. Never call valid op 31 or the real
 inventory operation in an offline test.
 
+- [ ] Verify the installed Settings action with an ordinary profile and
+  the fallback location. Test UAC refusal, blocked scripts, no driver,
+  in-memory transfer across elevation, account mismatch, no reimport on
+  upgrade, preserved macro assignments, and unchanged original files.
 - [ ] In an approved disposable Windows installation, verify task creation,
   wrong-account and writable path rejection, duplicate refusal, sign-in
   without a UAC prompt, one tray process, protected profile ownership,

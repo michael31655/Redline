@@ -188,7 +188,10 @@ when extending module-owned controls.
   correct caption on timeout and navigation, including RAM as the first tab.
   In administrator mode use **Save and apply**. Wait for successful device
   completion on the same revision before showing **Saved!**. Keep errors
-  inline. Label scheduled startup as managed by setup and disable its box.
+  inline. Disable the ordinary startup box during scheduled use. Place **Enable RAM
+  startup** or **Disable RAM startup** alongside the preferences only
+  on eligible installed builds. Explain the one-time copy and show the
+  outcome in the existing Settings feedback area.
 - **Secondary:** fill `ACTION_SECONDARY`, pressed `ACTION_SECONDARY_PRESSED`, edge
   `OUTLINE` (or `ACCENT` when focused).
 - **Selected toggle/tab:** fill `ACTION_SELECTED_FILL`, edge `ACTION_SELECTED_EDGE`, text

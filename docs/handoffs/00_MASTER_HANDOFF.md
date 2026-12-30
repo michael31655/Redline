@@ -144,8 +144,11 @@ Avoid build.cmd, deployment and hardware probes during the isolated audit.
 The RAM editor runs from `RedlineRam.dll` in the same process. Four editable DIMMs, read-only
 inventory and local presets remain. The new v3 DLL adds op 31 for the installed
 administrator session. It uses a protected profile and a pinned component.
-Setup and ZIP omit PawnIO. Setup gates the RAM DLL with the RAM feature.
-The old notice is historical. Do not change any shared driver settings.
+Full Setup includes the signed module, matching source, notice and setup
+script only for RAM. Neither Setup nor ZIP installs a kernel driver.
+The installed Settings action transfers active settings and all presets
+once with user approval. No copying by hand. See the administrator RAM
+handoff for acceptance steps. Do not change shared driver settings.
 [RAM evidence](../modular/RAM_MODULE_REPORT.md)
 
 Startup creates missing presets and preserves existing preset files.

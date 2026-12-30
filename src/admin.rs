@@ -21,6 +21,9 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
 };
 
+mod setup;
+pub use setup::{available, request, run_setup};
+
 static PROFILE: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn active() -> bool {

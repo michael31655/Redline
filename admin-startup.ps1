@@ -1,6 +1,7 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [Parameter(Mandatory)][ValidateSet('Enable','Disable','VerifyOffline')][string]$Action
+    [Parameter(Mandatory)][ValidateSet('Enable','Disable','VerifyOffline')][string]$Action,
+    [ValidatePattern('^[0-9]+-[0-9]+-[a-f0-9]{64}$')][string]$Transfer
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -186,11 +187,14 @@ if ($Action -eq 'Disable') {
     return
 }
 if ($existing.Count) { throw 'This task name is already in use. No changes made.' }
+$previous = $null
 $run = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
 if ($run) {
     try {
-        if ('Redline' -in $run.GetValueNames() -or 'RgbTool' -in $run.GetValueNames()) {
-            throw 'First turn off Launch at startup in standard Redline. No changes made.'
+        $previous = $run.GetValue('Redline')
+        $expected = '"' + (Join-Path $root 'Redline.exe') + '" --startup'
+        if ('RgbTool' -in $run.GetValueNames() -or ($null -ne $previous -and $previous -ne $expected)) {
+            throw 'A different startup entry exists. No changes made.'
         }
     } finally { $run.Dispose() }
 }
@@ -221,7 +225,7 @@ if (!(Test-Path -LiteralPath $target)) {
     $file = [IO.File]::Open($target,'CreateNew','Write','None')
     try { $file.Write($image,0,$image.Length) } finally { $file.Dispose() }
 }
-foreach ($dir in $profiles,$user,(Join-Path $user 'Redline')) {
+foreach ($dir in $profiles,$user) {
     if (!(Test-Path -LiteralPath $dir)) {
         $null = [IO.Directory]::CreateDirectory($dir)
         $acl = Get-Acl -LiteralPath $dir
@@ -230,11 +234,31 @@ foreach ($dir in $profiles,$user,(Join-Path $user 'Redline')) {
     }
     Assert-RedlineAccess $dir $true
 }
+$destination = Join-Path $user 'Redline'
+if (!(Test-Path -LiteralPath $destination)) {
+    if (!$Transfer) { throw 'Use Enable RAM startup in the installed Redline Settings page.' }
+    $seed = Start-Process -FilePath (Join-Path $root 'Redline.exe') -ArgumentList @('--seed-admin-profile',$sid,$Transfer) -WorkingDirectory $root -WindowStyle Hidden -Wait -PassThru
+    if ($seed.ExitCode -ne 0) { throw 'Settings transfer failed.' }
+}
+Assert-RedlineTree $destination
 if (!(Test-Path -LiteralPath $marker)) { [IO.File]::Open($marker,'CreateNew','Write','None').Dispose() }
 try {
     $null = $tasks.RegisterTaskDefinition($name,$definition,0x12,$sid,$null,3,'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
 } catch {
     Remove-Item -LiteralPath $marker
     throw
+}
+if ($null -ne $previous) {
+    try {
+        $run = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run',$true)
+        try {
+            if ($run.GetValue('Redline') -ne $previous) { throw 'Startup changed during setup.' }
+            $run.DeleteValue('Redline')
+        } finally { $run.Dispose() }
+    } catch {
+        $tasks.DeleteTask($name,0)
+        Remove-Item -LiteralPath $marker
+        throw
+    }
 }
 Write-Output "Registered for your next sign-in. Protected settings are in $user\Redline."

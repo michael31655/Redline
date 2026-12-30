@@ -71,6 +71,8 @@ fn main() -> ExitCode {
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     #[cfg(windows)]
+    if admin::run_setup(&args)? { return Ok(()); }
+    #[cfg(windows)]
     if admin::configure(&args)? {
         window::start_at_sign_in();
         return window::run(true);

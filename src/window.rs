@@ -52,7 +52,7 @@ pub(crate) use led_pages::check_ram_driver;
 pub(crate) use cooling::check_firmware as check_cooling_firmware;
 mod panels;
 mod profile_backup;
-pub(crate) use profile_backup::ensure_presets;
+pub(crate) use profile_backup::{ensure_presets, transfer};
 
 #[cfg(test)]
 #[test]
@@ -1000,7 +1000,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_COMMAND if active_page() == background::SETTINGS_ID && w >> 16 == BN_CLICKED as usize
-            && matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET | background::APPLY_REVIEW | background::CANCEL_REVIEW) => {
+            && matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::RAM_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET | background::APPLY_REVIEW | background::CANCEL_REVIEW) => {
             if let Some(message) = background::settings_command(window, w & 0xffff) {
                 CONTROLS.with(|stored| {
                     if let Some(controls) = stored.borrow().as_ref() {
@@ -1459,13 +1459,15 @@ impl Controls {
         ] {
             groups.push((control(window, "STATIC", label, 0, bounds, style), Group::Settings));
         }
+        let ram_startup = crate::admin::available();
+        let background_width = if ram_startup { 330 } else { 666 };
         let close_to_tray = control(window, "BUTTON", "Close to Tray",
-            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 174, 666, 26], background::CLOSE_TO_TRAY);
+            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 174, background_width, 26], background::CLOSE_TO_TRAY);
         groups.push((close_to_tray, Group::Settings));
         let startup = control(window, "BUTTON", if crate::admin::active() {
-            "Administrator startup (managed by setup)"
+            "Administrator startup"
         } else { "Launch at startup" },
-            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 223, 666, 26], background::LAUNCH_AT_STARTUP);
+            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 223, background_width, 26], background::LAUNCH_AT_STARTUP);
         if crate::admin::active() {
             unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(startup, 0) };
         }
@@ -1474,6 +1476,17 @@ impl Controls {
             (close_to_tray, windows_sys::core::w!("Keep Redline running by the clock after you close its window.")),
             (startup, windows_sys::core::w!("Start Redline when you sign into Windows.")),
         ];
+        if ram_startup {
+            let (label, detail) = if crate::admin::active() {
+                ("Disable RAM startup", "Keep the protected profile for later.")
+            } else {
+                ("Enable RAM startup", "Copies saved settings, macros and mic control on first setup.")
+            };
+            let setup = control(window, "BUTTON", label, WS_TABSTOP, [624, 162, 309, 38], background::RAM_STARTUP);
+            groups.push((setup, Group::Settings));
+            groups.push((control(window, "STATIC", detail, 0, [624, 206, 309, 53], appearance::LABEL_CARD_MUTED), Group::Settings));
+            tooltips.push((setup, windows_sys::core::w!("Run the installed Redline as administrator at sign-in for RAM lighting. Enable only with trusted settings.")));
+        }
         for (label, id, x, tip) in [
             ("Save Profile", background::SAVE_PROFILE, 269, windows_sys::core::w!("Save your settings as separate preset files in Redline’s Presets folder.")),
             ("Load Profile", background::LOAD_PROFILE, 439, windows_sys::core::w!("Restore the saved settings in your Presets folder across the whole app.")),

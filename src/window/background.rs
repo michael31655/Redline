@@ -25,6 +25,7 @@ pub const SAVE_PROFILE: usize = 189;
 pub const LOAD_PROFILE: usize = 190;
 pub const IMPORT_PRESET: usize = 192;
 pub const LAUNCH_AT_STARTUP: usize = 191;
+pub const RAM_STARTUP: usize = 193;
 const FILE: &str = "background-mode.txt";
 const OPEN: usize = 1;
 const QUIT: usize = 3;
@@ -606,6 +607,21 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
         APPLY_REVIEW => accept_profile(window),
         CANCEL_REVIEW => Ok("No settings changed.".into()),
         CLOSE_TO_TRAY => save(!enabled()).map(|()| String::new()),
+        RAM_STARTUP => super::work::editor(window, crate::admin::request, |owner, result| {
+            match result {
+                Ok(message) => {
+                    unsafe {
+                        use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+                        for id in [RAM_STARTUP, LAUNCH_AT_STARTUP] {
+                            let button = GetDlgItem(owner, id as i32);
+                            if !button.is_null() { EnableWindow(button, 0); }
+                        }
+                    }
+                    profile_status(&message);
+                }
+                Err(error) => profile_error(&error),
+            }
+        }).map(|()| "Configuring RAM startup...".into()),
         LAUNCH_AT_STARTUP => {
             let enabled = !super::startup_enabled();
             super::startup(enabled).map(|()| {

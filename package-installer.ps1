@@ -38,6 +38,20 @@ $variables = @()
 $properties = @()
 $checkboxes = @()
 $row = 0
+$ramAssets = @()
+$cache = Join-Path $PSScriptRoot 'target/portable-driver-cache'
+$image = Join-Path $cache 'SmbusPIIX4.bin'
+$source = Join-Path $cache 'PawnIO.Modules-0.2.12-source.zip'
+if ((Test-Path -LiteralPath $image) -and (Test-Path -LiteralPath $source)) {
+    if ((Get-FileHash -LiteralPath $image).Hash -ne '91F9B4B1C39E3D399CE48477A89D8F6BD3E58A2241064A4DAEC3A1513DFF56E5' -or
+        (Get-FileHash -LiteralPath $source).Hash -ne '7EF5858098C1FF117319037401662182C3CC16D17CAC900EDE5370ED62FB64C6') {
+        throw 'Unexpected RAM module or source archive. Packaging stopped.'
+    }
+    $ramAssets = @('-d', "RamSetupScript=$PSScriptRoot/admin-startup.ps1", '-d', "RamImage=$image",
+        '-d', "RamSource=$source", '-d', "RamNotice=$PSScriptRoot/PAWNIO-NOTICE.md")
+} else {
+    Write-Warning 'No verified RAM module and matching source. Building with local RAM presets only.'
+}
 $seenDevices = @{}
 foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt'))) {
     if ($entry -notmatch '^([a-z]+)\|([^|]+)$') { throw "Invalid hardware catalog entry $entry" }
@@ -53,7 +67,12 @@ foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScript
             '<?include audio-registration.wxi ?><ComponentRef Id="HeadsetBackend" /><ComponentRef Id="AudioLibraryComponent" />'
             if ($PrivateAudio) { '<ComponentGroupRef Id="PrivatePlayback" />' }
         }
-        'ram' { '<ComponentRef Id="RamBackend" />' }
+        'ram' {
+            '<ComponentRef Id="RamBackend" />'
+            if ($ramAssets.Count) {
+                '<ComponentRef Id="RamStartup" /><ComponentRef Id="RamImage" /><ComponentRef Id="RamSource" /><ComponentRef Id="RamNotice" />'
+            }
+        }
         'mouse' { '<ComponentRef Id="NagaBackend" />' }
         'firefly' { '<ComponentRef Id="FireflyBackend" />' }
         'pump' { '<ComponentRef Id="AioBackend" /><ComponentRef Id="CommanderBackend" />' }
@@ -144,7 +163,7 @@ try {
     $helperHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $release).Hash
     Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'msi') `
         @privateArgs `
-        @backendArgs `
+        @ramAssets @backendArgs `
         -i (Join-Path $PSScriptRoot 'installer') `
         -d "DeviceSecureProperties=$securePath" -d "DeviceFeatures=$featurePath" -d "DeviceCatalog=$catalog" `
         -d ("RedlineIcon=" + (Join-Path $PSScriptRoot 'assets/app.ico')) `
