@@ -10,6 +10,8 @@ the physical button and connection handoff separately before promotion.
 
 **Tray and reconnect.** Static battery readings skip bitmap creation and shell updates. Repeated device notifications during a headset operation schedule a single follow-up. Test Explorer restart, disconnect during save and USB to radio in the next approved hardware session.
 
+**Headset layout.** The hidden four-tab resize regression passed with strict lint. Retain 860 by 540 in manual review as well as minimum, wide and tall sizes. See UI design system.
+
 **Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#8-astra-release-verification)
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and

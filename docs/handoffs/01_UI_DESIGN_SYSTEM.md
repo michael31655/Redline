@@ -454,3 +454,7 @@ Show both earcups in a single preview below the two control cards. Reuse
 the common color picker footprint. Both logos use the same draft and
 brightness. Cancel restores the previous color. Keep the physical mic
 control disclosure visible. Release raster data on tray close.
+
+### Headset resize gate
+
+Run `headset_controls_stay_aligned_across_resizes` after editing a headset tab. Check all four tabs at 704 by 510, 860 by 540, 960 by 720, 1280 by 720, 1920 by 1080, 1440 by 510, 704 by 940 and return to minimum. Preserve the shared 140 by 46 design size and Choose color caption. Each visible child must stay inside the page, fit its measured text and avoid overlap beyond one pixel of rounding. Allocate extra width to longer EQ names. The test uses hidden controls and simulated audio. Still check actual display scaling, open dropdowns and painted previews by eye before release.

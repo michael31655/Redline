@@ -1218,7 +1218,7 @@ impl Controls {
         let mic_status = label(&mut add, DEVICE, "Redline mic control off", [640, 393, 295, 24]);
         label(&mut add, DEVICE, "Redline takes mute control", [640, 417, 295, 22]);
         label(&mut add, DEVICE, "Physical mute on USB + radio", [640, 439, 295, 22]);
-        let logo = add(DEVICE, "BUTTON", "Choose logo color", WS_TABSTOP, appearance::color_rect(640, 472), LOGO);
+        let logo = add(DEVICE, "BUTTON", "Choose color", WS_TABSTOP, appearance::color_rect(640, 472), LOGO);
         label(&mut add, DEVICE, "Logo color", [793, 470, 145, 24]);
         label(&mut add, DEVICE, "Software mode", [793, 495, 145, 24]);
         let mut sliders = [null_mut(); 2];
@@ -1304,7 +1304,7 @@ impl Controls {
         );
         let secondary_percent = label(&mut add, LIGHTING, "—", [513, 276, 50, 24]);
         heading(&mut add, LIGHTING, "Logo color", [640, 201, 298, 26]);
-        let lighting_logo = add(LIGHTING, "BUTTON", "Choose logo color", WS_TABSTOP,
+        let lighting_logo = add(LIGHTING, "BUTTON", "Choose color", WS_TABSTOP,
             appearance::color_rect(640, 243), LIGHTING_LOGO);
         let logo_mode = add(LIGHTING, "STATIC", "Preset only • software mode is off", 0,
             [640, 304, 302, 24], appearance::LABEL_CARD_MUTED);
@@ -1317,13 +1317,14 @@ impl Controls {
             [718, 199, 70, 27], EQ_PREAMP);
         let eq_check = add(EQ, "BUTTON", "Enable EQ", check, [801, 202, 137, 27], EQ_ON);
         for (index, (name, _)) in eq::PRESETS.into_iter().enumerate() {
-            let x = 269 + index as i32 * 104;
+            let widths = [76, 104, 112, 104];
+            let x = 269 + widths[..index].iter().sum::<i32>() + index as i32 * 5;
             add(
                 EQ,
                 "BUTTON",
                 name,
                 WS_TABSTOP,
-                [x, 247, 99, 32],
+                [x, 247, widths[index], 32],
                 EQ_PRESET + index,
             );
         }
@@ -2109,7 +2110,7 @@ fn read_connected_headset() {
 
 #[cfg(test)]
 #[test]
-fn headset_controls_fit_at_the_minimum_window_size() {
+fn headset_controls_stay_aligned_across_resizes() {
     use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::*};
     unsafe {
         let root = CreateWindowExW(
@@ -2219,15 +2220,6 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                     assert_eq!(GetWindowLongW(controls.spatial_action, GWL_STYLE) as u32 & WS_DISABLED == 0, state.is_some());
                 }
             }
-            for (index, button) in controls.logo.into_iter().enumerate() {
-                assert_eq!(GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0, tab == [DEVICE, LIGHTING][index]);
-                let mut rect = RECT::default();
-                GetClientRect(button, &mut rect);
-                let pct = super::panels::scale::percent(window);
-                assert_eq!([rect.right, rect.bottom], [140, 46].map(|v| (v * pct + 50) / 100));
-            }
-            let mut view = RECT::default();
-            GetClientRect(window, &mut view);
             let dc = GetDC(window);
             if tab == EQ {
                 controls.feedback("EQ preset imported. Save and apply when ready.");
@@ -2250,46 +2242,68 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 DeleteObject(bitmap);
                 DeleteDC(memory);
             }
-            for &(widget, page) in &controls.children {
-                let visible = GetWindowLongW(widget, GWL_STYLE) as u32 & WS_VISIBLE != 0;
-                assert_eq!(visible, page == 0 || page == tab);
-                if !visible {
-                    continue;
-                }
-                let mut rect = RECT::default();
-                GetWindowRect(widget, &mut rect);
-                MapWindowPoints(
-                    null_mut(),
-                    window,
-                    (&mut rect as *mut RECT).cast::<POINT>(),
-                    2,
-                );
-                let value = text(widget);
-                assert!(
-                    rect.left >= 0
-                        && rect.right <= view.right
-                        && rect.top >= 0
-                        && rect.bottom <= view.bottom,
-                    "{value} is outside its page"
-                );
-                if value.is_empty() {
-                    continue;
-                }
-                let old = SelectObject(dc, SendMessageW(widget, WM_GETFONT, 0, 0) as HFONT);
-                let value = wide(&value);
-                let mut size = Default::default();
-                GetTextExtentPoint32W(dc, value.as_ptr(), (value.len() - 1) as i32, &mut size);
-                SelectObject(dc, old);
-                let inset = if widget == controls.gauge || widget == controls.mic || widget == controls.logo_control { 24 } else { 4 };
-                assert!(
-                    size.cx + inset <= rect.right - rect.left,
-                    "text clips in {}: needs {} px, has {} px",
-                    text(widget),
-                    size.cx + inset,
-                    rect.right - rect.left
-                );
-            }
             ReleaseDC(window, dc);
+            for (width, height) in [(704, 510), (860, 540), (960, 720), (1280, 720),
+                (1920, 1080), (1440, 510), (704, 940), (704, 510)] {
+                SetWindowPos(root, null_mut(), 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                super::panels::layout(root, tab);
+                for (index, button) in controls.logo.into_iter().enumerate() {
+                    assert_eq!(GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0, tab == [DEVICE, LIGHTING][index]);
+                    let mut rect = RECT::default();
+                    GetClientRect(button, &mut rect);
+                    let pct = super::panels::scale::percent(window);
+                    assert_eq!([rect.right, rect.bottom], [140, 46].map(|v| (v * pct + 50) / 100));
+                }
+                let mut view = RECT::default();
+                GetClientRect(window, &mut view);
+                let dc = GetDC(window);
+                let mut rectangles: Vec<(RECT, String)> = Vec::new();
+                for &(widget, page) in &controls.children {
+                    let visible = GetWindowLongW(widget, GWL_STYLE) as u32 & WS_VISIBLE != 0;
+                    assert_eq!(visible, page == 0 || page == tab);
+                    if !visible {
+                        continue;
+                    }
+                    let mut rect = RECT::default();
+                    GetWindowRect(widget, &mut rect);
+                    MapWindowPoints(
+                        null_mut(),
+                        window,
+                        (&mut rect as *mut RECT).cast::<POINT>(),
+                        2,
+                    );
+                    let value = text(widget);
+                    for (other, caption) in &rectangles {
+                        let dx = rect.right.min(other.right) - rect.left.max(other.left);
+                        let dy = rect.bottom.min(other.bottom) - rect.top.max(other.top);
+                        assert!(dx <= 1 || dy <= 1, "{width}x{height} page {tab} overlap {caption} and {value} by {dx}x{dy}");
+                    }
+                    rectangles.push((rect, value.clone()));
+                    assert!(
+                        rect.left >= 0
+                            && rect.right <= view.right
+                            && rect.top >= 0
+                            && rect.bottom <= view.bottom,
+                        "{value} is outside its page"
+                    );
+                    if value.is_empty() {
+                        continue;
+                    }
+                    let old = SelectObject(dc, SendMessageW(widget, WM_GETFONT, 0, 0) as HFONT);
+                    let value = wide(&value);
+                    let mut size = Default::default();
+                    GetTextExtentPoint32W(dc, value.as_ptr(), (value.len() - 1) as i32, &mut size);
+                    SelectObject(dc, old);
+                    let is_check = [controls.mic, controls.sleep, controls.gauge, controls.prompts, controls.logo_control, controls.eq_check].contains(&widget) || controls.mute.contains(&widget);
+                    let inset = if is_check { 24 } else { 4 };
+                    assert!(
+                        size.cx + inset <= rect.right - rect.left,
+                        "{width}x{height} clips {}: needs {} px, has {} px",
+                        text(widget), size.cx + inset, rect.right - rect.left
+                    );
+                }
+                ReleaseDC(window, dc);
+            }
         }
         controls.command(root, EQ_PRESET + 1);
         assert_eq!(controls.draft_eq().bands, eq::PRESETS[1].1);

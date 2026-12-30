@@ -10,6 +10,8 @@ the physical button and connection handoff separately before promotion.
 
 **Tray and reconnect.** Static battery readings skip bitmap creation and shell updates. Repeated device notifications during a headset operation schedule a single follow-up. Test Explorer restart, disconnect during save and USB to radio in the next approved hardware session.
 
+**Headset layout.** The hidden four-tab resize regression passed with strict lint. Retain 860 by 540 in manual review as well as minimum, wide and tall sizes. See UI design system.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated

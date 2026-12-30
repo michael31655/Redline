@@ -37,6 +37,7 @@ and brightness setting. Existing per-key and per-LED controls stay in scope.
 | Macro creation and playback | ✅ Focus and cancellation checks passed offline |
 | Mouse button remapping | 🟡 Final hardware verification |
 | DPI switching and notifications | ✅ Previously worked on hardware |
+| Headset resizing | 32 hidden tab and size checks passed. Desktop scaling review pending |
 | Exact DPI text entry | 🟡 Focus and slider tests passed offline. Retest desktop typing and saving |
 | Fan control and live monitoring | ✅ Fixed percentage and firmware return tested on hardware |
 | Automatic 35% cooling profile | ✅ Windows Restart passed. Cold power-on still pending |
