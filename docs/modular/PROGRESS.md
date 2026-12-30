@@ -141,6 +141,13 @@ separate from the module split.
 
 ## Replacement status
 
+The expanded offline check exercises all 256 selection masks plus 41
+special cases. A bad marker now disables only its role when the catalog
+is valid. The pump checks its own role before requesting Commander.
+The [offline module template](MODULE_GUIDE.md#offline-module-template)
+is separate from the release workspace. Shared inventory encoding
+validates labels, IDs and capacity before publishing any bytes.
+
 Astra has eight choices in Setup and eight on-demand hardware DLLs. A selectable backend alone does not meet the [completion criteria](../../PROJECT_HANDOFF.md#module-completion-requirement).
 The host intentionally keeps shared services and common controls.
 

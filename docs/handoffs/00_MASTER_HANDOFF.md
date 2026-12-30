@@ -33,6 +33,11 @@ Recheck desktop alignment while shrinking the window. The [release record](../au
 supersedes previous successful checks. Earcup logo work waits for the full
 module split and higher-priority acceptance work.
 
+**Isolation follow-up.** The current [offline checks](05_TEST_AND_VALIDATION.md#modular-cleanup-checks)
+cover every selection mask and individual corrupted files. Use the
+[standalone example](../modular/MODULE_GUIDE.md#offline-module-template)
+for a new backend. Keep it out of the shipping payload.
+
 **Module cleanup.** The eight-module source passed [offline validation](05_TEST_AND_VALIDATION.md#modular-cleanup-checks).
 Cooling uses only Commander for its editor and selected modules provide
 USB model information. The older fallback and marker tests are retired.

@@ -76,6 +76,9 @@ impl Device {
         if !matches!(self, Self::Pump | Self::Cooling) || !self.enabled() {
             return Err("The corresponding Commander feature was omitted during setup.".into());
         }
+        if self == Self::Pump {
+            self.module()?;
+        }
         open_module(Self::Cooling)
     }
 }
@@ -163,7 +166,7 @@ impl Selection {
         let mut enabled = 0;
         for device in Device::ALL {
             let marker = dir.join(format!("{}.module", device.id()));
-            if marker.try_exists()? && matches_marker(&marker, device.id())? {
+            if matches_marker(&marker, device.id()).unwrap_or(false) {
                 enabled |= 1 << device as u8;
             }
         }
@@ -192,6 +195,40 @@ fn incomplete_installs_never_fall_back_to_all_devices() {
     assert_eq!(mask(), 0);
     fs::remove_file(marker).unwrap();
     assert_eq!(mask(), 0);
+    fs::remove_file(catalog).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn malformed_device_markers_do_not_disable_other_modules() {
+    use std::fs;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+        .join(format!("redline-damaged-selection-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let catalog = dir.join("catalog-v1");
+    fs::write(&catalog, "1").unwrap();
+    for device in Device::ALL {
+        fs::write(dir.join(format!("{}.module", device.id())), device.id()).unwrap();
+    }
+    for device in Device::ALL {
+        let path = dir.join(format!("{}.module", device.id()));
+        let others = u8::MAX ^ (1 << device as u8);
+        for bad in [b"\xff".as_slice(), &[b'x'; 65], b"", b"wrong"] {
+            fs::write(&path, bad).unwrap();
+            assert_eq!(Selection::at(Some(&dir)).enabled, others);
+        }
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert_eq!(Selection::at(Some(&dir)).enabled, others);
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, device.id()).unwrap();
+    }
+    assert_eq!(Selection::at(Some(&dir)).enabled, u8::MAX);
+    fs::write(&catalog, [0xff]).unwrap();
+    assert_eq!(Selection::at(Some(&dir)).enabled, 0);
+    for device in Device::ALL {
+        fs::remove_file(dir.join(format!("{}.module", device.id()))).unwrap();
+    }
     fs::remove_file(catalog).unwrap();
     fs::remove_dir(dir).unwrap();
 }

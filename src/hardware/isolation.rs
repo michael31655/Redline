@@ -5,6 +5,16 @@ const PROBE: &str = "REDLINE_TEST_MODULE_FIXTURE";
 const DLLS: [Device; 8] = Device::ALL;
 
 fn selected(case: &str, device: Device) -> bool {
+    if let Some(mask) = case.strip_prefix("mask-") {
+        let index = DLLS.iter().position(|&d| d == device).unwrap();
+        return mask.parse::<u8>().unwrap() & (1 << index) != 0;
+    }
+    if let Some(id) = case.strip_prefix("damaged-") {
+        return device.id() != id;
+    }
+    if case.starts_with("empty-") || case.starts_with("incompatible-") {
+        return true;
+    }
     match case {
         "portable" | "all" | "missing" | "missing-ram" | "swapped" | "portable-missing" => true,
         "missing-transport" => device == Device::Pump,
@@ -13,14 +23,26 @@ fn selected(case: &str, device: Device) -> bool {
     }
 }
 
+fn available(case: &str, device: Device) -> bool {
+    selected(case, device)
+        && !matches!(case, "missing" | "swapped" | "portable-missing")
+        && !(case == "missing-ram" && device == Device::Ram)
+        && case.strip_prefix("empty-") != Some(device.id())
+        && case.strip_prefix("incompatible-") != Some(device.id())
+}
+
+fn has_transport(case: &str, feature: Device) -> bool {
+    available(case, feature)
+        && case != "missing-transport"
+        && (!selected(case, Device::Cooling) || available(case, Device::Cooling))
+}
+
 fn check_fixture(case: &str) {
     let mut expected = Vec::new();
     for device in Device::ALL {
         let enabled = selected(case, device);
         assert_eq!(device.enabled(), enabled, "{case}: {device:?}");
-        let available = enabled
-            && !matches!(case, "missing" | "swapped" | "portable-missing")
-            && !(case == "missing-ram" && device == Device::Ram);
+        let available = available(case, device);
         let result = device.module();
         assert_eq!(result.is_ok(), available, "{case}: {device:?}");
         if !available {
@@ -130,7 +152,7 @@ fn check_fixture(case: &str) {
         };
         module.0.entry(entry).unwrap();
     }
-    if expected.iter().any(|entry| entry.1 == 0x0c2a) || case == "pump" {
+    if has_transport(case, Device::Cooling) || has_transport(case, Device::Pump) {
         expected.extend([
             (0x1b1c, 0x0c32, "Corsair Commander ST"),
             (0x1b1c, 0x0c1c, "Corsair Commander Core"),
@@ -151,19 +173,14 @@ fn check_fixture(case: &str) {
         crate::window::check_mousepad_only();
     }
     for feature in [Device::Cooling, Device::Pump] {
-        let available = selected(case, feature)
-            && !matches!(
-                case,
-                "missing" | "swapped" | "portable-missing" | "missing-transport"
-            );
+        let available = has_transport(case, feature);
         assert_eq!(
             feature.commander_transport().is_ok(),
             available,
             "{case}: {feature:?}"
         );
     }
-    if selected(case, Device::Mouse) && !matches!(case, "missing" | "swapped" | "portable-missing")
-    {
+    if available(case, Device::Mouse) {
         assert_eq!(crate::devices::naga_raw_id().unwrap(), "VID_1532&PID_0067");
     } else {
         assert!(crate::devices::naga_raw_id().is_err());
@@ -193,7 +210,7 @@ fn astra_selection() {
     fs::create_dir(&root).unwrap();
     let test = root.join("module-check.exe");
     fs::copy(env::current_exe().unwrap(), &test).unwrap();
-    for case in [
+    let fixed = [
         "portable",
         "all",
         "both",
@@ -203,14 +220,23 @@ fn astra_selection() {
         "portable-missing",
         "missing-transport",
         "missing-ram",
-    ]
-    .into_iter()
-    .chain(Device::ALL.map(Device::id))
-    {
+    ];
+    let masks = (0..=u8::MAX).map(|mask| format!("mask-{mask}"));
+    let failures = DLLS.into_iter().flat_map(|device| {
+        ["damaged", "empty", "incompatible"].map(|kind| format!("{kind}-{}", device.id()))
+    });
+    let cases = fixed.into_iter().chain(DLLS.map(Device::id)).map(str::to_owned)
+        .chain(masks).chain(failures);
+    let mut passed = 0;
+    for name in cases {
+        let case = name.as_str();
         let dir = root.join("Hardware");
         fs::create_dir(&dir).unwrap();
         if !case.starts_with("portable") {
             fs::write(dir.join("catalog-v1"), "1").unwrap();
+            if let Some(id) = case.strip_prefix("damaged-") {
+                fs::write(dir.join(format!("{id}.module")), [0xff]).unwrap();
+            }
             for device in Device::ALL
                 .into_iter()
                 .filter(|&device| selected(case, device))
@@ -219,7 +245,10 @@ fn astra_selection() {
             }
         }
         for (i, device) in DLLS.into_iter().enumerate() {
-            if matches!(case, "missing" | "portable-missing")
+            let needed = selected(case, device)
+                || (device == Device::Cooling && selected(case, Device::Pump));
+            if (case.starts_with("mask-") && !needed)
+                || matches!(case, "missing" | "portable-missing")
                 || (device == Device::Cooling && case == "missing-transport")
                 || (device == Device::Ram && case == "missing-ram")
                 || (case == "pump" && !matches!(device, Device::Pump | Device::Cooling))
@@ -232,7 +261,11 @@ fn astra_selection() {
                 continue;
             }
             let file = device.binary().0;
-            let input = if case == "swapped" {
+            if case.strip_prefix("empty-") == Some(device.id()) {
+                fs::write(dir.join(file), []).unwrap();
+                continue;
+            }
+            let input = if case == "swapped" || case.strip_prefix("incompatible-") == Some(device.id()) {
                 DLLS[(i + 1) % DLLS.len()].binary().0
             } else {
                 file
@@ -258,7 +291,9 @@ fn astra_selection() {
             fs::remove_file(entry.unwrap().path()).unwrap();
         }
         fs::remove_dir(dir).unwrap();
+        passed += 1;
     }
+    assert_eq!(passed, 297);
     fs::remove_file(test).unwrap();
     fs::remove_dir(root).unwrap();
 }

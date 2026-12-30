@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**13. Module isolation.** Keep catalog failure global and marker failure
+local to the affected role. Require both AIO and Commander for pump
+transport. The 297 offline configurations include 24 individual fault
+cases. A separate example backend exercises the real ABI without devices.
+
 **12. Installer recovery.** Full package inspection now includes 96
 simulated enrollment decisions. Explicit retries can complete an interrupted
 switch from ordinary startup after ownership checks. Shared drivers and

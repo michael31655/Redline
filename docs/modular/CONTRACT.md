@@ -15,13 +15,16 @@ re-verified against the module implementation during the task 6 host-bridge reco
 ## 2. Physical layout and loading (verified: `src/hardware.rs`)
 
 - Portable exe `Redline.exe`; modules live in `Hardware\*.dll` next to the exe.
-- Loading: `LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32`
+- Loading: `LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_SYSTEM32`
   against `<exe dir>\Hardware\<file>` (`hardware.rs`).
 - Managed installs drop `catalog-v1` + one `{device}.module` marker per selected
   device. The catalog contains 1 and each selected marker contains its
   device key. Selection::at validates both. A missing catalog with leftover
-  markers or an unreadable selection disables hardware. A portable copy
-  without any markers still enables all devices.
+  markers or an invalid or unreadable catalog disables hardware. With a
+  valid catalog, each missing, unreadable or invalid marker disables only
+  its own role. A portable copy without any markers enables all devices.
+  Pump access requires both a valid AIO module and the Commander transport.
+  Cooling remains usable independently of the AIO.
 - Catalog keys (`hardware/catalog.txt`): `aura`, `keyboard`, `ram`, `mouse`, `pump`,
   `cooling`, `firefly`, `headset`. Device bit order in the enable mask is the
   `Device` enum declaration order (`hardware.rs`) — changing that order is a
@@ -32,7 +35,7 @@ re-verified against the module implementation during the task 6 host-bridge reco
 | Device(s)      | DLL                     | Entry point             | ABI    |
 |----------------|-------------------------|-------------------------|--------|
 | Aura           | `RedlineAura.dll`       | `redline_backend_v1`    | v1     |
-| RAM            | `RedlineRam.dll`        | `redline_backend_v1`    | UI v2  |
+| RAM            | `RedlineRam.dll`        | `redline_backend_v1`    | UI v3  |
 | Headset        | `RedlineHeadset.dll`    | `redline_backend_v1`    | v1 (§13) |
 | Mouse (Naga)   | `RedlineNaga.dll`       | `redline_backend_v1`    | v1 (§12) |
 | AIO RGB model  | `RedlineAio.dll`         | `redline_backend_v1`    | v1 (model descriptor and guard) |
@@ -49,6 +52,7 @@ only pump-capable models with `[1]`. Both features together query Commander
 once. Missing or malformed replies contribute no models. The other roles
 retain their existing model operations. This lookup grants no device access.
 
+The encoder checks the entire list and output capacity before writing.
 The response starts with version `1` and a count of 1 to 8, both u8.
 Each record contains a nonzero u16 vendor ID, a u16 product ID (both little
 endian), one byte of length and 1 to 64 bytes of UTF-8 display name.

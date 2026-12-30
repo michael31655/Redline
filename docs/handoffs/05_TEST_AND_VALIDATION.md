@@ -383,9 +383,15 @@ unchanged. The startup guard alone does not isolate hardware or storage.
 Do not launch the editor or run every ignored test.
 
 The selection test copies the Rust test harness and eight reviewed DLLs into
-temporary fixtures. Its 17 cases cover every single selection, all, neither,
-mouse plus headset, portable, missing files, swapped roles and the shared
-Commander dependency. It checks roles, symbols, metadata, preview pixels, mouse recovery plans and rejection without opening hardware.
+temporary fixtures. It now runs 297 child processes. The 17 original cases
+include single selections, portable mode and missing dependencies. Another
+256 cover every installation mask with only its required files, including
+the shared Commander DLL for pump-only installs. The last 24 inject a
+damaged marker, an empty DLL or a wrong-role DLL for each device while
+the other seven are installed. Checks cover roles, symbols, metadata,
+preview pixels and mouse recovery plans. Use only reviewed binaries.
+The [standalone example](../modular/MODULE_GUIDE.md#offline-module-template)
+has two additional tests outside the workspace.
 Only for a separately approved new beta, use `build-astra.ps1` after
 reviewing the publish destination. Clear `REDLINE_TEST_SPLIT` in a fresh
 session before checking that beta. Never substitute external files.

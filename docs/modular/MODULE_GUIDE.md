@@ -26,6 +26,53 @@ When changing the module catalog, update the expected feature mapping in
 `verify-astra.ps1`. Run it against the regular Astra MSI and portable ZIP.
 Check an upgrade with that module added and removed in a test VM before release.
 
+## Offline module template
+
+Start with [hardware/template](../../hardware/template) for a new backend
+with no known protocol. For a model change within an existing role, extend
+that role's model and tests first. Avoid replacing a working transport just
+to change an identity or an LED map.
+
+The example is an independent Rust workspace with no dependencies. Its
+eight-byte role is deliberately unrecognized. It only returns the synthetic
+USB inventory for op 33. It never opens a device or ships with Redline.
+Use the Windows Rust toolchain and linker described in the
+[validation guide](../handoffs/05_TEST_AND_VALIDATION.md#modular-cleanup-checks).
+
+```powershell
+cargo test --offline --locked --manifest-path hardware/template/Cargo.toml --target-dir target/validation/astra/module-template
+cargo build --offline --locked --release --manifest-path hardware/template/Cargo.toml --target-dir target/validation/astra/module-template
+```
+
+1. Copy the crate to a sibling under `hardware`. Rename the package, role,
+   and example tests. Replace the fake identity only with verified data.
+   Keep the example itself outside the shipping workspace.
+2. Specify the model descriptor, supported operations, reply lengths,
+   version negotiation and how older saved settings map to the new model.
+   Keep metadata independent of discovery. Validate every input before
+   touching a device. Add tests for short buffers, unknown commands,
+   malformed descriptors and selection without any transport.
+3. For a new role remove the copied `[workspace]` section, add the crate
+   to the main workspace and review the lock file. Follow the contract
+   and safety guide. A ninth simultaneous feature requires widening the
+   eight-bit selection mask, updating count assertions, installer layout,
+   hardware catalog, packaging, release checks and selection fixtures.
+   For an existing role keep its established filename, marker and exports
+   if compatible. Never reuse a role tag for incompatible requests.
+4. Exercise the full matrix with the proposed DLL in isolated output.
+   Confirm all unrelated roles and presets survive omission or a bad
+   module. Require approval before any live test or deployment.
+
+Example prompt for the next maintainer
+
+> Add support for [model] in place of [old model]. Begin with the existing
+> role contract and offline template. Identify which data and transport
+> actually change. Preserve the other seven choices and existing profiles.
+> Demonstrate safe rejection of wrong or missing modules and unsupported
+> operations. Run the isolated matrix and package checks. Record limits
+> and pending hardware tests in the handoffs. Do not open a real device,
+> replace a daily build or change Windows settings.
+
 ## Mousepad module
 
 1. For a replacement single-color mat keep the `firefly` feature, `mousepad`

@@ -36,7 +36,7 @@ pub fn models() -> Vec<Model> {
             result.extend(entries);
         }
     }
-    if !Device::Cooling.enabled() && Device::Pump.module().is_ok() {
+    if !Device::Cooling.enabled() && Device::Pump.enabled() {
         if let Some(entries) = query(Device::Pump.commander_transport(), &[1]) {
             result.extend(entries);
         }
@@ -61,4 +61,29 @@ fn reject_truncated_ambiguous_or_unsafe_inventory() {
     assert!(decode(&duplicate).is_none());
     duplicate[1] = 2;
     assert!(decode(&duplicate).is_none());
+}
+
+#[cfg(test)]
+#[path = "../../hardware/inventory.rs"]
+mod encoder;
+
+#[test]
+fn inventory_roundtrips_and_never_publishes_partial_records() {
+    let valid = [(1, 10, "One"), (2, 10, "Two")];
+    let mut out = [0xa5; 554];
+    let len = encoder::encode(&valid, &mut out).unwrap();
+    assert_eq!(decode(&out[..len]).unwrap(), [(1, 10, "One".into()), (2, 10, "Two".into())]);
+    for limit in 0..len {
+        out.fill(0xa5);
+        assert!(encoder::encode(&valid, &mut out[..limit]).is_err());
+        assert_eq!(out, [0xa5; 554]);
+    }
+    for last in [(0, 11, "Invalid"), (1, 10, "Duplicate"), (3, 10, " "), (4, 10, "Bad\n")] {
+        assert!(encoder::encode(&[valid[0], last], &mut out).is_err());
+        assert_eq!(out, [0xa5; 554]);
+    }
+    let label = "a".repeat(64);
+    let full: [_; 8] = std::array::from_fn(|i| (1, i as u16, label.as_str()));
+    assert_eq!(encoder::encode(&full, &mut out).unwrap(), out.len());
+    assert_eq!(decode(&out).unwrap().len(), 8);
 }

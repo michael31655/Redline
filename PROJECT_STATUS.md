@@ -19,7 +19,7 @@ The initial estimate of 85–90% covered development only. Track release readine
 | Mousepad | ✅ | Lighting, reconnect and startup |
 | Headset | ✅ | Wireless EQ, microphone boost, reconnect and receiver pairing |
 
-All eight passed offline isolation checks. Redline still provides shared controls, storage and Windows integration for the modules. See [replacement limits by device](docs/modular/PROGRESS.md#replacement-status).
+All eight passed offline isolation checks. A [standalone template](docs/modular/MODULE_GUIDE.md#offline-module-template) is available for future hardware. Redline still provides shared controls, storage and Windows integration for the modules. See [replacement limits by device](docs/modular/PROGRESS.md#replacement-status).
 
 ## 2. Core functionality
 
@@ -81,11 +81,12 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 
 | Last recorded check | Result |
 |---|---|
-| Rust workspace | ✅ 346 passed, 10 ignored |
-| Hardware module isolation | ✅ 17 cases passed |
+| Rust workspace | ✅ 348 passed, 10 ignored |
+| Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full package and two preset-only fallback cases passed |
 | Negative packaging checks | ✅ Rejected unexpected driver arguments and an invalid installer file |
+| Standalone module example | ✅ 2 tests passed, outside the release workspace |
 | Strict code linting | ✅ Passed |
 
 The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates). Hardware acceptance is tracked separately.
@@ -109,7 +110,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 |---|---|
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
 | Beta `d2d6b3f` | 🟡 Staged for wireless EQ testing in `target/astra/beta` |
-| Latest implementation | ✅ Installer recovery and automated setup cases verified offline. No installation or promotion |
+| Latest implementation | ✅ Module isolation, metadata and installer recovery verified offline. No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The newer source has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.
