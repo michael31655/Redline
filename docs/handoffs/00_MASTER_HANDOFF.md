@@ -20,6 +20,8 @@ the physical button and connection handoff separately before promotion.
 
 **Installer evidence.** The regular installer and ZIP for `6862bf2` passed file checks. No Setup, device tests or deployment ran. Development verification is separate from the held seven-DLL EQ package. Continue with owner-approved wireless playback and mute testing first.
 
+**Offline milestones.** See decisions 31 onward and the current checklist under Offline readiness. Keep owner builds and hardware isolated. Only verified source belongs on astra.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated

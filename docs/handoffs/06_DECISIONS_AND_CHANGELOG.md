@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**31. Headset compatibility.** New saves retain four readable fields and a separate local logo permission with its own reviewed preset. Legacy restore preserves newer slots. 25 profile and 50 headset checks passed.
+
 **30. Current installer validation.** Source `6862bf2` passed optimized offline build, 381 workspace tests, 297 separate isolation cases and strict lint. Rebuilt the eight-DLL regular package three ways. Full Setup passed 23 source checks and 96 RAM scenarios. Empty and partial caches each passed 19 source checks. These are disposable validation copies. Preserve the daily build, current beta and archived wireless EQ candidate.
 
 **29. Lighting recovery simulation.** The production lighting loop accepts a synthetic sender for testing. Exercised every combination of enabled board, keyboard, mouse and pad with each simulated late device followed by a replay, plus header-only profiles and empty selections. Bounded profile, keyboard mode and brightness reads. No extra background timer.

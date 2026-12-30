@@ -569,9 +569,9 @@ sound stay with the host and audio components. No receiver pairing writes.
   Windows endpoint recognition in audio_identity.rs. Ship the new metadata
   operations with the matching host.
 - Firmware owns mute by default. In headset-preferences.txt field four
-  hides the active LED and optional field five requests logo control.
-  Either opts into software mute. Only write the fifth field when enabled.
-  Older builds reject that field. Save with logo control off before rollback.
+  hides the active LED. Store logo permission as `0` or `1` in
+  `headset-logo-control.txt`, slot 22, preset 17. Read the development
+  fifth field only as a fallback. Saving Headset splits it for rollback.
   Missing means off. Import Preset preserves
   local opt-in. Load Profile reports a new opt-in during review. Require
   a fresh session at each reconnect. Empty op 30 prepares only wireless,

@@ -52,3 +52,7 @@ were missing and RAM settings exceeded the limit, neither was published.
 The next attempt succeeded after fixing the source data. Load Profile and
 setup transfer now name a damaged preset and leave its bytes unchanged.
 A crash between individual file writes can still interrupt a batch.
+
+### Compatibility update
+
+The earlier 17-category figures describe the previous format. The current suite exercises all 18 categories. The new Headset logo control preset is separate from the headset preferences read by the daily and beta builds. Old backup versions omit the additional slot. Current backup format 10 preserves it, and version 8 drops its unrelated shutdown slot. External permission-only imports are blocked.

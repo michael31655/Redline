@@ -23,7 +23,8 @@ const LEGACY_V7_MAGIC: &[u8] = b"RGBTOOL\x07";
 const LEGACY_V7_FILE_COUNT: usize = 22;
 const LEGACY_V8_MAGIC: &[u8] = b"RGBTOOL\x08";
 const LEGACY_V8_FILE_COUNT: usize = 23;
-const MAGIC: &[u8] = b"RGBTOOL\x09";
+const LEGACY_V9_MAGIC: &[u8] = b"RGBTOOL\x09";
+const MAGIC: &[u8] = b"RGBTOOL\x0a";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = crate::settings::MAX_PROFILE_BYTES;
 
@@ -71,8 +72,11 @@ fn append_entries(bytes: &mut Vec<u8>, snapshot: &[Option<Vec<u8>>]) {
 }
 
 fn decode(bytes: &[u8]) -> Result<Snapshot> {
+    let old_shutdown = bytes.starts_with(LEGACY_V8_MAGIC);
     let (bytes, entries) = if let Some(rest) = bytes.strip_prefix(MAGIC) {
         (rest, FILES.len())
+    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V9_MAGIC) {
+        (rest, 22)
     } else if let Some(rest) = bytes.strip_prefix(LEGACY_MAGIC) {
         (rest, LEGACY_FILE_COUNT)
     } else if let Some(rest) = bytes.strip_prefix(LEGACY_V2_MAGIC) {
@@ -93,7 +97,7 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
         return Err("Unrecognized Redline profile".into());
     };
     let mut snapshot = read_entries(bytes, entries)?;
-    snapshot.truncate(FILES.len());
+    if old_shutdown { snapshot.truncate(22); }
     Ok(snapshot)
 }
 
@@ -225,9 +229,10 @@ pub enum Section {
     HeadsetBoost = 14,
     RamLighting = 15,
     PumpLighting = 16,
+    HeadsetLogo = 17,
 }
 use Section::*;
-const SECTIONS: [Section; 17] = [
+const SECTIONS: [Section; 18] = [
     System,
     Keyboard,
     MouseLight,
@@ -245,6 +250,7 @@ const SECTIONS: [Section; 17] = [
     HeadsetBoost,
     RamLighting,
     PumpLighting,
+    HeadsetLogo,
 ];
 
 impl Section {
@@ -267,6 +273,7 @@ impl Section {
             HeadsetBoost => "Headset mic boost",
             RamLighting => "RAM lighting",
             PumpLighting => "Pump lighting",
+            HeadsetLogo => "Headset logo control",
         }
     }
     fn filename(self) -> &'static str {
@@ -297,6 +304,7 @@ impl Section {
             HeadsetBoost => &[19],
             RamLighting => &[20],
             PumpLighting => &[21],
+            HeadsetLogo => &[22],
             _ => &[],
         }
     }
@@ -339,6 +347,7 @@ fn validate_setting(index: usize, file: &str) -> Result<()> {
         15 => super::game_profiles::validate(file)?,
         16 if !file.is_empty() => { crate::parse_color(file)?; }
         17 => super::headset::validate(file)?,
+        22 if !matches!(file, "0" | "1") => return Err("Invalid headset logo control choice.".into()),
         18 => { super::headset::eq::Profile::parse(file)?; }
         19 => { super::headset::eq::parse_boost(file)?; }
         20 | 21 => { super::led_pages::parse_colors(file, index == 20)?; }
@@ -560,6 +569,21 @@ pub fn save_section(section: Section) -> Result<()> {
     save_sections(directory()?, &[section]).map(|_| ())
 }
 
+pub(super) fn save_headset(value: &str, logos: bool) -> Result<()> {
+    save_headset_at(directory()?, value, logos)
+}
+
+fn save_headset_at(dir: &Path, value: &str, logos: bool) -> Result<()> {
+    journal::check_idle(dir)?;
+    super::headset::validate(value)?;
+    let before = capture_sections(dir, &[Headset, HeadsetLogo])?;
+    let mut after = before.clone();
+    after[17] = Some(value.as_bytes().to_vec());
+    after[22] = Some(if logos { b"1" } else { b"0" }.to_vec());
+    update_files(dir, FILES, &before, &after)?;
+    save_sections(dir, &[Headset, HeadsetLogo]).map(|_| ())
+}
+
 fn restore(dir: &Path, before: &Snapshot, after: &Snapshot) -> Result<()> {
     journal::check_idle(dir)?;
     if before.iter().zip(after).all(|(previous, next)| previous == next) {
@@ -592,7 +616,8 @@ impl Restore {
         let mic = |snapshot: &Snapshot| super::headset::wants_mic_light(
             snapshot.get(Headset.files()[0]).and_then(Option::as_deref)
         );
-        if !mic(&self.before) && mic(&self.after) {
+        let logo = |snapshot: &Snapshot| snapshot.get(22).and_then(Option::as_deref) == Some(b"1");
+        if (!mic(&self.before) && mic(&self.after)) || (!logo(&self.before) && logo(&self.after)) {
             changes.insert_str(0, "\nRedline will handle the mute button on wireless and USB for headset lighting.");
         }
         let text = format!("{question}\nUnsaved editor changes will be discarded.{changes}");
@@ -652,7 +677,11 @@ fn prepare_load(dir: &Path) -> Result<Restore> {
         }
     }
     if presets.is_empty() {
-        return Ok(Restore { before, after: legacy(dir)? });
+        let mut after = before.clone();
+        for (slot, value) in after.iter_mut().zip(legacy(dir)?) {
+            *slot = value;
+        }
+        return Ok(Restore { before, after });
     }
     let mut after = before.clone();
     if SECTIONS.iter().filter(|section| !section.colors().is_empty())
@@ -692,6 +721,9 @@ pub(super) fn commit(plan: Restore) -> Result<()> {
 fn prepare_import(dir: &Path, preset: Preset) -> Result<Restore> {
     let before = capture(dir)?;
     let mut after = before.clone();
+    if preset.section == HeadsetLogo {
+        return Err("Choose logo control on Headset Lighting. A shared preset cannot grant button control.".into());
+    }
     let headset = preset.section == Headset;
     preset.merge(&mut after)?;
     if headset {
@@ -933,6 +965,44 @@ mod tests {
     }
 
     #[test]
+    fn logo_control_is_separate_from_legacy_files_and_requires_local_consent() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/validation/astra")
+            .join(format!("logo-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        save_headset_at(&dir, "1 0 #123456 1", true).unwrap();
+        let data = capture(&dir).unwrap();
+        assert_eq!(data[17].as_deref(), Some(b"1 0 #123456 1".as_slice()));
+        let preset = Preset::saved(&dir, Headset).unwrap().unwrap();
+        assert_eq!(preset.fields, [data[17].clone()]);
+        let grant = Preset::saved(&dir, HeadsetLogo).unwrap().unwrap();
+        assert!(prepare_import(&dir, grant).is_err());
+        fs::write(dir.join(FILES[22]), b"0").unwrap();
+        let load = prepare_load(&dir).unwrap();
+        assert!(load.review_text("Load?").unwrap().contains("mute button"));
+        load.commit(&dir).unwrap();
+        assert_eq!(data, capture(&dir).unwrap());
+        let mut v9 = LEGACY_V9_MAGIC.to_vec();
+        append_entries(&mut v9, &data[..22]);
+        assert_eq!(decode(&v9).unwrap(), data[..22]);
+        let mut old = data[..22].to_vec();
+        old[17] = Some(b"1 0 #112233".to_vec());
+        let mut v9 = LEGACY_V9_MAGIC.to_vec();
+        append_entries(&mut v9, &old);
+        fs::write(dir.join(SAVED), v9).unwrap();
+        for section in [Headset, HeadsetLogo] {
+            fs::remove_file(dir.join(PRESET_FOLDER).join(section.filename())).unwrap();
+        }
+        load_sections(&dir).unwrap();
+        let restored = capture(&dir).unwrap();
+        assert_eq!(restored[17], old[17]);
+        assert_eq!(restored[22], data[22]);
+        for file in [FILES[17], FILES[22], SAVED] { fs::remove_file(dir.join(file)).unwrap(); }
+        fs::remove_dir(dir.join(PRESET_FOLDER)).unwrap();
+        fs::remove_file(dir.join("before-restore.rgbtool")).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
     fn current_profile_round_trips_all_settings() {
         let mut entries = vec![None; FILES.len()];
         entries[0] = Some(b"#FF0000".to_vec());
@@ -1021,7 +1091,7 @@ mod tests {
 
     #[test]
     fn legacy_v8_backup_drops_only_the_shutdown_setting() {
-        let mut entries = vec![None; FILES.len()];
+        let mut entries = vec![None; 22];
         entries[0] = Some(b"#FF0000".to_vec());
         entries[21] = Some(b"pump colors".to_vec());
         let mut legacy = LEGACY_V8_MAGIC.to_vec();

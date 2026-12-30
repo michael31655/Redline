@@ -616,24 +616,27 @@ struct Preferences {
 
 impl Preferences {
     fn encode(&self) -> String {
-        let controls = match (self.hide_led, self.logo_control) {
-            (false, false) => "",
-            (true, false) => " 1",
-            (false, true) => " 0 1",
-            (true, true) => " 1 1",
-        };
+        let controls = if self.hide_led { " 1" } else { "" };
         format!("{} {} {}{}", u8::from(self.gauge), u8::from(self.prompts),
             crate::format_color(Some(self.logo)), controls)
     }
 }
 
 fn preferences_at(path: &std::path::Path) -> Result<Preferences> {
-    match crate::settings::read_setting(path) {
+    let mut prefs: Preferences = match crate::settings::read_setting(path) {
         Ok(data) => parse_preferences(&data)
             .map_err(|_| format!("Invalid {PREFS}. Restore a saved profile before saving.").into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => parse_preferences("1"),
         Err(e) => Err(format!("Cannot read {PREFS}. Check file access and retry. {e}").into()),
+    }?;
+    match crate::settings::read_setting(path.with_file_name(crate::settings::PROFILE_FILES[22])) {
+        Ok(value) if value == "1" => prefs.logo_control = true,
+        Ok(value) if value == "0" => prefs.logo_control = false,
+        Ok(_) => return Err("Invalid headset logo control file. Restore a known good profile.".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
     }
+    Ok(prefs)
 }
 
 fn saved_preferences() -> Result<Preferences> {
@@ -733,7 +736,6 @@ pub(super) fn imported_preferences(value: &str, local: Option<&[u8]>) -> Result<
     let local = local.and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|text| parse_preferences(text).ok());
     prefs.hide_led = local.as_ref().is_some_and(|p| p.hide_led);
-    prefs.logo_control = local.is_some_and(|p| p.logo_control);
     Ok(prefs.encode())
 }
 
@@ -758,10 +760,10 @@ fn logo_control_and_hidden_led_are_independent_local_choices() {
     for (prefs, hide, logo) in [("1 0 #FFFFFF", false, false), ("1 0 #FFFFFF 1", true, false),
         ("1 0 #FFFFFF 0 1", false, true), ("1 0 #FFFFFF 1 1", true, true)] {
         let p = parse_preferences(prefs).unwrap();
-        assert_eq!(p.encode(), prefs);
+        assert_eq!(p.encode(), if hide { "1 0 #FFFFFF 1" } else { "1 0 #FFFFFF" });
         assert_eq!((p.hide_led, p.logo_control), (hide, logo));
         assert_eq!(wants_mic_light(Some(prefs.as_bytes())), hide || logo);
-        assert_eq!(imported_preferences("1 0 #FFFFFF 1 1", Some(prefs.as_bytes())).unwrap(), prefs);
+        assert_eq!(imported_preferences("1 0 #FFFFFF 1 1", Some(prefs.as_bytes())).unwrap(), p.encode());
         assert_eq!(imported_preferences(prefs, None).unwrap(), "1 0 #FFFFFF");
         let device = page_preferences(p, [0; 3], Some((false, true, false)), false);
         assert_eq!(device.logo_control, logo);
@@ -1886,8 +1888,7 @@ impl Controls {
                 let plan = MIC_PLAN.get();
                 let device = (id == SAVE_DEVICE).then(|| (checked(self.gauge), checked(self.prompts), plan.hide_led));
                 let prefs = page_preferences(stored, color, device, plan.logo_control);
-                crate::devices::put_file(PREFS, &prefs.encode())?;
-                super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
+                super::profile_backup::save_headset(&prefs.encode(), prefs.logo_control)?;
                 if id == SAVE_DEVICE {
                     GAUGE_ENABLED.set(prefs.gauge);
                     PROMPTS_ENABLED.set(prefs.prompts);

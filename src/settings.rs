@@ -35,9 +35,10 @@ pub const PROFILE_FILES: &[&str] = &[
     "headset-mic-boost.txt",
     "ram-leds.txt",
     "pump-leds.txt",
+    "headset-logo-control.txt",
 ];
 pub const PRESET_FOLDER: &str = "Presets";
-pub const PRESET_FILES: [&str; 17] = [
+pub const PRESET_FILES: [&str; 18] = [
     "System lighting.redpreset",
     "Keyboard lighting.redpreset",
     "Mouse lighting.redpreset",
@@ -55,6 +56,7 @@ pub const PRESET_FILES: [&str; 17] = [
     "Headset mic boost.redpreset",
     "RAM lighting.redpreset",
     "Pump lighting.redpreset",
+    "Headset logo control.redpreset",
 ];
 
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();

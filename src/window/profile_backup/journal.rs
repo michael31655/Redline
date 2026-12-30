@@ -170,6 +170,16 @@ fn recover(dir: &Path, table: &[&str], limit: usize) -> Result<()> {
     if checksum != digest(payload)? {
         return Err(INVALID.into());
     }
+    let prior = &table[..table.len() - 1];
+    let prior_digest = digest(prior.join("\n").as_bytes())?;
+    let table = if payload
+        .strip_prefix(HEADER)
+        .is_some_and(|v| v.starts_with(&prior_digest))
+    {
+        prior
+    } else {
+        table
+    };
     let layout = digest(table.join("\n").as_bytes())?;
     let entries = payload
         .strip_prefix(HEADER)

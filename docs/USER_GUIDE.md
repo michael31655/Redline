@@ -102,7 +102,7 @@ control even if the green mic light is left visible. Either checkbox
 requests software control of the physical button. To return to firmware,
 turn both off and save on each corresponding page. With both off, custom
 logo color is a preset only. Test this new option with a separate profile.
-Older builds cannot read a profile saved with logo control enabled.
+The daily and beta builds ignore the separate logo permission. If using an earlier development profile, save Headset once in the new version before switching back.
 
 - **Device** reports connection mode, battery and charging state, and
   polling rate where available. It exposes logo brightness and a **Sleep

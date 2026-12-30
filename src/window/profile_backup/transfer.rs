@@ -123,7 +123,7 @@ mod tests {
         install(&base.0, &data).unwrap();
         assert!(!source.exists());
         let target = base.0.join("Redline");
-        assert_eq!(fs::read_dir(target.join(PRESET_FOLDER)).unwrap().count(), 17);
+        assert_eq!(fs::read_dir(target.join(PRESET_FOLDER)).unwrap().count(), SECTIONS.len());
         prepare_load(&target).unwrap();
     }
 
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(capture(&target).unwrap(), capture(&source).unwrap());
         assert_eq!(
             fs::read_dir(target.join(PRESET_FOLDER)).unwrap().count(),
-            17
+            SECTIONS.len()
         );
         assert!(!target.join("mic-session-usb-v1").exists());
         assert!(!target.join("mic-session-v1").exists() && !target.join("rogue.dll").exists());

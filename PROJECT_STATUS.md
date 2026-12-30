@@ -30,7 +30,7 @@ and brightness setting. Existing per-key and per-LED controls stay in scope.
 |---|---|
 | Individual device lighting profiles | ✅ Implemented |
 | Live color wheel previews | 🟡 RAM hardware verification outstanding |
-| Automatic profile creation | ✅ [All 17 preset repairs checked offline](docs/audits/12-preset-creation.md#partial-repairs) |
+| Automatic profile creation | ✅ [18 preset categories including the separate logo choice](docs/audits/12-preset-creation.md#partial-repairs) |
 | Interrupted multi-file save or restore | Passed offline recovery, corruption and conflict checks. Real power loss untested |
 | Individual preset import and export | ✅ Implemented |
 | Automatic game detection | ✅ Implemented |
@@ -95,6 +95,10 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Strict code linting | ✅ Passed |
 
 The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/16-offline-hardening.md#9-static-headset-and-catalog-verification). Hardware acceptance is tracked separately.
+
+## Offline readiness
+
+- **1. Headset compatibility** New saves retain four readable fields and a separate local logo permission with its own reviewed preset. Legacy restore preserves newer slots. 25 profile and 50 headset checks passed.
 
 ## 6. Next steps
 

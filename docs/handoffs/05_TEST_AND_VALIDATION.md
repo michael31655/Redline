@@ -498,7 +498,7 @@ session before checking that beta. Never substitute external files.
   process or driver installer. Keep older seven-DLL builds as matched sets.
 - For profile changes, exercise a fresh store, missing preset, corrupt input,
   cancelled import, stale confirmation and full recovery in fixtures. Preserve
-  unrelated preset bytes. Remove each of the 17 preset categories in turn.
+  unrelated preset bytes. Remove each of the 18 preset categories in turn.
   An oversized unrelated input must leave recovery functional. A bad
   required input must block publication of the pending batch. Truncation,
   a category mismatch and invalid DPI data must identify the preset in
