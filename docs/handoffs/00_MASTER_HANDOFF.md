@@ -21,7 +21,8 @@ The owner uses Astra daily. Only update the launch directory after Redline
 exits. Keep astra as the working branch and merge into main only at an agreed
 major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-update).
 
-**Wired microphone light.** Astra development follows the saved Hide active
+**Wired microphone light.** `target/astra/beta` now contains the eight-DLL
+build from `ca5085a`. It follows the saved Hide active
 mic LED choice on USB as well as wireless. [USB button and LED behavior](05_TEST_AND_VALIDATION.md#usb-mic-led)
 passed on an isolated test of `93165cd`. Verify automatic reconnect and
 speech or silence separately. Neither the daily build nor the staged EQ
@@ -50,7 +51,7 @@ for a new backend. Keep it out of the shipping payload.
 Cooling uses only Commander for its editor and selected modules provide
 USB model information. The older fallback and marker tests are retired.
 See [per-device limits](../modular/PROGRESS.md#replacement-status).
-This revision has not been deployed. Keep live checks deferred.
+The eight-module beta is staged for the owner. No daily promotion or install.
 
 **RAM source checkpoint.** The [eighth hardware DLL](../modular/PROGRESS.md#ram-editor-dll)
 separates the preset editor and read-only inventory. The [offline checks](05_TEST_AND_VALIDATION.md#ram-editor-selection)

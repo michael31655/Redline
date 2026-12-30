@@ -6,7 +6,7 @@
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and
 [decisions](docs/handoffs/06_DECISIONS_AND_CHANGELOG.md).
-The daily release and staged wireless EQ beta are unchanged.
+The daily release is unchanged. The previous wireless EQ beta is preserved separately.
 
 **Wired microphone light.** Astra development follows the saved Hide active
 mic LED choice on USB as well as wireless. [USB button and LED behavior](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led)
@@ -34,14 +34,14 @@ All nine files and the previous daily backup in
 `target/astra/backup-20261228-112535` were verified. See the
 [release record](docs/audits/15-astra.md#daily-astra-update). The LED persistence fix is accepted. Verify physical mute again during EQ testing.
 
-**Current beta.** [Wireless EQ restore](docs/audits/15-astra.md#wireless-eq-restore-beta)
-is staged in `target/astra/beta`. The approved read-only check found an active
-wireless output and an enabled parametric preset. No playback engine was
-installed. The portable executable alone cannot filter Windows playback.
-The next live step is the headset-only installation and listening check.
-Keep the approved `7c11489` daily build and audio settings unchanged.
+**Current beta.** `target/astra/beta/Redline.exe` is the [wired mic LED build](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led)
+from `ca5085a` (implementation `93165cd`). Await owner feedback on switching
+wireless to USB and back, physical mute and preference persistence after Exit.
+The older [wireless EQ restore](docs/audits/15-astra.md#wireless-eq-restore-beta)
+build and matching installer are preserved separately. Playback installation
+and listening are still pending.
 
-**Source ahead of beta.** [Modular cleanup](docs/modular/PROGRESS.md#modular-cleanup),
+**Included in the wired beta.** [Modular cleanup](docs/modular/PROGRESS.md#modular-cleanup),
 [RAM editor DLL](docs/modular/PROGRESS.md#ram-editor-dll),
 [Headset model and endpoint matching](docs/modular/PROGRESS.md#headset-module),
 [Mousepad identity and preview](docs/modular/PROGRESS.md#mousepad-editor),
@@ -49,7 +49,7 @@ Keep the approved `7c11489` daily build and audio settings unchanged.
 [Motherboard zones and status](docs/modular/PROGRESS.md#motherboard-editor),
 [Mouse rules, recovery checks and artwork](docs/modular/PROGRESS.md#astra-mouse-checkpoint) and [keyboard layout and module checks](docs/modular/PROGRESS.md#keyboard-and-module-isolation)
 passed offline under target/validation/astra/split. Keep EXE and DLLs together.
-Daily and wireless EQ beta are unchanged. Keep the staged headset test first.
+Keep the daily release, prior EQ package and current wired beta separate.
 
 ## Current work order
 

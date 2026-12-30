@@ -174,6 +174,21 @@ rearming. Also drain pre-suspend replies without applying their state.
 
 ## USB mic LED
 
+**Current portable beta.** Built `ca5085a` (code `93165cd`) with
+`build-astra.ps1` in `target/astra/beta`. All eight DLLs and the startup
+guard are present. Passed 72 offline headset tests and 297 simulated
+module selections using the staged libraries. The nine daily files and
+nine prior EQ beta files matched their pre-build hashes. The EQ backup
+is `target/astra/build-cache/prior-3e16975a-5e53-4a5f-af2a-ff17daf69ad2`.
+The EQ installer remains separate. Do not pair it with this beta.
+
+- EXE SHA-256 `EDB641CA54A29F132C1E36E03F029C247938B713D0F251A5B3FCBA19264727E7`
+- Headset DLL SHA-256 `CA4588A72C83A86C7C2F341C76E7956E1A06797CC34EC44DD930A8A778AD00DD`
+- Owner test pending. Exit any other copy first. The beta uses the normal
+  profile. Save the LED choice once, switch wireless to USB and back,
+  then exit from the tray and reopen. Verify active status, button, LED
+  and mute on each route. The seven-second test timer is absent.
+
 **Passed on an isolated test of `93165cd` with the receiver attached.**
 In firmware mode the owner saw green, red, green. Passive monitoring of all
 five wired HID collections showed only recurring status traffic. Software

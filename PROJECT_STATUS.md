@@ -109,11 +109,12 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 | Build | Status |
 |---|---|
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
-| Beta `d2d6b3f` | 🟡 Staged for wireless EQ testing in `target/astra/beta` |
+| Beta `ca5085a` (implementation `93165cd`) | 🟡 [Wired mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) staged in `target/astra/beta`. Owner switch and persistence test pending |
+| Preserved EQ build `d2d6b3f` | Seven-DLL backup and [matching Setup](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first) retained separately |
 | Latest implementation | ✅ Wired mic LED source passed offline build, tests, isolation and lint. [Installer evidence](docs/audits/16-offline-hardening.md#8-astra-release-verification) predates this change. No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
 
-Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The newer source has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.
+Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The wired mic beta has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.
 
 ## Keeping this list current
 
