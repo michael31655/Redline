@@ -1,5 +1,9 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**17. RAM frame checks.** Require all 24 colors and a valid selection.
+Check the echoed preview against the intended overlay before queueing it.
+Report both transfer and port restoration errors. No new device commands.
+
 **16. Cooling startup.** The first acknowledged sample supports the graph,
 startup log and confirmation even if their timers arrive in different orders.
 Cancelling discovery interrupts its retry delay. The synthetic tests leave

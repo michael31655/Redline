@@ -109,8 +109,14 @@ the page discards the proposal.
   newly covered LEDs that leave it while keeping the original selection.
   Clicking one LED toggles it.
 - The bridge owns the shared picker and the unchanged ram-leds.txt format.
-  **Save preset** confirms both local writes. No hardware output, approval
-  helper or physical preview. The RGB core runs in offline tests only. [RAM report](../modular/RAM_MODULE_REPORT.md)
+  Require 76 bytes, a 24-bit selection and 24 complete RGB triples. Validate
+  the returned preview against the selection and proposed colors. Confirm
+  imports match the requested frame. Reject an inconsistent reply.
+- Standard and portable sessions save RAM presets locally. Only the installed
+  administrator startup session can enqueue a transfer. The separate dedicated
+  RGB driver design remains simulation-only. See the
+  [current safeguards](../audits/19-admin-ram-startup.md) and
+  [RAM report](../modular/RAM_MODULE_REPORT.md).
 
 ## Keyboard (`src/window/panels.rs`, `panels/macros.rs`, `led_pages/`)
 

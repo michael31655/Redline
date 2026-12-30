@@ -430,9 +430,11 @@ fn transaction(bus: &impl LightingBus, frame: &[Color; 24], mask: u8) -> Result<
         }
         Ok(())
     })();
-    bus.select_port(original)
-        .map_err(|err| format!("Could not restore the SMBus port. {err}"))?;
-    result
+    match (result, bus.select_port(original)) {
+        (outcome, Ok(_)) => outcome,
+        (Ok(()), Err(error)) => Err(format!("Could not restore the SMBus port. {error}").into()),
+        (Err(cause), Err(error)) => Err(format!("Could not restore the SMBus port. {error} RGB transfer failed. {cause}").into()),
+    }
 }
 
 #[cfg(test)]
@@ -447,6 +449,74 @@ mod offline {
         bad: Option<u8>,
         fail: Option<u8>,
         sent: RefCell<Vec<(u8, Color)>>,
+    }
+
+    struct Interrupted {
+        bus: Mock,
+        calls: Cell<usize>,
+        failure: usize,
+        fail_restore: bool,
+        restored: Cell<bool>,
+    }
+
+    impl Interrupted {
+        fn stage(&self) -> Result<()> {
+            let next = self.calls.get() + 1;
+            self.calls.set(next);
+            if next == self.failure { return Err("interrupted".into()); }
+            Ok(())
+        }
+    }
+
+    impl LightingBus for Interrupted {
+        fn select_port(&self, port: u64) -> Result<u64> {
+            if port == 3 {
+                assert!(!self.restored.replace(true));
+                if self.fail_restore { return Err("port unavailable".into()); }
+            } else {
+                self.stage()?;
+            }
+            self.bus.select_port(port)
+        }
+        fn identity(&self, address: u8) -> Result<bool> {
+            self.stage()?;
+            self.bus.identity(address)
+        }
+        fn verify(&self, address: u8) -> Result<()> {
+            self.stage()?;
+            self.bus.verify(address)
+        }
+        fn send(&self, address: u8, colors: &[Color; 6]) -> Result<()> {
+            self.stage()?;
+            self.bus.send(address, colors)
+        }
+    }
+
+    #[test]
+    fn every_failed_bus_stage_stops_and_reports_port_recovery() {
+        for failure in 1usize..=21 {
+            for fail_restore in [false, true] {
+                let bus = Interrupted {
+                    bus: Mock { ports: [15, 0], ..Default::default() },
+                    calls: Cell::new(0),
+                    failure,
+                    fail_restore,
+                    restored: Cell::new(false),
+                };
+                let result = transaction(&bus, &[[7; 3]; 24], 15);
+                assert_eq!(bus.calls.get(), failure.min(20));
+                assert_eq!(bus.bus.sent.borrow().len(), failure.saturating_sub(17));
+                assert_eq!(bus.restored.get(), failure > 1);
+                if failure > 1 && !fail_restore { assert_eq!(bus.bus.port.get(), 3); }
+                if failure == 21 && !fail_restore {
+                    result.unwrap();
+                } else {
+                    let error = result.unwrap_err().to_string();
+                    assert_eq!(error.contains("interrupted"), failure <= 20);
+                    assert_eq!(error.contains("port unavailable"), failure > 1 && fail_restore);
+                }
+            }
+        }
     }
 
     impl LightingBus for Mock {

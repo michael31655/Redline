@@ -174,6 +174,14 @@ after upgrades. The script checks permissions, not Redline code signatures.
 
 ## Offline verification and remaining gates
 
+**RAM failure tests.** Simulate interruption at each of 20 transaction
+steps and an uninterrupted pass, each with restoration success or failure.
+If the original port query fails, make no selection. Otherwise attempt
+exactly one restoration, stop on the first failed step and retain both
+errors if restoration also fails. Test truncated, oversized and invalid
+selection replies plus mismatched preview colors in the hidden editor.
+These are simulated results. No valid RAM write request ran.
+
 **Installer recovery update.** The full-package verifier now checks all
 96 cases on every invocation using the compiled manifest and generated
 theme. The evaluation simulates the known condition subset after exact

@@ -90,22 +90,12 @@ impl Bridge {
         let _ = self.import_frame(&frame);
     }
 
-    fn export_frame(&self) -> Result<(u32, Vec<Color>)> {
-        let mut output = vec![0u8; 76];
-        if self.call(23, &self.base(), &mut output)? != 76 {
-            return Err("The RAM module returned an unexpected frame.".into());
-        }
-        Ok(reply_frame(&output))
+    fn export_frame(&self) -> Result<(u32, Frame)> {
+        read_frame(&self.module, 23, &self.handle.to_le_bytes())
     }
 
-    fn import_frame(&self, frame: &[[u8; 3]; 24]) -> Result<(u32, Vec<Color>)> {
-        let mut input = self.base();
-        input.extend_from_slice(frame.as_flattened());
-        let mut output = vec![0u8; 76];
-        if self.call(24, &input, &mut output)? != 76 {
-            return Err("The RAM module returned an unexpected frame.".into());
-        }
-        Ok(reply_frame(&output))
+    fn import_frame(&self, frame: &Frame) -> Result<()> {
+        import_with(&self.module, self.handle, frame)
     }
 
     pub fn update_inventory(&self) {
@@ -213,9 +203,7 @@ impl Bridge {
         }
         self.dirty.set(false);
         if crate::admin::active() {
-            if let Ok(colors) = frame.try_into() {
-                enqueue(root, Request { colors, slots: 15, save: Some(super::save_revision()) });
-            }
+            enqueue(root, Request { colors: frame, slots: 15, save: Some(super::save_revision()) });
         } else {
             super::confirm_saved(root, led_pages::RAM);
             self.set_text(1, "Saved locally. RAM LEDs are unchanged.");
@@ -223,11 +211,10 @@ impl Bridge {
     }
 
     fn open_picker(&self, root: HWND) {
-        let Ok((selection, colors)) = self.export_frame() else {
+        let Ok((selection, original)) = self.export_frame() else {
             self.set_text(1, "Could not read the RAM color selection.");
             return;
         };
-        let Ok(original) = <[Color; 24]>::try_from(colors) else { return };
         if selection == 0 {
             self.set_text(1, "Select one or more RAM LEDs first.");
             return;
@@ -242,10 +229,12 @@ impl Bridge {
         let finish_picker = Rc::clone(&preview_picker);
         color_picker::open_color(root, selected_color, "LED color", color_picker::Callbacks {
             preview: Box::new(move |color| {
-                if preview_with(&preview_picker, handle, color).is_ok() && crate::admin::active() {
+                let expected = picker_frame(original, selection, Some(color));
+                if preview_with(&preview_picker, handle, color, selection, &expected).is_ok()
+                    && crate::admin::active()
+                {
                     previewed.set(true);
-                    let colors = picker_frame(original, selection, Some(color));
-                    enqueue(root, Request::selection(colors, selection));
+                    enqueue(root, Request::selection(expected, selection));
                 }
                 unsafe {
                     RedrawWindow(
@@ -337,29 +326,63 @@ impl Drop for Bridge {
 }
 
 
-fn reply_frame(output: &[u8]) -> (u32, Vec<Color>) {
-    let mask = u32::from_le_bytes(output[..4].try_into().unwrap()) & 0x00ff_ffff;
-    let colors = output[4..].as_chunks::<3>().0.to_vec();
-    (mask, colors)
+type Frame = [Color; 24];
+
+fn reply_frame(output: &[u8]) -> Result<(u32, Frame)> {
+    let [a, b, c, 0, data @ ..] = output else {
+        return Err("The RAM module returned an invalid LED selection.".into());
+    };
+    let colors = data.as_chunks::<3>();
+    let frame = <&Frame>::try_from(colors.0).ok().filter(|_| colors.1.is_empty())
+        .ok_or("The RAM module returned an unexpected frame.")?;
+    Ok((u32::from_le_bytes([*a, *b, *c, 0]), *frame))
 }
 
-fn import_with(module: &Module, handle: u64, frame: &[[u8; 3]; 24]) -> Result<(u32, Vec<Color>)> {
-    let mut input = handle.to_le_bytes().to_vec();
-    input.extend_from_slice(frame.as_flattened());
-    let mut output = vec![0u8; 76];
-    if module.call(24, &input, &mut output)? != 76 {
+fn read_frame(module: &Module, op: u32, input: &[u8]) -> Result<(u32, Frame)> {
+    let mut output = [0u8; 76];
+    if module.call(op, input, &mut output)? != output.len() {
         return Err("The RAM module returned an unexpected frame.".into());
     }
-    Ok(reply_frame(&output))
+    reply_frame(&output)
 }
 
-fn preview_with(module: &Module, handle: u64, color: Color) -> Result<()> {
-    let mut input = handle.to_le_bytes().to_vec();
-    input.push(1);
-    input.extend_from_slice(&color);
-    let mut output = [0u8; 76];
-    module.call(29, &input, &mut output)?;
+fn import_with(module: &Module, handle: u64, frame: &Frame) -> Result<()> {
+    let mut input = [0; 80];
+    input[..8].copy_from_slice(&handle.to_le_bytes());
+    input[8..].copy_from_slice(frame.as_flattened());
+    if read_frame(module, 24, &input)?.1 != *frame {
+        return Err("RAM editor did not confirm the requested colors.".into());
+    }
     Ok(())
+}
+
+fn preview_with(module: &Module, handle: u64, color: Color, selection: u32, expected: &Frame) -> Result<()> {
+    let mut input = [0; 12];
+    input[..8].copy_from_slice(&handle.to_le_bytes());
+    input[8] = 1;
+    input[9..].copy_from_slice(&color);
+    if read_frame(module, 29, &input)? != (selection, *expected) {
+        return Err("RAM preview changed the selection or colors.".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn ram_frames_require_exact_length_and_only_24_selection_bits() {
+    let mut bytes = [0u8; 79];
+    bytes[..4].copy_from_slice(&0x0080_0001u32.to_le_bytes());
+    bytes[4..7].copy_from_slice(&[1, 2, 3]);
+    bytes[73..76].copy_from_slice(&[4, 5, 6]);
+    for size in 0..=bytes.len() {
+        assert_eq!(reply_frame(&bytes[..size]).is_ok(), size == 76);
+    }
+    let (mask, frame) = reply_frame(&bytes[..76]).unwrap();
+    assert_eq!(mask, 0x0080_0001);
+    assert_eq!((frame[0], frame[23]), ([1, 2, 3], [4, 5, 6]));
+    for high in 1..=255 {
+        bytes[3] = high;
+        assert!(reply_frame(&bytes[..76]).is_err());
+    }
 }
 
 fn picker_frame(mut original: [Color; 24], selection: u32, choice: Option<Color>) -> [Color; 24] {
@@ -469,7 +492,11 @@ pub(crate) fn check_ram_only() {
         preview.extend([1, 7, 8, 9]);
         let mut result = [0; 76];
         assert_eq!(bridge.call(29, &preview, &mut result).unwrap(), 76);
-        assert_eq!(reply_frame(&result).1, picker_frame(original, 3, Some([7,8,9])));
+        let expected = picker_frame(original, 3, Some([7, 8, 9]));
+        assert_eq!(reply_frame(&result).unwrap(), (3, expected));
+        assert!(preview_with(&bridge.module, bridge.handle, [7, 8, 9], 1, &expected).is_err());
+        assert!(preview_with(&bridge.module, bridge.handle, [7, 8, 9], 3, &original).is_err());
+        preview_with(&bridge.module, bridge.handle, [7, 8, 9], 3, &expected).unwrap();
         assert_eq!(bridge.export_frame().unwrap().1, original);
         let mut short = [0; 75];
         let mut update = bridge.base();
@@ -503,7 +530,7 @@ pub(crate) fn check_ram_only() {
     let retained = Rc::clone(&bridge.module);
     drop(bridge);
     assert!(unsafe { GetDlgItem(dashboard, 0x1040) }.is_null());
-    assert!(preview_with(&retained, handle, [1, 2, 3]).is_err());
+    assert!(preview_with(&retained, handle, [1, 2, 3], 1, &original).is_err());
     assert!(loaded());
     drop(retained);
     assert!(!loaded());
