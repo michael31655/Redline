@@ -13,8 +13,13 @@ use windows_sys::Win32::{
 pub(in crate::window) const READY: u32 = WM_APP + 21;
 type Discovery = Result<Option<(String, sensors::Controller)>, String>;
 
+struct Pending {
+    receive: Receiver<Discovery>,
+    _cancel: mpsc::Sender<()>,
+}
+
 thread_local! {
-    static PENDING: RefCell<Option<Receiver<Discovery>>> = const { RefCell::new(None) };
+    static PENDING: RefCell<Option<Pending>> = const { RefCell::new(None) };
     static ENABLED_FOR_RUN: Cell<bool> = const { Cell::new(true) };
     static VERIFY_FIRST_UPDATE: Cell<bool> = const { Cell::new(false) };
 }
@@ -54,10 +59,10 @@ fn matching_plan(
 fn discover(
     keys: &[String],
     mut scan: impl FnMut() -> Result<Vec<sensors::Source>, String>,
-    mut wait: impl FnMut(),
+    mut wait: impl FnMut() -> bool,
 ) -> Discovery {
     for pass in 0..5 {
-        if pass != 0 { wait(); }
+        if pass != 0 && !wait() { return Ok(None); }
         match scan() {
             Ok(sources) => match matching_plan(sources, keys)? {
                 Some(found) => return Ok(Some(found)),
@@ -82,12 +87,13 @@ pub(in crate::window) fn request(window: HWND) {
     }
 
     let (send, receive) = mpsc::channel();
+    let (cancel, cancelled) = mpsc::channel();
     let owner = window as usize;
     let worker = std::thread::Builder::new().name("redline-cooling-startup".into()).spawn(move || {
         let result = discover(
             &saved_keys,
             || sensors::detect(Device::Cooling).map_err(|error| error.to_string()),
-            || std::thread::sleep(Duration::from_millis(1200)),
+            || matches!(cancelled.recv_timeout(Duration::from_millis(1200)), Err(mpsc::RecvTimeoutError::Timeout)),
         );
         if send.send(result).is_ok() {
             unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
@@ -96,13 +102,13 @@ pub(in crate::window) fn request(window: HWND) {
     if let Err(error) = worker {
         crate::settings::log("cooling-startup", &error.to_string());
     } else {
-        PENDING.with(|slot| slot.replace(Some(receive)));
+        PENDING.with(|slot| slot.replace(Some(Pending { receive, _cancel: cancel })));
     }
 }
 
 pub(in crate::window) fn complete(window: HWND) {
     let result = PENDING.with_borrow_mut(|slot| {
-        let result = match slot.as_ref()?.try_recv() {
+        let result = match slot.as_ref()?.receive.try_recv() {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => return None,
             Err(mpsc::TryRecvError::Disconnected) => Err("Cooling discovery stopped.".into()),
@@ -129,8 +135,7 @@ pub(in crate::window) fn complete(window: HWND) {
 }
 
 pub(super) fn observe() {
-    if VERIFY_FIRST_UPDATE.get() && sensors::latest().is_some_and(|reading| reading.is_ok()) {
-        VERIFY_FIRST_UPDATE.set(false);
+    if VERIFY_FIRST_UPDATE.replace(false) {
         crate::settings::log("cooling-startup", "Saved plan applied. Commander acknowledged the first fan update.");
     }
 }
@@ -152,14 +157,25 @@ mod tests {
         let keys = ["A".to_string()];
         let mut replies = [Err("busy".into()), Ok(vec![]), Ok(vec![source("A", true)])].into_iter();
         let mut delays = 0;
-        let result = discover(&keys, || replies.next().unwrap(), || delays += 1);
+        let result = discover(&keys, || replies.next().unwrap(), || { delays += 1; true });
         assert_eq!(result.unwrap().unwrap().0, "A");
         assert_eq!(delays, 2);
         let mut attempts = 0;
-        assert!(discover(&keys, || { attempts += 1; Ok(vec![]) }, || {}).unwrap().is_none());
+        assert!(discover(&keys, || { attempts += 1; Ok(vec![]) }, || true).unwrap().is_none());
         assert_eq!(attempts, 5);
         assert!(discover(&keys, || Ok(vec![source("A", true), source("B", true)]), || panic!()).is_err());
-        assert!(discover(&keys, || Err("offline".into()), || {}).is_err());
+        assert!(discover(&keys, || Err("offline".into()), || true).is_err());
+    }
+
+    #[test]
+    fn cancelled_discovery_does_not_rescan_for_fans() {
+        let mut scans = 0;
+        let result = discover(&["A".into()], || {
+            scans += 1;
+            Ok(vec![])
+        }, || false);
+        assert!(result.unwrap().is_none());
+        assert_eq!(scans, 1);
     }
 
     #[test]

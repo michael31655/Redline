@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**16. Cooling startup.** The first acknowledged sample supports the graph,
+startup log and confirmation even if their timers arrive in different orders.
+Cancelling discovery interrupts its retry delay. The synthetic tests leave
+fan thresholds, saved plans and firmware unchanged.
+
 **15. Preset repair.** Use the same scoped reads for missing presets as
 for page saves. Validate the whole pending batch before writing. Load
 Profile and setup transfer share the saved-file reader and name the

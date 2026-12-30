@@ -27,7 +27,39 @@ const PLAN_FILE: &str = "cooling-plans.txt";
 thread_local! {
     static WAITING: RefCell<Option<(Controller, Plan)>> = const { RefCell::new(None) };
     static RETURNING: Cell<bool> = const { Cell::new(false) };
-    static STARTING: Cell<bool> = const { Cell::new(false) };
+    static FIRST_UPDATE: RefCell<FirstUpdate> = const { RefCell::new(FirstUpdate::Idle) };
+}
+
+enum FirstUpdate {
+    Idle,
+    Waiting,
+    Displayed,
+    Confirmed(Instant, sensors::Sample),
+}
+
+impl FirstUpdate {
+    fn confirm(&mut self, read: impl FnOnce() -> Option<sensors::Reading>) -> bool {
+        match self {
+            Self::Displayed => *self = Self::Idle,
+            Self::Waiting => {
+                let Some(Ok(sample)) = read() else { return false };
+                *self = Self::Confirmed(Instant::now(), sample);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn display(&mut self, latest: Option<sensors::Reading>) -> Option<sensors::Reading> {
+        if let Self::Confirmed(time, sample) = *self {
+            *self = Self::Idle;
+            return latest.or_else(|| (time.elapsed().as_secs() < 2).then_some(Ok(sample)));
+        }
+        if matches!(self, Self::Waiting) && matches!(latest, Some(Ok(_))) {
+            *self = Self::Displayed;
+        }
+        latest
+    }
 }
 
 pub fn waiting() -> bool {
@@ -49,7 +81,7 @@ pub fn stop_control() {
     startup::cancel();
     WAITING.take();
     RETURNING.set(false);
-    STARTING.set(false);
+    FIRST_UPDATE.replace(FirstUpdate::Idle);
     reap_snapshot(true);
     if let Err(error) = sensors::stop() {
         crate::settings::log("cooling-stop", &error.to_string());
@@ -66,7 +98,7 @@ fn after_snapshot(snapshot: sensors::AttachmentReading, start: impl FnOnce() -> 
 pub fn plan_message() -> &'static str {
     if waiting() {
         "Plan saved. Finishing sensor read…"
-    } else if STARTING.get() {
+    } else if FIRST_UPDATE.with_borrow(|first| matches!(first, FirstUpdate::Waiting)) {
         "Plan saved. Waiting for controller…"
     } else {
         "Plan saved. Update sent to the cooling worker."
@@ -87,16 +119,14 @@ pub fn poll_session(window: HWND) -> Option<String> {
             }
         });
     }
-    startup::observe();
-
     if !sensors::finished() {
-        if STARTING.get() && !RETURNING.get() && sensors::latest().is_some_and(|sample| sample.is_ok()) {
-            STARTING.set(false);
+        if !RETURNING.get() && FIRST_UPDATE.with_borrow_mut(|first| first.confirm(sensors::latest)) {
+            startup::observe();
             return Some("Controller confirmed the first fan update.".into());
         }
         return None;
     }
-    STARTING.set(false);
+    FIRST_UPDATE.replace(FirstUpdate::Idle);
     let requested = RETURNING.replace(false);
     let message = match sensors::stop() {
         Ok(()) if requested => "Firmware control restored.".into(),
@@ -177,7 +207,7 @@ fn begin_session(window: HWND, controller: &Controller, plan: Plan) -> crate::Re
         return Err("Could not schedule cooling supervision.".into());
     }
     sensors::start(controller, plan_values(plan), pump_enabled, &frame, color)?;
-    STARTING.set(true);
+    FIRST_UPDATE.replace(FirstUpdate::Waiting);
     Ok(())
 }
 
@@ -186,7 +216,7 @@ pub fn saved_color() -> Option<crate::Color> {
         return None;
     }
     crate::profile_path().ok()
-        .and_then(|path| std::fs::read_to_string(path.with_file_name(LIGHTING_FILE)).ok())
+        .and_then(|path| crate::settings::read_setting(path.with_file_name(LIGHTING_FILE)).ok())
         .and_then(|hex| crate::parse_color(hex.trim()).ok())
 }
 
@@ -428,7 +458,10 @@ impl Controls {
                 }
                 Err(TryRecvError::Empty) => {}
             }
-        } else if let Some(reading) = sensors::latest() {
+        } else if self.controller().as_ref().is_some_and(sensors::matches) {
+            let Some(reading) = FIRST_UPDATE.with_borrow_mut(|first| first.display(sensors::latest())) else {
+                return;
+            };
             match reading {
                 Ok(sample) => {
                     self.record_sample(sample);
@@ -453,7 +486,7 @@ impl Controls {
                 return Err("Could not schedule firmware verification.".into());
             }
             if sensors::request_stop().is_err() {
-                STARTING.set(false);
+                FIRST_UPDATE.replace(FirstUpdate::Idle);
                 sensors::stop()?;
                 self.start_monitor();
                 return Ok("Firmware control restored.");
@@ -684,6 +717,39 @@ mod tests {
         retry.send(Ok(vec![])).unwrap();
         assert!(second.take_scan().unwrap().unwrap().is_empty());
         assert!(second.take_scan().is_none());
+    }
+
+    #[test]
+    fn cooling_acknowledgement_and_graph_share_the_first_sample_in_either_order() {
+        let sample = [Some(810); 8];
+        for graph_first in [true, false] {
+            let mut first = FirstUpdate::Waiting;
+            assert!(!first.confirm(|| None));
+            assert!(first.display(Some(Err("timeout".into()))).unwrap().is_err());
+            assert!(!first.confirm(|| Some(Err("offline".into()))));
+            let mut reading = Some(Ok(sample));
+            if graph_first {
+                assert_eq!(first.display(reading.take()), Some(Ok(sample)));
+            }
+            assert!(first.confirm(|| reading.take()));
+            if !graph_first {
+                assert_eq!(first.display(reading.take()), Some(Ok(sample)));
+            }
+            assert!(!first.confirm(|| panic!()));
+            assert!(first.display(None).is_none());
+        }
+    }
+
+    #[test]
+    fn cooling_never_replays_expired_or_superseded_readings() {
+        let old = [Some(700); 8];
+        let new = [Some(820); 8];
+        let mut first = FirstUpdate::Confirmed(Instant::now(), old);
+        assert_eq!(first.display(Some(Ok(new))), Some(Ok(new)));
+        assert!(first.display(None).is_none());
+        first = FirstUpdate::Confirmed(Instant::now() - std::time::Duration::from_secs(3), old);
+        assert!(first.display(None).is_none());
+        assert!(!first.confirm(|| panic!()));
     }
 
     #[test]

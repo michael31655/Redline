@@ -69,6 +69,11 @@ Current Astra behavior is described below. Prior observations and layout coordin
   control in one click. **Use firmware** cancels automatic takeover for the current run.
 - The saved, matching plan applies on launch without opening the editor. The 35%
   plan passed Windows Restart in an earlier build. Astra transitions still need live verification. The page refreshes telemetry while visible.
+  The controller returns a sample only once. Share the first successful
+  reading with the graph and supervisor. Newer samples supersede the
+  cached reading, which expires after two seconds. Display only the
+  matching controller. A cancelled startup scan cannot schedule a retry
+  after its wait is interrupted. A scan already in progress can finish.
 - The AIO DLL supplies model and LED layout. The shared Commander session sends
   pump frames for the current cooler. A missing module must keep its hardware path
   inactive. [Current evidence](../modular/PROGRESS.md#validation-log)
