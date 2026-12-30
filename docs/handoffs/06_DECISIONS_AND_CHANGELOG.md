@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**37. Installer failure and upgrade policy.** Verified read-only MSI upgrade ranges and downgrade rejection, five headset feature states including repair, and four failure positions before commit. All three package variants passed both audio checks. These are metadata simulations. Real rollback, external audio state and permanent driver or task effects remain live gates.
+
 **36. Editor resource lifetime.** After three warmups, 64 open / navigate / close cycles retained exactly four GDI and two USER objects each. Font and scale maps were empty each close. This measures Windows objects in the isolated fixture, not live tray RAM. Strict lint passed.
 
 **35. Page responsiveness.** Headset tab changes skip unchanged controls and avoid per-widget visibility reads. Three hidden debug runs of 21 transitions each across three sizes passed, median per run 0.448 to 0.470 ms versus 0.465 to 0.476 before. Small difference, no claim about live devices. Headset layout and lint passed.

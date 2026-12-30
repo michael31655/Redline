@@ -242,6 +242,58 @@ foreach ($step in 'InstallInitialize','RemoveExistingProducts','DetachAudio','Re
     $last = $order[$step]
 }
 if ($order.MigrateFeatureStates) { throw 'An upgrade could override the selected features.' }
+$upgradeCode = '{B871C0A5-F1D8-4B2F-AC5B-B68B39BFF46F}'
+$version = ($properties -cmatch '^ProductVersion=') -creplace '^ProductVersion=', ''
+if (@($version).Count -ne 1 -or $version -notmatch '^\d+\.\d+\.\d+$' -or
+    $properties -cnotcontains "UpgradeCode=$upgradeCode" -or
+    $properties -cmatch '^DISABLEROLLBACK=' -or $order.DisableRollback) {
+    throw 'Unsafe upgrade identity, version or rollback policy.'
+}
+$version = [version](@($version)[0])
+$view = $database.OpenView('SELECT UpgradeCode, VersionMin, VersionMax, Language, Attributes, Remove, ActionProperty FROM Upgrade')
+try {
+    [void]$view.Execute()
+    $ranges = @(while ($r = $view.Fetch()) {
+        ($r.StringData(1),$r.StringData(2),$r.StringData(3),$r.StringData(4),$r.StringData(5),$r.StringData(6),$r.StringData(7)) -join '|'
+    })
+} finally { [void]$view.Close() }
+Assert-Contents 'Upgrade and detect-only ranges' @(
+    "$upgradeCode||$version||512||WIX_UPGRADE_DETECTED",
+    "$upgradeCode|$version|||2||WIX_DOWNGRADE_DETECTED"
+) $ranges
+if (!(Read-InstallerPairs 'SELECT Condition,Description FROM LaunchCondition' | Where-Object { $_ -cmatch '^NOT WIX_DOWNGRADE_DETECTED=.+' }) -or
+    !$order.FindRelatedProducts -or $order.FindRelatedProducts -ge $order.LaunchConditions -or
+    $order.LaunchConditions -ge $order.InstallInitialize -or $secure -cnotcontains 'WIX_DOWNGRADE_DETECTED' -or
+    $secure -cnotcontains 'WIX_UPGRADE_DETECTED') {
+    throw 'Must reject downgrades before opening the MSI transaction.'
+}
+$matrix = @(
+    @('older',[version]'0.0.0','WIX_UPGRADE_DETECTED'),
+    @('same',$version,'WIX_UPGRADE_DETECTED'),
+    @('newer',[version]'255.255.65535','WIX_DOWNGRADE_DETECTED')
+)
+foreach ($case in $matrix) {
+    $matchesFound = @(foreach ($range in $ranges) {
+        $data = $range.Split('|')
+        if ((!$data[1] -or $case[1] -gt [version]$data[1]) -and (!$data[2] -or $case[1] -le [version]$data[2])) { $data[6] }
+    })
+    if ($matchesFound.Count -ne 1 -or $matchesFound[0] -cne $case[2]) { throw "Unexpected upgrade path for $($case[0])" }
+}
+foreach ($case in @(@('install',2,3,'PrepareAudio,AttachAudio'), @('repair',3,3,'PrepareAudio,AttachAudio'),
+                    @('remove',3,2,'DetachAudio'), @('unchanged',3,-1,''), @('omitted',2,2,''))) {
+    $selected = @(foreach ($helper in 'DetachAudio','PrepareAudio','AttachAudio') {
+        $rule = ($actions -clike "$helper=*") -split '=',2
+        if (($rule[1] -ceq '&Device_headset = 3' -and $case[2] -eq 3) -or
+            ($rule[1] -ceq '(!Device_headset = 3) AND (&Device_headset = 2)' -and $case[1] -eq 3 -and $case[2] -eq 2)) { $helper }
+    })
+    if (($selected -join ',') -cne $case[3]) { throw "Wrong audio actions for $($case[0])" }
+}
+foreach ($failure in 'RemoveExistingProducts','DetachAudio','InstallFiles','PrepareAudio') {
+    if ($order[$failure] -le $order.InstallInitialize -or $order[$failure] -ge $order.InstallFinalize -or
+        $order[$failure] -ge $order.AttachAudio) { throw "Failure outside rollback window: $failure" }
+}
+Write-Output 'MSI policy passed for 3 related versions, 5 feature states and 4 transaction failure points.'
+
 $exe = (Get-FileHash -LiteralPath "$base/release/Redline.exe").Hash
 $audioKey = 'SOFTWARE\Redline\Audio'
 $expectedRegistry = @(
