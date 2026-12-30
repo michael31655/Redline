@@ -103,6 +103,14 @@ if ($PrivateAudio) {
     $checkboxes += '<Checkbox Name="AllowUnsignedAudio" X="18" Y="298" Width="447" Height="24" TabStop="yes" FontId="0">Allow unsigned Windows audio effects for private headset EQ</Checkbox>'
     $checkboxes += '<Label X="18" Y="326" Width="447" Height="36" FontId="0">Required for this playback engine. It may affect protected audio.</Label>'
 }
+$ramBundle = @()
+if ($ramAssets.Count) {
+    $ramBundle = @('-d', "RamStartupExe=$release")
+    $variables += '<Variable Name="EnableRamStartup" Type="numeric" Value="0" />'
+    $ramY = if ($PrivateAudio) { 369 } else { 298 }
+    $checkboxes += '<Checkbox Name="EnableRamStartup" EnableCondition="Module_ram = 1" X="18" Y="' + $ramY + '" Width="447" Height="24" TabStop="yes" FontId="0">Enable RAM startup (run Redline as administrator at sign-in)</Checkbox>'
+    $checkboxes += '<Label X="18" Y="' + ($ramY + 26) + '" Width="447" Height="44" FontId="0">Requires PawnIO already installed. Copies trusted settings once, including macros and mic control. Starts at your next sign-in.</Label>'
+}
 $includeNamespace = 'http://wixtoolset.org/schemas/v4/wxs'
 $securePath = Join-Path $moduleFolder 'secure.wxi'
 Set-Content -LiteralPath $securePath -Value "<Include xmlns=`"$includeNamespace`">$secureProperties</Include>" -Encoding UTF8
@@ -118,6 +126,12 @@ if ($PrivateAudio) {
     $theme = $theme.Replace('Height="375"', 'Height="425"').Replace('Caption="Redline Setup"', 'Caption="Redline Private Audio Setup"')
 }
 $deviceMarker = '<?RedlineDevices?>'
+if ($ramAssets.Count) {
+    $height = $ramY + 146
+    $theme = $theme -replace 'Height="(?:375|425)"', "Height=`"$height`""
+    $theme = $theme.Replace('<Button Name="LaunchButton"', '<Label X="18" Y="111" Width="447" Height="48" FontId="0" VisibleCondition="Module_ram = 1 AND EnableRamStartup = 1">RAM startup enabled. Sign out and back in to use Redline with your protected settings.</Label><Button Name="LaunchButton" VisibleCondition="NOT (Module_ram = 1 AND EnableRamStartup = 1)"')
+    $theme = $theme.Replace('<Hypertext Name="FailureLogFileLink"', '<Label X="18" Y="256" Width="447" Height="70" FontId="0" VisibleCondition="Module_ram = 1 AND EnableRamStartup = 1">Check PawnIO, your administrator account and any existing Redline startup entry. You can also install without RAM startup and enable it later in Settings.</Label><Hypertext Name="FailureLogFileLink"')
+}
 if ([regex]::Matches($theme, [regex]::Escape($deviceMarker)).Count -ne 1) {
     throw 'Setup theme requires exactly one device list marker.'
 }
@@ -175,7 +189,7 @@ try {
     }
 }
 Invoke-Wix build -arch x64 -intermediatefolder (Join-Path $build 'bundle') `
-    -ext $BootstrapperExtension `
+    -ext $BootstrapperExtension @ramBundle `
     -d "DeviceTheme=$themePath" -d "DeviceVariables=$variablePath" -d "DeviceProperties=$propertiesPath" `
     -d "RedlineVersion=$version" `
     -d "RedlineMsi=$msi" -d ("RedlineIcon=" + (Join-Path $PSScriptRoot 'assets/app.ico')) `

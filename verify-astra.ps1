@@ -196,10 +196,37 @@ try {
 } finally { $pdb.Dispose() }
 $packages = $manifest.SelectNodes("//*[local-name()='Chain']/*[substring(local-name(),string-length(local-name())-6)='Package']")
 $embedded = $manifest.SelectSingleNode("//*[local-name()='Payload' and @FilePath='Redline.msi']")
-if ($packages.Count -ne 1 -or $packages[0].LocalName -ne 'MsiPackage' -or
+$ramOptIn = $manifest.SelectSingleNode("//*[local-name()='Variable' and @Id='EnableRamStartup']")
+$expectedPackages = if ($ramStartup) { 2 } else { 1 }
+if ($packages.Count -ne $expectedPackages -or $packages[0].LocalName -ne 'MsiPackage' -or
     $packages[0].Id -ne 'RedlineApp' -or $embedded.Packaging -ne 'embedded' -or
     $embedded.Hash -ne (Get-FileHash -LiteralPath $msi -Algorithm SHA512).Hash) {
-    throw 'The WiX bundle manifest must contain only the matching Redline MSI.'
+    throw 'Expected the matching MSI first and only the selected package components.'
+}
+if (!$pinnedEq) {
+    [xml]$theme = Get-Content -Raw -LiteralPath "$build/hardware/theme.xml"
+    $check = $theme.SelectNodes("//*[local-name()='Page' and @Name='Install']/*[local-name()='Checkbox' and @Name='EnableRamStartup']")
+    if ($ramStartup) {
+        if ($check.Count -ne 1 -or $check[0].EnableCondition -cne 'Module_ram = 1' -or
+            $ramOptIn.Type -cne 'numeric' -or $ramOptIn.Value -cne '0' -or $ramOptIn.Persisted -cne 'no') {
+            throw 'RAM startup must be an explicit, fresh choice requiring the RAM module.'
+        }
+        $ramStep = $packages[1]
+        $ramRefs = $ramStep.SelectNodes("*[local-name()='PayloadRef']")
+        $ramPayload = $manifest.SelectSingleNode("//*[local-name()='Payload' and @Id='RedlineRamStartup']")
+        if ($ramStep.LocalName -cne 'ExePackage' -or $ramStep.Id -cne 'RedlineRamStartup' -or
+            $ramStep.PerMachine -cne 'yes' -or $ramStep.Vital -cne 'yes' -or $ramStep.Permanent -cne 'yes' -or
+            $ramStep.InstallArguments -cne '--installer-ram-startup' -or $ramStep.DetectCondition -cne '0' -or
+            $ramStep.InstallCondition -cne 'Module_ram = 1 AND EnableRamStartup = 1' -or
+            $ramStep.Repairable -cne 'no' -or $ramRefs.Count -ne 1 -or $ramRefs[0].Id -cne $ramPayload.Id -or
+            $ramPayload.FilePath -cne 'RedlineRamSetup.exe' -or $ramPayload.Packaging -cne 'embedded' -or
+            $ramPayload.Container -cne 'WixAttachedContainer' -or
+            $ramPayload.Hash -ne (Get-FileHash -LiteralPath "$base/release/Redline.exe" -Algorithm SHA512).Hash) {
+            throw 'Unexpected administrator startup package, selection gate or executable.'
+        }
+    } elseif ($ramOptIn -or $check.Count) {
+        throw 'The preset-only installer must not offer RAM startup.'
+    }
 }
 $refs = $packages[0].SelectNodes("*[local-name()='PayloadRef']")
 if ($refs.Count -ne 1 -or $refs[0].Id -ne $embedded.Id -or

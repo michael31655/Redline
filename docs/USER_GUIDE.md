@@ -137,7 +137,13 @@ Logo color applies only during this test mode.
   All 24 LEDs start selected. Click or drag to narrow the selection, or choose a DIMM. Ctrl adds to a
   selection. You can save colors for empty slots. The wheel and brightness
   preview colors on screen. **Save preset** saves all four slots locally.
-  Physical RAM lighting is unavailable in this build.
+  With a signed PawnIO driver already installed, full Setup also offers
+  **Enable RAM startup**. Selecting it runs Redline as administrator
+  at sign-in. Use only trusted settings and macros. Setup copies them once.
+  Sign out and back in, then use the tray icon. If you skipped this option,
+  you can enable it in Settings with separate Windows approval. Use
+  **Disable RAM startup** before uninstalling. The experimental mode
+  and physical output still need live testing.
   See the [RAM validation notes](modular/RAM_MODULE_REPORT.md).
 - **Pump Lighting** initially selects every LED. All channels in the detected
   layout are visible. Use quick groups or drag to select a subset. It routes RGB

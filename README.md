@@ -25,8 +25,10 @@ ZIP just needs its `Hardware` folder kept next to `Redline.exe`.
   across launches. Standard RAM mode uses **Save preset** and previews on screen.
   The experimental [administrator sign-in option](docs/audits/19-admin-ram-startup.md)
   needs an installed signed PawnIO driver. On supported installations,
-  **Settings > Enable RAM startup** copies trusted settings and presets
-  once after Windows approval. Physical output has not been verified.
+  check **Enable RAM startup** during Setup to use the installation
+  approval and copy trusted settings once. Sign out and back in. You can
+  opt in later through Settings with a separate approval. Prompt count
+  and physical output still need live verification.
 - **Settings** covers launch at startup, close to tray, and **Game Profiles**
   (link a game to a lighting color, DPI, or mouse button profile).
 - Settings and profiles live in **Documents > Redline** (falls back to Local

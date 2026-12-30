@@ -91,13 +91,21 @@ function Test-RedlineTask($Definition, [string]$Sid, [string]$Folder) {
         $Definition.Actions.Item(1).Arguments -ceq '--admin-startup')
 }
 
+function Test-RedlineReusableTask($Task, [string]$Sid, [string]$Folder) {
+    $definition = $Task.Definition
+    return ($Task.Enabled -and (Test-RedlineTask $definition $Sid $Folder) -and
+        $definition.Triggers.Item(1).Enabled -and $definition.Settings.MultipleInstances -eq 2 -and
+        $definition.Settings.ExecutionTimeLimit -eq 'PT0S' -and !$definition.Settings.DisallowStartIfOnBatteries -and
+        !$definition.Settings.StopIfGoingOnBatteries)
+}
+
 function Test-RedlineOffline {
     function New-RedlineCollection {
         $collection = [pscustomobject]@{ Count = 0; Entry = $null }
         $collection | Add-Member ScriptMethod Create {
             param($Kind)
             $this.Count++
-            $this.Entry = [pscustomobject]@{ Type=$Kind; UserId=''; Path=''; Arguments=''; WorkingDirectory='' }
+            $this.Entry = [pscustomobject]@{ Type=$Kind; Enabled=$true; UserId=''; Path=''; Arguments=''; WorkingDirectory='' }
             return $this.Entry
         }
         $collection | Add-Member ScriptMethod Item {
@@ -139,6 +147,16 @@ function Test-RedlineOffline {
         & $test
         if (Test-RedlineTask $task $sid $folder) { throw 'Unsafe task accepted.' }
     }
+    $prior = [pscustomobject]@{ Enabled=$true; Definition=(New-RedlineTaskDefinition $mock $sid $folder) }
+    if (!(Test-RedlineReusableTask $prior $sid $folder)) { throw 'Matching task rejected.' }
+    $prior.Enabled = $false
+    if (Test-RedlineReusableTask $prior $sid $folder) { throw 'Disabled task accepted.' }
+    $prior.Enabled = $true
+    $prior.Definition.Triggers.Entry.Enabled = $false
+    if (Test-RedlineReusableTask $prior $sid $folder) { throw 'Disabled trigger accepted.' }
+    $prior.Definition.Triggers.Entry.Enabled = $true
+    $prior.Definition.Settings.MultipleInstances = 0
+    if (Test-RedlineReusableTask $prior $sid $folder) { throw 'Duplicate launches accepted.' }
     $refused = $false
     try { $null = New-RedlineTaskDefinition $mock 'S-1-5-18' $folder } catch { $refused = $true }
     if (!$refused) { throw 'System task accepted.' }
@@ -186,7 +204,9 @@ if ($Action -eq 'Disable') {
     }
     return
 }
-if ($existing.Count) { throw 'This task name is already in use. No changes made.' }
+if ($existing.Count -and ($existing.Count -ne 1 -or !(Test-RedlineTask $existing[0].Definition $sid $root))) {
+    throw 'This task name is already in use. No changes made.'
+}
 $previous = $null
 $run = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
 if ($run) {
@@ -218,6 +238,12 @@ if (!(Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\PawnIO')) 
 }
 $image = if (Test-Path -LiteralPath $target) { Read-RedlineModule $target }
 else { Read-RedlineModule (Join-Path $PSScriptRoot 'target\portable-driver-cache\SmbusPIIX4.bin') }
+if ($existing.Count) {
+    if (!(Test-RedlineReusableTask $existing[0] $sid $root) -or $null -ne $previous) { throw 'Conflicting Redline startup configuration.' }
+    Assert-RedlineAccess $marker $false
+    Assert-RedlineTree (Join-Path $user 'Redline')
+    return
+}
 $definition = New-RedlineTaskDefinition $service $sid $root
 if (!(Test-RedlineTask $definition $sid $root)) { throw 'Invalid task definition.' }
 if (!$PSCmdlet.ShouldProcess($name,'Enable elevated Redline at sign-in and stage the verified RAM component')) { return }

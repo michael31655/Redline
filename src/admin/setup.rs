@@ -28,6 +28,8 @@ use windows_sys::Win32::{
     },
 };
 
+mod installer;
+
 struct Owned(HANDLE);
 impl Drop for Owned {
     fn drop(&mut self) {
@@ -127,13 +129,10 @@ fn receive(ticket: &str) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn installation() -> Result<PathBuf> {
+fn installed_root() -> Result<PathBuf> {
     let programs = crate::installation::program_files()?;
     let root = programs.join("Redline");
     let exe = root.join("Redline.exe");
-    if std::env::current_exe()? != exe {
-        return Err("Use installed Redline for RAM startup.".into());
-    }
     for path in [&programs, &root, &root.join("Hardware")] {
         require_plain(path, true)?;
     }
@@ -143,6 +142,15 @@ fn installation() -> Result<PathBuf> {
         &root.join("Hardware/ram.module"),
     ] {
         require_plain(path, false)?;
+    }
+    Ok(root)
+}
+
+fn installation() -> Result<PathBuf> {
+    let root = installed_root()?;
+    let exe = root.join("Redline.exe");
+    if std::env::current_exe()? != exe {
+        return Err("Use installed Redline for RAM startup.".into());
     }
     Ok(root)
 }
@@ -203,6 +211,12 @@ pub fn request() -> Result<String> {
 }
 
 pub fn run_setup(args: &[String]) -> Result<bool> {
+    if let [flag] = args {
+        if installer::handles(flag) {
+            installer::run(flag)?;
+            return Ok(true);
+        }
+    }
     let [action, sid, ticket] = args else {
         return Ok(false);
     };
@@ -229,6 +243,11 @@ pub fn run_setup(args: &[String]) -> Result<bool> {
         transfer::install(&user, &receive(ticket)?)?;
         return Ok(true);
     }
+    configure_startup(&root, Some(ticket))?;
+    Ok(true)
+}
+
+fn configure_startup(root: &std::path::Path, ticket: Option<&str>) -> Result<()> {
     let script = root.join("admin-startup.ps1");
     if std::fs::read(&script)? != include_bytes!("../../admin-startup.ps1").as_slice() {
         return Err("Repair the installed RAM component.".into());
@@ -246,16 +265,22 @@ pub fn run_setup(args: &[String]) -> Result<bool> {
         .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-File"])
         .arg(script)
         .arg("-Action");
-    if ticket == "disable" {
-        setup.arg("Disable");
-    } else {
-        receive(ticket)?;
-        setup.args(["Enable", "-Transfer", ticket]);
+    match ticket {
+        Some("disable") => {
+            setup.arg("Disable");
+        }
+        Some(ticket) => {
+            receive(ticket)?;
+            setup.args(["Enable", "-Transfer", ticket]);
+        }
+        None => {
+            setup.arg("Enable");
+        }
     }
     if !setup.status()?.success() {
         return Err("Unable to change Redline startup.".into());
     }
-    Ok(true)
+    Ok(())
 }
 
 #[test]

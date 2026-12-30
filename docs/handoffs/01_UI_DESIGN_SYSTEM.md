@@ -192,6 +192,11 @@ when extending module-owned controls.
   startup** or **Disable RAM startup** alongside the preferences only
   on eligible installed builds. Explain the one-time copy and show the
   outcome in the existing Settings feedback area.
+- Full Setup offers **Enable RAM startup** unchecked below the hardware
+  choices. Require RAM selection and explain administrator sign-in, PawnIO
+  and the trusted settings copy. Direct enrolled users to sign out and
+  back in. Hide ordinary launch after enrollment. Omit this choice entirely
+  when building without the verified RAM assets.
 - **Secondary:** fill `ACTION_SECONDARY`, pressed `ACTION_SECONDARY_PRESSED`, edge
   `OUTLINE` (or `ACCENT` when focused).
 - **Selected toggle/tab:** fill `ACTION_SELECTED_FILL`, edge `ACTION_SELECTED_EDGE`, text

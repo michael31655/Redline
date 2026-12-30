@@ -14,6 +14,12 @@
       <MsiPackage Id="RedlineApp" SourceFile="$(RedlineMsi)">
         <?include $(DeviceProperties) ?>
       </MsiPackage>
+      <?ifdef RamStartupExe ?>
+        <ExePackage Id="RedlineRamStartup" SourceFile="$(RamStartupExe)" Name="RedlineRamSetup.exe"
+                    DisplayName="Enable Redline RAM startup" PerMachine="yes" Permanent="yes" Vital="yes"
+                    DetectCondition="0" InstallCondition="Module_ram = 1 AND EnableRamStartup = 1"
+                    InstallArguments="--installer-ram-startup" />
+      <?endif?>
     </Chain>
   </Bundle>
 </Wix>

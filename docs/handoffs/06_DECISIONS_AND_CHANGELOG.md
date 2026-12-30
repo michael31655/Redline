@@ -1,5 +1,11 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**10. Installer opt-in.** Full Setup can use its existing approval for
+**Enable RAM startup**. Default off, gated by RAM selection, no saved
+consent on repair. Keep the Settings route for later opt-in. The offline
+suite passed 346 tests and both package variants. Verify the actual prompt
+count, settings copy and next sign-in on Windows before deployment.
+
 **9. Automatic transfer.** The installed Settings button now requests one
 approval and transfers current and saved values separately. The owner
 should not run a setup script or recreate profiles. The [test record](../audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates)

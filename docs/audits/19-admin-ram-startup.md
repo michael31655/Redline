@@ -8,8 +8,8 @@ This supersedes the previous blanket block on shared-bus code. It does
 not authorize installation or a hardware test. Keep the daily EXE, beta,
 vendor software, driver registration, permissions and startup untouched.
 
-Standard startup and the ZIP remain local RAM editors. Neither Setup nor
-the ZIP installs a driver or registers a task. The separate RGB-only
+Standard startup and the ZIP remain local RAM editors. No package installs
+a driver. Only the full installer offers an opt-in sign-in task. The separate RGB-only
 driver core remains a simulation. PawnIO can access a shared bus.
 Redline's checks narrow what Redline requests. They cannot enforce
 exclusive access or prevent another tool from interfering.
@@ -20,19 +20,45 @@ exclusive access or prevent another tool from interfering.
    PawnIO driver already present. Keep the driver registration, ACL and
    other vendor software unchanged. A standard user without a linked
    administrator account cannot use this mode.
-2. Save your changes in ordinary Redline and exit any other copy. Use
-   **Settings > Enable RAM startup** in the installed app. Approve Windows
-   once using your own account. Only enable this with trusted profiles.
-   This is a separate approval from any Windows prompt to install the MSI.
-   No commands, manual copying or new profile creation by the owner.
-3. Wait for the success message. Sign out and back in. The new task opens
-   Redline in the tray with the protected settings. Subsequent sign-ins
-   should require no prompt. Opening the ordinary executable independently
-   still uses the ordinary store. Keep editing in the scheduled copy.
+2. Save your changes in ordinary Redline and exit other copies. In full
+   Setup, select RAM and check **Enable RAM startup**. Only opt in with
+   trusted settings and macros. Approve installation with the signed-in
+   administrator account. Setup uses that approval for registration.
+   The exact prompt count still needs confirmation on Windows.
+3. On success, sign out and back in. Use the Redline tray icon to edit
+   the protected settings. Subsequent sign-ins should need no prompt.
+   Ordinary launches still use the ordinary profile. If you skipped the
+   checkbox, **Settings > Enable RAM startup** is available later on an
+   eligible installation and requests its own Windows approval.
 4. Before uninstalling, use **Disable RAM startup** in that session.
    Exit after confirmation. The task and marker are removed. Profiles and
    the existing driver remain. Ordinary launch at startup stays off until
    explicitly re-enabled. MSI does not remove the per-account task.
+
+## Installer consent
+
+- The full WiX bundle offers an unchecked, non-persisted choice. It is
+  unavailable without the RAM feature. Neither silent defaults nor a
+  repair should enroll the user. Leaving it off does not disable an
+  existing registration. The MSI alone cannot enable it.
+- The [WiX per-machine step](https://docs.firegiant.com/wix/schema/wxs/exepackage/)
+  follows the MSI only when both choices are set. It uses the same
+  Redline binary in the bundle cache. The fixed installer action compares
+  the installed executable byte for byte, holds a read lock, and starts
+  only the installed provisioning mode. Neither installer mode calls
+  runas. A failing step reports a setup failure. Do not use a failed
+  installation as evidence that the task or user data was rolled back.
+- Provisioning needs a normal interactive desktop and a linked ordinary
+  token for the same SID. Different-account consent, missing desktop or
+  inability to use the ordinary token stops setup. For a new profile,
+  the thread [uses ordinary permissions](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-impersonateloggedonuser)
+  only during the read. It reverts before publishing the snapshot or
+  registering the task. If the protected folder exists, skip the read.
+  Settings and Setup share the same checked script and seed path.
+- A repeat install may reuse a matching enabled task with its marker
+  and protected data. A conflicting task or disabled trigger is a failure.
+  The registration belongs to this account. Disable it before uninstall.
+  The permanent bundle step does not run an automatic uninstall command.
 
 ## One-time transfer
 
@@ -60,7 +86,7 @@ exclusive access or prevent another tool from interfering.
   entries and unknown files. Complete any pending hardware recovery
   before switching modes. The source profile is left in place.
 - Only a matching ordinary Redline Run entry is removed after successful
-  registration. Conflicting or legacy entries and existing tasks stop
+  registration. Conflicting entries, legacy entries and unmatched tasks stop
   setup. No vendor startup entry is edited. One interactive task uses
   the same SID and the fixed Program Files EXE with `--admin-startup`.
   It ignores duplicate launches and stores no password. Setup uses
@@ -127,7 +153,7 @@ after upgrades. The script checks permissions, not Redline code signatures.
 
 ## Offline verification and remaining gates
 
-Astra offline results included 343 passing tests, 10 ignored tests, a
+Astra offline results included 346 passing tests, 10 ignored tests, a
 separate successful 17-case DLL matrix, clean lint and a checked release.
 The simulated task accepted the expected definition and rejected changed
 actions, accounts, triggers and privilege settings. The cache hash matched.
@@ -136,7 +162,13 @@ rows, published setup and 11 ZIP entries. The full MSI had 23 files and
 22 source matches. The fallback MSI had 19 files and 18 source matches.
 Synthetic tests covered exact transfer, edited and saved colors, all 17
 preset files, corruption, unrelated files and keeping a newer profile.
-No task, live driver, hardware, audio or installation test was run.
+The full bundle checked the default-off checkbox, non-persistence,
+module gate, package order, exact arguments and helper hash. A disposable
+manifest with preselected consent was rejected. The fallback
+excluded the step and checkbox. A missing ordinary profile seeded all
+17 presets without creating files at the source. Task simulations covered
+matching, disabled and duplicate-launch configurations. No task, live
+driver, hardware, audio or installation test was run.
 
 Use `.\admin-startup.ps1 -Action VerifyOffline` to test the task policy
 with fake objects. It does not contact Task Scheduler, inspect registered
@@ -145,6 +177,14 @@ Run workspace tests, the isolated module matrix and packaged file checks
 in disposable validation directories. Never call valid op 31 or the real
 inventory operation in an offline test.
 
+- [ ] In a disposable Windows session with approval, verify the unchecked
+  path, deselect RAM after checking, silent defaults, repair and the
+  preset-only package. None should create a task. Test checked Setup with
+  an existing profile and on a fresh account. Count one installer approval,
+  no second prompt or ordinary launch, then one tray instance at sign-in.
+  Verify preserved protected edits on reinstall and disable before removal.
+  Test failure with no driver and another account. Check for leftover
+  task, marker, ordinary startup entry and protected profile after failure.
 - [ ] Verify the installed Settings action with an ordinary profile and
   the fallback location. Test UAC refusal, blocked scripts, no driver,
   in-memory transfer across elevation, account mismatch, no reimport on

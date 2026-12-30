@@ -146,8 +146,9 @@ inventory and local presets remain. The new v3 DLL adds op 31 for the installed
 administrator session. It uses a protected profile and a pinned component.
 Full Setup includes the signed module, matching source, notice and setup
 script only for RAM. Neither Setup nor ZIP installs a kernel driver.
-The installed Settings action transfers active settings and all presets
-once with user approval. No copying by hand. See the administrator RAM
+Full Setup offers an unchecked **Enable RAM startup** option that reuses
+installation approval and transfers trusted settings and presets once.
+Settings remains available for later enrollment. No copying by hand. See the administrator RAM
 handoff for acceptance steps. Do not change shared driver settings.
 [RAM evidence](../modular/RAM_MODULE_REPORT.md)
 

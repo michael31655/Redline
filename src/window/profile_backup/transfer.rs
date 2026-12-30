@@ -121,6 +121,18 @@ mod tests {
     }
 
     #[test]
+    fn setup_without_a_previous_profile_seeds_only_the_destination() {
+        let base = Fixture::new();
+        let source = base.0.join("absent");
+        let data = collect(&source).unwrap();
+        install(&base.0, &data).unwrap();
+        assert!(!source.exists());
+        let target = base.0.join("Redline");
+        assert_eq!(fs::read_dir(target.join(PRESET_FOLDER)).unwrap().count(), 17);
+        prepare_load(&target).unwrap();
+    }
+
+    #[test]
     fn moves_both_versions_without_recovery_files_or_later_overwrites() {
         let base = Fixture::new();
         let source = base.0.join("source");

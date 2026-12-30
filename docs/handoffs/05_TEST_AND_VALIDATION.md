@@ -2,6 +2,12 @@
 
 **Administrator RAM verification.** See the [administrator RAM handoff](../audits/19-admin-ram-startup.md) for the simulated scheduler checks and pending isolated install and hardware checklist. Never enable a real task or call valid RAM op 31 in the offline suite.
 
+- [ ] With explicit live approval, count Windows prompts on a clean full
+  Setup with RAM and **Enable RAM startup** selected. Expect one approval,
+  one settings transfer and one tray process after sign-in. Test unchecked,
+  deselected RAM and repair paths separately. Follow the linked checklist
+  for account mismatch, existing tasks, failed setup and removal.
+
 
 ## Wireless EQ first
 
