@@ -43,3 +43,11 @@ Verified a disposable regular package built from `0028fee` in `target/validation
 Rejected a one-byte staging change to the RAM DLL, an unrelated audio input and duplicate, unknown and missing catalog entries. The restored package passed again. The original wireless EQ beta predates the RAM DLL and the current portable instructions. Its documented read-only check passed with the exact approved Setup and EXE digests and original Read Me. The same package was rejected without its explicit Setup hash.
 
 Keep both deployed and beta folders as they are. The scratch package is for inspection only. No live installation, upgrade, permissions test, playback, hardware test or resource measurement took place. Start live work with the [wireless EQ checklist](../handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first) only when the owner is ready.
+
+## 7. RAM driver isolation
+
+The Rust-only driver core now requires an exclusive lighting binding for each supplied slot. A session retains the original resource and acquisition generation, compares every binding around endpoint calls and refuses further frames after an in-flight failure. One request deadline covers the full frame. An uncertain slot is recorded separately from confirmed completions. A dropped or stale frame must never trigger a blind retry.
+
+All 13 core tests passed, including 512 simulated cancellations and expirations across every nonempty slot mask. Covered resource reuse, aliasing an unselected slot, lost exclusivity, partial acknowledgements and repeated color frames. The optimized offline workspace build, 330 enabled tests, 17 isolated selections, Rust formatting for the core and strict target lint passed. The reverse Cargo dependency tree contains only `redline-rgb-core`. No shipping module links it.
+
+The simulated endpoints cannot prove real Windows exclusivity or interrupt a blocked device call. There is no physical adapter, installer change or new driver service. Do not probe, bind or claim a shared bus. A future adapter needs a dedicated OS-assigned lighting endpoint or a documented equivalent, independently enforced authorization, generation pinning, bounded waits and removal handling. Keep the editor preset-only until those can be established and separately tested. See the [driver handoff](../../drivers/redline-rgb/README.md).

@@ -22,6 +22,38 @@ The core uses Rust without the standard library, unsafe code or external crates.
   and [Binho AN0016 §5.4](https://binho.io/api/download?file=pdf&id=AN0016&slug=an0016-ddr5-spd-hub-and-rgb#page=9).
   Test success is evidence about the simulation only.
 
+## Offline session and interruption rules
+
+`Session::open` borrows the entire endpoint set for one writer. Its snapshots
+contain slot, resource, acquisition generation and scope. Only an exclusive
+lighting resource is eligible. Reject an empty set, wrong slot, duplicate
+resource, unknown scope or shared controller before any identity read. Every
+`binding()` call must read already-held metadata and never issue device I/O.
+A new acquisition must have a new generation even if a resource ID is reused.
+
+`Session::apply` copies a fixed-length request, validates it and rejects
+missing targets before transfer. It validates the full binding set before
+and after each successful endpoint call, including the metadata of slots
+outside the request. A frame shares one `Budget`. Supply monotonic time since
+request admission, a trusted finite limit and a latched cancellation signal.
+Every endpoint must respect the remaining time, including inside waits. The
+100 ms test limit is synthetic and has no standing as a hardware timeout.
+
+Only the `completed` mask reports fully acknowledged slots. The `uncertain`
+mask identifies a slot where staging began but full confirmation is missing.
+A timeout after the final commit can still leave that slot uncertain.
+Do not replay it. After a transfer or ownership failure the session rejects
+additional frames. Stop pending previews, quiesce outstanding work and release
+the old lease before considering a fresh acquisition. An invalid frame or
+a request already cancelled before dispatch leaves a healthy session intact.
+
+The Rust borrow serializes a single set of objects. Metadata checks cannot
+acquire Windows ownership, exclude another driver or interrupt blocked I/O.
+A trusted adapter must provide those guarantees, including removal during
+a transfer. Never accept scope, generation, resource, caller authorization
+or timeout data from the UI. The 76-byte RAM editor reply is a different
+format and must never be forwarded to a driver. Use the typed color encoder.
+
 ## Before any physical integration
 
 1. Establish a documented peripheral connection owned by Windows for the
@@ -36,14 +68,21 @@ The core uses Rust without the standard library, unsafe code or external crates.
    device ACL and provide a single buffered, write-authorized request. Copy
    the input once before checking length and contents. Never accept raw
    packets. Review [Microsoft IOCTL guidance](https://learn.microsoft.com/windows-hardware/drivers/kernel/security-issues-for-i-o-control-codes).
-3. Preserve one normal Redline process. A loaded driver requires Windows
+3. Assess a supported vendor lighting API or lower-risk user-mode driver
+   first. Follow the [Windows driver security checklist](https://learn.microsoft.com/en-us/windows-hardware/drivers/driversecurity/driver-security-checklist).
+   If isolation cannot be established, stop at presets. Do not use a
+   motherboard-wide fallback.
+4. Preserve one normal Redline process. A loaded driver requires Windows
    [driver registration](https://learn.microsoft.com/windows-hardware/drivers/install/inf-addservice-directive)
    and can require one-time installer approval. No desktop helper, approval
    during use, scheduled task, or permissions change to another driver.
-4. Use an isolated lab machine for HLK, fault injection and removal testing.
+5. Use an isolated lab machine for HLK, fault injection and removal testing.
    Obtain [Microsoft signing](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-offerings)
    before deployment. Never weaken Windows protections on the daily PC.
 
-Run cargo test -p redline-rgb-core --locked --offline. Tests use simulated
-endpoints and exercise all mask bytes, malformed sizes, cancellation by
-removal, timeout, checksum failure, wrong identity, rebind and slot order.
+Run `cargo test -p redline-rgb-core --locked --offline`. The 13 tests include
+all slot masks, repeated frames, identity, alias and generation changes,
+malformed requests, packet checksums, removal, partial progress and slot order.
+The interruption matrix covers cancellation and timeout after every
+one of the eight calls per selected slot across all 15 nonempty masks
+(512 injected interruptions). No test supplies real hardware resources.

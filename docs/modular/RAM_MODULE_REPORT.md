@@ -27,11 +27,16 @@ driver access. Leave existing drivers, services, ACLs and startup settings alone
 
 ## Dedicated driver milestone
 
-The [Rust RGB core](../../drivers/redline-rgb/README.md) has six passing
-simulation tests. Only the tests implement the endpoint adapter. Nothing
-is installed or linked to a physical driver. The next gate is proof of an
-OS-assigned, lighting-only connection or a documented equivalent. Do not
-claim the motherboard SMBus controller to make the tests pass.
+The [Rust RGB core](../../drivers/redline-rgb/README.md) passed 13 tests.
+Only test doubles implement `Endpoint`. `Session` checks exclusive scope
+and the acquisition generation of every slot before and after transfers.
+One time budget covers the whole frame. Failed sessions cannot be reused.
+Keep completed slots separate from a partially changed or unconfirmed slot.
+See the [offline results](../audits/16-offline-hardening.md#7-ram-driver-isolation).
+There is still no evidence of an exclusive Windows lighting endpoint for
+this system. No core code is linked into the app or shipped hardware DLLs.
+No Windows driver, permission change, installer action or hardware test
+belongs in this milestone.
 
 ### Driver and editor boundaries
 
@@ -44,8 +49,8 @@ forward it as a driver frame.
 Only trusted OS discovery may establish a device-specific exclusive binding.
 Reject aliases across all slots, including unselected ones. Read metadata
 only for unselected bindings. Never scan the bus or accept a raw address,
-arbitrary transfer or firmware command from a caller. Serialize requests,
-enforce timeout and cancellation, and retain the same verified endpoint
+arbitrary transfer or firmware command from a caller. The adapter must serialize requests across callers,
+enforce timeout and cancellation inside each operation, and retain the same verified endpoint
 through commit. The normal-mode static packet follows Binho AN0016 §5.4
 with full opacity. Require a matching device checksum first. Count only
 fully acknowledged DIMMs. A failed DIMM may have changed partially.

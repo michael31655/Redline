@@ -62,3 +62,18 @@ failure. Never rely on previous error bytes after a successful call. Check
 the hardware role before selecting a command. The same operation number
 can describe entirely different actions in two modules. Even probing a
 device can open a physical handle.
+
+## RAM session limits
+
+The [offline core](../../drivers/redline-rgb/README.md) trusts the adapter,
+never user input, to own exclusive lighting resources. The adapter must
+supply an acquisition generation and metadata-only binding checks. Reject
+uncertain ownership. Stop and revalidate on any resource change, timeout,
+loss of identity or failed transfer. Never retry an uncertain write. Bound
+each wait independently with the request's remaining time. A signed package
+or correct DIMM inventory does not establish safe bus ownership.
+
+No raw controller, memory, SPD, firmware or arbitrary address interface.
+Keep this project separate from other drivers, including any game controller.
+No installation, driver registration, modified permissions or physical test
+is covered by the offline results.

@@ -69,9 +69,11 @@ approval and a full tray Exit, `build-astra.ps1 -PublishDaily` promotes that
 beta without rebuilding. The packaging scripts with `-Astra` read the daily folder.
 Do not launch the editor or install the package until testing is approved.
 
-[RAM driver core](drivers/redline-rgb/README.md) has six passing
-simulations. The driver has no Windows transport. No physical access or
-deployment is authorized. Verify a dedicated OS resource before proceeding.
+[RAM driver core](drivers/redline-rgb/README.md) passed 13 offline simulations,
+including loss of ownership during writes. The core is separate from the app.
+The RAM editor is preset-only. No physical access or deployment is authorized.
+Prove exclusive control of a dedicated lighting endpoint before adding a
+transport. If only a shared controller is available, stop here.
 
 [Current Astra results and pending checks](docs/audits/15-astra.md#isolated-build)
 

@@ -1,6 +1,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod session;
+pub use session::{Budget, Progress, Session};
+
 pub const SLOTS: usize = 4;
 pub const LEDS: usize = 6;
 pub const FRAME_BYTES: usize = 4 + SLOTS * LEDS * 3;
@@ -15,6 +18,9 @@ pub enum Error {
     Busy,
     Checksum,
     Timeout,
+    Cancelled,
+    NotExclusive,
+    Invalidated,
     Removed,
 }
 
@@ -55,9 +61,18 @@ fn validate(bytes: &[u8]) -> Result<u8> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Unknown,
+    Shared,
+    ExclusiveLighting,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub slot: u8,
     pub resource: core::num::NonZeroU64,
+    pub generation: core::num::NonZeroU64,
+    pub scope: Scope,
 }
 
 pub struct Identity {
@@ -104,94 +119,16 @@ pub enum Commit {
 
 pub trait Endpoint {
     fn binding(&self) -> Binding;
-    fn identify_ready(&mut self) -> Result<Identity>;
-    fn stage(&mut self, packet: Packet) -> Result<u8>;
-    fn commit_and_wait(&mut self, kind: Commit) -> Result<()>;
+    fn identify_ready(&mut self, budget: &Budget<'_>) -> Result<Identity>;
+    fn stage(&mut self, packet: Packet, budget: &Budget<'_>) -> Result<u8>;
+    fn commit_and_wait(&mut self, kind: Commit, budget: &Budget<'_>) -> Result<()>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Failure {
     pub reason: Error,
     pub completed: u8,
-}
-
-type Layout = [Option<Binding>; SLOTS];
-
-fn unchanged(device: &impl Endpoint, expected: Option<Binding>) -> Result<()> {
-    if Some(device.binding()) != expected {
-        return Err(Error::Ambiguous);
-    }
-    Ok(())
-}
-
-fn preflight<E: Endpoint>(mask: u8, endpoints: &mut [Option<E>; SLOTS]) -> Result<Layout> {
-    let layout = endpoints
-        .each_ref()
-        .map(|entry| entry.as_ref().map(Endpoint::binding));
-    for (index, candidate) in layout.iter().enumerate() {
-        if let Some(binding) = candidate {
-            if usize::from(binding.slot) != index
-                || layout[..index]
-                    .iter()
-                    .flatten()
-                    .any(|other| other.resource == binding.resource)
-            {
-                return Err(Error::Ambiguous);
-            }
-        } else if mask & (1 << index) != 0 {
-            return Err(Error::Unbound);
-        }
-    }
-    for (slot, device) in endpoints.iter_mut().enumerate() {
-        if mask & (1 << slot) != 0 {
-            let device = device.as_mut().ok_or(Error::Unbound)?;
-            unchanged(device, layout[slot])?;
-            device.identify_ready()?.verify()?;
-            unchanged(device, layout[slot])?;
-        }
-    }
-    Ok(layout)
-}
-
-pub fn apply<E: Endpoint>(
-    request: &[u8],
-    endpoints: &mut [Option<E>; SLOTS],
-) -> core::result::Result<u8, Failure> {
-    let mut completed = 0;
-    let result = (|| {
-        let mask = validate(request)?;
-        let layout = preflight(mask, endpoints)?;
-        for (slot, (device, rgb)) in endpoints
-            .iter_mut()
-            .zip(request[4..].as_chunks::<{ LEDS * 3 }>().0.iter())
-            .enumerate()
-        {
-            if mask & (1 << slot) == 0 {
-                continue;
-            }
-            let device = device.as_mut().ok_or(Error::Unbound)?;
-            for packet in packets(rgb) {
-                unchanged(device, layout[slot])?;
-                device.identify_ready()?.verify()?;
-                unchanged(device, layout[slot])?;
-                if device.stage(packet)? != packet.checksum() {
-                    return Err(Error::Checksum);
-                }
-                let kind = match packet {
-                    Packet::Static(_) => Commit::Static,
-                    Packet::Pixels(_) => Commit::Pixels,
-                };
-                unchanged(device, layout[slot])?;
-                device.commit_and_wait(kind)?;
-                unchanged(device, layout[slot])?;
-            }
-            device.identify_ready()?.verify()?;
-            unchanged(device, layout[slot])?;
-            completed |= 1 << slot;
-        }
-        Ok(completed)
-    })();
-    result.map_err(|reason| Failure { reason, completed })
+    pub uncertain: u8,
 }
 
 fn packets(rgb: &[u8; LEDS * 3]) -> [Packet; 2] {

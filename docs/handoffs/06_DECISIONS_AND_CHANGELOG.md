@@ -14,6 +14,8 @@
 
 - **6. Installer and release** Verified MSI destinations and source matching, negative cases and the separate staged EQ package. Source checks now default to isolated folders. [Evidence](../audits/16-offline-hardening.md)
 
+- **7. RAM driver isolation** Added session ownership, interruption and partial-result checks in the offline core only. Physical output remains unavailable. [Evidence](../audits/16-offline-hardening.md)
+
 - **Cooling and inventory cleanup.** Retired the host editor, duplicate
   history, scan mailbox and proof-of-concept file write. Commander owns
   the sole page. Shared plan validation protects startup and saves.

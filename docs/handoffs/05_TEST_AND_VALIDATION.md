@@ -399,6 +399,29 @@ session before checking that beta. Never substitute external files.
 - For RAM, run [core simulations](../../drivers/redline-rgb/README.md) in
   the workspace suite. Never infer hardware support from passing fixtures.
 
+## Offline RAM driver isolation
+
+With the [isolated toolchain](#offline-validation), run
+
+```powershell
+cargo +stable-x86_64-pc-windows-gnu test --locked --offline -p redline-rgb-core
+cargo +stable-x86_64-pc-windows-gnu tree --locked --offline --workspace --invert redline-rgb-core
+```
+
+- Expect 13 core tests. The reverse dependency tree contains only the core.
+  Check that no hardware DLL, host or package has gained a driver dependency.
+- Exercise all 15 nonempty slot masks and interrupt after each transfer.
+  Completed and uncertain masks must be disjoint and stay within the request.
+  No later slot may start after failure. A second frame on an invalidated
+  session must stop before any transfer.
+- Change the acquisition generation under the same resource ID and alias
+  a slot outside the requested set. Metadata changes must stop work without
+  probe traffic to the unselected sticks. Verify that a rejected request
+  before dispatch permits a subsequent valid frame.
+- With a future adapter, separately verify OS ownership, exclusive access,
+  authorization, per-transfer cancellation, surprise removal, cleanup and
+  real timing in an approved isolated lab. Do not run on the daily PC.
+
 ## Deferred desktop and hardware acceptance
 
 Everything below involving a GUI, device, audio endpoint or installer requires

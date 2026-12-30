@@ -1,6 +1,11 @@
 # 00_MASTER_HANDOFF.md
 
-**Six offline milestones verified.** The latest validation used eight hardware
+**RAM driver isolation.** The [session milestone](../audits/16-offline-hardening.md#7-ram-driver-isolation)
+is simulation-only. The app has no dependency on this core. Keep hardware
+tests deferred and do not install a driver. Verify exclusive endpoint access
+or a documented RGB-only alternative first. Never claim the shared controller.
+
+**Prior six offline milestones verified.** The previous validation used eight hardware
 DLLs, 324 passing workspace tests, the separate 17-case fixture and a disposable
 regular package. The staged EQ package still has seven DLLs. Use the explicit
 [hash check](05_TEST_AND_VALIDATION.md#offline-installer-verification) for that artifact.
