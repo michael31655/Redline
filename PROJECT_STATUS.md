@@ -55,7 +55,7 @@ and brightness setting. Existing per-key and per-LED controls stay in scope.
 
 | Feature | Status |
 |---|---|
-| Select individual hardware modules | ✅ Package selections verified offline |
+| Select individual hardware modules | ✅ Catalog-driven setup, eight selections verified offline |
 | Automatically install missing PawnIO | ✅ Offline checks passed for opt-in on supported AMD systems |
 | Preserve existing PawnIO installations | ✅ Simulated detection passed. Partial installations block enrollment |
 | Enable RAM startup checkbox | ✅ Off by default in full Setup |
@@ -86,7 +86,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 
 | Last recorded check | Result |
 |---|---|
-| Rust workspace | ✅ 366 passed, 11 ignored |
+| Rust workspace | ✅ 380 passed, 11 ignored in normal run |
 | Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full 23/23 and both fallback 19/19 MSI source checks passed, including audio |

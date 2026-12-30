@@ -14,6 +14,8 @@ the physical button and connection handoff separately before promotion.
 
 **Settings integrity.** Check `headset-preferences.txt` on a failed headset save. Back up the folder before restoring a known good profile. Missing or bad module DLLs require a matching package. Do not substitute libraries or change driver permissions.
 
+**Module packaging.** Stage `hardware/read-catalog.ps1` with `hardware/catalog.txt`. The eight-module workspace passed 380 tests, strict lint and 297 separate isolation cases. See the module guide before adding a ninth choice.
+
 **Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#8-astra-release-verification)
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and

@@ -663,3 +663,7 @@ are exact. Only consume the returned length.
   shapes, frequencies and Q. Gentle correction uses 65 percent of the
   parametric preset. Keep the existing Virtuoso section markers for old
   Equalizer APO files. Preset selection alone does not change Windows audio.
+
+## Packaging catalog contract
+
+`hardware/catalog.txt` has three pipe-delimited fields per record, in `Device::ALL` order. Use a unique lowercase ASCII key, a nonempty display label and a unique DLL stem starting with an uppercase ASCII letter followed by ASCII letters or digits. The stem determines `Redline<Stem>.dll`. The runtime selection mask is internal and 16 bits wide. Installed text markers and DLL role signatures are unchanged. See [replacement packaging](MODULE_GUIDE.md#packaging-a-replacement).

@@ -1,5 +1,6 @@
 param([switch] $Astra)
 $ErrorActionPreference = 'Stop'
+$hardwareList = @(& (Join-Path $PSScriptRoot 'hardware/read-catalog.ps1'))
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $target = Join-Path $PSScriptRoot $(if ($Astra) { 'target/astra' } else { 'target' })
@@ -11,7 +12,7 @@ $release = Join-Path $target 'release/Redline.exe'
 if (-not (Test-Path -LiteralPath $release -PathType Leaf)) {
     throw 'Build Redline with build.cmd before packaging.'
 }
-$backends = foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga', 'Ram')) {
+$backends = foreach ($backend in $hardwareList.Backend) {
     $library = Join-Path $target "release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."

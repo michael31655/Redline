@@ -1,5 +1,6 @@
 param([switch]$PublishDaily)
 $ErrorActionPreference = 'Stop'
+$hardwareList = @(& (Join-Path $PSScriptRoot 'hardware/read-catalog.ps1'))
 $target = Join-Path $PSScriptRoot 'target'
 $astra = Join-Path $target 'astra'
 $release = Join-Path $astra $(if ($PublishDaily) { 'release' } else { 'beta' })
@@ -54,7 +55,7 @@ function Copy-VerifiedAstraBinary($Name, $Destination) {
     }
 }
 Copy-VerifiedAstraBinary 'redline.exe' 'Redline.exe'
-foreach ($module in 'Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga', 'Ram') {
+foreach ($module in $hardwareList.Backend) {
     Copy-VerifiedAstraBinary "redline_$module.dll" "Hardware\Redline$module.dll"
 }
 if (Test-Path -LiteralPath $release) {

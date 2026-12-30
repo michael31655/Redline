@@ -280,7 +280,7 @@ when extending module-owned controls.
   section rhythm follows the 30px header offset.
 - Resize safety: `panels::resize_tests` (`every_page_fits_in_tall_wide_and_compact_windows`,
   `cooling_cards_fit_above_the_chart`, `lighting_widgets_fit_the_resized_dashboard`,
-  `headset_controls_fit_at_the_minimum_window_size`) must stay green after every step.
+  `headset_controls_stay_aligned_across_resizes`) must stay green after every step.
 - Content width: the viewport content area is 710 px wide (`panels::CONTENT_WIDTHS`,
   panels.rs:291); controls extending past x≈707 clip. This width — not the tab row — is
   what bounded the failed App profile combo placements (APP-001): right of the tab row

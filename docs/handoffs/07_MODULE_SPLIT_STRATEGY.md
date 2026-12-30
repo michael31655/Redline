@@ -171,6 +171,8 @@ modules, profiles, and installer features must need no changes. Concretely:
 
 ## Drop-in replacement workflow
 
+Use the [catalog procedure](../modular/MODULE_GUIDE.md#packaging-a-replacement). Preserve all three fields `key|display name|Backend` when copying a record and keep `hardware/read-catalog.ps1` with the catalog.
+
 - **Catalog key policy** (`hardware/catalog.txt`): keep a key stable for a compatible replacement
   inside the same module; add a new key when two models must coexist as independent installer
   choices.

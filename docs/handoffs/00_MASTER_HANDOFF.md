@@ -14,6 +14,8 @@ the physical button and connection handoff separately before promotion.
 
 **Settings integrity.** Check `headset-preferences.txt` on a failed headset save. Back up the folder before restoring a known good profile. Missing or bad module DLLs require a matching package. Do not substitute libraries or change driver permissions.
 
+**Module packaging.** Stage `hardware/read-catalog.ps1` with `hardware/catalog.txt`. The eight-module workspace passed 380 tests, strict lint and 297 separate isolation cases. See the module guide before adding a ninth choice.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated

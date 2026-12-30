@@ -371,3 +371,11 @@ need new host controls and a configuration migration.
 - Update workspace, catalog, loader, build, installer, portable ZIP, verifier
   and isolation fixtures together. Keep prior device support until explicit
   replacement is requested. Separately verify live behavior after approval.
+
+## Packaging a replacement
+
+Use `key|display name|Backend` in `hardware/catalog.txt`. For example `pump|Corsair Elite Capellix XT AIO|Aio` keeps the pump key and maps `redline_aio.dll` to `Hardware/RedlineAio.dll`. Preserve key, role and backend stem for compatible replacements. Only the middle field needs to change for a new display name. Run `hardware/read-catalog.ps1` to inspect the resolved list.
+
+For a new independent feature, append its catalog entry and `Device` variant in the same order. Extend `Device::ALL`, `id`, `binary`, the Cargo workspace, routing, DLL role validation, `build.cmd` and the matching component in `installer/redline.wxs`. Astra staging, portable ZIP and default MSI component references read the catalog. Declare any extra transport or audio dependencies explicitly in setup. Review the eight-row layout guard, private audio and RAM positions before increasing the count. Keep `verify-astra.ps1` independent, including its seven-DLL archive exception.
+
+Run `catalog_matches_runtime_crates_and_packaging`, then the offline matrix and installer checks. The internal host mask has 16 bits. Exhaustive selection tests double with each added role. For the current eight expect 256 combinations plus 41 failure and targeted cases. Never assume a passing package proves hardware behavior.

@@ -2,12 +2,12 @@ use super::Device;
 use std::{env, fs, path::Path, process::Command};
 
 const PROBE: &str = "REDLINE_TEST_MODULE_FIXTURE";
-const DLLS: [Device; 8] = Device::ALL;
+const DLLS: [Device; Device::ALL.len()] = Device::ALL;
 
 fn selected(case: &str, device: Device) -> bool {
     if let Some(mask) = case.strip_prefix("mask-") {
         let index = DLLS.iter().position(|&d| d == device).unwrap();
-        return mask.parse::<u8>().unwrap() & (1 << index) != 0;
+        return mask.parse::<u16>().unwrap() & (1 << index) != 0;
     }
     if let Some(id) = case.strip_prefix("damaged-") {
         return device.id() != id;
@@ -221,7 +221,7 @@ fn astra_selection() {
         "missing-transport",
         "missing-ram",
     ];
-    let masks = (0..=u8::MAX).map(|mask| format!("mask-{mask}"));
+    let masks = (0..=super::ALL_DEVICES).map(|mask| format!("mask-{mask}"));
     let failures = DLLS.into_iter().flat_map(|device| {
         ["damaged", "empty", "incompatible"].map(|kind| format!("{kind}-{}", device.id()))
     });
@@ -293,7 +293,7 @@ fn astra_selection() {
         fs::remove_dir(dir).unwrap();
         passed += 1;
     }
-    assert_eq!(passed, 297);
+    assert_eq!(passed, fixed.len() + 4 * DLLS.len() + (1usize << DLLS.len()));
     fs::remove_file(test).unwrap();
     fs::remove_dir(root).unwrap();
 }

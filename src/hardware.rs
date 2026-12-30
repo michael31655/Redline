@@ -121,8 +121,10 @@ pub(crate) mod ram;
 
 static SELECTION: OnceLock<Selection> = OnceLock::new();
 
+const ALL_DEVICES: u16 = ((1u32 << Device::ALL.len()) - 1) as u16;
+
 struct Selection {
-    enabled: u8,
+    enabled: u16,
 }
 
 impl Selection {
@@ -135,13 +137,13 @@ impl Selection {
         Self { enabled }
     }
 
-    fn read_selection(dir: &std::path::Path) -> std::io::Result<u8> {
+    fn read_selection(dir: &std::path::Path) -> std::io::Result<u16> {
         use std::{fs, io::ErrorKind};
         let catalog = dir.join("catalog-v1");
         if !catalog.try_exists()? {
             let entries = match fs::read_dir(dir) {
                 Ok(entries) => entries,
-                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(u8::MAX),
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(ALL_DEVICES),
                 Err(error) => return Err(error),
             };
             for entry in entries {
@@ -150,7 +152,7 @@ impl Selection {
                     return Ok(0);
                 }
             }
-            return Ok(u8::MAX);
+            return Ok(ALL_DEVICES);
         }
         fn matches_marker(path: &std::path::Path, expected: &str) -> std::io::Result<bool> {
             let meta = fs::symlink_metadata(path)?;
@@ -183,7 +185,7 @@ fn incomplete_installs_never_fall_back_to_all_devices() {
     let mask = || Selection::at(Some(&dir)).enabled;
     let marker = dir.join("cooling.module");
     let catalog = dir.join("catalog-v1");
-    assert_eq!(mask(), u8::MAX);
+    assert_eq!(mask(), ALL_DEVICES);
     assert_eq!(Selection::at(None).enabled, 0);
     fs::write(&marker, "cooling\r\n").unwrap();
     assert_eq!(mask(), 0);
@@ -212,7 +214,7 @@ fn malformed_device_markers_do_not_disable_other_modules() {
     }
     for device in Device::ALL {
         let path = dir.join(format!("{}.module", device.id()));
-        let others = u8::MAX ^ (1 << device as u8);
+        let others = ALL_DEVICES ^ (1 << device as u8);
         for bad in [b"\xff".as_slice(), &[b'x'; 65], b"", b"wrong"] {
             fs::write(&path, bad).unwrap();
             assert_eq!(Selection::at(Some(&dir)).enabled, others);
@@ -223,7 +225,7 @@ fn malformed_device_markers_do_not_disable_other_modules() {
         fs::remove_dir(&path).unwrap();
         fs::write(&path, device.id()).unwrap();
     }
-    assert_eq!(Selection::at(Some(&dir)).enabled, u8::MAX);
+    assert_eq!(Selection::at(Some(&dir)).enabled, ALL_DEVICES);
     fs::write(&catalog, [0xff]).unwrap();
     assert_eq!(Selection::at(Some(&dir)).enabled, 0);
     for device in Device::ALL {
@@ -241,7 +243,36 @@ fn module_directory() -> Option<PathBuf> {
 }
 
 fn catalog() -> impl Iterator<Item = (&'static str, &'static str)> {
-    include_str!("../hardware/catalog.txt").lines().filter_map(|line| line.split_once('|'))
+    include_str!("../hardware/catalog.txt").lines().filter_map(|line| {
+        let (id, rest) = line.split_once('|')?;
+        let (name, _) = rest.split_once('|')?;
+        Some((id, name))
+    })
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn catalog_matches_runtime_crates_and_packaging() {
+    let lines: Vec<_> = include_str!("../hardware/catalog.txt").lines().collect();
+    assert_eq!(lines.len(), Device::ALL.len());
+    assert!(lines.len() <= u16::BITS as usize);
+    let mut stems = std::collections::HashSet::new();
+    for (index, (device, line)) in Device::ALL.into_iter().zip(lines).enumerate() {
+        assert_eq!(device as usize, index);
+        let columns: Vec<_> = line.split('|').collect();
+        assert_eq!(columns.len(), 3);
+        assert_eq!(columns[0], device.id());
+        assert_eq!(columns[1], device.catalog_name());
+        assert!(!columns[1].trim().is_empty());
+        let stem = columns[2];
+        let key = stem.to_ascii_lowercase();
+        assert!(stems.insert(key.clone()));
+        assert_eq!(device.binary().0, format!("Redline{stem}.dll"));
+        assert!(include_str!("../Cargo.toml").contains(&format!("\"hardware/{key}\"")));
+        assert!(include_str!("../build.cmd").contains(&format!("redline_{key}.dll")));
+        assert!(include_str!("../installer/redline.wxs").contains(
+            &format!("Source=\"$({stem}Backend)\" Name=\"Redline{stem}.dll\"")));
+    }
 }
 
 pub fn print_inventory() {

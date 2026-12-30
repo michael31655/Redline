@@ -443,7 +443,7 @@ cargo +stable-x86_64-pc-windows-gnu build --workspace --release --locked --offli
 if ($LASTEXITCODE) { throw 'Offline build failed' }
 $dir = Join-Path $env:CARGO_TARGET_DIR 'modules'
 $null = New-Item -ItemType Directory -Path $dir -Force
-foreach ($role in 'Aio','Aura','Commander','Firefly','Headset','Keyboard','Naga','Ram') {
+foreach ($role in (& .\hardware\read-catalog.ps1).Backend) {
     Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR/release/redline_$role.dll" -Destination "$dir/Redline$role.dll"
 }
 $env:REDLINE_TEST_SPLIT = '1'
@@ -761,3 +761,7 @@ colors, brightness, preview cancellation and sound separately.
 ### Failure messages and damaged preferences
 
 107 selected tests and strict lint passed. Includes headset device and lighting merge rules, invalid UTF-8, oversized and malformed settings, missing folders and DLLs, and simulated PawnIO errors. Hardware tests remain deferred. Check the new recovery messages in the installed UI before promotion.
+
+### Packaging catalog
+
+Copy `hardware/read-catalog.ps1` alongside `hardware/catalog.txt` in disposable packaging roots. The parser accepted eight production records and rejected seven synthetic errors including duplicates, invalid stems, blank labels and missing columns. PowerShell parsed all four scripts. Keep the independent MSI and ZIP expectations in `verify-astra.ps1`. Use `catalog_matches_runtime_crates_and_packaging` to check host order, labels, Cargo membership, DLL names, legacy copy list and WiX sources.

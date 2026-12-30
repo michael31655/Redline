@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**28. Catalog-driven Astra packaging.** The application and packaging now share `hardware/catalog.txt`. The Astra staging script, ZIP and MSI resolve the same backend stems. Keep `verify-astra.ps1` independent. The 16-bit internal selection mask leaves room beyond eight. A new installer choice still needs layout, routing, registration and test changes.
+
 **27. Actionable failures.** Headset Device and Lighting use a bounded settings read and a common save path. A missing file gets defaults. Invalid data disables automatic control and blocks saving over that file. The other page retains its own saved opt-in. Module failures distinguish missing files, dependencies and wrong architecture. RAM errors separate access denied from driver unavailable. Headset timeouts mention USB and wireless.
 
 **26. Headset resize coverage.** The hidden headset fixture now checks all four tabs at eight successive window sizes including the return to minimum. Rebalanced the EQ button row after detecting Voice clarity clipping at 860 by 540. Both logo controls have the same Choose color caption as their rendered swatch.

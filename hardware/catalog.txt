@@ -1,8 +1,8 @@
-aura|ASUS Aura motherboard
-pump|Corsair Elite Capellix XT AIO
-ram|Corsair Vengeance DDR5 RGB
-cooling|Corsair Commander ST cooling
-keyboard|Corsair K70 RGB MK.2
-mouse|Razer Naga Trinity
-firefly|Razer Firefly V2
-headset|Corsair Virtuoso SE
+aura|ASUS Aura motherboard|Aura
+pump|Corsair Elite Capellix XT AIO|Aio
+ram|Corsair Vengeance DDR5 RGB|Ram
+cooling|Corsair Commander ST cooling|Commander
+keyboard|Corsair K70 RGB MK.2|Keyboard
+mouse|Razer Naga Trinity|Naga
+firefly|Razer Firefly V2|Firefly
+headset|Corsair Virtuoso SE|Headset

@@ -7,6 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$hardwareList = @(& (Join-Path $PSScriptRoot 'hardware/read-catalog.ps1'))
 . (Join-Path $PSScriptRoot 'private-audio-assets.ps1')
 
 $target = Join-Path $PSScriptRoot $(if ($Astra) { 'target/astra' } else { 'target' })
@@ -62,36 +63,26 @@ if ((Test-Path -LiteralPath $image -PathType Leaf) -and (Test-Path -LiteralPath 
 } else {
     Write-Warning 'Missing RAM module, matching source or PawnIO setup. Building with local RAM presets only.'
 }
-$seenDevices = @{}
-foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt'))) {
-    if ($entry -notmatch '^([a-z]+)\|([^|]+)$') { throw "Invalid hardware catalog entry $entry" }
-    $id = $Matches[1]
-    $name = [Security.SecurityElement]::Escape($Matches[2])
+foreach ($entry in $hardwareList) {
+    $id = $entry.Id
+    $name = [Security.SecurityElement]::Escape($entry.Label)
     $property = 'MODULE_' + $id.ToUpperInvariant()
     $marker = Join-Path $moduleFolder "$id.module"
     Set-Content -LiteralPath $marker -Value $id -Encoding ascii
     $file = [Security.SecurityElement]::Escape($marker)
-    $extra = switch ($id) {
-        'aura' { '<ComponentRef Id="AuraBackend" />' }
+    $extra = '<ComponentRef Id="' + $entry.Backend + 'Backend" />'
+    switch ($id) {
         'headset' {
-            '<?include audio-registration.wxi ?><ComponentRef Id="HeadsetBackend" /><ComponentRef Id="AudioLibraryComponent" />'
-            if ($PrivateAudio) { '<ComponentGroupRef Id="PrivatePlayback" />' }
+            $extra += '<?include audio-registration.wxi ?><ComponentRef Id="AudioLibraryComponent" />'
+            if ($PrivateAudio) { $extra += '<ComponentGroupRef Id="PrivatePlayback" />' }
         }
         'ram' {
-            '<ComponentRef Id="RamBackend" />'
             if ($ramAssets.Count) {
-                '<ComponentRef Id="RamStartup" /><ComponentRef Id="RamImage" /><ComponentRef Id="RamSource" /><ComponentRef Id="RamNotice" />'
+                $extra += '<ComponentRef Id="RamStartup" /><ComponentRef Id="RamImage" /><ComponentRef Id="RamSource" /><ComponentRef Id="RamNotice" />'
             }
         }
-        'mouse' { '<ComponentRef Id="NagaBackend" />' }
-        'firefly' { '<ComponentRef Id="FireflyBackend" />' }
-        'pump' { '<ComponentRef Id="AioBackend" /><ComponentRef Id="CommanderBackend" />' }
-        'cooling' { '<ComponentRef Id="CommanderBackend" />' }
-        'keyboard' { '<ComponentRef Id="KeyboardBackend" />' }
-        default { throw "Missing installer mapping for device $id" }
+        'pump' { $extra += '<ComponentRef Id="CommanderBackend" />' }
     }
-    if ($seenDevices.ContainsKey($id)) { throw "Duplicate hardware catalog entry: $id" }
-    $seenDevices[$id] = $true
     $secureProperties += '<Property Id="' + $property + '" Secure="yes" />'
     $features += @"
 <Feature Id="Device_$id" Title="$name">
@@ -154,7 +145,7 @@ if ([regex]::Matches($theme, [regex]::Escape($deviceMarker)).Count -ne 1) {
 }
 Set-Content -LiteralPath $themePath -Value $theme.Replace($deviceMarker, ($checkboxes -join "`r`n")) -Encoding UTF8
 $backendArgs = @()
-foreach ($backend in @('Aio', 'Aura', 'Commander', 'Firefly', 'Keyboard', 'Headset', 'Naga', 'Ram')) {
+foreach ($backend in $hardwareList.Backend) {
     $library = Join-Path $target "release/Hardware/Redline$backend.dll"
     if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
         throw "Build the $backend module with build.cmd before packaging."
