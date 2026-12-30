@@ -1,6 +1,7 @@
 mod audio;
 mod device;
 mod mic_plan;
+mod earcups;
 mod eq_check;
 use mic_plan::MicPlan;
 use std::time::Instant;
@@ -58,6 +59,7 @@ pub const EQ_PREAMP: usize = 662;
 const EQ_RESPONSE: [i32; 4] = [269, 505, 666, 63];
 const BRIGHTNESS: usize = 582;
 const SLEEP: usize = 583;
+const LOGO_CONTROL: usize = 584;
 const GAUGE: usize = 585;
 const SAVE_DEVICE: usize = 586;
 const SAVE_LIGHTING: usize = 587;
@@ -137,7 +139,7 @@ pub(super) fn edit_notification(message: u32, w: usize, l: LPARAM) -> bool {
             match id {
                 EQ_PREAMP | LOGO_FIELD => event == EN_CHANGE as usize,
                 EQ_AUTOEQ => event == CBN_SELCHANGE as usize,
-                SLEEP | GAUGE | VOICE_PROMPTS | MUTE_PLAYBACK | MUTE_MICROPHONE
+                MIC_LIGHT | LOGO_CONTROL | SLEEP | GAUGE | VOICE_PROMPTS | MUTE_PLAYBACK | MUTE_MICROPHONE
                     | EQ_IMPORT | EQ_ON => event == BN_CLICKED as usize,
                 _ => event == BN_CLICKED as usize && (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id),
             }
@@ -149,12 +151,12 @@ pub(super) fn edit_notification(message: u32, w: usize, l: LPARAM) -> bool {
 pub fn owns_command(id: usize) -> bool {
     matches!(
         id,
-        MIC_LIGHT | LOGO | LIGHTING_LOGO | SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | WINDOWS_SONIC | APPLY_EQ | EQ_ON
+        MIC_LIGHT | LOGO_CONTROL | LOGO | LIGHTING_LOGO | SLEEP | SAVE_DEVICE | SAVE_LIGHTING | SAVE_AUDIO | WINDOWS_SONIC | APPLY_EQ | EQ_ON
     ) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
 pub fn button_on_card(id: usize) -> bool {
-    matches!(id, EQ_IMPORT | GAUGE | VOICE_PROMPTS | MIC_LIGHT | MUTE_PLAYBACK | MUTE_MICROPHONE
+    matches!(id, EQ_IMPORT | GAUGE | VOICE_PROMPTS | MIC_LIGHT | LOGO_CONTROL | MUTE_PLAYBACK | MUTE_MICROPHONE
         | SLEEP | EQ_ON | WINDOWS_SONIC | LOGO | LIGHTING_LOGO) || (EQ_PRESET..EQ_PRESET + eq::PRESETS.len()).contains(&id)
 }
 
@@ -581,18 +583,26 @@ struct Preferences {
     prompts: bool,
     logo: crate::Color,
     hide_led: bool,
+    logo_control: bool,
 }
 
 impl Preferences {
     fn encode(&self) -> String {
+        let controls = match (self.hide_led, self.logo_control) {
+            (false, false) => "",
+            (true, false) => " 1",
+            (false, true) => " 0 1",
+            (true, true) => " 1 1",
+        };
         format!("{} {} {}{}", u8::from(self.gauge), u8::from(self.prompts),
-            crate::format_color(Some(self.logo)), if self.hide_led { " 1" } else { "" })
+            crate::format_color(Some(self.logo)), controls)
     }
 }
 
-fn with_logo_color(stored: Option<&str>, color: crate::Color) -> Result<String> {
+fn with_logo_color(stored: Option<&str>, color: crate::Color, logo_control: bool) -> Result<String> {
     let mut prefs = parse_preferences(stored.unwrap_or("1"))?;
     prefs.logo = color;
+    prefs.logo_control = logo_control;
     Ok(prefs.encode())
 }
 
@@ -601,7 +611,7 @@ fn preferences() -> Preferences {
         .ok()
         .and_then(|path| std::fs::read_to_string(path.with_file_name(PREFS)).ok())
         .and_then(|value| parse_preferences(&value).ok())
-        .unwrap_or(Preferences { gauge: true, prompts: false, logo: DEFAULT_LOGO, hide_led: false })
+        .unwrap_or(Preferences { gauge: true, prompts: false, logo: DEFAULT_LOGO, hide_led: false, logo_control: false })
 }
 
 pub fn initialize(root: HWND) {
@@ -609,9 +619,12 @@ pub fn initialize(root: HWND) {
     let prefs = preferences();
     GAUGE_ENABLED.set(prefs.gauge);
     PROMPTS_ENABLED.set(prefs.prompts);
-    MIC_PLAN.set(MicPlan::new(prefs.hide_led, prefs.logo));
+    let mut plan = MicPlan::new(prefs.hide_led, prefs.logo);
+    plan.logo_control = prefs.logo_control;
+    MIC_PLAN.set(plan);
     if mic_light::active() {
-        if prefs.hide_led {
+        if plan.wanted() {
+            mic_light::hide_active(plan.hide_led);
             mic_light::logo(prefs.logo);
         } else if let Err(error) = mic_light::stop() {
             crate::settings::log("mic-light", &error.to_string());
@@ -620,7 +633,7 @@ pub fn initialize(root: HWND) {
     update_timer(root);
     if device::recovery_pending() && !mic_light::active() {
         let _ = request(root, Request::Startup);
-    } else if prefs.gauge || prefs.prompts || prefs.hide_led {
+    } else if prefs.gauge || prefs.prompts || plan.wanted() {
         let _ = request(root, Request::Battery { audio_page: false });
     } else {
         update_gauge(root);
@@ -642,20 +655,24 @@ fn parse_preferences(value: &str) -> Result<Preferences> {
     let prompts = flag(fields.next().or(Some("0")))?;
     let logo = fields.next().map(crate::parse_color).transpose()?.unwrap_or(DEFAULT_LOGO);
     let hide_led = flag(fields.next().or(Some("0")))?;
+    let logo_control = flag(fields.next().or(Some("0")))?;
     if fields.next().is_some() {
         return Err("Invalid headset preferences.".into());
     }
-    Ok(Preferences { gauge, prompts, logo, hide_led })
+    Ok(Preferences { gauge, prompts, logo, hide_led, logo_control })
 }
 
 pub(super) fn wants_mic_light(value: Option<&[u8]>) -> bool {
     value.and_then(|bytes| std::str::from_utf8(bytes).ok())
-        .and_then(|text| parse_preferences(text).ok()).is_some_and(|p| p.hide_led)
+        .and_then(|text| parse_preferences(text).ok()).is_some_and(|p| p.hide_led || p.logo_control)
 }
 
 pub(super) fn imported_preferences(value: &str, local: Option<&[u8]>) -> Result<String> {
     let mut prefs = parse_preferences(value)?;
-    prefs.hide_led = wants_mic_light(local);
+    let local = local.and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| parse_preferences(text).ok());
+    prefs.hide_led = local.as_ref().is_some_and(|p| p.hide_led);
+    prefs.logo_control = local.is_some_and(|p| p.logo_control);
     Ok(prefs.encode())
 }
 
@@ -665,13 +682,26 @@ fn saved_led_opt_in_is_explicit_and_lighting_preserves_it() {
         let mut prefs = parse_preferences(stored).unwrap();
         assert_eq!(prefs.hide_led, stored == "0 0 #123456 1");
         assert_eq!(parse_preferences(&prefs.encode()).unwrap(), prefs);
-        let saved = with_logo_color(Some(stored), [10, 30, 50]).unwrap();
+        let saved = with_logo_color(Some(stored), [10, 30, 50], false).unwrap();
         prefs.logo = [10, 30, 50];
         assert_eq!(parse_preferences(&saved).unwrap(), prefs);
     }
-    for invalid in ["corrupt", "1 0 #123456 2", "1 1 #223344 1 0"] {
-        assert!(with_logo_color(Some(invalid), [0; 3]).is_err());
+    for invalid in ["corrupt", "1 0 #123456 2", "1 1 #223344 1 2"] {
+        assert!(with_logo_color(Some(invalid), [0; 3], false).is_err());
         assert!(!wants_mic_light(Some(invalid.as_bytes())));
+    }
+}
+
+#[test]
+fn logo_control_and_hidden_led_are_independent_local_choices() {
+    for (prefs, hide, logo) in [("1 0 #FFFFFF", false, false), ("1 0 #FFFFFF 1", true, false),
+        ("1 0 #FFFFFF 0 1", false, true), ("1 0 #FFFFFF 1 1", true, true)] {
+        let p = parse_preferences(prefs).unwrap();
+        assert_eq!(p.encode(), prefs);
+        assert_eq!((p.hide_led, p.logo_control), (hide, logo));
+        assert_eq!(wants_mic_light(Some(prefs.as_bytes())), hide || logo);
+        assert_eq!(imported_preferences("1 0 #FFFFFF 1 1", Some(prefs.as_bytes())).unwrap(), prefs);
+        assert_eq!(imported_preferences(prefs, None).unwrap(), "1 0 #FFFFFF");
     }
 }
 
@@ -684,7 +714,7 @@ fn change_plan(edit: impl FnOnce(&mut MicPlan)) {
 fn reconcile_link(root: HWND, controls: Option<&Controls>, status: device::Status, battery_only: bool) {
     use mic_plan::LinkAction;
     let mut plan = MIC_PLAN.get();
-    if !plan.wanted || plan.suspended || mic_light::active() { return; }
+    if !plan.wanted() || plan.suspended || mic_light::active() { return; }
     let action = plan.on_read(status, battery_only, TASK.with_borrow(Option::is_some), Instant::now());
     MIC_PLAN.set(plan);
     match action {
@@ -698,7 +728,7 @@ fn reconcile_link(root: HWND, controls: Option<&Controls>, status: device::Statu
         }
         LinkAction::Start => {}
     }
-    if let Err(error) = mic_light::start(root, status, plan.logo) {
+    if let Err(error) = mic_light::start(root, status, plan.logo, plan.hide_led) {
         change_plan(|p| p.failed(Instant::now()));
         crate::settings::log("mic-light", &error.to_string());
         if let Some(view) = controls { view.feedback(&error.to_string()); }
@@ -732,7 +762,14 @@ pub fn resume(root: HWND) {
 pub fn mic_update(root: HWND, controls: Option<&Controls>) {
     if mic_light::finished() {
         let result = mic_light::stop();
-        change_plan(|p| p.failed(Instant::now()));
+        if result.is_ok() {
+            change_plan(MicPlan::reset);
+            if MIC_PLAN.get().wanted() && !MIC_PLAN.get().suspended {
+                let _ = request(root, Request::Read);
+            }
+        } else {
+            change_plan(|p| p.failed(Instant::now()));
+        }
         update_timer(root);
         if let Some(controls) = controls {
             controls.feedback(&result.err().map(|e| e.to_string()).unwrap_or_else(|| "Firmware control restored.".into()));
@@ -765,7 +802,7 @@ pub fn mic_tick(root: HWND, controls: Option<&Controls>) {
 
 pub fn poll(root: HWND) {
     if MIC_PLAN.get().suspended { return; }
-    if device_page(super::active_page()) || GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted {
+    if device_page(super::active_page()) || GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted() {
         let action = if device_page(super::active_page()) && FILLED_WINDOW.get().is_null() {
             Request::Read
         } else {
@@ -777,6 +814,7 @@ pub fn poll(root: HWND) {
 
 pub fn close_editor(root: HWND) {
     eq_check::release();
+    earcups::release();
     FILLED_WINDOW.set(null_mut());
     EQ_PREVIEW.set(None);
     EQ_CURVE.replace(None);
@@ -789,7 +827,7 @@ pub fn refresh_if_active(root: HWND) {
     eq_check::restore(root);
     let action = if device_page(super::active_page()) || MIC_PLAN.get().blocked() {
         Request::Read
-    } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted {
+    } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted() {
         Request::Battery { audio_page: false }
     } else {
         return;
@@ -974,6 +1012,7 @@ pub struct Controls {
     logo_field: HWND,
     logo: [HWND; 2],
     logo_mode: HWND,
+    logo_control: HWND,
     gauge: HWND,
     prompts: HWND,
     sliders: [HWND; 2],
@@ -1189,7 +1228,7 @@ impl Controls {
             );
         }
         set_text(boost_value, &boost_label(slider_value(boost)));
-        heading(&mut add, LIGHTING, "Logo lighting", [269, 201, 298, 26]);
+        heading(&mut add, LIGHTING, "Both earcups", [269, 201, 298, 26]);
         label(&mut add, LIGHTING, "Brightness", [269, 241, 209, 24]);
         let secondary_brightness = add(
             LIGHTING,
@@ -1205,6 +1244,8 @@ impl Controls {
             appearance::color_rect(640, 243), LIGHTING_LOGO);
         let logo_mode = add(LIGHTING, "STATIC", "Preset only • software mode is off", 0,
             [640, 304, 302, 24], appearance::LABEL_CARD_MUTED);
+        let logo_control = add(LIGHTING, "BUTTON", "Control logos and mute button",
+            check, [269, 314, 306, 27], LOGO_CONTROL);
         let logo = [logo, lighting_logo];
         heading(&mut add, EQ, "Playback equalizer", [269, 201, 326, 26]);
         label(&mut add, EQ, "Preamp (dB)", [606, 203, 108, 23]);
@@ -1286,8 +1327,9 @@ impl Controls {
         set_checked(prompts, voice_prompts);
         let logo_field = control(window, "EDIT", &crate::format_color(Some(color)), 0, [0;4], LOGO_FIELD);
         unsafe { ShowWindow(logo_field, SW_HIDE) };
+        earcups::set(window, color, 100);
         let controls = Self {
-            mic, mic_status, logo, logo_field, logo_mode,
+            mic, mic_status, logo, logo_field, logo_mode, logo_control,
             window,
             children,
             status,
@@ -1339,7 +1381,7 @@ impl Controls {
             self.feedback("");
             eq_check::refresh(root, Some(self.eq_status));
         }
-        if page == DEVICE {
+        if matches!(page, DEVICE | LIGHTING) {
             self.update_mic();
         }
         if shown && device_page(page) && FILLED_WINDOW.get() != self.window {
@@ -1411,6 +1453,7 @@ impl Controls {
         for (index, handle) in self.brightness.iter().copied().enumerate() {
             set_slider(handle, self.brightness_value[index], brightness);
         }
+        earcups::brightness(self.window, brightness.unwrap_or(100));
         let sleep = displayed(
             previous.sleep.filter(|_| same_link).map(|value| value.0), state.submitted.sleep,
             checked(self.sleep), state.device.sleep.map(|value| value.0),
@@ -1441,11 +1484,15 @@ impl Controls {
         let active = mic_light::active();
         let state = self.present.get();
         let plan = MIC_PLAN.get();
-        set_checked(self.mic, plan.wanted);
+        set_checked(self.mic, plan.hide_led);
+        set_checked(self.logo_control, plan.logo_control);
+        enabled(self.logo_control, !plan.suspended);
         set_text(self.logo_mode, match (mic_light::muted(), state.wireless) {
             (Some(_), true) => "Live • wireless software mode",
             (Some(_), false) => "Live • USB software mode",
             (None, _) if active => "Starting mic control…",
+            _ if plan.blocked() => "Control paused • retry",
+            _ if plan.wanted() => "Waiting for headset…",
             _ => "Preset only • software mode is off",
         });
         enabled(self.mic, !plan.suspended);
@@ -1454,7 +1501,7 @@ impl Controls {
         if active {
             self.refresh_mic_label(mic_light::muted());
         } else {
-            set_text(self.mic_status, if !plan.wanted {
+            set_text(self.mic_status, if !plan.wanted() {
                 "Redline mic control off"
             } else if plan.blocked() {
                 "Paused • reconnect or retry"
@@ -1470,7 +1517,9 @@ impl Controls {
         let label = match muted {
             None => "Starting mic control…",
             Some(true) => "Redline • muted (red)",
-            Some(false) => "Redline • active (LED off)",
+            Some(false) if MIC_PLAN.get().logo_control && !MIC_PLAN.get().hide_led =>
+                "Redline \u{2022} active (green)",
+            Some(false) => "Redline \u{2022} active (LED off)",
         };
         if text(self.mic_status) != label {
             set_text(self.mic_status, label);
@@ -1503,6 +1552,7 @@ impl Controls {
             set_text(self.boost_value, &boost_label(slider_value(slider)));
         } else if self.brightness.contains(&slider) {
             let amount = slider_value(slider);
+            earcups::brightness(self.window, amount);
             for (index, handle) in self.brightness.iter().copied().enumerate() {
                 set_slider(handle, self.brightness_value[index], Some(amount));
             }
@@ -1651,13 +1701,20 @@ impl Controls {
 
     fn perform(&self, root: HWND, id: usize) -> Result<()> {
         let action = match id {
-            MIC_LIGHT if super::active_page() == DEVICE => {
-                if MIC_PLAN.get().suspended { return Ok(()); }
-                let wanted = !MIC_PLAN.get().wanted;
-                let logo = crate::parse_color(&text(self.logo_field))?;
-                MIC_PLAN.set(MicPlan::new(wanted, logo));
-                let result = if wanted {
-                    if !TASK.with_borrow(Option::is_some) {
+            MIC_LIGHT | LOGO_CONTROL if (id == MIC_LIGHT && super::active_page() == DEVICE)
+                || (id == LOGO_CONTROL && super::active_page() == LIGHTING) => {
+                let mut plan = MIC_PLAN.get();
+                if plan.suspended { return Ok(()); }
+                plan.logo = crate::parse_color(&text(self.logo_field))?;
+                if id == MIC_LIGHT { plan.hide_led = !plan.hide_led; }
+                else { plan.logo_control = !plan.logo_control; }
+                plan.reset();
+                MIC_PLAN.set(plan);
+                let result = if plan.wanted() {
+                    if mic_light::active() {
+                        mic_light::hide_active(plan.hide_led);
+                        mic_light::logo(plan.logo);
+                    } else if !TASK.with_borrow(Option::is_some) {
                         let _ = request(root, Request::Read);
                     }
                     Ok("Save and apply to remember this choice.")
@@ -1672,10 +1729,12 @@ impl Controls {
             LOGO | LIGHTING_LOGO if matches!((id, super::active_page()), (LOGO, DEVICE) | (LIGHTING_LOGO, LIGHTING)) => {
                 let original = crate::parse_color(&text(self.logo_field))?;
                 let buttons = self.logo;
+                let window = self.window;
                 super::color_picker::open(root, self.logo_field, "Headset logo", super::color_picker::Callbacks {
-                    preview: Box::new(mic_light::logo),
+                    preview: Box::new(move |color| { earcups::color(window, color); mic_light::logo(color); }),
                     finish: Box::new(move |choice| {
                         let color = choice.unwrap_or(original);
+                        earcups::color(window, color);
                         change_plan(|p| p.logo = color);
                         mic_light::logo(color);
                         for button in buttons {
@@ -1725,7 +1784,8 @@ impl Controls {
                     let gauge = checked(self.gauge);
                     let prompts = checked(self.prompts);
                     let logo = crate::parse_color(&text(self.logo_field))?;
-                    let prefs = Preferences { gauge, prompts, logo, hide_led: MIC_PLAN.get().wanted };
+                    let prefs = Preferences { gauge, prompts, logo, hide_led: MIC_PLAN.get().hide_led,
+                        logo_control: preferences().logo_control };
                     crate::devices::put_file(PREFS, &prefs.encode())?;
                     super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
                     GAUGE_ENABLED.set(gauge);
@@ -1740,7 +1800,7 @@ impl Controls {
                         Err(e) => return Err(e.into()),
                     };
                     let color = crate::parse_color(&text(self.logo_field))?;
-                    let encoded = with_logo_color(stored.as_deref(), color)?;
+                    let encoded = with_logo_color(stored.as_deref(), color, MIC_PLAN.get().logo_control)?;
                     crate::devices::put_file(PREFS, &encoded)?;
                     super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
                 }
@@ -1803,6 +1863,7 @@ pub fn paint(dc: HDC, page: usize) {
         LIGHTING => {
             appearance::card(dc, [247, 187, 343, 175]);
             appearance::card(dc, [618, 187, 343, 175]);
+            earcups::paint(dc);
         }
         EQ => {
             appearance::card(dc, [247, 187, 714, 394]);
@@ -2040,9 +2101,9 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 assert!(!mic_light::active());
                 controls.command(root, MIC_LIGHT);
                 assert!(!checked(controls.mic));
-                assert!(!MIC_PLAN.get().wanted);
+                assert!(!MIC_PLAN.get().wanted());
                 TASK.take();
-                change_plan(|p| p.wanted = true);
+                change_plan(|p| p.hide_led = true);
                 controls.update(&Report::default());
                 assert!(checked(controls.mic));
                 assert_eq!(text(controls.mic_status), "Waiting for headset…");
@@ -2066,6 +2127,16 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 controls.update_mic();
                 assert_eq!(text(controls.mic_status), "Redline mic control off");
                 controls.feedback("");
+            }
+            if tab == LIGHTING {
+                let (_send, receive) = mpsc::channel();
+                TASK.replace(Some(HeadsetTask { receive, interrupted: false }));
+                controls.command(root, LOGO_CONTROL);
+                assert!(checked(controls.logo_control) && !checked(controls.mic));
+                assert!(MIC_PLAN.get().wanted());
+                controls.command(root, LOGO_CONTROL);
+                assert!(!MIC_PLAN.get().wanted());
+                TASK.take();
             }
             if tab == AUDIO {
                 use audio::spatial::State;
@@ -2143,7 +2214,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 let mut size = Default::default();
                 GetTextExtentPoint32W(dc, value.as_ptr(), (value.len() - 1) as i32, &mut size);
                 SelectObject(dc, old);
-                let inset = if widget == controls.gauge || widget == controls.mic { 24 } else { 4 };
+                let inset = if widget == controls.gauge || widget == controls.mic || widget == controls.logo_control { 24 } else { 4 };
                 assert!(
                     size.cx + inset <= rect.right - rect.left,
                     "text clips in {}: needs {} px, has {} px",

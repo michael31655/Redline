@@ -23,6 +23,7 @@ struct Live {
     status: Status,
     muted: Option<bool>,
     logo: [u8; 3],
+    hide_led: bool,
 }
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 
@@ -74,6 +75,12 @@ pub fn logo(color: [u8; 3]) {
     }
 }
 
+pub fn hide_active(hide: bool) {
+    if let Some(live) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        live.hide_led = hide;
+    }
+}
+
 pub fn muted() -> Option<bool> {
     LIVE.lock().ok()?.and_then(|s| s.muted)
 }
@@ -84,7 +91,7 @@ fn notify(owner: usize) {
     }
 }
 
-pub(in crate::window::headset) fn start(root: HWND, status: Status, logo: [u8; 3]) -> Result<()> {
+pub(in crate::window::headset) fn start(root: HWND, status: Status, logo: [u8; 3], hide_led: bool) -> Result<()> {
     if active() || !status.connected {
         return Err("Connect the headset first.".into());
     }
@@ -97,6 +104,7 @@ pub(in crate::window::headset) fn start(root: HWND, status: Status, logo: [u8; 3
             status,
             muted: None,
             logo,
+            hide_led,
         });
     let (send, updates) = mpsc::sync_channel(1);
     SETTINGS
@@ -254,7 +262,9 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>, wireles
                     .reply
                     .send(applied.map_err(|error| error.to_string()));
             }
-            let (presses, battery) = session.poll(!first)?;
+            let Some((presses, battery)) = session.poll(!first)? else {
+                break;
+            };
             if stop.load(Ordering::Acquire) {
                 break;
             }
@@ -265,12 +275,11 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>, wireles
                     muted = target;
                 }
                 last = muted;
-                let color = LIVE
+                let display = LIVE
                     .lock()
                     .map_err(|_| "Session unavailable.")?
-                    .ok_or("Session ended.")?
-                    .logo;
-                session.show(muted, color)?;
+                    .ok_or("Session ended.")?;
+                session.show(muted, display.hide_led, display.logo)?;
                 if let Some(live) = LIVE.lock().map_err(|_| "Session unavailable.")?.as_mut() {
                     live.status.battery = Some(battery);
                     if live.muted.replace(muted) != Some(muted) {
@@ -285,17 +294,49 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>, wireles
     }))
     .unwrap_or_else(|_| Err("Microphone worker stopped unexpectedly.".into()));
     let muted = mic.muted().unwrap_or(true);
+    finish_session(muted, result, || mic.set(true), || session.restore())
+}
+
+fn finish_session(
+    muted: bool,
+    result: Result<()>,
+    mut ensure_muted: impl FnMut() -> Result<()>,
+    restore: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     if result.is_err() {
-        let _ = mic.set(true);
+        let _ = ensure_muted();
     }
-    let restored = session.restore();
-    if (muted || result.is_err() || restored.is_err()) && mic.set(true).is_err() {
+    let restored = restore();
+    if (muted || result.is_err() || restored.is_err()) && ensure_muted().is_err() {
         return Err(
             "Microphone mute unconfirmed. Check Windows input and power-cycle the headset.".into(),
         );
     }
     restored.map_err(|_| "Firmware return unconfirmed. Power-cycle the headset and check mute.")?;
     result
+}
+
+#[test]
+fn clean_switch_preserves_mute_and_failures_still_request_mute() {
+    for muted in [false, true] {
+        for failed in [false, true] {
+            for lost in [false, true] {
+                let mut writes = 0;
+                let mut restores = 0;
+                let work = if failed { Err("lost link".into()) } else { Ok(()) };
+                let result = finish_session(muted, work, || {
+                    writes += 1;
+                    Ok(())
+                }, || {
+                    restores += 1;
+                    if lost { Err("handback".into()) } else { Ok(()) }
+                });
+                assert_eq!(restores, 1);
+                assert_eq!(result.is_err(), failed || lost);
+                assert_eq!(writes, usize::from(failed) + usize::from(muted || failed || lost));
+            }
+        }
+    }
 }
 
 #[test]

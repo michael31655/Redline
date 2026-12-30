@@ -447,3 +447,10 @@ not justified unless the HELP-002 migration proves this insufficient.
   before passing strips across the ABI. The coverage mask uses the
   [Simple Icons 13.0.0 Razer mark](https://github.com/simple-icons/simple-icons/blob/13.0.0/icons/razer.svg).
   The reference image checks use FNV-1a values from the full-frame renderer.
+
+## Shared static headset color
+
+Show both earcups in a single preview below the two control cards. Reuse
+the common color picker footprint. Both logos use the same draft and
+brightness. Cancel restores the previous color. Keep the physical mic
+control disclosure visible. Release raster data on tray close.

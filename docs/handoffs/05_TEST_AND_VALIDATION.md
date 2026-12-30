@@ -739,3 +739,13 @@ these historical entries record compilation only. Release staging needs its own 
   isolated empty local settings folder. Never run diagnostics beside an
   active LED session. Verify audible wireless EQ and physical mute separately
   from software-only curve measurements.
+
+## Static earcup development checks
+
+The held beta predates these changes. Use an isolated profile for the new
+Lighting checkbox. Confirm a color-only save cannot claim mute. Test logo
+control alone, hidden mic alone, both and neither. Verify green when active
+and visible, dark when hidden and red on mute. Try switching back to radio
+while USB remains plugged in. Check Windows mute on both inputs. A clean
+transition must preserve mute, with no automatic unmute. Verify the real
+colors, brightness, preview cancellation and sound separately.

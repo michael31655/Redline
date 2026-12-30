@@ -46,7 +46,7 @@ and brightness setting. Existing per-key and per-LED controls stay in scope.
 | AutoEQ presets | ✅ Implemented |
 | Microphone boost | 🟡 Real recording and mute checks pending |
 | Headset receiver pairing | 🔴 Identity checks exist. Pairing and recovery remain incomplete |
-| Headset earcup RGB lighting | ⏸️ Low priority. Verify both logos together over USB and wireless |
+| Headset earcup RGB lighting | 🟡 Shared static preview and separate software control in source. Verify both logos on USB and wireless |
 | Windows Sonic | 🟡 Compatibility check pending |
 
 ## 3. Installer and startup

@@ -568,8 +568,11 @@ sound stay with the host and audio components. No receiver pairing writes.
   Keep the USB IDs in hardware/headset/src/identity.rs and model-specific
   Windows endpoint recognition in audio_identity.rs. Ship the new metadata
   operations with the matching host.
-- Firmware owns mute by default. A local opt-in can persist as field four
-  of headset-preferences.txt. Missing means off. Import Preset preserves
+- Firmware owns mute by default. In headset-preferences.txt field four
+  hides the active LED and optional field five requests logo control.
+  Either opts into software mute. Only write the fifth field when enabled.
+  Older builds reject that field. Save with logo control off before rollback.
+  Missing means off. Import Preset preserves
   local opt-in. Load Profile reports a new opt-in during review. Require
   a fresh session at each reconnect. Empty op 30 prepares only wireless,
   empty op 38 only USB. Both return the eight-byte token. Recheck the live
@@ -583,7 +586,10 @@ sound stay with the host and audio components. No receiver pairing writes.
   `03 00 02 00` on release. See the [live check](../handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led).
   Ops 31–36 require the session token. Preserve the endpoint mute state across
   op 31 takeover and op 32 light initialization. Discard stale presses before
-  op 31 only. Op 33 polls presses and battery, 34 updates LEDs,
+  op 31 only. Op 33 polls presses and battery. Its USB-only response
+  `00 FF 00 01` signals confirmed radio return with no pending button.
+  End the session cleanly and rediscover. Other invalid replies remain errors.
+  Op 34 updates LEDs (0 active dark, 1 muted red, 2 active green),
   35 applies device settings and 36 returns control. During a session the DLL
   rejects competing HID work. Keep it loaded until handback is attempted.
 - Op 37 recovers wireless and op 39 recovers USB. Both take no payload

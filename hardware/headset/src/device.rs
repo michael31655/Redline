@@ -478,7 +478,7 @@ fn command(route: u8, bytes: &[u8]) -> [u8; 64] {
     report
 }
 
-fn lighting(muted: bool, battery: Battery, logo: [u8; 3]) -> [u8; 64] {
+fn lighting(indicator_mode: u8, battery: Battery, logo: [u8; 3]) -> [u8; 64] {
     let mut frame = command(target(battery.wireless), &[WRITE_LIGHT, 0, 9, 0, 0, 0]);
     let indicator = if battery.charging {
         [0, 90, 0]
@@ -491,7 +491,8 @@ fn lighting(muted: bool, battery: Battery, logo: [u8; 3]) -> [u8; 64] {
         frame[8 + i * 3] = logo[i];
         frame[9 + i * 3] = indicator[i];
     }
-    frame[10] = if muted { 255 } else { 0 };
+    frame[10] = if indicator_mode == crate::wire::MUTED { 255 } else { 0 };
+    frame[13] = if indicator_mode == crate::wire::ACTIVE { 255 } else { 0 };
     frame
 }
 
@@ -595,6 +596,21 @@ mod mic_tests {
     use super::*;
 
     #[test]
+    fn logo_color_cannot_override_the_mic_indicator() {
+        for wireless in [false, true] {
+            let battery = Battery { percent: 99, charging: true, wireless };
+            for (mode, expected) in [
+                (crate::wire::MUTED, [255,0,0]), (crate::wire::DARK, [0,0,0]),
+                (crate::wire::ACTIVE, [0,255,0]),
+            ] {
+                let frame = lighting(mode, battery, [8,12,200]);
+                assert_eq!([frame[8], frame[11], frame[14]], [8,12,200]);
+                assert_eq!([frame[10], frame[13], frame[16]], expected);
+            }
+        }
+    }
+
+    #[test]
     fn green_is_off_and_red_is_exclusive_to_mute() {
         for charging in [false, true] {
             let battery = Battery {
@@ -602,8 +618,8 @@ mod mic_tests {
                 charging,
                 wireless: true,
             };
-            let active = lighting(false, battery, [1, 2, 3]);
-            let muted = lighting(true, battery, [1, 2, 3]);
+            let active = lighting(crate::wire::DARK, battery, [1, 2, 3]);
+            let muted = lighting(crate::wire::MUTED, battery, [1, 2, 3]);
             assert_eq!(active[..8], [2, 9, 6, 0, 9, 0, 0, 0]);
             assert_eq!([active[8], active[11], active[14]], [1, 2, 3]);
             assert_eq!([active[10], active[13], active[16]], [0; 3]);
@@ -632,7 +648,7 @@ mod mic_tests {
     fn usb_frames_confirm_only_direct_replies_and_keep_the_mic_dark_until_muted() {
         let battery = Battery { percent: 100, charging: true, wireless: false };
         for muted in [true, false] {
-            let frame = lighting(muted, battery, [4, 5, 6]);
+            let frame = lighting(if muted { crate::wire::MUTED } else { crate::wire::DARK }, battery, [4, 5, 6]);
             assert_eq!(frame[..8], [2, 8, 6, 0, 9, 0, 0, 0]);
             assert_eq!([frame[8], frame[11], frame[14]], [4, 5, 6]);
             assert_eq!([frame[10], frame[13], frame[16]], [if muted { 255 } else { 0 }, 0, 0]);

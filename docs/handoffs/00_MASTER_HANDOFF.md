@@ -2,6 +2,10 @@
 
 **Status and priorities.** Use [PROJECT_STATUS.md](../../PROJECT_STATUS.md) for the current checklist. Update it in the same milestone as these handoffs. When asked for project status, present the list directly in chat and distinguish offline checks from owner-tested builds.
 
+**Development headset changes.** The shared static logo preview and optional
+logo control are newer than the held beta. Verify both lighting choices,
+the physical button and connection handoff separately before promotion.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated

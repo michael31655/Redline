@@ -1,5 +1,11 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**23. Static headset lighting.** Development adds two shared-color earcup previews and
+explicit logo control. Only a confirmed USB to radio return with no pending
+button input takes the clean exit. Unexpected link loss and failed handback
+still request mute. 78 headset tests, the import consent test and strict
+lint passed. Retest both connection directions before promotion.
+
 **22. Lighting scope.** Skip animated lighting effects for all devices.
 Both headset logos share a single static color and brightness setting.
 Drop independent earcup control from the backlog. Preserve the physical

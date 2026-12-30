@@ -270,8 +270,10 @@ the page discards the proposal.
   current choice immediately. Save and apply remembers it for startup and
   wireless or USB reconnect. A checked box represents the choice. The separate
   status row reports whether control is active, waiting or paused.
-  A saved choice never restores a mute or unmute value. Turning it off
-  hands the button back to firmware. Save again to keep it off.
+  A saved choice never restores a mute or unmute value. In development
+  the Lighting tab can also opt into software control while keeping green
+  visible. Turn off both switches to return the button to firmware. Save
+  each switch on its own tab. Picking a color alone cannot grant control.
 
 ## State and recovery
 

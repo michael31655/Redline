@@ -190,6 +190,46 @@ pub(super) fn apply(brightness: Option<u32>, sleep: Option<(bool, u32)>) -> Resu
     Ok(())
 }
 
+fn indicator(muted: bool, hide: bool) -> u8 {
+    if muted { op::MUTED } else if hide { op::DARK } else { op::ACTIVE }
+}
+
+#[test]
+fn mute_always_overrides_the_active_indicator_choice() {
+    for hide in [true, false] {
+        assert_eq!(indicator(true, hide), op::MUTED);
+    }
+    assert_eq!(indicator(false, true), op::DARK);
+    assert_eq!(indicator(false, false), op::ACTIVE);
+}
+
+fn poll_result(expected_wireless: bool, reply: [u8; 4]) -> Result<Option<(u8, Battery)>> {
+    if !expected_wireless && reply == op::RADIO_RETURNED {
+        return Ok(None);
+    }
+    let [presses, percent, charging, wireless] = reply;
+    let battery = decode_battery([percent, charging, wireless])?;
+    if battery.wireless != expected_wireless {
+        return Err("The headset connection changed.".into());
+    }
+    Ok(Some((presses, battery)))
+}
+
+#[test]
+fn only_a_clean_usb_to_radio_transition_can_end_polling_without_an_error() {
+    assert_eq!(poll_result(false, op::RADIO_RETURNED).unwrap(), None);
+    assert!(poll_result(true, op::RADIO_RETURNED).is_err());
+    for unexpected in [[1,255,0,1], [0,255,1,1], [0,99,0,1], [0,255,0,0]] {
+        assert!(poll_result(false, unexpected).is_err());
+    }
+    for wireless in [true, false] {
+        for presses in 0..=2 {
+            let (n, sample) = poll_result(wireless, [presses, 77, 0, wireless as u8]).unwrap().unwrap();
+            assert_eq!((n, sample.wireless), (presses, wireless));
+        }
+    }
+}
+
 struct MicSession {
     wireless: bool,
     backend: Backend,
@@ -220,22 +260,17 @@ impl MicSession {
         Ok(())
     }
 
-    fn poll(&self, wait: bool) -> Result<(u8, Battery)> {
+    fn poll(&self, wait: bool) -> Result<Option<(u8, Battery)>> {
         let mut request = [0; 9];
         request[..8].copy_from_slice(&self.token);
         request[8] = wait as u8;
-        let [presses, percent, charging, wireless] = self.backend.request(op::POLL, &request)?;
-        let battery = decode_battery([percent, charging, wireless])?;
-        if battery.wireless != self.wireless {
-            return Err("The headset connection changed.".into());
-        }
-        Ok((presses, battery))
+        poll_result(self.wireless, self.backend.request(op::POLL, &request)?)
     }
 
-    fn show(&self, muted: bool, logo: [u8; 3]) -> Result<()> {
+    fn show(&self, muted: bool, hide_led: bool, logo: [u8; 3]) -> Result<()> {
         let mut request = [0; 12];
         request[..8].copy_from_slice(&self.token);
-        request[8] = muted as u8;
+        request[8] = indicator(muted, hide_led);
         request[9..].copy_from_slice(&logo);
         self.backend.request::<0>(op::LIGHT, &request)?;
         Ok(())

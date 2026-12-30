@@ -9,7 +9,8 @@ pub(super) enum LinkAction {
 
 #[derive(Clone, Copy)]
 pub(super) struct MicPlan {
-    pub wanted: bool,
+    pub hide_led: bool,
+    pub logo_control: bool,
     pub logo: crate::Color,
     pub suspended: bool,
     last_wireless: Option<bool>,
@@ -20,13 +21,18 @@ pub(super) struct MicPlan {
 impl MicPlan {
     pub const fn new(wanted: bool, logo: crate::Color) -> Self {
         Self {
-            wanted,
+            hide_led: wanted,
+            logo_control: false,
             logo,
             suspended: false,
             last_wireless: None,
             failures: 0,
             retry: None,
         }
+    }
+
+    pub fn wanted(self) -> bool {
+        self.hide_led || self.logo_control
     }
 
     pub fn reset(&mut self) {
@@ -73,7 +79,7 @@ impl MicPlan {
     }
 
     fn ready(self, busy: bool, now: Instant) -> bool {
-        self.wanted
+        self.wanted()
             && !self.suspended
             && !busy
             && !self.blocked()
@@ -85,9 +91,9 @@ impl MicPlan {
             None
         } else if device_page {
             Some(4_000)
-        } else if self.wanted && !active {
+        } else if self.wanted() && !active {
             Some(5_000)
-        } else if notifications || self.wanted {
+        } else if notifications || self.wanted() {
             Some(20_000)
         } else {
             None
@@ -128,7 +134,7 @@ mod tests {
         plan.suspended = true;
         assert_eq!(plan.on_read(wireless, false, false, now), Wait);
         plan.suspended = false;
-        plan.wanted = false;
+        plan.hide_led = false;
         assert_eq!(plan.on_read(wireless, false, false, now), Wait);
     }
 
@@ -161,7 +167,7 @@ mod tests {
         assert!(!plan.ready(false, now));
         assert_eq!(plan.timer(true, true, false), None);
         plan.suspended = false;
-        plan.wanted = false;
+        plan.hide_led = false;
         assert!(!plan.ready(false, now));
         assert_eq!(plan.timer(false, false, false), None);
         assert_eq!(plan.timer(false, true, false), Some(20_000));

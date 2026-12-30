@@ -341,8 +341,11 @@ impl Session {
                     Ok(self.events.read_timeout(buf, ms)?)
                 })?;
                 if self.refresh.elapsed() >= Duration::from_secs(5) {
-                    if !d.wireless() && probe(&HidApi::new()?, WIRELESS_RECEIVER, true).1 {
-                        return Err("Headset returned to wireless.".into());
+                    if !d.wireless() && presses == 0 && !self.button.held
+                        && probe(&HidApi::new()?, WIRELESS_RECEIVER, true).1
+                    {
+                        reply.copy_from_slice(&op::RADIO_RETURNED);
+                        return Ok(());
                     }
                     if d.get_headset(MODE)? != 2 {
                         return Err("Headset changed modes.".into());
@@ -355,8 +358,8 @@ impl Session {
                 reply[0] = presses;
                 reply[1..].copy_from_slice(&battery_bytes(self.battery));
             }
-            (Phase::Ready, op::LIGHT, [muted @ 0..=1, r, g, b]) => {
-                let frame = lighting(*muted == 1, self.battery, [*r, *g, *b]);
+            (Phase::Ready, op::LIGHT, [indicator @ op::DARK..=op::ACTIVE, r, g, b]) => {
+                let frame = lighting(*indicator, self.battery, [*r, *g, *b]);
                 if self.previous != Some(frame) {
                     d.send_led(&frame)?;
                     self.previous = Some(frame);

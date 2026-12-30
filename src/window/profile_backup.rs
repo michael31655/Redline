@@ -581,7 +581,7 @@ impl Restore {
             snapshot.get(Headset.files()[0]).and_then(Option::as_deref)
         );
         if !mic(&self.before) && mic(&self.after) {
-            changes.insert_str(0, "\nRedline will handle the mute button on wireless and USB and hide the active mic LED.");
+            changes.insert_str(0, "\nRedline will handle the mute button on wireless and USB for headset lighting.");
         }
         let text = format!("{question}\nUnsaved editor changes will be discarded.{changes}");
         Ok(text.replace('\n', "\r\n"))

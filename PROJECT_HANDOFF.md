@@ -2,6 +2,10 @@
 
 **Project status requests.** Read [the living checklist](PROJECT_STATUS.md) and report it directly in chat. Update it with each milestone, including test evidence and any changes to the daily, beta or development builds.
 
+**Development headset changes.** The shared static logo preview and optional
+logo control are newer than the held beta. Verify both lighting choices,
+the physical button and connection handoff separately before promotion.
+
 **Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#8-astra-release-verification)
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and
@@ -174,11 +178,10 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 
 ### Queued headset UI and hardware work
 
-- [ ] **Last priority, after the full modular project and other acceptance work.**
-  Expand the existing Headset → Lighting page to show the Corsair RGB logo
-  on each earcup. Use one static color and brightness for both logos.
-  Verify both follow the saved settings over wireless and USB.
-  Preserve physical mute and leave this feature out of the current beta work.
+- [ ] Verify both logo previews against the headset, the live picker and
+  shared brightness. Check visible and hidden active mic states and mute.
+  Use a disposable profile for the new optional fifth field. The held beta
+  and daily build do not understand it.
 
 - [ ] **Wireless first.** Owner reports EQ works only with USB plugged in. First verify playback over the receiver with the USB audio endpoint disabled. Treat charging over USB separately from wired operation. Detect genuine USB mode, use the same saved settings, and return to wireless automatically. EQ must never restore an unmute or enable software mute. Track both audio engines and test the connection matrix in the [Astra audit](docs/audits/15-astra.md#wireless-and-wired-headset-follow-up).
 
