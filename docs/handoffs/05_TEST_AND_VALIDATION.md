@@ -184,7 +184,9 @@ The EQ installer remains separate. Do not pair it with this beta.
 
 - EXE SHA-256 `EDB641CA54A29F132C1E36E03F029C247938B713D0F251A5B3FCBA19264727E7`
 - Headset DLL SHA-256 `CA4588A72C83A86C7C2F341C76E7956E1A06797CC34EC44DD930A8A778AD00DD`
-- Owner test pending. Exit any other copy first. The beta uses the normal
+- The owner reports the beta works. Individual checks remain for joint
+  verification before promotion. Keep the daily release unchanged.
+- Exit any other copy first. The beta uses the normal
   profile. Save the LED choice once, switch wireless to USB and back,
   then exit from the tray and reopen. Verify active status, button, LED
   and mute on each route. The seven-second test timer is absent.

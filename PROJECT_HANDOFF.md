@@ -35,8 +35,9 @@ All nine files and the previous daily backup in
 [release record](docs/audits/15-astra.md#daily-astra-update). The LED persistence fix is accepted. Verify physical mute again during EQ testing.
 
 **Current beta.** `target/astra/beta/Redline.exe` is the [wired mic LED build](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led)
-from `ca5085a` (implementation `93165cd`). Await owner feedback on switching
-wireless to USB and back, physical mute and preference persistence after Exit.
+from `ca5085a` (implementation `93165cd`). The owner reports the beta works.
+**Hold promotion.** Keep the current daily release in place until the owner
+completes the full test checklist with us and explicitly approves promotion.
 The older [wireless EQ restore](docs/audits/15-astra.md#wireless-eq-restore-beta)
 build and matching installer are preserved separately. Playback installation
 and listening are still pending.

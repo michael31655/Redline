@@ -21,6 +21,10 @@ The owner uses Astra daily. Only update the launch directory after Redline
 exits. Keep astra as the working branch and merge into main only at an agreed
 major milestone. See [daily build notes](../audits/15-astra.md#daily-astra-update).
 
+**Release hold.** The owner reports the wired mic beta works. Keep it in
+beta until joint testing is complete and the owner approves promotion.
+Leave the daily release unchanged.
+
 **Wired microphone light.** `target/astra/beta` now contains the eight-DLL
 build from `ca5085a`. It follows the saved Hide active
 mic LED choice on USB as well as wireless. [USB button and LED behavior](05_TEST_AND_VALIDATION.md#usb-mic-led)

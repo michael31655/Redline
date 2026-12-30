@@ -109,7 +109,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 | Build | Status |
 |---|---|
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
-| Beta `ca5085a` (implementation `93165cd`) | 🟡 [Wired mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) staged in `target/astra/beta`. Owner switch and persistence test pending |
+| Beta `ca5085a` (implementation `93165cd`) | 🟡 [Wired mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) staged in `target/astra/beta`. Owner reports it works. Promotion on hold until joint testing is complete and the owner approves |
 | Preserved EQ build `d2d6b3f` | Seven-DLL backup and [matching Setup](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first) retained separately |
 | Latest implementation | ✅ Wired mic LED source passed offline build, tests, isolation and lint. [Installer evidence](docs/audits/16-offline-hardening.md#8-astra-release-verification) predates this change. No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
