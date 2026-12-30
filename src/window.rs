@@ -122,7 +122,7 @@ fn save_revision() -> u64 {
 }
 
 fn save_label(page: usize) -> &'static str {
-    if page == led_pages::RAM { "Save preset" } else { SAVE_APPLY_LABEL }
+    if page == led_pages::RAM && !crate::admin::active() { "Save preset" } else { SAVE_APPLY_LABEL }
 }
 
 #[test]
@@ -736,6 +736,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             }
             background::watch_devices(window);
             hardware::aura::initialize();
+            ram_bridge::restore(window);
             cooling::request_startup(window);
             if page_installed(headset::DEVICE) {
                 headset::initialize(window);
@@ -1053,6 +1054,10 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             panels::finish_recording();
             0
         }
+        WM_TIMER if w == ram_bridge::TIMER => {
+            ram_bridge::poll(window, false);
+            0
+        }
         WM_TIMER if w == work::TIMER => {
             work::poll(window, false);
             0
@@ -1249,6 +1254,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             headset::stop(window);
             cooling::stop_control();
             work::poll(window, true);
+            ram_bridge::poll(window, true);
             game_profiles::restore_on_exit(window);
             panels::stop_watching_games(window);
             background::remove(window);
@@ -1314,6 +1320,7 @@ fn stop_hardware_sessions() {
 }
 
 fn reload_editor(window: HWND) {
+    ram_bridge::restore(window);
     let page = active_page();
     if page_installed(headset::DEVICE) {
         headset::initialize(window);
@@ -1455,8 +1462,13 @@ impl Controls {
         let close_to_tray = control(window, "BUTTON", "Close to Tray",
             WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 174, 666, 26], background::CLOSE_TO_TRAY);
         groups.push((close_to_tray, Group::Settings));
-        let startup = control(window, "BUTTON", "Launch at startup",
+        let startup = control(window, "BUTTON", if crate::admin::active() {
+            "Administrator startup (managed by setup)"
+        } else { "Launch at startup" },
             WS_TABSTOP | BS_AUTOCHECKBOX as u32, [269, 223, 666, 26], background::LAUNCH_AT_STARTUP);
+        if crate::admin::active() {
+            unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(startup, 0) };
+        }
         groups.push((startup, Group::Settings));
         let mut tooltips = vec![
             (close_to_tray, windows_sys::core::w!("Keep Redline running by the clock after you close its window.")),

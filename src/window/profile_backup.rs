@@ -673,6 +673,7 @@ fn prepare_import(dir: &Path, preset: Preset) -> Result<Restore> {
 }
 
 pub(super) fn choose_import(window: super::HWND) -> Result<Option<PathBuf>> {
+    if crate::admin::active() { return Err("Open this from standard Redline outside administrator mode.".into()); }
     use std::{
         ffi::OsString,
         os::windows::ffi::{OsStrExt, OsStringExt},

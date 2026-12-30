@@ -33,7 +33,7 @@ empty NUL-terminated directory. No module needs a writable profile path.
 Keep the page loaded through op 20 and preserve the independent worker
 reference until the fan session has returned control to firmware.
 
-For RAM require `ram_ui02` and the complete op 14 metadata before use.
+For RAM require `ram_ui03` and complete version 3 op 14 metadata. Never exercise valid op 31 offline. Review the [administrator RAM handoff](../audits/19-admin-ram-startup.md) before any deployment.
 Op 3 reads real SMBIOS data. Skip it in offline tests. Use op 17 with
 synthetic slots instead. Ops 0, 1, 2 and 4 must reject requests. Only
 supply UI handles owned by the editor thread. Keep the original DLL

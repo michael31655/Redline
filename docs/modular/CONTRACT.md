@@ -111,7 +111,7 @@ Never probe hardware for identity here. Op 0 can access hardware in some
 modules. This check catches packaging mistakes after LoadLibrary and
 provides no authentication of untrusted code. Keep the whole release together.
 Pump-only selection authorizes the cooling transport role, independently
-of the Cooling feature. RAM requires role `ram_ui02` and its v2 editor metadata.
+of the Cooling feature. RAM requires role `ram_ui03` and its v3 editor metadata.
 
 Read the [shared hardware export preconditions](../handoffs/08_MODULE_SAFETY.md)
 before changing an export. That handoff is also the Rust documentation for
@@ -403,19 +403,18 @@ count and colors. Untagged presets require the module's explicit legacy flag.
 
 ## RAM Lighting module (Astra revision to D16)
 
-The hardware/ram Rust crate owns the page and read-only SMBIOS scan.
+The hardware/ram Rust crate owns the page, SMBIOS scan and optional [installed RAM transport](../audits/19-admin-ram-startup.md).
 Setup maps `Device_ram` to `RamBackend` and `Marker_ram`. The portable ZIP
-always includes the DLL. The loader requires `ram_ui02` before dispatch.
+always includes the DLL. The loader requires `ram_ui03` before dispatch.
 `src/hardware/ram.rs` checks every op 14 field before inventory or page creation.
 The shared v1 function signature is unchanged. Do not load old RAM binaries.
-The host bridge keeps the picker, ram-leds.txt, preset export and Save preset
-button. Operations 0, 1, 2 and 4 always return a preset-only error. The page
+The host bridge keeps the picker, ram-leds.txt, preset export and mode-dependent save button. Operations 0, 1, 2 and 4 always return a preset-only error. The page
 command format remains little-endian and has a 16 KiB buffer limit.
 
 | Op | Input | Output | Notes |
 |----|-------|--------|-------|
 | 3 | Empty | `u8 states[4]` | SMBIOS scan: 0 editable/unknown, 1 empty, 2 Corsair RGB, 3 other RAM; errors when Windows exposes no memory table |
-| 14 | `u32` value 4 | 17 B, page 178, device bit 2, button `0x1040`, timer `0x4910`, version 2 | metadata |
+| 14 | `u32` value 4 | 17 B, page 178, device bit 2, button `0x1040`, timer `0x4910`, version 3 | metadata |
 | 15 | parent HWND `u64`, `u32 len` + NUL-terminated UTF-8 dir (accepted, never read) | `u64` handle | ui_create |
 | 16 | handle, `u32` page, `u8` visible | Empty | Show reads the cached inventory, refills labels and resets status |
 | 17 | handle plus four op 3 bytes, or just handle if unavailable | Empty | Update labels only. Reject invalid states. Keep edits and selection intact |
@@ -432,9 +431,10 @@ command format remains little-endian and has a 16 KiB buffer limit.
 | 28 | handle | Empty | drag_cancel |
 | 29 | handle, `u8` has (+ 3 RGB bytes when set) | 76 B overlay mask + frame; empty when `has` = 0 | pick_preview |
 | 30 | handle, `u64` hdc | Empty | paint_marquee (dashboard client coords, after host paint) |
+| 31 | `u8` slot mask 1 through 15 and 72 RGB bytes | Empty | Approved administrator mode only. Four six-LED groups. Never invoke a valid request offline. |
 
 Host bridge contract: `owns_command` = `0x1040..=0x105D`; pointer messages
-arrive as `WM_APP+0x100` on the dashboard. RAM has no active timer.
+arrive as `WM_APP+0x100` on the dashboard. The editor has no timer. Host timer `0x4911` polls the RAM worker only during pending transfers.
 The scan worker caches the four bytes or the unavailable result in the host.
 Before scan completion there is no delivery. On opening or returning to the
 page, send the cached result again. The page and picker retain the same

@@ -7,7 +7,7 @@ RGB, keyboard, mouse, mousepad, headset, and fan control in one window.
 
 - ASUS Aura motherboards: RGB headers and logo
 - Corsair K70 RGB MK.2 keyboard, Virtuoso SE headset
-- Corsair Vengeance DDR5 RGB memory (slot inventory and local presets only)
+- Corsair Vengeance DDR5 RGB memory (local editor and optional administrator lighting)
 - Corsair Elite Capellix XT pump lighting, Commander ST cooling
 - Razer Naga Trinity mouse, Firefly V2 mousepad
 
@@ -22,7 +22,10 @@ ZIP just needs its `Hardware` folder kept next to `Redline.exe`.
 
 - Pick a device page or a **System** tab (Mobo Lighting, Pump lighting, RAM
   lighting, Cooling), choose a color, **Save and apply**. Colors persist
-  across launches. RAM uses **Save preset** and previews colors on screen only.
+  across launches. Standard RAM mode uses **Save preset** and previews on screen.
+  The experimental [administrator sign-in option](docs/audits/19-admin-ram-startup.md)
+  needs an installed signed PawnIO driver, a separate protected profile and
+  one-time setup. Physical output has not been verified.
 - **Settings** covers launch at startup, close to tray, and **Game Profiles**
   (link a game to a lighting color, DPI, or mouse button profile).
 - Settings and profiles live in **Documents > Redline** (falls back to Local

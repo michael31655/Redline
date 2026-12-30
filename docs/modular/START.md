@@ -13,9 +13,9 @@ Do not launch the editor or install the package until testing is approved.
 
 [RAM driver core](../../drivers/redline-rgb/README.md) passed 13 offline simulations,
 including loss of ownership during writes. The core is separate from the app.
-The RAM editor is preset-only. No physical access or deployment is authorized.
-Prove exclusive control of a dedicated lighting endpoint before adding a
-transport. If only a shared controller is available, stop here.
+The owner approved an optional [administrator startup path](../audits/19-admin-ram-startup.md)
+using the existing signed PawnIO driver. No deployment or physical test
+is authorized. Standard and portable sessions still edit presets only.
 
 [Current Astra results and pending checks](../audits/15-astra.md#isolated-build)
 
@@ -57,8 +57,7 @@ because the hardware crates read it at compile time.
   modules supply Windows USB model labels. Live acceptance remains pending.
 
 - **RAM.** The optional [RAM DLL](PROGRESS.md#ram-editor-dll) runs in process. Editor preview
-  and local presets work without a driver. Physical output awaits a signed
-  RGB-only interface. [RAM report](RAM_MODULE_REPORT.md)
+  and local presets work without a driver. The opt-in scheduled session has a separate protected profile and unverified hardware output. [RAM report](RAM_MODULE_REPORT.md)
 - **Presets.** Startup fills missing presets and preserves existing files.
   Empty-folder, one-missing-file, and legacy-backup checks passed.
   [Preset audit](../audits/12-preset-creation.md)
@@ -107,6 +106,6 @@ lighting. RAM and pump per-LED presets do not have a general startup replay.
 3. Preserve the host-owned timer contract and update the ABI documentation
    alongside changes. Keep build caches and capture files out of Git.
 4. For RAM, maintain a single process and avoid an elevation helper or
-   service. Live tests require a supported standard-session driver path.
+   service. Live tests require approval and an isolated installation.
    Installer acceptance, mouse hardware checks and headset
    hardware/audio and spatial verification are tracked separately.

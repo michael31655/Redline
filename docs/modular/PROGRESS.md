@@ -116,7 +116,7 @@ cleanup after `f10102d` passed the [offline checks](../handoffs/06_DECISIONS_AND
 No module changed acceptance status. Preserve the wireless EQ test order.
 
 The [RAM editor selection fix](../handoffs/05_TEST_AND_VALIDATION.md#ram-editor-selection)
-passed offline after `2ab047a`. RAM remains preset-only. The daily release
+passed offline after `2ab047a`. Ordinary sessions remain preset-only. The daily release
 and staged wireless EQ beta are unchanged.
 
 ## Ground rules
@@ -134,7 +134,7 @@ slots with six LEDs each. The host stores a four-byte inventory summary,
 runs the shared picker and persists the existing 24-color preset.
 [Editor checks](../handoffs/05_TEST_AND_VALIDATION.md#ram-editor-selection)
 exercise the real DLL with synthetic inventory, including late delivery,
-unload and reopen. Physical writes and startup replay remain unavailable.
+unload and reopen. The subsequent [administrator RAM handoff](../audits/19-admin-ram-startup.md) covers pending physical writes and startup replay.
 See the [offline package audit](../audits/15-astra.md#ram-dll-source-verification).
 Keep the [driver milestone](RAM_MODULE_REPORT.md#dedicated-driver-milestone)
 separate from the module split.
@@ -153,7 +153,7 @@ The host intentionally keeps shared services and common controls.
 | Headset | [HID, model, audio identification, AutoEq data and LED session](#headset-module) | Offline split verified. Host retains Windows audio access, shared UI and consent. Verify wireless EQ, physical mute, reconnect and startup live. |
 | Keyboard | K70 protocol, LED addresses, key geometry and labels | Frozen HID export. Host renders generic grid and retains the 144-slot profile format. Test physical mapping. |
 | Mousepad | [Firefly discovery, solid RGB, identity, labels and preview layers](#mousepad-editor) | Offline split verified. Host owns shared controls, rendering, setup selection and single-color profile storage. Physical color, startup and reconnect checks pending. |
-| RAM | [Read-only slot detection, editor, selection and preview](#ram-editor-dll) | Offline split verified. Host stores presets. Physical RGB needs a signed dedicated interface and separate acceptance. |
+| RAM | [Read-only slot detection, editor, selection and preview](#ram-editor-dll) | Offline split verified. Host stores presets. Optional scheduled PawnIO access needs separate acceptance. |
 
 See [module contracts](CONTRACT.md) and
 [replacement steps](MODULE_GUIDE.md). For supported replacements, distinguish
@@ -205,7 +205,7 @@ copy without the Firefly DLL cannot control a mousepad through host code.
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
 | 11 | Motherboard module | **Runtime isolation passed** for the logo and header 3. Only the logo reliably retained the shutdown color. The separate shutdown profile was retired. Rainbow lighting returned before Windows. Physical checks for headers 1 and 2 remain open. |
-| 12 | RAM Lighting page port (D16) | **Replaced.** Astra uses a preset-only v2 DLL. Earlier hardware-writing builds and the intermediate static crate are historical. [Current RAM scope](RAM_MODULE_REPORT.md) covers inventory and local presets only. |
+| 12 | RAM Lighting page port (D16) | **Replaced.** The [v3 RAM DLL](RAM_MODULE_REPORT.md) keeps the local editor and adds a gated administrator path. Earlier DLLs are incompatible. |
 
 ## Decision log
 

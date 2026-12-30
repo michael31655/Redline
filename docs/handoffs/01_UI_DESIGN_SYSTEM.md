@@ -182,10 +182,13 @@ when extending module-owned controls.
   the existing status text. Pages that save a preset locally and apply it to hardware
   separately can show **Saved!** and report the hardware result in their status text.
   Confirm an asynchronous headset save only after completion on the originating page.
-- **RAM exception** uses **Save preset** in the same footer position. Show
+- **Standard RAM mode** uses **Save preset** in the same footer position. Show
   **Saved!** only after the local settings and preset writes succeed. Retain
   the visible message that physical output is unavailable. Reset to the
   correct caption on timeout and navigation, including RAM as the first tab.
+  In administrator mode use **Save and apply**. Wait for successful device
+  completion on the same revision before showing **Saved!**. Keep errors
+  inline. Label scheduled startup as managed by setup and disable its box.
 - **Secondary:** fill `ACTION_SECONDARY`, pressed `ACTION_SECONDARY_PRESSED`, edge
   `OUTLINE` (or `ACCENT` when focused).
 - **Selected toggle/tab:** fill `ACTION_SELECTED_FILL`, edge `ACTION_SELECTED_EDGE`, text

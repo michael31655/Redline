@@ -25,8 +25,7 @@ logos. The shared logo picker already exists. Independent zones are unproven.
 2. Protect recoverable settings. Validate each included field before save,
    keep unrelated settings intact and reject stale restore approvals.
 3. Exercise missing modules, unsupported devices, focus loss and cancellation
-   using simulated inputs. Keep physical RAM testing blocked until the
-   [RGB-only boundary](../../drivers/redline-rgb/README.md) is established.
+   using simulated inputs. Keep physical RAM testing blocked until the owner approves the [administrator RAM handoff](../audits/19-admin-ram-startup.md) checks.
 4. Run [offline validation](05_TEST_AND_VALIDATION.md#offline-validation).
    Keep release packaging, Windows UI behavior, live hardware and installation
    as separate acceptance steps. Track current evidence in the

@@ -19,7 +19,7 @@ use windows_sys::Win32::{
 
 pub(crate) fn check_ram_driver() -> Result<()> {
     crate::hardware::ram::open()?;
-    Err(crate::hardware::ram::PRESET_ONLY.into())
+    Err("This check never opens PawnIO. Use administrator sign-in for RAM lighting.".into())
 }
 
 pub const RAM: usize = 178;

@@ -67,7 +67,7 @@ impl Device {
             Self::Mouse => ("RedlineNaga.dll", b"mouse___"),
             Self::Firefly => ("RedlineFirefly.dll", b"mousepad"),
             Self::Headset => ("RedlineHeadset.dll", b"headset_"),
-            Self::Ram => ("RedlineRam.dll", b"ram_ui02"),
+            Self::Ram => ("RedlineRam.dll", b"ram_ui03"),
         }
     }
 

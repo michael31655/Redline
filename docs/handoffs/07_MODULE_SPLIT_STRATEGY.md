@@ -77,7 +77,7 @@ modules, profiles, and installer features must need no changes. Concretely:
 | Catalog key | Device | Implementation today | ABI | DLL | Notes |
 |---|---|---|---|---|---|
 | aura | ASUS Aura motherboard | `hardware/aura` crate and `src/hardware/aura.rs` wrapper | `redline_backend_v1` | `RedlineAura.dll` | Backend shipped. Host owns the page. Next for review. |
-| ram | Corsair Vengeance DDR5 | hardware/ram crate | `redline_backend_v1` | `RedlineRam.dll` | Presets and SMBIOS only. [RAM evidence](../modular/RAM_MODULE_REPORT.md). |
+| ram | Corsair Vengeance DDR5 | hardware/ram crate | `redline_backend_v1` | `RedlineRam.dll` | Presets, SMBIOS and guarded administrator RGB. [RAM evidence](../modular/RAM_MODULE_REPORT.md). |
 | keyboard | K70 RGB MK.2 | `hardware/keyboard` crate; dispatch `src/hardware.rs:203–223` | `redline_keyboard_v1` (legacy) | `RedlineKeyboard.dll` (built) | Bypasses `Device::module`; host holds the `REPORTS` mutex. |
 | firefly | Razer Firefly V2 | `hardware/firefly` crate; dispatch `src/hardware.rs:184–200` | `redline_firefly_v1` (legacy) | `RedlineFirefly.dll` (built) | Vendors `razer.rs` via `#[path]` (`firefly/src/lib.rs:3`); legacy fallback for pre-catalog portable layouts. |
 | pump | Capellix XT pump | AIO model module and shared Commander transport | `redline_backend_v1` | `RedlineAio.dll` and `RedlineCommander.dll` | Frame acknowledged live. Individual LED mapping deferred. |
@@ -209,7 +209,7 @@ entry; commit on branch `astra` (worktree) per `docs/modular/CONTRACT.md` §1; `
 5. Final pass: remove the `razer.rs` `#[path]` from `src/main.rs`; update the
    `00_MASTER_HANDOFF.md` workspace-layout line; full test suite.
 
-Risks: pump RGB depends on the verified Commander software session; RAM is preset-only on Astra; headset pairing/recovery data must never be
+Risks: pump RGB depends on the verified Commander software session; RAM output needs the approved installed task; headset pairing/recovery data must never be
 committed.
 
 ## Replacement rules

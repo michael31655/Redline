@@ -1,5 +1,8 @@
 # 05_TEST_AND_VALIDATION.md
 
+**Administrator RAM verification.** See the [administrator RAM handoff](../audits/19-admin-ram-startup.md) for the simulated scheduler checks and pending isolated install and hardware checklist. Never enable a real task or call valid RAM op 31 in the offline suite.
+
+
 ## Wireless EQ first
 
 **Top priority next session.** The owner requested installation and testing
@@ -409,7 +412,7 @@ cargo +stable-x86_64-pc-windows-gnu tree --locked --offline --workspace --invert
 ```
 
 - Expect 13 core tests. The reverse dependency tree contains only the core.
-  Check that no hardware DLL, host or package has gained a driver dependency.
+  Check that no hardware DLL, host or package has gained a dependency on the simulated core.
 - Exercise all 15 nonempty slot masks and interrupt after each transfer.
   Completed and uncertain masks must be disjoint and stay within the request.
   No later slot may start after failure. A second frame on an invalidated
@@ -454,7 +457,7 @@ any window. Prior test evidence belongs to the revision named.
   without stale success feedback. With opt-in mic control outside calls, verify
   a mute press during a save wins over the earlier endpoint reading.
 - Switch tabs during the two-second **Saved!** caption and while a headset save is pending.
-  The new page starts with its own caption. RAM uses **Save preset**. A successful local preset
+  The new page starts with its own caption. Ordinary RAM mode uses **Save preset**. A successful local preset
   save can show **Saved!** while the existing status reports the hardware result.
 - On Cooling, mouse-click and keyboard-tab into **Fixed %**. The native caret and
   accent outline show focus. Replace the value with Ctrl+A and type digits, then

@@ -17,6 +17,15 @@ pub(crate) fn open() -> Result<Module> {
     Ok(module)
 }
 
+pub(crate) fn apply(frame: &[[u8; 3]; 24], mask: u8) -> Result<()> {
+    if !crate::admin::active() || !Device::Ram.enabled() { return Err(PRESET_ONLY.into()); }
+    let mut request = [0u8; 73];
+    request[0] = mask;
+    request[1..].copy_from_slice(frame.as_flattened());
+    open()?.call(wire::APPLY, &request, &mut [])?;
+    Ok(())
+}
+
 fn valid(meta: &[u8; 17]) -> bool {
     meta[..4] == 178u32.to_le_bytes()
         && meta[4] == Device::Ram as u8
@@ -54,7 +63,7 @@ pub(crate) fn simulate_inventory(values: [u8; 4]) {
 #[test]
 fn every_ram_identity_field_must_match() {
     let mut data = [
-        178, 0, 0, 0, 2, 0x40, 0x10, 0, 0, 0x10, 0x49, 0, 0, 2, 0, 0, 0,
+        178, 0, 0, 0, 2, 0x40, 0x10, 0, 0, 0x10, 0x49, 0, 0, 3, 0, 0, 0,
     ];
     assert!(valid(&data));
     for i in 0..data.len() {

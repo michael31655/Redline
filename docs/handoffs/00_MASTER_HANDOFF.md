@@ -1,9 +1,9 @@
 # 00_MASTER_HANDOFF.md
 
-**RAM driver isolation.** The [session milestone](../audits/16-offline-hardening.md#7-ram-driver-isolation)
-is simulation-only. The app has no dependency on this core. Keep hardware
-tests deferred and do not install a driver. Verify exclusive endpoint access
-or a documented RGB-only alternative first. Never claim the shared controller.
+**Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
+Only the installed task may enable the shared-bus transport. No live test,
+registration, installation or promotion has occurred. Keep the [dedicated
+core](../audits/16-offline-hardening.md#7-ram-driver-isolation) separate.
 
 **Prior six offline milestones verified.** The previous validation used eight hardware
 DLLs, 324 passing workspace tests, the separate 17-case fixture and a disposable
@@ -142,9 +142,9 @@ Main includes the retired modular branch at 28476f4. Use astra for the
 Avoid build.cmd, deployment and hardware probes during the isolated audit.
 
 The RAM editor runs from `RedlineRam.dll` in the same process. Four editable DIMMs, read-only
-inventory and local presets remain. Physical preview and writes are deferred
-until a signed RGB-only interface supports one ordinary Redline process
-without approval prompts. Setup and ZIP omit PawnIO. Setup gates the RAM DLL with the RAM feature.
+inventory and local presets remain. The new v3 DLL adds op 31 for the installed
+administrator session. It uses a protected profile and a pinned component.
+Setup and ZIP omit PawnIO. Setup gates the RAM DLL with the RAM feature.
 The old notice is historical. Do not change any shared driver settings.
 [RAM evidence](../modular/RAM_MODULE_REPORT.md)
 
@@ -338,6 +338,5 @@ hardware. Do not run them for Astra. Use the current offline recipe above.
   `src/window/led_pages/`, `cooling.rs`, `headset.rs`; hardware DLL backends in `hardware/`.
 - Reproduce defects with fixtures first. Check partial profile recovery,
   malformed input, stale asynchronous completion and disabled modules.
-  Keep RAM hardware tests blocked pending an approved, verified RGB-only
-  interface. Record simulated, desktop and physical test outcomes separately.
+  Keep RAM hardware tests blocked pending explicit owner approval. Record simulated, desktop and physical test outcomes separately.
 - For other devices, use the [official test checklist](../../PROJECT_HANDOFF.md#official-test-checklist).

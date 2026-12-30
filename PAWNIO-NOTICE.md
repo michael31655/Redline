@@ -1,6 +1,9 @@
 # Historical PawnIO components in older Redline packages
 
-This notice applies only to previous packages. Current Astra packages contain no PawnIO components.
+The optional administrator startup script can separately stage an existing local copy of the signed SMBus module below. It neither installs nor distributes the kernel driver. See [administrator sign-in](docs/audits/19-admin-ram-startup.md).
+
+
+The redistribution notes below describe previous packages. Current Astra packages contain no PawnIO components.
 
 - The official PawnIO Setup 2.2.0 executable is redistributed unmodified.
   The official builds include a signed kernel driver. The separate source

@@ -149,6 +149,7 @@ fn release_tracked(held: &mut Vec<(u32, u32, INPUT)>, mut release: impl FnMut(IN
 }
 
 fn send_inputs(events: &[INPUT]) -> usize {
+    if !crate::admin::allow_input() { return 0; }
     unsafe { SendInput(events.len() as u32, events.as_ptr(), size_of::<INPUT>() as i32) as usize }
 }
 

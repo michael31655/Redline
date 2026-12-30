@@ -20,12 +20,14 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::HWND,
-    System::{Com::CoTaskMemFree, Registry::*},
+    System::Registry::*,
     UI::{
-        Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath, ShellExecuteW},
+        Shell::ShellExecuteW,
         WindowsAndMessaging::*,
     },
 };
+
+pub(in crate::window) use crate::installation::program_files as install_directory;
 
 pub const FILE: &str = "headset-eq.txt";
 pub const FREQUENCIES: [&str; 10] = [
@@ -178,6 +180,7 @@ pub fn module_autoeq(index: usize) -> Result<Profile> {
 }
 
 pub fn import_config(owner: HWND) -> Result<Option<Profile>> {
+    if crate::admin::active() { return Err("Open this from standard Redline outside administrator mode.".into()); }
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let mut path = vec![0u16; 32_768];
     let mut dialog = OPENFILENAMEW {
@@ -225,6 +228,9 @@ pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
         return engine.apply(profile, owner);
     }
     if let Some(installation) = equalizer_apo::Installation::find()? {
+        if crate::admin::active() {
+            return Err("EQ saved. Use standard Redline to edit an external audio installation.".into());
+        }
         return installation.apply(profile);
     }
     if !native_registered()? {
@@ -654,29 +660,6 @@ fn check_install_path(path: &std::path::Path) -> Result<()> {
         return Err("Windows reported a redirected Redline component path.".into());
     }
     Ok(())
-}
-
-pub(in crate::window) fn install_directory() -> Result<PathBuf> {
-    let mut pointer = null_mut();
-    let status =
-        unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, null_mut(), &mut pointer) };
-    if status < 0 || pointer.is_null() {
-        return Err("Windows could not locate Program Files.".into());
-    }
-    let path = unsafe {
-        let length = (0..32_768)
-            .find(|&index| *pointer.add(index) == 0)
-            .unwrap_or(0);
-        let path = PathBuf::from(std::ffi::OsString::from_wide(std::slice::from_raw_parts(
-            pointer, length,
-        )));
-        CoTaskMemFree(pointer.cast());
-        path
-    };
-    if !path.is_absolute() {
-        return Err("Windows returned an invalid installation directory.".into());
-    }
-    Ok(path)
 }
 
 pub fn install_dialog(effect: Effect) -> Result<()> {

@@ -46,6 +46,7 @@ pub(in crate::window::headset) fn set(target: bool) -> Result<State> {
 }
 
 pub(in crate::window::headset) fn open_settings(owner: HWND) -> Result<()> {
+    if crate::admin::active() { return Err("Open this from standard Redline outside administrator mode.".into()); }
     let id = playback_id()?;
     let uri = super::super::wide(&format!("ms-settings:sound-properties?endpointId={id}"));
     let result = unsafe {

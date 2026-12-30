@@ -7,6 +7,11 @@ type Color = [u8; 3];
 type Profile = [Option<Color>; 7];
 const APP_NAME: &str = "Redline";
 
+#[cfg(windows)]
+mod admin;
+#[cfg(windows)]
+#[path = "../hardware/installation.rs"]
+mod installation;
 mod devices;
 mod hardware;
 #[cfg(windows)]
@@ -65,6 +70,11 @@ fn main() -> ExitCode {
 
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    #[cfg(windows)]
+    if admin::configure(&args)? {
+        window::start_at_sign_in();
+        return window::run(true);
+    }
     match args.first().map(String::as_str) {
         Some("list-modules") if args.len() == 1 => hardware::print_inventory(),
         #[cfg(windows)]

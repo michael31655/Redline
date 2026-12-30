@@ -112,8 +112,14 @@ pub fn directory() -> Result<&'static Path> {
     if let Some(path) = DIRECTORY.get() {
         return Ok(path);
     }
-    let preferred = documents().map(|path| path.join("Redline"));
-    let path = choose_location(preferred)?;
+    #[cfg(windows)]
+    let protected = crate::admin::profile();
+    #[cfg(not(windows))]
+    let protected: Option<&Path> = None;
+    let path = match protected {
+        Some(path) => path.to_path_buf(),
+        None => choose_location(documents().map(|path| path.join("Redline")))?,
+    };
     initialize_defaults(&path)?;
     #[cfg(windows)]
     if let Err(error) = crate::window::ensure_presets(&path) {
@@ -411,7 +417,7 @@ mod startup {
     }
 
     pub fn enabled() -> bool {
-        read_wide(NAME).is_some() || read_wide(LEGACY).is_some()
+        crate::admin::active() || read_wide(NAME).is_some() || read_wide(LEGACY).is_some()
     }
 
     pub(super) fn rewrite_needed(legacy: bool, current: Option<&str>, expected: &str) -> bool {
@@ -426,6 +432,7 @@ mod startup {
     }
 
     pub fn sync() -> io::Result<()> {
+        if crate::admin::active() { return Ok(()); }
         let exe = env::current_exe()?;
         if !sync_allowed(&exe)? { return Ok(()); }
         let legacy = read_wide(LEGACY).is_some();
@@ -439,6 +446,9 @@ mod startup {
     }
 
     pub fn update(enabled: bool) -> io::Result<()> {
+        if crate::admin::active() {
+            return Err(io::Error::other("Manage administrator startup with the Redline setup script."));
+        }
         let value = if enabled {
             Some(startup_command(&env::current_exe()?))
         } else {

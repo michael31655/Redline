@@ -2,10 +2,13 @@
 
 #[path = "../../backend.rs"]
 mod backend;
+#[path = "../../installation.rs"]
+mod installation;
+mod protocol;
 mod ui;
 mod wire;
 
-export_role!(b"ram_ui02");
+export_role!(b"ram_ui03");
 export_backend!(dispatch);
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -125,6 +128,10 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
     }
     match (operation, input, output) {
         (0..=2 | 4, _, _) => Err(PRESET_ONLY.into()),
+        (wire::APPLY, [mask @ 1..=15, bytes @ ..], []) if bytes.len() == 72 => {
+            protocol::apply(&rgb_frame(bytes)?, *mask)?;
+            Ok(0)
+        }
         (3, [], out) if out.len() == 4 => {
             let slots = ui::scan().ok_or("Windows could not identify the DIMM slots.")?;
             for (byte, slot) in out.iter_mut().zip(slots) {
@@ -408,11 +415,20 @@ mod tests {
         assert!(dispatch(1, &frame, &mut written).is_err());
         assert!(dispatch(4, &[], &mut written).is_err());
         assert_eq!(written, [0xaa]);
+        for len in 0..=74 {
+            if len != 73 { assert!(dispatch(wire::APPLY, &frame[..len], &mut []).is_err()); }
+        }
+        for mask in [0, 16, 255] {
+            frame[0] = mask;
+            assert!(dispatch(wire::APPLY, &frame[..73], &mut []).is_err());
+        }
+        frame[0] = 1;
+        assert!(dispatch(wire::APPLY, &frame[..73], &mut written).is_err());
     }
 
     #[test]
     fn verify_exports_and_reject_malformed_page_messages() {
-        assert_eq!(redline_module_role_v1().to_le_bytes(), *b"ram_ui02");
+        assert_eq!(redline_module_role_v1().to_le_bytes(), *b"ram_ui03");
         let mut reply = [0xaa; 17];
         let mut error = [0xaa; 12];
         let input = [0; 16_385];
@@ -440,7 +456,7 @@ mod tests {
         assert_eq!(output[4], 2);
         assert_eq!(u32::from_le_bytes(output[5..9].try_into().unwrap()), 0x1040);
         assert_eq!(u32::from_le_bytes(output[9..13].try_into().unwrap()), 0x4910);
-        assert_eq!(u32::from_le_bytes(output[13..17].try_into().unwrap()), 2);
+        assert_eq!(u32::from_le_bytes(output[13..17].try_into().unwrap()), 3);
     }
 
     #[test]

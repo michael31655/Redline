@@ -46,7 +46,7 @@ Daily and wireless EQ beta are unchanged. Keep the staged headset test first.
    See [desktop checks](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
 3. Check UI consistency, resizing, Mobo Lighting, color buttons and mouse maps.
 4. Verify the eight-module split on an installed candidate, including omission, reconnect and startup replay. See [module status](docs/modular/PROGRESS.md#replacement-status).
-5. Complete the dedicated RAM RGB driver.
+5. Validate the optional [administrator RAM path](docs/audits/19-admin-ram-startup.md) separately. Keep the RGB-only core isolated.
 6. Verify cooling recovery, startup and profile persistence.
 7. Finish installer tests and resource profiling.
 8. Add headset earcup RGB controls.
@@ -71,9 +71,9 @@ Do not launch the editor or install the package until testing is approved.
 
 [RAM driver core](drivers/redline-rgb/README.md) passed 13 offline simulations,
 including loss of ownership during writes. The core is separate from the app.
-The RAM editor is preset-only. No physical access or deployment is authorized.
-Prove exclusive control of a dedicated lighting endpoint before adding a
-transport. If only a shared controller is available, stop here.
+The owner approved an optional [administrator startup path](docs/audits/19-admin-ram-startup.md)
+using the existing signed PawnIO driver. No deployment or physical test
+is authorized. Standard and portable sessions still edit presets only.
 
 [Current Astra results and pending checks](docs/audits/15-astra.md#isolated-build)
 
@@ -105,8 +105,8 @@ Redline is a native Windows utility written in Rust. The goal is to replace the 
 
 **Single-process RAM.** The optional `Hardware/RedlineRam.dll` runs inside Redline.
 The page keeps read-only slot detection, on-screen editing and local presets.
-Physical LED writes await a signed RGB-only interface. Never elevate the app,
-change shared driver permissions, add a service or prompt at runtime.
+Only the protected installed sign-in task enables the v3 RAM transport.
+Never change shared driver permissions, add a service or prompt at runtime.
 [RAM evidence](docs/modular/RAM_MODULE_REPORT.md)
 
 **Astra.** Main includes the earlier modular work at `28476f4`.
@@ -123,7 +123,7 @@ the owner requests testing. [Current fixes and checks](docs/audits/15-astra.md)
 - Aura firmware can use different channel IDs for effect selection and direct RGB. Keep those IDs separate and select them using the controller firmware. A header with no reliable occupancy data should read **Unknown**. Validate that a physical ARGB header and the onboard logo can be controlled independently before calling this fixed on hardware. System lighting at Windows sign-in is separate from persistent firmware lighting. Leave broad boot and shutdown persistence until the rest of the application is stable. [Aura channel reference](https://github.com/CalcProgrammer1/OpenRGB/blob/master/Controllers/AsusAuraUSBController/AsusAuraUSBController/AsusAuraMainboardController.cpp)
 - Treat vendor apps overwriting Redline as an ownership conflict. The user removed Synapse, Armoury Crate, and iCUE before the current Cooling tests. Leave vendor installations and startup settings as the user configured them. Test the Naga and mousepad colors without competing writers.
 - Firmware owns the Virtuoso SE mic button by default. The owner approved saving the wireless LED choice in the headset profile. Only an enabled preference or a manual selection can start a fresh verified session. Do not serialize mute state or the crash receipt. External preset import keeps local consent. See the [mic test](docs/audits/15-astra.md#wireless-microphone). Both receiver and wired-headset identity queries passed with the two devices plugged in. `Redline.exe check-receiver` verifies the attached identities and checks for an existing wireless link. Prefer wireless audio for ordinary usage. The audio endpoint selector can disambiguate the headset when Windows exposes both transports. Before writing pairing credentials, validate the exact pairing transaction and prove recovery on both endpoints. Keyboard Bragi pairing is protocol research and cannot substitute for a headset capture. The mic boost uses a separate capture APO with gain that preserves silence. Test registration, recording-level gain, and the physical mute on a real headset. [Virtuoso USB research](https://github.com/AlejandroSocas/VirtuosoControl/blob/main/virtuoso_control.py)
-- RAM Lighting edits four six-LED slots. Save preset confirms local files only. check-ram-driver exits 1 without opening a device. Setup includes the RAM DLL only with RAM selected. No shared driver or driver assets ship. Keep older packages out of deployment.
+- RAM Lighting edits four six-LED slots. Ordinary Save preset confirms local files only. Scheduled administrator mode queues a hardware frame after saving. check-ram-driver exits 1 without opening a device. Setup includes the RAM DLL only with RAM selected. No shared driver or driver assets ship. Keep older packages out of deployment.
 - Pump Lighting shows the full AIO layout. The default has 29 addresses including the center, inner eight, outer twelve and eight additional points. The module also supports a 24-point map. There is no extra-address switch. The reported 29-channel topology is verified read-only. Confirm LED position and frame writes visually with a supported cooling session during official testing. Frames remain restricted to pump-only RGB layouts until fan lighting can be preserved.
 - The wireless headset tray gauge uses a charge-colored fill and a red outline and terminal. Hover shows the percentage and charging status. The regular Redline build has a Rust Windows playback EQ. The private build is intended to use the upstream Equalizer APO C++ playback engine. Verify wireless output and physical mute on a connected headset. Keep all playback EQ registration away from microphone capture.
 - The regular Redline Setup can install Redline's native audio library and both of its Windows APO registrations when the headset is selected. Astra installs no RAM driver. In beta, Setup checks both identified Virtuoso SE playback outputs, receiver first. It preserves other vendors’ effect slots. For a headset connected later, Save and apply can request the Windows permission needed to connect its endpoint. The private installer and its C++ effect need their own setup, repair and uninstall validation. Playback EQ and microphone boost are separate effects. Keep firmware mute as the default.
@@ -237,7 +237,7 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - The GNU release build and 108 automated tests passed (6 ignored). The hardware-free Commander dashboard check passed. Extracted standard Setup and the portable archive and confirmed each Commander payload matched the release DLL by SHA-256. Both Setup variants built after fixing synchronous audio export. The installers were not run.
 
 - The receiver check verified an existing wireless link without a wired audio session. A controlled Virtuoso SE pairing trace and a recovery test are still needed. Keep pairing data out of the repository.
-- The old portable ZIP checked the signed module before failing the driver open. Astra no longer uses that transport. Verify the executable alone reports preset-only mode.
+- The old portable ZIP checked the signed module before failing the driver open. Standard Astra never opens PawnIO. Verify local presets with the matching RAM DLL. Test the optional privileged transport separately.
 
 ## Official test checklist
 
@@ -257,7 +257,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
   restore it and verify the preset survived. No driver or service should appear.
 
 - [ ] **Together. Primary acceptance test.** With a supported AMD system and the wireless headset connected, run only `Redline-Setup.exe`. Complete any restart requested by setup and open Redline from Start. Verify Setup leaves any shared driver unchanged. The same setup run registers playback EQ and mic boost and links them to the active headset endpoints. Compare vendor apps and startup states before and after. Press the physical mic mute button and verify silence in a recording, then unmute and verify the signal returns.
-- [ ] **Together.** From a normal Windows terminal run `& "$env:ProgramFiles\Redline\Redline.exe" check-ram-driver`. Expect a preset-only error without any driver access. Run the same executable with `check-headset-audio` and verify both effects report registered and linked. These are read-only diagnostics. Complete the RAM and headset behavior checks below before marking the one-run test passed.
+- [ ] **Together.** From a normal Windows terminal run `& "$env:ProgramFiles\Redline\Redline.exe" check-ram-driver`. Expect a diagnostic explaining administrator sign-in without driver access. Run the same executable with `check-headset-audio` and verify both effects report registered and linked. These are read-only diagnostics. Complete the RAM and headset behavior checks below before marking the one-run test passed.
 - [ ] **Together.** Verify a clean installation does not add any shared driver. Use a spare machine or isolated Windows test environment if the daily-use PC already has the driver. With the headset absent, setup should finish and register the effects. Connecting the headset later should let **Save and apply** connect the endpoint from within Redline.
 - [ ] **Together.** Try upgrading and repairing on a test installation. Existing profiles and startup choices remain available, the Start shortcut launches the correct build, and the newer audio library registers. Confirm uninstall removes Redline's installed app and owned audio bindings while normal headset audio, the physical mute, vendor apps, saved profiles, and the shared PawnIO driver remain available.
 - [ ] **Solo.** Extract the full portable ZIP into its own folder and open `Redline.exe`. Verify the UI and existing settings open. Confirm the setup and portable builds display the same feature set. If Windows or the driver blocks a feature, record the exact message.
@@ -296,7 +296,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 - [ ] **Together.** Verify tray exit and installer module-selection combinations. Review live resize across display scaling settings. Individual pump LED mapping is deferred.
 
 - [ ] **Together.** Test physical ARGB headers 1 and 2 using distinct colors. Header 3 and the motherboard logo already passed a two-way live isolation check. Verify **Connected** only when Aura positively reports occupancy. The active header 3 reported **Unknown**.
-- [ ] **Together.** Confirm RAM lists four editable slots and shows physical occupancy correctly. Save and reload all 24 colors. Defer hardware acceptance until a signed RGB-only driver is ready.
+- [ ] **Together.** Confirm RAM lists four editable slots and shows physical occupancy correctly. Save and reload all 24 colors. After separate approval, run the [administrator startup and RAM checks](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates).
 - [ ] **Together.** Verify the center and rings against the physical pump. Identify which of the eight additional points are visible. Keep any unverified addresses labeled in the test notes. Verify changing pump lighting leaves pump speed alone. On a shared RGB stream, check that Redline preserves fan lighting and reports when it cannot safely apply the pump preset.
 - [ ] **Deferred.** Verify Fixed RPM and custom curve behavior with a conservative plan. Live fan channels, pump RPM, coolant, and the Fixed % response already passed. Confirm the intended fan responds and pump output remains stable.
 - [x] **Together.** Verify the saved 35% plan after Windows Restart. Confirmed a new boot, the sign-in Redline process, the first acknowledged Commander write, and the unchanged plan. The user confirmed prompt application.

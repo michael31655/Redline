@@ -1,5 +1,8 @@
 # 03_PERFORMANCE_AND_LIFECYCLE.md
 
+**RAM v3.** The [administrator RAM handoff](../audits/19-admin-ram-startup.md) adds a worker with one active and one pending request. Poll every 50 ms only during transfers. Join on exit. No service. The editor lifetime below is unchanged.
+
+
 ## Offline regression coverage
 
 Run the [offline suite](05_TEST_AND_VALIDATION.md#modular-cleanup-checks)

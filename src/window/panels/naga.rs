@@ -583,6 +583,7 @@ fn cycle_bindings() -> Result<()> {
 }
 
 fn replay_original(code: u32) {
+    if !crate::admin::allow_input() { return; }
     if matches!(code, 8 | 9) {
         let event = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 {
             mi: MOUSEINPUT { dwFlags: MOUSEEVENTF_HWHEEL, mouseData: if code == 8 { (-120_i32) as u32 } else { 120 }, ..Default::default() }

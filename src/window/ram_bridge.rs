@@ -20,6 +20,10 @@ use windows_sys::Win32::{
 
 const RAM_FILE: &str = "ram-leds.txt";
 
+mod live;
+pub(super) use live::{poll, restore, TIMER};
+use live::{enqueue, Request, STATUS};
+
 pub const POINTER_DOWN: u32 = WM_APP + 0x100;
 
 pub struct Bridge {
@@ -77,7 +81,7 @@ impl Bridge {
 
     fn seed(&self) {
         let Ok(path) = crate::profile_path() else { return };
-        let Ok(value) = std::fs::read_to_string(path.with_file_name(RAM_FILE)) else { return };
+        let Ok(value) = crate::settings::read_setting(path.with_file_name(RAM_FILE)) else { return };
         let Ok(colors) = led_pages::parse_colors(&value, true) else { return };
         let mut frame = [[0u8; 3]; 24];
         for (slot, color) in frame.iter_mut().zip(colors) {
@@ -126,7 +130,11 @@ impl Bridge {
         let _ = self.call(16, &input, &mut []);
         if visible {
             self.update_inventory();
-            self.set_text(1, ram::PRESET_ONLY);
+            if crate::admin::active() {
+                STATUS.with_borrow(|text| self.set_text(1, text));
+            } else {
+                self.set_text(1, ram::PRESET_ONLY);
+            }
         }
     }
 
@@ -204,8 +212,14 @@ impl Bridge {
             return;
         }
         self.dirty.set(false);
-        super::confirm_saved(root, led_pages::RAM);
-        self.set_text(1, "Saved locally. RAM LEDs are unchanged.");
+        if crate::admin::active() {
+            if let Ok(colors) = frame.try_into() {
+                enqueue(root, Request { colors, slots: 15, save: Some(super::save_revision()) });
+            }
+        } else {
+            super::confirm_saved(root, led_pages::RAM);
+            self.set_text(1, "Saved locally. RAM LEDs are unchanged.");
+        }
     }
 
     fn open_picker(&self, root: HWND) {
@@ -222,11 +236,17 @@ impl Bridge {
         let dirty = Rc::clone(&self.dirty);
         let dashboard = self.dashboard;
         let handle = self.handle;
+        let previewed = Rc::new(Cell::new(false));
+        let replay = Rc::clone(&previewed);
         let preview_picker = Rc::clone(&self.module);
         let finish_picker = Rc::clone(&preview_picker);
         color_picker::open_color(root, selected_color, "LED color", color_picker::Callbacks {
             preview: Box::new(move |color| {
-                let _ = preview_with(&preview_picker, handle, color);
+                if preview_with(&preview_picker, handle, color).is_ok() && crate::admin::active() {
+                    previewed.set(true);
+                    let colors = picker_frame(original, selection, Some(color));
+                    enqueue(root, Request::selection(colors, selection));
+                }
                 unsafe {
                     RedrawWindow(
                         dashboard,
@@ -241,6 +261,9 @@ impl Bridge {
                 if let Err(error) = import_with(&finish_picker, handle, &frame) {
                     crate::settings::log("ram", &format!("Could not commit the RAM color selection. {error}"));
                     return;
+                }
+                if crate::admin::active() && (replay.get() || frame != original) {
+                    enqueue(root, Request::selection(frame, selection));
                 }
                 if frame != original {
                     dirty.set(true);

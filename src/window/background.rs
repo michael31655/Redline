@@ -453,8 +453,13 @@ pub(super) fn visit_processes(mut visit: impl FnMut(u32, &str)) -> std::io::Resu
             let end = process.szExeFile.iter().position(|&ch| ch == 0).unwrap_or(process.szExeFile.len());
             visit(process.th32ProcessID, &String::from_utf16_lossy(&process.szExeFile[..end]));
             if Process32NextW(snapshot, &mut process) == 0 {
+                let error = std::io::Error::last_os_error();
                 CloseHandle(snapshot);
-                return Ok(());
+                return if error.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_NO_MORE_FILES as i32) {
+                    Ok(())
+                } else {
+                    Err(error)
+                };
             }
         }
     }

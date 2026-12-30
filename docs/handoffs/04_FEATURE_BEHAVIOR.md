@@ -19,7 +19,7 @@ gentle AutoEq choice scales the parametric preamp and gains to 65 percent.
 The Device and Lighting tabs share one headset logo draft and two brightness controls.
 A Lighting save keeps the on-disk battery and voice choices. Live logo color
 requires an explicitly started wireless software session. Editing or saving a
-color alone never transfers mic ownership. RAM colors remain preset-only.
+color alone never transfers mic ownership. Standard RAM mode saves presets only. The [administrator RAM handoff](../audits/19-admin-ram-startup.md) covers the separate sign-in profile, volatile preview, Cancel and saved-color restore.
 Mouse lighting pages display the draft even if the hardware is offline.
 
 Astra adds an explicitly opt-in wireless mic LED test. The Device switch

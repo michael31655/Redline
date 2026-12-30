@@ -194,13 +194,11 @@ Redline configures the policy again. [Validation log](PROGRESS.md#validation-log
 
 ## RAM module
 
-Build `hardware/ram` as `RedlineRam.dll`. Keep role `ram_ui02` and the
+Build `hardware/ram` as `RedlineRam.dll`. Keep role `ram_ui03` and the
 [editor protocol](CONTRACT.md#ram-lighting-module-astra-revision-to-d16)
 together. The DLL owns slot parsing, the LED grid, hit testing and preview.
 The host validates metadata and caches four slot bytes across DLL unloading.
-The host bridge owns the shared picker and the local preset. Startup and
-editing must never open a general-purpose hardware driver. See the
-[RAM report](RAM_MODULE_REPORT.md) before planning physical LED support.
+The host bridge owns the shared picker and the local preset. Only the [administrator path](../audits/19-admin-ram-startup.md) may submit the fixed slot frame. Keep the standard editor and all offline fixtures driver-free.
 
 **RAM replacement prompt.** "Implement the new kit in `hardware/ram` using
 synthetic SMBIOS tables. Preserve all four editable slots and the six RGB
