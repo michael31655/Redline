@@ -33,7 +33,7 @@ All eight passed offline isolation checks. A [standalone template](docs/modular/
 | Macro creation and playback | ✅ Implemented |
 | Mouse button remapping | 🟡 Final hardware verification |
 | DPI switching and notifications | ✅ Previously worked on hardware |
-| Exact DPI text entry | 🟡 Retest typing, slider position and saving |
+| Exact DPI text entry | 🟡 Focus and slider tests passed offline. Retest desktop typing and saving |
 | Fan control and live monitoring | ✅ Fixed percentage and firmware return tested on hardware |
 | Automatic 35% cooling profile | ✅ Windows Restart passed. Cold power-on still pending |
 | Headset battery tray indicator | ✅ Implemented |
@@ -73,7 +73,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Profile validation and rollback | ✅ Automated recovery checks passed |
 | Hardware communication safeguards | ✅ Implemented. Validate device behavior separately |
 | Crash recovery | 🟡 Further live testing |
-| Responsive resizing | 🟡 Final visual inspection |
+| Responsive resizing | 🟡 51 layout scales checked. Desktop inspection pending |
 | Background RAM and CPU measurements | 🔴 Outstanding |
 | Documentation and handoffs | ✅ Linked to this checklist |
 
@@ -81,7 +81,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 
 | Last recorded check | Result |
 |---|---|
-| Rust workspace | ✅ 348 passed, 10 ignored |
+| Rust workspace | ✅ 350 passed, 10 ignored |
 | Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full package and two preset-only fallback cases passed |
@@ -110,7 +110,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 |---|---|
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
 | Beta `d2d6b3f` | 🟡 Staged for wireless EQ testing in `target/astra/beta` |
-| Latest implementation | ✅ Module isolation, metadata and installer recovery verified offline. No installation or promotion |
+| Latest implementation | ✅ DPI controls, responsive layout and font cleanup verified offline. No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The newer source has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.

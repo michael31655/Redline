@@ -101,11 +101,23 @@ impl LightingTile {
 #[test]
 fn lighting_controls_stay_inside_aligned_cards_at_compact_scales() {
     let layout = LightingLayout::fixture(Some(crate::hardware::aura::fixture(&[0, 4, 5, 6])));
-    for scale in [55, 65, 75, 85, 100] {
-        let bounds = |[x, y, w, h]: [i32; 4]| [x, y, x + w, y + h].map(|n| (n * scale + 50) / 100);
+    for scale in 50..=100 {
+        let bounds = |design| {
+            let [x, y, width, height] = super::panels::scale::control_bounds(
+                appearance::rect(design), super::panels::SIDEBAR_WIDTH, scale,
+            );
+            [x, y, x + width, y + height]
+        };
+        let check_swatch = |design| {
+            let [x, y, right, bottom] = bounds(design);
+            assert_eq!([right - x, bottom - y], [(140 * scale + 50) / 100, (46 * scale + 50) / 100]);
+        };
+        for (x, y) in [(640, 472), (640, 243), (740, 358)] {
+            check_swatch(appearance::color_rect(x, y));
+        }
         for index in [0, 2, 3, 4, 5, 6] {
             let tile = layout.tile(index).unwrap();
-            assert_eq!(&tile.preview[2..], &[140, 46]);
+            check_swatch(tile.preview);
             let [left, top, right, bottom] = bounds(tile.card);
             let mut prior: Vec<[i32; 4]> = Vec::new();
             for rect in [tile.name, tile.status, tile.preview] {

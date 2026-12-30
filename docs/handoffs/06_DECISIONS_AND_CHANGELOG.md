@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**14. Editor consistency.** Align keyboard actions from the scaled swatch.
+Use a shared geometry calculation and reuse fonts at equal pixel heights.
+Select the DPI number on entry and honor direct rail clicks and fine drags.
+Keep the desktop regression open until verified in the full editor.
+
 **13. Module isolation.** Keep catalog failure global and marker failure
 local to the affected role. Require both AIO and Commander for pump
 transport. The 297 offline configurations include 24 individual fault

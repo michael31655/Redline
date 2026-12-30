@@ -251,6 +251,8 @@ when extending module-owned controls.
   height 48. Caption y 64, height 21. Keyboard selection help y 86.
 - Keyboard toolbar y 117, grid y 187. Keep the 28 px horizontal and 18 px
   vertical selection gutters. Show the selection count on the right.
+  Keep 12 px between the scaled swatch, Paint selection and Fill. Center
+  them on the same line at y=140. Check 50 through 100 percent scale.
 - Headset EQ shows playback configuration to the right of the graph title
   at [456, 487, 479, 17]. Keep it right-aligned, on the card background and
   independent of the footer. Check both transport labels together at the
@@ -260,6 +262,9 @@ when extending module-owned controls.
   part of each field's click target. Never recenter the slider after typing.
   Map the pointer to the thumb's center, accounting for its width. Shift
   switches to relative adjustments of 1 DPI per pixel during a drag.
+  Select the full value on first focus. Allow normal caret movement on
+  later clicks. Clicking the rail jumps directly to the pointer. Starting
+  a Shift drag anywhere on the rail must preserve the current value.
   The active DPI label uses the same clipped red fill and dark ink as the
   selected navigation item. Repaint both the old and new child labels.
   Keep the active row marker independent of the accent outline on the

@@ -1919,6 +1919,9 @@ unsafe extern "system" fn dpi_field_proc(
         if matches!(message, WM_SETFOCUS | WM_KILLFOCUS) {
             let result = DefSubclassProc(field, message, w, l);
             let panel = GetParent(field);
+            if message == WM_SETFOCUS {
+                SendMessageW(field, EM_SETSEL, 0, -1);
+            }
             let sibling = w as HWND;
             let transfer = !sibling.is_null() && GetParent(sibling) == panel
                 && DPI_FIELDS.contains(&(GetDlgCtrlID(sibling) as usize));
@@ -1940,7 +1943,6 @@ unsafe extern "system" fn dpi_field_proc(
         }
         if message == WM_LBUTTONDOWN && GetFocus() != field {
             SetFocus(field);
-            SendMessageW(field, EM_SETSEL, 0, -1);
             return 0;
         }
         DefSubclassProc(field, message, w, l)
@@ -1983,17 +1985,23 @@ unsafe extern "system" fn dpi_slider_proc(
         if message == WM_LBUTTONDOWN {
             let mut thumb = RECT::default();
             SendMessageW(slider, TBM_GETTHUMBRECT, 0, (&mut thumb as *mut RECT) as isize);
-            if (x - (thumb.left + thumb.right) / 2).abs() <= 7 {
-                let mut rail = RECT::default();
-                SendMessageW(slider, TBM_GETCHANNELRECT, 0, (&mut rail as *mut RECT) as isize);
+            let mut rail = RECT::default();
+            SendMessageW(slider, TBM_GETCHANNELRECT, 0, (&mut rail as *mut RECT) as isize);
+            let center = (thumb.left + thumb.right) / 2;
+            let left = rail.left + (thumb.right - thumb.left) / 2;
+            let right = rail.right - (thumb.right - thumb.left + 1) / 2;
+            if right > left {
                 SetFocus(slider);
                 SetCapture(slider);
                 if GetCapture() == slider {
-                    let drag = DpiDrag {
-                        last_x: x,
-                        left: rail.left + (thumb.right - thumb.left) / 2,
-                        right: rail.right - (thumb.right - thumb.left + 1) / 2,
-                    };
+                    let mut drag = DpiDrag { last_x: center, left, right };
+                    let fine = w & windows_sys::Win32::System::SystemServices::MK_SHIFT as usize != 0;
+                    if !fine && (x - center).abs() > 7 {
+                        let previous = SendMessageW(slider, TBM_GETPOS, 0, 0) as i32;
+                        position_dpi(slider, drag.value_at(x, previous, false));
+                        slide_dpi(GetParent(slider), slider);
+                    }
+                    drag.last_x = x;
                     DPI_DRAG.set(Some((slider, drag)));
                     return 0;
                 }
@@ -2299,6 +2307,21 @@ fn dpi_panel_click_typing_and_slider_share_one_scale() {
             }
             SendMessageW(slider, WM_LBUTTONUP, 0, (low + 5) as isize);
             assert_eq!(text(field), SendMessageW(slider, TBM_GETPOS, 0, 0).to_string());
+            for x in [mid, high, low] {
+                SendMessageW(slider, WM_LBUTTONDOWN, 1, x as isize);
+                assert!((thumb() - x).abs() <= 1);
+                SendMessageW(slider, WM_LBUTTONUP, 0, x as isize);
+                assert_eq!(text(field), SendMessageW(slider, TBM_GETPOS, 0, 0).to_string());
+            }
+            SendMessageW(slider, WM_LBUTTONDOWN, 1 | shift, mid as isize);
+            SendMessageW(slider, WM_MOUSEMOVE, 1 | shift, (mid + 2) as isize);
+            assert_eq!(text(field), "102");
+            SendMessageW(slider, WM_CANCELMODE, 0, 0);
+            assert!(DPI_DRAG.get().is_none());
+            SetFocus(field);
+            assert_eq!(SendMessageW(field, windows_sys::Win32::UI::Controls::EM_GETSEL, 0, 0), 3 << 16);
+            SendMessageW(field, WM_CHAR, b'8' as usize, 1);
+            assert_eq!(text(field), "8");
             click(162);
             click(269);
         }
@@ -2371,7 +2394,7 @@ fn all_side_plate_controls_fit_and_scale_with_the_assignment_drawer() {
                 page.layout_map();
                 let positions = page.map_positions();
                 assert_eq!(positions.len(), [0, 2, 7, 12][view]);
-                for percent in [100, 71, 55, 83, 100] {
+                for percent in (50..=100).rev().chain([71, 55, 83, 100]) {
                     super::scale::layout(root, percent, 0, &positions);
                     let [left, top, width, height] = super::scale::bounds(root, page.plate());
                     let mut occupied: Vec<[i32; 4]> = vec![];

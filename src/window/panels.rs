@@ -684,6 +684,18 @@ fn selector(window: HWND, bounds: [i32; 4]) -> HWND {
     field
 }
 
+fn keyboard_color_tools(percent: i32) -> [(usize, [i32; 4]); 3] {
+    let [_, _, width, height] = scale::control_bounds(
+        appearance::rect(appearance::color_rect(0, 0)), 0, percent,
+    );
+    let paint_x = 27 + width + 12;
+    [
+        (PICK_KEY_COLOR, [27, 117 + (46 - height) / 2, width, height]),
+        (PAINT_SELECTION, [paint_x, 123, 142, 34]),
+        (FILL, [paint_x + 154, 123, 120, 34]),
+    ]
+}
+
 fn keyboard_page(window: HWND, base: Color, colors: KeyColors) -> Result<Panel> {
     build_keyboard_page(window, base, colors, crate::hardware::keyboard::layout()?)
 }
@@ -1176,12 +1188,8 @@ impl Keyboard {
         }
         place(self.help, [27, 86, layout.width - 54, 22]);
         place(self.selection_label, [layout.width - 155, 127, 128, 26]);
-        for (hwnd, x, width, height) in [
-            (button(PICK_KEY_COLOR), 27, s(appearance::COLOR_WIDTH), s(appearance::COLOR_HEIGHT)),
-            (button(PAINT_SELECTION), 179, 142, 34),
-            (button(FILL), 333, 120, 34),
-        ] {
-            place(hwnd, [x, 117 + (46 - height) / 2, width, height]);
+        for (id, bounds) in keyboard_color_tools(header_scale) {
+            place(button(id), bounds);
         }
         place(
             self.grid,
@@ -1350,6 +1358,21 @@ mod resize_tests {
                 assert!(height <= client_height, "page {page} needs {height}px of {client_height}px");
                 let (keyboard_left, _, _, keyboard_percent) = page_extent(KEYBOARD, (viewport, client_height));
                 assert_eq!((left, percent), (keyboard_left, keyboard_percent), "page {page}");
+            }
+        }
+    }
+
+    #[test]
+    fn keyboard_toolbar_keeps_its_spacing_at_every_scale() {
+        for percent in 50..=100 {
+            let [(_, color), (_, paint), (_, fill)] = keyboard_color_tools(percent);
+            assert_eq!(color[2], (140 * percent + 50) / 100);
+            assert_eq!(color[3], (46 * percent + 50) / 100);
+            assert_eq!(paint[0] - color[0] - color[2], 12);
+            assert_eq!(fill[0] - paint[0] - paint[2], 12);
+            assert!(fill[0] + fill[2] < 632 - 155);
+            for [_, y, _, height] in [color, paint, fill] {
+                assert!((2 * y + height - 280).abs() <= 1);
             }
         }
     }

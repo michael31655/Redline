@@ -22,9 +22,14 @@ struct Page {
     overrides: Vec<(HWND, [i32; 4])>,
 }
 
+struct FontFamily {
+    original: LOGFONTW,
+    sizes: HashMap<i32, HFONT>,
+}
+
 thread_local! {
     static PAGES: RefCell<HashMap<HWND, Page>> = RefCell::new(HashMap::new());
-    static FONTS: RefCell<HashMap<(usize, i32), HFONT>> = RefCell::new(HashMap::new());
+    static FONTS: RefCell<HashMap<usize, FontFamily>> = RefCell::new(HashMap::new());
 }
 
 pub fn capture(window: HWND, children: impl IntoIterator<Item = HWND>) {
@@ -111,12 +116,18 @@ pub fn forget(window: HWND) {
     PAGES.with(|pages| pages.borrow_mut().remove(&window));
 }
 
-pub fn release_fonts() {
+pub fn release_fonts() -> usize {
     FONTS.with(|fonts| {
-        for font in fonts.take().into_values() {
-            unsafe { DeleteObject(font) };
+        let mut deleted = 0;
+        for family in fonts.take().into_values() {
+            for font in family.sizes.into_values() {
+                if unsafe { DeleteObject(font) } != 0 {
+                    deleted += 1;
+                }
+            }
         }
-    });
+        deleted
+    })
 }
 
 fn scale(value: i32, percent: i32) -> i32 {
@@ -127,32 +138,64 @@ pub(crate) fn font_at(original: usize, percent: i32) -> usize {
     if original == 0 || percent == 100 {
         return original;
     }
-    let mut spec = LOGFONTW::default();
-    unsafe {
-        if GetObjectW(
-            original as HFONT,
-            std::mem::size_of::<LOGFONTW>() as i32,
-            (&mut spec as *mut LOGFONTW).cast(),
-        ) == 0
-        {
+    FONTS.with_borrow_mut(|families| {
+        use std::collections::hash_map::Entry;
+        let family = match families.entry(original) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let mut spec = LOGFONTW::default();
+                let size = std::mem::size_of::<LOGFONTW>() as i32;
+                if unsafe { GetObjectW(original as HFONT, size, (&mut spec as *mut LOGFONTW).cast()) } != size {
+                    return original;
+                }
+                entry.insert(FontFamily { original: spec, sizes: HashMap::new() })
+            }
+        };
+        let height = scale(family.original.lfHeight, percent).min(-10);
+        if height == family.original.lfHeight {
             return original;
         }
-        let height = scale(spec.lfHeight, percent).min(-10);
-        if height == spec.lfHeight {
-            return original;
+        match family.sizes.entry(height) {
+            Entry::Occupied(entry) => *entry.get() as usize,
+            Entry::Vacant(entry) => {
+                let mut spec = family.original;
+                spec.lfHeight = height;
+                let font = unsafe { CreateFontIndirectW(&spec) };
+                if font.is_null() {
+                    return original;
+                }
+                entry.insert(font);
+                font as usize
+            }
         }
-        spec.lfHeight = height;
-        let font = FONTS.with(|fonts| {
-            *fonts
-                .borrow_mut()
-                .entry((original, height))
-                .or_insert_with(|| CreateFontIndirectW(&spec))
+    })
+}
+
+#[test]
+fn scaled_fonts_share_pixel_heights_and_release_each_editor_session() {
+    for _ in 0..8 {
+        let font = unsafe { CreateFontIndirectW(&LOGFONTW { lfHeight: -20, ..Default::default() }) };
+        assert!(!font.is_null());
+        let original = font as usize;
+        assert_eq!(font_at(original, 100), original);
+        let scaled = font_at(original, 75);
+        assert_ne!(scaled, original);
+        assert_eq!(scaled, font_at(original, 76));
+        for percent in (50..=100).chain((50..=100).rev()) {
+            let handle = font_at(original, percent);
+            let mut actual = LOGFONTW::default();
+            assert_ne!(unsafe { GetObjectW(handle as HFONT, std::mem::size_of::<LOGFONTW>() as i32,
+                (&mut actual as *mut LOGFONTW).cast()) }, 0);
+            assert_eq!(actual.lfHeight, scale(-20, percent));
+        }
+        FONTS.with_borrow(|fonts| {
+            assert_eq!(fonts.len(), 1);
+            assert_eq!(fonts[&original].sizes.len(), 10);
         });
-        if font.is_null() {
-            original
-        } else {
-            font as usize
-        }
+        assert_eq!(release_fonts(), 10);
+        assert!(FONTS.with_borrow(HashMap::is_empty));
+        assert_eq!(release_fonts(), 0);
+        assert_ne!(unsafe { DeleteObject(font) }, 0);
     }
 }
 
@@ -213,12 +256,6 @@ pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32;
                 continue;
             }
             let b = position.map_or(control.bounds, super::appearance::rect);
-            let [x, y, right, bottom] = [
-                origin + scale(b.left - origin, percent),
-                scale(b.top, percent),
-                origin + scale(b.right - origin, percent),
-                scale(b.bottom, percent),
-            ];
             if new_control || page.percent != percent {
                 let font = *fonts.entry(control.font).or_insert_with(|| font_at(control.font, percent));
                 let font_changed = control.current_font != font;
@@ -227,14 +264,7 @@ pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32;
                 }
                 control.current_font = font;
             }
-            let (width, height) = if b.right - b.left == super::appearance::COLOR_WIDTH
-                && b.bottom - b.top == super::appearance::COLOR_HEIGHT
-            {
-                (scale(b.right - b.left, percent), scale(b.bottom - b.top, percent))
-            } else {
-                (right - x, bottom - y)
-            };
-            moves.push((control.window, [x, y, width, height]));
+            moves.push((control.window, control_bounds(b, origin, percent)));
         }
         page.percent = percent;
         page.origin = origin;
@@ -266,17 +296,21 @@ pub fn layout(window: HWND, percent: i32, origin: i32, overrides: &[(HWND, [i32;
     place_children(&moves);
 }
 
+pub(in crate::window) fn control_bounds(b: RECT, origin: i32, percent: i32) -> [i32; 4] {
+    let x = origin + scale(b.left - origin, percent);
+    let y = scale(b.top, percent);
+    let (width, height) = if b.right - b.left == super::appearance::COLOR_WIDTH
+        && b.bottom - b.top == super::appearance::COLOR_HEIGHT
+    {
+        (scale(b.right - b.left, percent), scale(b.bottom - b.top, percent))
+    } else {
+        (origin + scale(b.right - origin, percent) - x, scale(b.bottom, percent) - y)
+    };
+    [x, y, width, height]
+}
+
 pub fn bounds(window: HWND, coords: [i32; 4]) -> [i32; 4] {
-    let percent = percent(window);
-    let [x, y, width, height] = coords;
-    let left = scale(x, percent);
-    let top = scale(y, percent);
-    [
-        left,
-        top,
-        scale(x + width, percent) - left,
-        scale(y + height, percent) - top,
-    ]
+    control_bounds(super::appearance::rect(coords), 0, percent(window))
 }
 
 pub fn rect(window: HWND, origin: i32, rect: RECT) -> RECT {

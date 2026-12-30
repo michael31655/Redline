@@ -190,6 +190,12 @@ tests. DPI entry still needs separate confirmation. See [mic checks](../audits/1
 
 ## DPI typing regression
 
+Hidden Windows controls passed first-focus selection, rail endpoint and
+midpoint checks and Shift drag checks at two sizes. The geometry tests
+exercise color controls, motherboard cards, keyboard toolbar spacing and
+mouse side maps across 51 scales. Desktop typing and visual acceptance
+remain open.
+
 1. On the approved test desktop, open Mouse → DPI. Try the first field,
    the painted border and another enabled row. Press Ctrl+A and type 1234.
    Check selection, caret, first digit and final value. Do this before saving.

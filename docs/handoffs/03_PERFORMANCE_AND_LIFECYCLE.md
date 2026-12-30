@@ -5,6 +5,12 @@
 
 ## Offline regression coverage
 
+Cache each original font description for the editor lifetime and share scaled
+fonts by base font and actual pixel height. Clear both caches before the base
+handles can be reused. Eight simulated scaling sessions each created and
+successfully released ten scaled fonts. A second release freed zero. Measure
+resident memory, CPU and redraw latency separately on a real desktop.
+
 Run the [offline suite](05_TEST_AND_VALIDATION.md#modular-cleanup-checks)
 before measuring. Macro editors and pending repeats share immutable compiled
 steps. Test that storage is freed after the last reference. Cooling uses fixed
