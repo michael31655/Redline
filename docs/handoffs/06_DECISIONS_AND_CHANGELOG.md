@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**19. Input routing.** Select the game from the same window that owns
+playback. Cancel on scheduling failure or a successful macro list change.
+Keep key-up cleanup restricted to delivered key-down and mouse-down events.
+Tests use synthetic targets, with no input sent.
+
 **18. Native audio.** While streaming, ignore incomplete writes. During
 restore, only recover the observed playback revision while holding the
 writer lock. Preserve newer updates. The linked endpoint and preset

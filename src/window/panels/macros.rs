@@ -135,10 +135,12 @@ impl Drop for Pending {
 
 impl Pending {
     fn release_held(&mut self) -> bool {
-        release_tracked(&mut self.held, |release| unsafe {
-            SendInput(1, &release, size_of::<INPUT>() as i32) == 1
-        })
+        release_tracked(&mut self.held, release_event)
     }
+}
+
+fn release_event(release: INPUT) -> bool {
+    unsafe { SendInput(1, &release, size_of::<INPUT>() as i32) == 1 }
 }
 
 fn release_tracked(held: &mut Vec<(u32, u32, INPUT)>, mut release: impl FnMut(INPUT) -> bool) -> bool {
@@ -148,13 +150,20 @@ fn release_tracked(held: &mut Vec<(u32, u32, INPUT)>, mut release: impl FnMut(IN
     held.is_empty()
 }
 
-fn send_inputs(events: &[INPUT]) -> usize {
-    if !crate::admin::allow_input() { return 0; }
+fn target_ready(target: HWND, foreground: impl Fn() -> HWND, allowed: impl FnOnce() -> bool) -> bool {
+    !target.is_null() && target == foreground() && allowed() && target == foreground()
+}
+
+fn send_inputs(target: HWND, events: &[INPUT]) -> usize {
+    if !target_ready(target, || unsafe { GetForegroundWindow() }, crate::admin::allow_input) {
+        return 0;
+    }
     unsafe { SendInput(events.len() as u32, events.as_ptr(), size_of::<INPUT>() as i32) as usize }
 }
 
 pub(super) fn send_shortcut(events: &[INPUT]) -> Result<()> {
-    let sent = send_inputs(events);
+    let target = unsafe { GetForegroundWindow() };
+    let sent = send_inputs(target, events);
     if sent == events.len() {
         return Ok(());
     }
@@ -163,7 +172,7 @@ pub(super) fn send_shortcut(events: &[INPUT]) -> Result<()> {
         track_input(&mut held, event);
     }
     for _ in 0..2 {
-        if release_tracked(&mut held, |event| send_inputs(&[event]) == 1) {
+        if release_tracked(&mut held, release_event) {
             break;
         }
     }
@@ -241,9 +250,15 @@ thread_local! {
 }
 
 fn foreground_game() -> String {
+    game_for(unsafe { GetForegroundWindow() })
+}
+
+fn game_for(target: HWND) -> String {
     unsafe {
         let mut pid = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
+        if target.is_null() || GetWindowThreadProcessId(target, &mut pid) == 0 {
+            return String::new();
+        }
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if process.is_null() {
             return String::new();
@@ -622,6 +637,7 @@ fn persist(window: HWND, definitions: Vec<Definition>) -> Result<()> {
         active.definitions = definitions;
         Ok(())
     })?;
+    stop_playback(window);
     watch_games(window, needs_hook);
     update_stop_shortcut(window);
     Ok(())
@@ -644,12 +660,13 @@ pub fn queue_macro(window: HWND, id: usize, chord: isize) {
             if !matches_chord(hotkey, chord) || (state.editing_dpi && dpi_edit_key(hotkey)) {
                 return;
             }
+            let target = unsafe { GetForegroundWindow() };
             let game = if state
                 .definitions
                 .iter()
                 .any(|entry| entry.hotkey == Some(hotkey) && !entry.game.is_empty())
             {
-                foreground_game()
+                game_for(target)
             } else {
                 String::new()
             };
@@ -661,8 +678,10 @@ pub fn queue_macro(window: HWND, id: usize, chord: isize) {
                 .max_by_key(|entry| !entry.game.is_empty())
             {
                 let hold = entry.repeat.then_some(Hold::Key(hotkey.key));
-                state.pending = Some(pending(&entry.steps, Some(hotkey.key), hold));
-                unsafe { SetTimer(window, MACRO_TIMER, 10, None) };
+                let next = pending(&entry.steps, Some(hotkey.key), hold, target);
+                if let Err(error) = schedule(window, &mut state.pending, next) {
+                    crate::settings::log("macro", &error.to_string());
+                }
             }
         }
     });
@@ -691,8 +710,9 @@ pub fn trigger_named(window: HWND, name: &str, held_button: Option<u32>) -> Resu
         if matching().next().is_none() {
             return Err("This mouse button's macro no longer exists".into());
         }
+        let target = unsafe { GetForegroundWindow() };
         let game = if matching().any(|entry| !entry.game.is_empty()) {
-            foreground_game()
+            game_for(target)
         } else {
             String::new()
         };
@@ -705,19 +725,35 @@ pub fn trigger_named(window: HWND, name: &str, held_button: Option<u32>) -> Resu
         if entry.repeat != held_button.is_some() {
             return Ok(());
         }
-        state.pending = Some(pending(&entry.steps, None, held_button.map(Hold::Mouse)));
-        unsafe { SetTimer(window, MACRO_TIMER, 10, None) };
-        Ok(())
+        let next = pending(&entry.steps, None, held_button.map(Hold::Mouse), target);
+        schedule(window, &mut state.pending, next)
     })
 }
 
-fn pending(steps: &Rc<[Step]>, trigger: Option<u16>, hold: Option<Hold>) -> Pending {
+fn schedule(window: HWND, slot: &mut Option<Pending>, next: Pending) -> Result<()> {
+    let armed = !next.foreground.is_null() && next.foreground == unsafe { GetForegroundWindow() }
+        && unsafe { SetTimer(window, MACRO_TIMER, 10, None) } != 0;
+    if !armed {
+        unsafe { KillTimer(window, MACRO_TIMER) };
+    }
+    replace_pending(slot, next, armed)
+}
+
+fn replace_pending(slot: &mut Option<Pending>, next: Pending, armed: bool) -> Result<()> {
+    *slot = armed.then_some(next);
+    if !armed {
+        return Err("Macro cancelled. Focus changed or playback could not start.".into());
+    }
+    Ok(())
+}
+
+fn pending(steps: &Rc<[Step]>, trigger: Option<u16>, hold: Option<Hold>, foreground: HWND) -> Pending {
     let now = Instant::now();
     Pending {
         steps: Rc::clone(steps),
         cursor: 0,
         trigger: if hold.is_some() { None } else { trigger },
-        foreground: unsafe { GetForegroundWindow() },
+        foreground,
         release_deadline: now + Duration::from_secs(2),
         resume: now,
         held: Vec::new(),
@@ -773,9 +809,9 @@ fn run_steps(pending: &mut Pending) -> bool {
             }
             Step::Delay(_) => {}
             Step::Input(events) => {
-                if unsafe { GetForegroundWindow() } != pending.foreground
-                    || pending.repeat.is_some_and(|hold| !hold.is_down())
-                    || !send_batch(&mut pending.held, events, send_inputs)
+                let target = pending.foreground;
+                if pending.repeat.is_some_and(|hold| !hold.is_down())
+                    || !send_batch(&mut pending.held, events, |batch| send_inputs(target, batch))
                 {
                     return false;
                 }
@@ -1428,6 +1464,33 @@ fn event(key: u16, scan: u16, flags: u32) -> INPUT {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn macro_input_requires_the_same_foreground_through_permission_checks() {
+        let first = std::ptr::dangling_mut::<std::ffi::c_void>();
+        let second = std::ptr::dangling_mut::<u16>().cast();
+        let current = Cell::new(first);
+        assert!(target_ready(first, || current.get(), || true));
+        assert!(!target_ready(first, || current.get(), || false));
+        assert!(!target_ready(first, || current.get(), || {
+            current.set(second);
+            true
+        }));
+        assert!(!target_ready(first, || current.get(), || panic!()));
+        assert!(!target_ready(null_mut(), || panic!(), || panic!()));
+    }
+
+    #[test]
+    fn failed_macro_schedule_discards_old_and_new_playback() {
+        let steps: Rc<[Step]> = sequence("wait 100").unwrap().into();
+        let next = || pending(&steps, None, None, std::ptr::dangling_mut::<std::ffi::c_void>());
+        let mut slot = None;
+        replace_pending(&mut slot, next(), true).unwrap();
+        assert_eq!(Rc::strong_count(&steps), 2);
+        assert!(replace_pending(&mut slot, next(), false).is_err());
+        assert!(slot.is_none());
+        assert_eq!(Rc::strong_count(&steps), 1);
+    }
 
     #[test]
     fn interrupted_shortcuts_release_only_delivered_inputs_in_reverse_order() {

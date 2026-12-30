@@ -305,6 +305,11 @@ the page discards the proposal.
   never invoke a new assignment that reused its ID. Yield during long
   zero-delay runs so Stop and foreground changes take effect. Only legacy
   parsing treats `keys:` specially. Text steps send literal UTF-16.
+  Capture one foreground window before game lookup. Require it again
+  at timer setup and on both sides of the input permission check.
+  A focus change can still occur during a Windows input call. Release
+  tracked inputs on cancellation. A failed timer must clear the pending
+  sequence. Stop old playback after saving or deleting a definition.
 
 ### Physical DPI and profile writes
 
