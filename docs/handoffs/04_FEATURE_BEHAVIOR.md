@@ -269,7 +269,10 @@ the page discards the proposal.
   still remove the legacy entry.
 - `profile_backup.rs` keeps `PROFILE_FILES` in legacy backup order. Preserve
   older whole-profile entries when splitting files. Validate all missing
-  sections before publishing any starter preset. Ignore a trailing legacy
+  sections before publishing any starter preset. Read only the inputs the
+  missing sections use, including shared colors for the four lighting
+  sections. Keep damaged presets in place. Load Profile and setup transfer
+  identify a broken preset by filename. Ignore a trailing legacy
   shutdown color. Full lighting restores supply all colors and counts.
   Partial restores must first read and merge the existing data. Never save
   an unreadable draft's fallback values or replace the last useful recovery

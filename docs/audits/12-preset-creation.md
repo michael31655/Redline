@@ -42,3 +42,13 @@ initialization can continue. The helper seeds from the whole-profile backup
 only when all 17 expected preset files are absent. It preserves existing
 categories. Missing categories can be recreated, while a corrupt existing
 file still needs a separate recovery path.
+
+### Partial repairs
+
+The startup path now reads only the runtime inputs required by missing
+categories. Offline tests recreated each of the 17 presets byte for byte
+with an unrelated file over the limit. When both RAM and mouse lighting
+were missing and RAM settings exceeded the limit, neither was published.
+The next attempt succeeded after fixing the source data. Load Profile and
+setup transfer now name a damaged preset and leave its bytes unchanged.
+A crash between individual file writes can still interrupt a batch.

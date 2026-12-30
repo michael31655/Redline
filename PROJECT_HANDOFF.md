@@ -2,7 +2,11 @@
 
 **Project status requests.** Read [the living checklist](PROJECT_STATUS.md) and report it directly in chat. Update it with each milestone, including test evidence and any changes to the daily, beta or development builds.
 
-**Current source.** All six offline milestones passed their automated checks. See the [offline hardening log](docs/audits/16-offline-hardening.md) for changes after the modular split. The deployed build and staged wireless EQ beta remain separate.
+**Current source.** The latest offline checks cover setup recovery, all
+256 module combinations, DPI editing, scaling, font cleanup and isolated
+preset repair. See [test evidence](PROJECT_STATUS.md#5-automated-testing)
+and [decisions](docs/handoffs/06_DECISIONS_AND_CHANGELOG.md). Keep the
+deployed build and staged wireless EQ beta separate.
 
 **First task next session — wireless EQ and physical mute.** The owner
 deferred the live test during a call. Wait for the owner to be ready and

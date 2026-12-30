@@ -379,6 +379,26 @@ struct Preset {
 }
 
 impl Preset {
+    fn saved(dir: &Path, section: Section) -> Result<Option<Self>> {
+        let name = section.filename();
+        let path = dir.join(PRESET_FOLDER).join(name);
+        if !path.try_exists().map_err(|error| format!("Cannot check {name}. {error}"))? {
+            return Ok(None);
+        }
+        let preset = read_preset(&path)
+            .and_then(|bytes| Self::parse(&bytes))
+            .map_err(|error| format!("Cannot read {name}. {error}"))?;
+        if preset.section != section {
+            return Err(format!("{name} contains a different preset category").into());
+        }
+        Ok(Some(preset))
+    }
+
+    fn merge_saved(self, settings: &mut Snapshot) -> Result<()> {
+        let name = self.section.filename();
+        self.merge(settings).map_err(|error| format!("Cannot load {name}. {error}").into())
+    }
+
     fn parse(bytes: &[u8]) -> Result<Self> {
         let (id, payload) = bytes
             .strip_prefix(PRESET_MAGIC)
@@ -460,7 +480,7 @@ pub(crate) fn ensure_presets(dir: &Path) -> Result<()> {
         return Ok(());
     }
 
-    let mut current = capture(dir)?;
+    let mut current = capture_sections(dir, &missing)?;
     if missing.len() == SECTIONS.len() && (dir.join(SAVED).try_exists()? || dir.join("profile-backup.rgbtool").try_exists()?) {
         for (slot, saved) in current.iter_mut().zip(legacy(dir)?) {
             *slot = saved;
@@ -475,7 +495,7 @@ pub(crate) fn ensure_presets(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
+fn capture_sections(dir: &Path, sections: &[Section]) -> Result<Snapshot> {
     let mut current = vec![None; FILES.len()];
     for (i, (slot, name)) in current.iter_mut().zip(FILES).enumerate() {
         if sections
@@ -485,6 +505,11 @@ fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
             *slot = capture_file(dir, name)?;
         }
     }
+    Ok(current)
+}
+
+fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
+    let current = capture_sections(dir, sections)?;
     let folder = dir.join(PRESET_FOLDER);
     let names: Vec<_> = sections.iter().map(|s| s.filename()).collect();
     let mut previous = Vec::new();
@@ -609,14 +634,7 @@ fn prepare_load(dir: &Path) -> Result<Restore> {
     let before = capture(dir)?;
     let mut presets = Vec::new();
     for section in SECTIONS {
-        let path = dir.join(PRESET_FOLDER).join(section.filename());
-        if path.try_exists()? {
-            let preset = Preset::parse(&read_preset(&path)?)?;
-            if preset.section != section {
-                return Err(
-                    format!("{} contains a different preset category", path.display()).into(),
-                );
-            }
+        if let Some(preset) = Preset::saved(dir, section)? {
             presets.push(preset);
         }
     }
@@ -630,7 +648,7 @@ fn prepare_load(dir: &Path) -> Result<Restore> {
         after[0] = None;
     }
     for preset in presets {
-        preset.merge(&mut after)?;
+        preset.merge_saved(&mut after)?;
     }
     Ok(Restore { before, after })
 }

@@ -431,7 +431,12 @@ session before checking that beta. Never substitute external files.
   process or driver installer. Keep older seven-DLL builds as matched sets.
 - For profile changes, exercise a fresh store, missing preset, corrupt input,
   cancelled import, stale confirmation and full recovery in fixtures. Preserve
-  unrelated preset bytes. For input changes, inspect emitted event plans only.
+  unrelated preset bytes. Remove each of the 17 preset categories in turn.
+  An oversized unrelated input must leave recovery functional. A bad
+  required input must block publication of the pending batch. Truncation,
+  a category mismatch and invalid DPI data must identify the preset in
+  both Load Profile and setup transfer without changing the original.
+  For input changes, inspect emitted event plans only.
 - For RAM, run [core simulations](../../drivers/redline-rgb/README.md) in
   the workspace suite. Never infer hardware support from passing fixtures.
 

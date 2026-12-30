@@ -7,9 +7,9 @@ Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated
 core](../audits/16-offline-hardening.md#7-ram-driver-isolation) separate.
 
-**Prior six offline milestones verified.** The previous validation used eight hardware
-DLLs, 324 passing workspace tests, the separate 17-case fixture and a disposable
-regular package. The staged EQ package still has seven DLLs. Use the explicit
+**Offline development checks.** Eight hardware DLLs passed 297 isolated
+configurations. Check [the latest totals](../../PROJECT_STATUS.md#5-automated-testing)
+before reporting results. The staged EQ package still has seven DLLs. Use the explicit
 [hash check](05_TEST_AND_VALIDATION.md#offline-installer-verification) for that artifact.
 Read the [offline hardening log](../audits/16-offline-hardening.md) before resuming. No live acceptance or promotion is implied.
 
@@ -162,8 +162,8 @@ handoff for acceptance steps. Do not change shared driver settings.
 [RAM evidence](../modular/RAM_MODULE_REPORT.md)
 
 Startup creates missing presets and preserves existing preset files.
-Tests covered an empty folder, one missing preset, and legacy backup
-seeding. [Preset research](../audits/12-preset-creation.md)
+Tests covered an empty folder, all 17 individual repairs, unrelated
+oversized settings and legacy backup seeding. [Preset research](../audits/12-preset-creation.md)
 
 The automatic motherboard build stayed dark while powered off. Rainbow
 returned on power-on and Restart before Windows. See the

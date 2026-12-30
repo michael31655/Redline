@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**15. Preset repair.** Use the same scoped reads for missing presets as
+for page saves. Validate the whole pending batch before writing. Load
+Profile and setup transfer share the saved-file reader and name the
+offending preset. No automatic overwrite of damaged files.
+
 **14. Editor consistency.** Align keyboard actions from the scaled swatch.
 Use a shared geometry calculation and reuse fonts at equal pixel heights.
 Select the DPI number on entry and honor direct rail clicks and fine drags.

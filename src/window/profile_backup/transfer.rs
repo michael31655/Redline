@@ -21,16 +21,10 @@ pub fn collect(dir: &Path) -> Result<Vec<u8>> {
     let mut saved = current.clone();
     let mut found = false;
     for section in SECTIONS {
-        let path = dir.join(PRESET_FOLDER).join(section.filename());
-        if !path.try_exists()? {
-            continue;
+        if let Some(preset) = Preset::saved(dir, section)? {
+            preset.merge_saved(&mut saved)?;
+            found = true;
         }
-        let preset = Preset::parse(&read_preset(&path)?)?;
-        if preset.section != section {
-            return Err("A saved preset has the wrong category.".into());
-        }
-        preset.merge(&mut saved)?;
-        found = true;
     }
     if !found
         && (dir.join(SAVED).try_exists()? || dir.join("profile-backup.rgbtool").try_exists()?)
@@ -169,6 +163,70 @@ mod tests {
         install(&base.0, &data).unwrap();
         assert_eq!(fs::read(target.join(FILES[11])).unwrap(), b"0");
         assert_eq!(fs::read(source.join(FILES[11])).unwrap(), b"1");
+    }
+
+    #[test]
+    fn partial_preset_repair_reads_only_required_settings() {
+        let base = Fixture::new();
+        let dir = base.0.join("source");
+        let folder = dir.join(PRESET_FOLDER);
+        let lighting_file = dir.join(FILES[0]);
+        let ram_file = dir.join(FILES[20]);
+        let original = crate::encode_lighting([Some([99, 80, 42]); 7], [24, 32, 48]);
+        fs::write(&lighting_file, original).unwrap();
+        fs::write(&ram_file, crate::window::led_pages::encode(&[[9, 1, 8]; 24])).unwrap();
+        ensure_presets(&dir).unwrap();
+        let saved = SECTIONS.map(|s| fs::read(folder.join(s.filename())).unwrap());
+        fs::File::create(&ram_file).unwrap().set_len(MAX_FILE as u64 + 1).unwrap();
+        for section in SECTIONS {
+            if section == RamLighting { continue; }
+            let path = folder.join(section.filename());
+            fs::remove_file(&path).unwrap();
+            ensure_presets(&dir).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), saved[section as usize]);
+        }
+        assert!(save_sections(&dir, &[RamLighting]).is_err());
+        assert_eq!(fs::read(folder.join(RamLighting.filename())).unwrap(), saved[RamLighting as usize]);
+        for section in [RamLighting, MouseLight] {
+            fs::remove_file(folder.join(section.filename())).unwrap();
+        }
+        assert!(ensure_presets(&dir).is_err());
+        assert!(!folder.join(MouseLight.filename()).exists());
+        assert!(!folder.join(RamLighting.filename()).exists());
+        fs::write(&ram_file, crate::window::led_pages::encode(&[[9, 1, 8]; 24])).unwrap();
+        ensure_presets(&dir).unwrap();
+        fs::File::create(&lighting_file).unwrap().set_len(MAX_FILE as u64 + 1).unwrap();
+        fs::remove_file(folder.join(RamLighting.filename())).unwrap();
+        ensure_presets(&dir).unwrap();
+        for section in SECTIONS {
+            let path = folder.join(section.filename());
+            assert_eq!(fs::read(&path).unwrap(), saved[section as usize]);
+        }
+    }
+
+    #[test]
+    fn damaged_presets_are_named_and_preserved_during_load_and_transfer() {
+        let base = Fixture::new();
+        let source = base.0.join("source");
+        ensure_presets(&source).unwrap();
+        let path = source.join(PRESET_FOLDER).join(Dpi.filename());
+        let empty = vec![None; FILES.len()];
+        let invalid = vec![Some(b"bad".to_vec()), None];
+        let mut bad_dpi = PRESET_MAGIC.to_vec();
+        bad_dpi.push(Dpi as u8);
+        append_entries(&mut bad_dpi, &invalid);
+        for broken in [b"truncated".to_vec(), export(MouseLight, &empty).unwrap(), bad_dpi] {
+            fs::write(&path, &broken).unwrap();
+            ensure_presets(&source).unwrap();
+            let load_error = prepare_load(&source).err().unwrap();
+            let transfer_error = collect(&source).unwrap_err();
+            for error in [load_error, transfer_error] {
+                assert!(error.to_string().contains(Dpi.filename()), "{error}");
+            }
+            assert_eq!(fs::read(&path).unwrap(), broken);
+            assert!(!source.join("before-restore.rgbtool").exists());
+            assert!(!base.0.join("Redline").exists());
+        }
     }
 
     #[test]
