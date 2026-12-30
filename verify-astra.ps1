@@ -1,6 +1,7 @@
 param(
     [string] $PackageRoot = (Join-Path $PSScriptRoot 'target/astra'),
-    [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $ExpectedSetupHash
+    [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $ExpectedSetupHash,
+    [string] $AudioComponent
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -26,7 +27,15 @@ function Assert-Contents($Label, $Expected, $Found) {
     $difference = Compare-Object -CaseSensitive -ReferenceObject @($Expected) -DifferenceObject @($Found)
     if ($difference) { throw "$Label mismatch: $($difference | Out-String)" }
 }
-$modules = 'Aio','Aura','Commander','Firefly','Keyboard','Headset','Naga','Ram'
+$pinnedEq = $ExpectedSetupHash -eq '5331C2FE35943C1EDEE9AFC4928C2D18D860FAB338A767DAE1A745A49D92BDD8'
+$modules = 'Aio','Aura','Commander','Firefly','Keyboard','Headset','Naga'
+if ($pinnedEq) {
+    if ((Get-FileHash -LiteralPath "$base/release/Redline.exe").Hash -ne '3E89797A4CD102761C9A630800D1E731A4C30840755B0355AC38626C68AE883F') {
+        throw 'Expected the matching seven-module wireless EQ build.'
+    }
+} else {
+    $modules += 'Ram'
+}
 $devices = Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt') |
     ForEach-Object { $_.Split('|')[0] }
 $payload = @('RedlineApp=Redline.exe', 'AudioLibraryComponent=RedlineAudio.dll', 'DeviceCatalog=catalog-v1') +
@@ -34,17 +43,61 @@ $payload = @('RedlineApp=Redline.exe', 'AudioLibraryComponent=RedlineAudio.dll',
     @($devices | ForEach-Object { "Marker_$_=$_.module" })
 $files = Read-InstallerPairs 'SELECT Component_,FileName FROM File'
 Assert-Contents 'MSI files' $payload ($files | ForEach-Object { $_ -replace '=[^|]*[|]','=' })
+$locations = @(
+    'RedlineApp=RedlineFolder','AudioLibraryComponent=ComponentsFolder',
+    'AudioRegistrationPlayback=ComponentsFolder','AudioRegistrationCapture=ComponentsFolder',
+    'DeviceCatalog=HardwareFolder'
+) + @($modules | ForEach-Object { "${_}Backend=HardwareFolder" }) +
+    @($devices | ForEach-Object { "Marker_$_=HardwareFolder" })
+Assert-Contents 'Component destinations' $locations (Read-InstallerPairs 'SELECT Component,Directory_ FROM Component')
+Assert-Contents 'Directory parents' @(
+    'RedlineFolder=ProgramFiles64Folder','HardwareFolder=RedlineFolder','ComponentsFolder=RedlineFolder',
+    'ProgramFiles64Folder=TARGETDIR','ProgramMenuFolder=TARGETDIR','TARGETDIR='
+) (Read-InstallerPairs 'SELECT Directory,Directory_Parent FROM Directory')
+$names = Read-InstallerPairs 'SELECT Directory,DefaultDir FROM Directory'
+Assert-Contents 'Application directories' @('RedlineFolder=Redline','HardwareFolder=Hardware','ComponentsFolder=Components') (
+    $names | Where-Object { $_ -cmatch '^(Redline|Hardware|Components)Folder=' } |
+    ForEach-Object { $_ -replace '=[^|]*[|]','=' }
+)
+$expectedSources = @{ RedlineApp = "$base/release/Redline.exe"; DeviceCatalog = "$build/hardware/catalog-v1" }
+if ($AudioComponent) {
+    $expectedSources.AudioLibraryComponent = (Resolve-Path -LiteralPath $AudioComponent).ProviderPath
+}
+foreach ($module in $modules) { $expectedSources["${module}Backend"] = "$base/release/Hardware/Redline$module.dll" }
+foreach ($device in $devices) { $expectedSources["Marker_$device"] = "$build/hardware/$device.module" }
+$keys = @{}
+Read-InstallerPairs 'SELECT Component_,File FROM File' | ForEach-Object {
+    $component, $key = $_ -split '=',2
+    $keys[$component] = $key
+}
+$fileHashes = @{}
+$view = $database.OpenView('SELECT File_,HashPart1,HashPart2,HashPart3,HashPart4 FROM MsiFileHash')
+try {
+    [void]$view.Execute()
+    while ($row = $view.Fetch()) {
+        $fileHashes[$row.StringData(1)] = ($row.IntegerData(2),$row.IntegerData(3),$row.IntegerData(4),$row.IntegerData(5)) -join ','
+    }
+} finally { [void]$view.Close() }
+foreach ($component in $expectedSources.Keys) {
+    $source = $expectedSources[$component]
+    if ((Get-Item -LiteralPath $source).Length -eq 0) { throw "Empty package input: $component" }
+    $record = $installer.FileHash($source, 0)
+    $expected = ($record.IntegerData(1),$record.IntegerData(2),$record.IntegerData(3),$record.IntegerData(4)) -join ','
+    if ($fileHashes[$keys[$component]] -cne $expected) { throw "Stale MSI entry: $component" }
+}
 $features = @(
     'Redline=DeviceCatalog','Redline=RedlineApp','Device_aura=AuraBackend',
     'Device_pump=AioBackend','Device_pump=CommanderBackend','Device_cooling=CommanderBackend',
-    'Device_mouse=NagaBackend','Device_ram=RamBackend',
+    'Device_mouse=NagaBackend',
     'Device_headset=HeadsetBackend',
     'Device_firefly=FireflyBackend','Device_keyboard=KeyboardBackend',
     'Device_headset=AudioLibraryComponent','Device_headset=AudioRegistrationCapture',
     'Device_headset=AudioRegistrationPlayback'
 ) + @($devices | ForEach-Object { "Device_$_=Marker_$_" })
+if (!$pinnedEq) { $features += 'Device_ram=RamBackend' }
 Assert-Contents 'Feature mapping' $features (Read-InstallerPairs 'SELECT Feature_,Component_ FROM FeatureComponents')
 $properties = Read-InstallerPairs 'SELECT Property,Value FROM Property'
+if ($properties -cnotcontains 'ALLUSERS=1') { throw 'Expected a per-machine installation.' }
 if ($properties -cnotcontains 'ARPPRODUCTICON=Redline.ico') { throw 'Missing Installed Apps icon' }
 Assert-Contents 'Start menu icon' @('StartMenuShortcut=Redline.ico') (Read-InstallerPairs 'SELECT Shortcut,Icon_ FROM Shortcut')
 $secure = ($properties -clike 'SecureCustomProperties=*') -split '[=;]'
@@ -104,6 +157,9 @@ $registry = try {
     }
 } finally { [void]$view.Close() }
 Assert-Contents 'Regular audio registration' $expectedRegistry $registry
+Assert-Contents 'Cleanup scope' @(
+    'AudioLibraryComponent=ComponentsFolder','AudioLibraryComponent=ComponentsFolder','AudioLibraryComponent=ComponentsFolder'
+) (Read-InstallerPairs 'SELECT Component_,DirProperty FROM RemoveFile')
 $cleanup = Read-InstallerPairs 'SELECT FileName,InstallMode FROM RemoveFile'
 Assert-Contents 'Uninstall-only cleanup' @(
     'playback-eq.bin=2','playback-parametric-v1.bin=2','capture-boost.bin=2'
@@ -163,8 +219,13 @@ try {
         $source = if ($path -eq 'Read Me.md') { "$PSScriptRoot/PORTABLE-TEST.md" } else { "$base/release/$path" }
         $stream = $archive.GetEntry($path).Open()
         try { $hash = (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
-        if ($hash -ne (Get-FileHash -LiteralPath $source).Hash) { throw "Stale ZIP entry: $path" }
+        $sourceHash = if ($pinnedEq -and $path -eq 'Read Me.md') {
+            'A30231D297304F6E025FDB0F9804E02B19BC00F52E180618CECD5DE503CD4228'
+        } else {
+            (Get-FileHash -LiteralPath $source).Hash
+        }
+        if ($hash -ne $sourceHash) { throw "Stale ZIP entry: $path" }
     }
 } finally { $archive.Dispose() }
-"Passed: $($devices.Count) overridable choices, $($files.Count) MSI files, $($registry.Count) registry rows, uninstall cleanup, audio actions, upgrade ordering, WiX manifest, published Setup payload and $($paths.Count) ZIP entries."
+"Passed: $($devices.Count) overridable choices, $($files.Count) MSI files, $($expectedSources.Count) source matches, install paths, $($registry.Count) registry rows, uninstall cleanup, audio actions, upgrade ordering, WiX manifest, published Setup payload and $($paths.Count) ZIP entries."
 Get-FileHash -LiteralPath "$base/release/Redline.exe","$base/portable-test/Redline-portable-test.zip","$base/setup/Redline-Setup.exe"

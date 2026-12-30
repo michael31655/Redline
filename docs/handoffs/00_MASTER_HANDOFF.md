@@ -1,6 +1,10 @@
 # 00_MASTER_HANDOFF.md
 
-**Source after the module split.** Read the [offline hardening log](../audits/16-offline-hardening.md) before resuming. No live acceptance or promotion is implied.
+**Six offline milestones verified.** The latest validation used eight hardware
+DLLs, 324 passing workspace tests, the separate 17-case fixture and a disposable
+regular package. The staged EQ package still has seven DLLs. Use the explicit
+[hash check](05_TEST_AND_VALIDATION.md#offline-installer-verification) for that artifact.
+Read the [offline hardening log](../audits/16-offline-hardening.md) before resuming. No live acceptance or promotion is implied.
 
 ## Current scope on astra
 
@@ -281,9 +285,10 @@ hardware. Do not run them for Astra. Use the current offline recipe above.
 - **KB-002 — RESOLVED (2026-12-14):** the keyboard "Lighting" button (id 174) and the
   `KEYBOARD_LIGHTING` page are removed; per-key editing stays on the keyboard page.
   No id 174 reference remains in the tree.
-- **MAC-001** — `src/window/panels/macros.rs:835`; validation :1150; test
-  `repeat_flag_preserves_backward_compatibility`.
-- **AUD-001** — `src/window/headset.rs` ~787 `WINDOWS_SONIC` = 594; states 1070–1074.
+- **MAC-001** uses **Hold to repeat** in `panels/macros.rs`. Check `configure_repeat`
+  and interrupted shortcut cleanup. Physical key and mouse hold tests remain open.
+- **AUD-001** uses `update_spatial` in `headset.rs`. The action and current state
+  are separate. All five display states passed offline. Listening is pending.
 - **TRAY-002** — satisfied: `MENU_ITEMS` in `src/window/background.rs` is exactly Open/Exit.
 - **TRAY-004 — FIXED (2026-12-14, `91da7be`):** menu paint passed LTRB rects to
   `appearance::draw_text` (xywh convention) → item 2's text center landed at logical y≈73 in

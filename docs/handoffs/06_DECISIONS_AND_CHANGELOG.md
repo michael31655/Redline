@@ -12,6 +12,8 @@
 
 - **5. Game profiles, inputs and reconnects** Hardened macro cleanup, game transitions, mouse remaps and headset status handling. Simulated partial RAM acknowledgements. [Evidence](../audits/16-offline-hardening.md)
 
+- **6. Installer and release** Verified MSI destinations and source matching, negative cases and the separate staged EQ package. Source checks now default to isolated folders. [Evidence](../audits/16-offline-hardening.md)
+
 - **Cooling and inventory cleanup.** Retired the host editor, duplicate
   history, scan mailbox and proof-of-concept file write. Commander owns
   the sole page. Shared plan validation protects startup and saves.

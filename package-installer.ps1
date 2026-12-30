@@ -38,6 +38,7 @@ $variables = @()
 $properties = @()
 $checkboxes = @()
 $row = 0
+$seenDevices = @{}
 foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt'))) {
     if ($entry -notmatch '^([a-z]+)\|([^|]+)$') { throw "Invalid hardware catalog entry $entry" }
     $id = $Matches[1]
@@ -58,8 +59,10 @@ foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScript
         'pump' { '<ComponentRef Id="AioBackend" /><ComponentRef Id="CommanderBackend" />' }
         'cooling' { '<ComponentRef Id="CommanderBackend" />' }
         'keyboard' { '<ComponentRef Id="KeyboardBackend" />' }
-        default { '' }
+        default { throw "Missing installer mapping for device $id" }
     }
+    if ($seenDevices.ContainsKey($id)) { throw "Duplicate hardware catalog entry: $id" }
+    $seenDevices[$id] = $true
     $secureProperties += '<Property Id="' + $property + '" Secure="yes" />'
     $features += @"
 <Feature Id="Device_$id" Title="$name">
@@ -74,6 +77,7 @@ foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScript
     $checkboxes += "<Checkbox Name=`"Module_$id`" X=`"18`" Y=`"$y`" Width=`"447`" Height=`"21`" TabStop=`"yes`" FontId=`"0`">$name</Checkbox>"
     $row++
 }
+if ($row -ne 8) { throw 'Update the installer layout and feature mapping for the changed device count.' }
 if ($PrivateAudio) {
     $variables += '<Variable Name="AllowUnsignedAudio" Type="numeric" Value="0" bal:Overridable="yes" />'
     $properties += '<MsiProperty Name="PRIVATE_AUDIO_CONSENT" Value="[AllowUnsignedAudio]" />'

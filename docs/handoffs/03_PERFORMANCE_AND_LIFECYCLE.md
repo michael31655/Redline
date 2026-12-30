@@ -1,5 +1,15 @@
 # 03_PERFORMANCE_AND_LIFECYCLE.md
 
+## Offline regression coverage
+
+Run the [offline suite](05_TEST_AND_VALIDATION.md#modular-cleanup-checks)
+before measuring. Macro editors and pending repeats share immutable compiled
+steps. Test that storage is freed after the last reference. Cooling uses fixed
+draw and telemetry buffers and sends op 17 only for new readings or changes to
+pump or control flags. A changed status can still refresh independently.
+The 12-cycle editor fixture checks control removal. It does not measure GDI
+resources, working set or UI latency. Record those separately on an approved build.
+
 ## Cooling editor lifetime
 
 Open the DLL page lazily. Timer 0x4900 consumes discovery from this editor

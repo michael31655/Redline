@@ -1,6 +1,6 @@
 # Redline project handoff
 
-**Current source.** See the [offline hardening log](docs/audits/16-offline-hardening.md) for changes after the modular split. The deployed build and staged wireless EQ beta remain separate.
+**Current source.** All six offline milestones passed their automated checks. See the [offline hardening log](docs/audits/16-offline-hardening.md) for changes after the modular split. The deployed build and staged wireless EQ beta remain separate.
 
 **First task next session — wireless EQ and physical mute.** The owner
 deferred the live test during a call. Wait for the owner to be ready and
@@ -122,7 +122,7 @@ the owner requests testing. [Current fixes and checks](docs/audits/15-astra.md)
 - Treat vendor apps overwriting Redline as an ownership conflict. The user removed Synapse, Armoury Crate, and iCUE before the current Cooling tests. Leave vendor installations and startup settings as the user configured them. Test the Naga and mousepad colors without competing writers.
 - Firmware owns the Virtuoso SE mic button by default. The owner approved saving the wireless LED choice in the headset profile. Only an enabled preference or a manual selection can start a fresh verified session. Do not serialize mute state or the crash receipt. External preset import keeps local consent. See the [mic test](docs/audits/15-astra.md#wireless-microphone). Both receiver and wired-headset identity queries passed with the two devices plugged in. `Redline.exe check-receiver` verifies the attached identities and checks for an existing wireless link. Prefer wireless audio for ordinary usage. The audio endpoint selector can disambiguate the headset when Windows exposes both transports. Before writing pairing credentials, validate the exact pairing transaction and prove recovery on both endpoints. Keyboard Bragi pairing is protocol research and cannot substitute for a headset capture. The mic boost uses a separate capture APO with gain that preserves silence. Test registration, recording-level gain, and the physical mute on a real headset. [Virtuoso USB research](https://github.com/AlejandroSocas/VirtuosoControl/blob/main/virtuoso_control.py)
 - RAM Lighting edits four six-LED slots. Save preset confirms local files only. check-ram-driver exits 1 without opening a device. Setup includes the RAM DLL only with RAM selected. No shared driver or driver assets ship. Keep older packages out of deployment.
-- Pump Lighting defaults to the 21 visible control points in the reference photograph, arranged as a 12-point outer ring, an eight-point inner ring, and a center. Extra addresses from the controller report have a separate toggle. The reported 29-channel topology is verified read-only. Confirm LED position and frame writes visually with a supported cooling session during official testing. Frames remain restricted to pump-only RGB layouts until fan lighting can be preserved.
+- Pump Lighting shows the full AIO layout. The default has 29 addresses including the center, inner eight, outer twelve and eight additional points. The module also supports a 24-point map. There is no extra-address switch. The reported 29-channel topology is verified read-only. Confirm LED position and frame writes visually with a supported cooling session during official testing. Frames remain restricted to pump-only RGB layouts until fan lighting can be preserved.
 - The wireless headset tray gauge uses a charge-colored fill and a red outline and terminal. Hover shows the percentage and charging status. The regular Redline build has a Rust Windows playback EQ. The private build is intended to use the upstream Equalizer APO C++ playback engine. Verify wireless output and physical mute on a connected headset. Keep all playback EQ registration away from microphone capture.
 - The regular Redline Setup can install Redline's native audio library and both of its Windows APO registrations when the headset is selected. Astra installs no RAM driver. In beta, Setup checks both identified Virtuoso SE playback outputs, receiver first. It preserves other vendors’ effect slots. For a headset connected later, Save and apply can request the Windows permission needed to connect its endpoint. The private installer and its C++ effect need their own setup, repair and uninstall validation. Playback EQ and microphone boost are separate effects. Keep firmware mute as the default.
 - Mobo Lighting has a single Windows color editor. System presets retain the running logo and ARGB colors and header counts.
@@ -190,8 +190,8 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
   static RGB sequence restored DIMM 1's center lighting, and the user
   confirmed the regular editor applied red. The previous and merged main
   builds hit Windows access denied before sending any RAM commands.
-  Setup skips its bundled driver because PawnIO is already registered
-  by Flydigi Space Station. The single-process build passed 137 serial
+  That older installer skipped its driver because PawnIO was already
+  registered by another product. Current Setup includes no RAM driver. The single-process build passed 137 serial
   workspace tests and the Windows module UI and AIO diagnostics. Its
   normal-session driver check verified the signed module and failed before
   any SMBus commands. Standard-session hardware apply and preview remain
@@ -243,7 +243,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 
 ### Before the official session
 
-- [ ] **Build review.** Run the locked Rust tests, build the release EXE, and rebuild the setup and portable ZIP from that same EXE. Inspect setup for the absence of PawnIO and old SMBus payloads, both headset effect registrations, and the attach and cleanup actions. Record package inspection and live installation as separate results.
+- [x] **Offline build review for `0028fee`.** [Evidence](docs/audits/16-offline-hardening.md#6-installer-and-release). Repeat for any new candidate. Run the locked Rust tests, build the release EXE, and rebuild the setup and portable ZIP from that same EXE. Inspect setup for the absence of PawnIO and old SMBus payloads, both headset effect registrations, and the attach and cleanup actions. Record package inspection and live installation as separate results.
 - [ ] **Together.** Save the current Redline profile and copy the Redline settings and presets folder to a private recovery location. Record any existing PawnIO installation, current vendor app startup states, current headset audio endpoints and mute behavior, and the cooling controller's idle readings.
 - [ ] **Together.** Confirm the initial pass leaves iCUE, Synapse, and Armoury Crate installed with their startup settings intact. If a vendor app takes control of a device, record which setting gets overwritten. Only pause a specific competing app for an isolated check once the user agrees. Restore it afterward.
 
@@ -295,7 +295,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 
 - [ ] **Together.** Test physical ARGB headers 1 and 2 using distinct colors. Header 3 and the motherboard logo already passed a two-way live isolation check. Verify **Connected** only when Aura positively reports occupancy. The active header 3 reported **Unknown**.
 - [ ] **Together.** Confirm RAM lists four editable slots and shows physical occupancy correctly. Save and reload all 24 colors. Defer hardware acceptance until a signed RGB-only driver is ready.
-- [ ] **Together.** Verify the 21 visible pump control points match the physical shape and LED positions. Check the extra-address toggle separately. Verify changing pump lighting leaves pump speed alone. On a shared RGB stream, check that Redline preserves fan lighting and reports when it cannot safely apply the pump preset.
+- [ ] **Together.** Verify the center and rings against the physical pump. Identify which of the eight additional points are visible. Keep any unverified addresses labeled in the test notes. Verify changing pump lighting leaves pump speed alone. On a shared RGB stream, check that Redline preserves fan lighting and reports when it cannot safely apply the pump preset.
 - [ ] **Deferred.** Verify Fixed RPM and custom curve behavior with a conservative plan. Live fan channels, pump RPM, coolant, and the Fixed % response already passed. Confirm the intended fan responds and pump output remains stable.
 - [x] **Together.** Verify the saved 35% plan after Windows Restart. Confirmed a new boot, the sign-in Redline process, the first acknowledged Commander write, and the unchanged plan. The user confirmed prompt application.
 - [ ] **Deferred.** Verify the same startup behavior after a separate full shutdown and power-on. **Use firmware** previously passed live. Onboard writes and sleep and wake checks are deferred.

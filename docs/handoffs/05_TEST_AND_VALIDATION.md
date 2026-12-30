@@ -62,14 +62,26 @@ $approved = '5331C2FE35943C1EDEE9AFC4928C2D18D860FAB338A767DAE1A745A49D92BDD8'
 .\verify-astra.ps1 -PackageRoot $package -ExpectedSetupHash $approved
 ```
 
-The verifier checks the eight opt-outs, audio registration, helper identity,
+The explicit approved Setup hash above selects the original seven-DLL manifest.
+The verifier checks the Setup and host hashes and the archived Read Me digest.
+Omitting the hash must reject this package. Keep the staged files unchanged.
+
+For a new package, use the current eight-module manifest. Pass `-AudioComponent`
+with the absolute path to `RedlineHeadsetEq.dll` from the matching isolated
+Cargo output for all 19 MSI source comparisons. Without that option only the
+temporary audio export is omitted from the source comparisons. Require nine
+matched application binaries, the device catalog and eight marker files.
+MSI file hashes check build consistency. Record SHA-256 separately for release
+identity. A future signed bundle may require changes to container inspection.
+
+The verifier checks the eight opt-outs, component paths, audio registration, helper identity,
 action order, cleanup rows, bundle and portable ZIP. It cannot establish
 which features a live installation actually selected or how Windows sounds.
 
 ## Modular cleanup checks
 
 Locked, offline Windows GNU validation under `target/validation/astra/split`
-passed the optimized workspace build and 306 enabled tests. Ten tests were
+passed the optimized workspace build and 324 enabled tests at `0028fee`. Ten tests were
 ignored by the normal run. Run only `hardware::isolation::astra_selection`
 separately with `--ignored --exact`, `REDLINE_TEST_SPLIT=1` and all eight
 fresh DLLs staged under `split/modules`. The validation LOCALAPPDATA must
@@ -80,7 +92,7 @@ denied through the existing validation wrapper.
 - Compare reported USB model names and IDs with each selection. Exercise
   pump-only, cooling-only, missing, swapped and omitted modules. Test
   truncated inventory, invalid names, duplicates and extra bytes.
-- The Cooling-only fixture creates a hidden DLL page, feeds synthetic RPM
+- The Cooling-only fixture exercises 12 creation and disposal cycles, then creates a hidden DLL page, feeds synthetic RPM
   and coolant data, checks the Fixed % command/export and stale handles,
   then checks a 35 percent draft at 740x558, 1460x900 and 896x622.
   The resize snapshot retains the numeric field. Check missing-module Save
@@ -308,7 +320,7 @@ below. Never call Firefly HID operation 0 for this check. It opens hardware.
 
 ## Offline validation
 
-Use [Astra evidence](../audits/15-astra.md) for current test totals and known
+Use the [offline hardening log](../audits/16-offline-hardening.md) for current test totals and known
 limitations. Run these commands from the Astra repository root in a dedicated
 PowerShell session. The redirected fixture folder keeps tests away from personal
 profiles. The guard rejects an existing unmarked fixture location. Leave ignored
@@ -320,7 +332,7 @@ if ((git branch --show-current) -ne 'astra') { throw 'Expected astra' }
 $gnu = Join-Path $env:USERPROFILE '.rustup/toolchains/stable-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/bin/self-contained'
 $env:PATH = "C:\msys64\mingw64\bin;$gnu;$env:PATH"
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = Join-Path $gnu 'x86_64-w64-mingw32-gcc.exe'
-$env:CARGO_TARGET_DIR = Join-Path $PWD 'target/validation/astra'
+$env:CARGO_TARGET_DIR = Join-Path $PWD 'target/validation/astra/split'
 $env:LOCALAPPDATA = Join-Path $env:CARGO_TARGET_DIR 'fixtures'
 $store = Join-Path $env:LOCALAPPDATA 'Redline'
 $marker = Join-Path $store '.local-storage'
@@ -333,25 +345,29 @@ cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline -- --tes
 if ($LASTEXITCODE) { throw 'Offline tests failed' }
 git diff --check
 if ($LASTEXITCODE) { throw 'Review whitespace changes' }
-.\build-astra.ps1
-# Only use the eight DLLs just built from reviewed source. Never run every ignored test.
+cargo +stable-x86_64-pc-windows-gnu build --workspace --release --locked --offline
+if ($LASTEXITCODE) { throw 'Offline build failed' }
+$dir = Join-Path $env:CARGO_TARGET_DIR 'modules'
+$null = New-Item -ItemType Directory -Path $dir -Force
+foreach ($role in 'Aio','Aura','Commander','Firefly','Headset','Keyboard','Naga','Ram') {
+    Copy-Item -LiteralPath "$env:CARGO_TARGET_DIR/release/redline_$role.dll" -Destination "$dir/Redline$role.dll"
+}
+$env:REDLINE_TEST_SPLIT = '1'
 cargo +stable-x86_64-pc-windows-gnu test --offline --locked -p redline --bin redline -- --ignored --exact hardware::isolation::astra_selection
 if ($LASTEXITCODE) { throw 'Module isolation checks failed' }
 ```
 
-Keep `target/validation/astra` for scratch work. The candidate is under
-`target/astra/beta`. Never overwrite the daily release or target/release. The .no-startup-sync
-marker does not isolate hardware or storage. Do not launch the editor.
+This procedure leaves both `target/astra/beta` and `target/astra/release`
+unchanged. The startup guard alone does not isolate hardware or storage.
+Do not launch the editor or run every ignored test.
 
 The selection test copies the Rust test harness and eight reviewed DLLs into
 temporary fixtures. Its 17 cases cover every single selection, all, neither,
 mouse plus headset, portable, missing files, swapped roles and the shared
 Commander dependency. It checks roles, symbols, metadata, preview pixels, mouse recovery plans and rejection without opening hardware.
-For a source-only check without publishing beta, skip build-astra.ps1.
-Build the locked offline workspace in target/validation/astra/split with
---release, stage the eight DLLs under split/modules using the package names,
-and set REDLINE_TEST_SPLIT=1 for the exact ignored test above. Clear the
-variable before validating a beta. Never substitute external files.
+Only for a separately approved new beta, use `build-astra.ps1` after
+reviewing the publish destination. Clear `REDLINE_TEST_SPLIT` in a fresh
+session before checking that beta. Never substitute external files.
 
 ### Packaging and release checks
 

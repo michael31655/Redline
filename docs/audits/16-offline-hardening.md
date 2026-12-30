@@ -31,3 +31,15 @@ Rapid foreground changes retain the desktop baseline and suppress stale DPI feed
 Receiver identity and wireless-link flags are checked together. USB and lost-link simulations reset retry backoff without taking ownership of mute. Voice prompts currently use Windows speech for connection and falling to 15% or lower while discharging. The local protocol implements endpoint checks, with no verified receiver-pairing write or firmware prompt switch. Require a verified device-specific procedure and recovery plan before adding writes. The RAM core now covers interrupted commits at every selected slot for every mask. The project still lacks an exclusive Windows resource for each RGB endpoint and a signed adapter. Follow `drivers/redline-rgb/README.md`. Keep RAM preset-only, never use generic SMBus access.
 
 Optimized build, 324 tests, all 17 isolated module selections and strict lint passed. No real keystrokes, receiver pairing, audio playback or RAM writes were needed.
+
+## 6. Installer and release
+
+Verified a disposable regular package built from `0028fee` in `target/validation/astra/hardening-f1261639/target/astra`. All eight choices, 19 MSI files and their 19 source metadata comparisons, 30 registry rows, installation paths, uninstall cleanup, upgrade order, bundle and 11 ZIP entries passed. Supplied the matching build output `RedlineHeadsetEq.dll` via `-AudioComponent`. Source comparisons use Windows Installer file hashes to catch stale inputs. Keep trusted release hashes independently. Offline Cargo reported no duplicate versions for the Windows target. No dependencies changed.
+
+- EXE SHA-256 `C34E84AD3D4CCE1CA732207A536BA99FCC1790816214F29096B4DEF0C96BDDB3`
+- Setup SHA-256 `96C34C0D160561EE40ACE65D669D1EFE1BDA0DCB880C1CA151340E5FFEA1DB22`
+- ZIP SHA-256 `33289BB7A5A894B9A5B98716E64302C081D995BF6878461C18401A3E8BAD8FE3`
+
+Rejected a one-byte staging change to the RAM DLL, an unrelated audio input and duplicate, unknown and missing catalog entries. The restored package passed again. The original wireless EQ beta predates the RAM DLL and the current portable instructions. Its documented read-only check passed with the exact approved Setup and EXE digests and original Read Me. The same package was rejected without its explicit Setup hash.
+
+Keep both deployed and beta folders as they are. The scratch package is for inspection only. No live installation, upgrade, permissions test, playback, hardware test or resource measurement took place. Start live work with the [wireless EQ checklist](../handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first) only when the owner is ready.

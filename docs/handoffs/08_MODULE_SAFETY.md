@@ -1,5 +1,13 @@
 # Safety
 
+Use trusted local builds. The loader rejects empty modules and reparse points
+on the DLL or its immediate Hardware directory. Module dependencies resolve
+through System32. A successful role check happens after loading code. It is
+not authentication. Keep the install directory protected and never test an
+untrusted DLL by loading it. Inspect the component directories and cleanup
+targets with [the offline verifier](05_TEST_AND_VALIDATION.md#offline-installer-verification).
+Verify effective Windows permissions separately in an installation test.
+
 The caller owns every buffer passed to Redline's hardware exports. The
 module borrows each buffer only for the duration of the call. Use valid,
 non-overlapping regions. Input must be readable for the full stated length.

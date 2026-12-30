@@ -14,6 +14,11 @@ Companion to `docs/modular/CONTRACT.md` (the contract wins on conflicts).
 
 ## Modular cleanup
 
+[Offline acceptance](../audits/16-offline-hardening.md) now includes all eight
+DLLs in a disposable regular installer and portable ZIP. Current packages
+require all eight DLLs. The staged wireless EQ test stays on its separately
+pinned seven-DLL package. Keep those artifacts separate.
+
 The Windows editor now creates one Cooling page on demand. Commander owns
 its controls, history, graph, fan rules and draft. The host saves the preset,
 runs startup matching, forwards samples and coordinates verified handback.
@@ -199,7 +204,7 @@ copy without the Firefly DLL cannot control a mousepad through host code.
 | 8 | Independently replaceable AIO RGB and Commander attachments | **Implemented.** Separate AIO payload and model presets. Commander snapshot covers fan RPM, pump tach, coolant, and reported RGB ports. Physical pump LED mapping is deferred. |
 | 9 | Cooling without iCUE | **Verified live on the desktop.** Automatic telemetry, Fixed % editing, and live RPM response passed. |
 | 10 | Cooling startup and one-click save | **Windows Restart passed at 35%.** One-click save built and passed the UI probe. Separate full shutdown and power-on is deferred. |
-| 11 | Motherboard module | **Live isolation and shutdown retention passed** for the logo and header 3. Both power-on and Restart showed rainbow before Windows. Physical checks for headers 1 and 2 remain open. |
+| 11 | Motherboard module | **Runtime isolation passed** for the logo and header 3. Only the logo reliably retained the shutdown color. The separate shutdown profile was retired. Rainbow lighting returned before Windows. Physical checks for headers 1 and 2 remain open. |
 | 12 | RAM Lighting page port (D16) | **Replaced.** Astra uses a preset-only v2 DLL. Earlier hardware-writing builds and the intermediate static crate are historical. [Current RAM scope](RAM_MODULE_REPORT.md) covers inventory and local presets only. |
 
 ## Decision log

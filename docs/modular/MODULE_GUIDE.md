@@ -212,22 +212,46 @@ Keep physical commands disabled without a separately approved transport."
 
 ## Verification commands
 
+Start from the [isolated validation recipe](../handoffs/05_TEST_AND_VALIDATION.md#offline-validation).
+Use an empty validation root outside the daily release and beta. Confirm
+`LOCALAPPDATA` targets fixtures with `Redline/.local-storage`. Keep ignored
+hardware tests off. From the isolated checkout and configured GNU environment run
+
 ```powershell
 git diff --check
+cargo +stable-x86_64-pc-windows-gnu build --workspace --release --locked --offline
 cargo +stable-x86_64-pc-windows-gnu test --workspace --locked --offline -- --test-threads=1
-.\build.cmd --windows-gnu
-.\target\release\Redline.exe check-aio-module
-.\target\release\Redline.exe check-module-ui
-.\package-portable-test.ps1
 ```
 
-Put MSYS2 MinGW on PATH for the GNU toolchain. If a running Redline copy locks
-the canonical executable, build from a temporary source snapshot. Keep the
-running copy available until the user is ready to switch. Package with
-`package-installer.ps1` and local WiX tooling. Inspect the finished Setup via
-`wix burn extract` and query the embedded MSI without running it. Confirm a
-single Commander component shared by Pump and Cooling, and an AIO component
-referenced by Pump only. Use the same release DLLs in the portable package.
+Stage every fresh DLL in `target/validation/astra/split/modules` using
+the expected `Redline<Role>.dll` name. Set `REDLINE_TEST_SPLIT` to `1`.
+Run only the isolated matrix out of the ignored tests.
+
+```powershell
+cargo +stable-x86_64-pc-windows-gnu test --offline --locked -p redline --bin redline -- --ignored --exact hardware::isolation::astra_selection
+```
+
+## Replacement acceptance
+
+1. Identify which capabilities, operation numbers, files and persistent
+   device settings differ. Keep existing presets readable or provide a
+   tested migration. Reject unrecognized model keys before physical operations.
+2. Exercise included, omitted, missing and mismatched modules. Test discovery
+   arriving after page teardown. Simulate a failed save and a reconnect.
+   Exercise the other roles unchanged, including Pump without Cooling and
+   Cooling without Pump.
+3. Use a disposable staging tree for packaging. The `-Astra` scripts read
+   `target/astra/release` relative to the script location. Do not package
+   from the daily folder while validating new source. Keep the matching host,
+   eight DLLs, `.no-startup-sync` marker, assets, catalog and installer inputs.
+4. Run the [read-only checks](../handoffs/05_TEST_AND_VALIDATION.md#offline-installer-verification).
+   A replacement within an existing role keeps the installer ID. Changing
+   the number of roles requires updating the catalog, checkbox layout,
+   package count guard, MSI mappings, portable file list and verification
+   matrix together. Invalid or duplicate entries must fail before export.
+5. Record the revision, dependency changes, package hashes and outstanding
+   tests. Defer installation, real device access, startup tests, daily
+   promotion and firmware acceptance until explicitly approved.
 
 ## Example module tasks
 
