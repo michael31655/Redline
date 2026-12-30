@@ -127,16 +127,58 @@ struct Pending {
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        self.release_held();
+        if !self.release_held() && self.repeat.is_none() {
+            self.release_held();
+        }
     }
 }
 
 impl Pending {
-    fn release_held(&mut self) {
-        for (_, _, release) in self.held.drain(..).rev() {
-            unsafe { SendInput(1, &release, size_of::<INPUT>() as i32) };
+    fn release_held(&mut self) -> bool {
+        release_tracked(&mut self.held, |release| unsafe {
+            SendInput(1, &release, size_of::<INPUT>() as i32) == 1
+        })
+    }
+}
+
+fn release_tracked(held: &mut Vec<(u32, u32, INPUT)>, mut release: impl FnMut(INPUT) -> bool) -> bool {
+    held.reverse();
+    held.retain(|&(_, _, event)| !release(event));
+    held.reverse();
+    held.is_empty()
+}
+
+fn send_inputs(events: &[INPUT]) -> usize {
+    unsafe { SendInput(events.len() as u32, events.as_ptr(), size_of::<INPUT>() as i32) as usize }
+}
+
+pub(super) fn send_shortcut(events: &[INPUT]) -> Result<()> {
+    let sent = send_inputs(events);
+    if sent == events.len() {
+        return Ok(());
+    }
+    let mut held = Vec::new();
+    for &event in events.iter().take(sent) {
+        track_input(&mut held, event);
+    }
+    for _ in 0..2 {
+        if release_tracked(&mut held, |event| send_inputs(&[event]) == 1) {
+            break;
         }
     }
+    Err("Windows did not send the full shortcut".into())
+}
+
+fn send_batch(
+    held: &mut Vec<(u32, u32, INPUT)>,
+    events: &[INPUT],
+    send: impl FnOnce(&[INPUT]) -> usize,
+) -> bool {
+    let sent = send(events);
+    for &event in events.iter().take(sent) {
+        track_input(held, event);
+    }
+    sent == events.len()
 }
 
 #[derive(Clone, Copy)]
@@ -730,20 +772,10 @@ fn run_steps(pending: &mut Pending) -> bool {
             }
             Step::Delay(_) => {}
             Step::Input(events) => {
-                if unsafe { GetForegroundWindow() } != pending.foreground {
-                    return false;
-                }
-                let sent = unsafe {
-                    SendInput(
-                        events.len() as u32,
-                        events.as_ptr(),
-                        size_of::<INPUT>() as i32,
-                    )
-                };
-                for &event in &events[..sent as usize] {
-                    track_input(&mut pending.held, event);
-                }
-                if sent != events.len() as u32 {
+                if unsafe { GetForegroundWindow() } != pending.foreground
+                    || pending.repeat.is_some_and(|hold| !hold.is_down())
+                    || !send_batch(&mut pending.held, events, send_inputs)
+                {
                     return false;
                 }
             }
@@ -751,7 +783,7 @@ fn run_steps(pending: &mut Pending) -> bool {
     }
     if pending.cursor < pending.steps.len() { return true; }
     if pending.repeat.is_some() {
-        pending.release_held();
+        if !pending.release_held() { return false; }
         pending.cursor = 0;
         pending.resume = Instant::now() + Duration::from_millis(25);
         return true;
@@ -1393,8 +1425,48 @@ fn event(key: u16, scan: u16, flags: u32) -> INPUT {
 
 #[cfg(test)]
 mod tests {
-    use super::{escape, parse_hotkey, sequence, unescape, Step};
+    use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn interrupted_shortcuts_release_only_delivered_inputs_in_reverse_order() {
+        let chord = compile_shortcut("Ctrl+Shift+A").unwrap();
+        for sent in 0..=chord.len() {
+            let mut held = Vec::new();
+            assert_eq!(send_batch(&mut held, &chord, |_| sent), sent == chord.len());
+            let mut keys = Vec::new();
+            assert!(release_tracked(&mut held, |e| {
+                let key = unsafe { e.Anonymous.ki };
+                assert_ne!(key.dwFlags & KEYEVENTF_KEYUP, 0);
+                keys.push(key.wVk);
+                true
+            }));
+            let pressed = sent.min(chord.len() - sent);
+            let expected = [VK_CONTROL, VK_SHIFT, u16::from(b'A')];
+            assert_eq!(keys, expected[..pressed].iter().rev().copied().collect::<Vec<_>>());
+            assert!(held.is_empty());
+        }
+    }
+
+    #[test]
+    fn failed_mouse_release_does_not_skip_modifiers_or_retry_successful_releases() {
+        let mut held = Vec::new();
+        let (down, up, data) = MOUSE_BUTTONS[4];
+        let batch = [event(VK_CONTROL, 0, 0), mouse_event(down, data)];
+        assert!(send_batch(&mut held, &batch, <[INPUT]>::len));
+        let mut calls = Vec::new();
+        assert!(!release_tracked(&mut held, |e| {
+            calls.push(e.r#type);
+            e.r#type != INPUT_MOUSE
+        }));
+        assert_eq!(calls, [INPUT_MOUSE, INPUT_KEYBOARD]);
+        assert_eq!(held.len(), 1);
+        assert!(release_tracked(&mut held, |e| {
+            let mouse = unsafe { e.Anonymous.mi };
+            assert_eq!((mouse.dwFlags, mouse.mouseData), (up, data));
+            true
+        }));
+    }
 
     #[test]
     fn macro_draft_changes_clear_feedback_without_consuming_actions() {

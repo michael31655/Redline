@@ -530,19 +530,36 @@ fn stale_headset_notification_preserves_the_next_pending_read() {
     TASK.take();
 }
 
+fn battery_prompt(previous: Option<device::Battery>, reading: device::Battery) -> Option<&'static str> {
+    if !reading.wireless {
+        return None;
+    }
+    let was_low = previous.is_some_and(|value| value.wireless && value.percent <= 15 && !value.charging);
+    if reading.percent <= 15 && !reading.charging && !was_low {
+        Some("Headset battery is low.")
+    } else if !previous.is_some_and(|value| value.wireless) {
+        Some("Headset connected.")
+    } else {
+        None
+    }
+}
+
+#[test]
+fn voice_notifications_only_signal_wireless_transitions() {
+    let low = device::Battery { percent: 15, charging: false, wireless: true };
+    let ok = device::Battery { percent: 16, ..low };
+    let usb = device::Battery { wireless: false, ..low };
+    assert_eq!(battery_prompt(None, usb), None);
+    assert_eq!(battery_prompt(Some(usb), ok), Some("Headset connected."));
+    assert_eq!(battery_prompt(Some(ok), low), Some("Headset battery is low."));
+    assert_eq!(battery_prompt(Some(low), low), None);
+    assert_eq!(battery_prompt(Some(ok), device::Battery { charging: true, ..low }), None);
+}
+
 fn update_battery(battery: Option<device::Battery>) {
     let previous = BATTERY.replace(battery);
-    if let Some(reading) = battery.filter(|reading| reading.wireless && PROMPTS_ENABLED.get()) {
-        let was_low =
-            previous.is_some_and(|value| value.wireless && value.percent <= 15 && !value.charging);
-        let message = if reading.percent <= 15 && !reading.charging && !was_low {
-            Some("Headset battery is low.")
-        } else if !previous.is_some_and(|value| value.wireless) {
-            Some("Headset connected.")
-        } else {
-            None
-        };
-        if let Some(message) = message {
+    if let Some(reading) = battery.filter(|_| PROMPTS_ENABLED.get()) {
+        if let Some(message) = battery_prompt(previous, reading) {
             let _ = std::thread::Builder::new()
                 .name("redline-headset-voice".into())
                 .spawn(move || {

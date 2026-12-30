@@ -560,20 +560,7 @@ fn input_action(root: HWND, code: u32, pressed: bool, replaced: bool) {
             Action::Macro(name) => {
                 macros::trigger_named(root, name.strip_prefix("macro:").unwrap_or(&name), pressed.then_some(code))
             }
-            Action::Shortcut { events, .. } => {
-                let sent = unsafe {
-                    SendInput(
-                        events.len() as u32,
-                        events.as_ptr(),
-                        size_of::<INPUT>() as i32,
-                    )
-                };
-                if sent == events.len() as u32 {
-                    Ok(())
-                } else {
-                    Err("Windows did not send the full shortcut".into())
-                }
-            }
+            Action::Shortcut { events, .. } => macros::send_shortcut(&events),
         };
         if let Err(error) = result {
             DPI_VIEW.with(|view| {
@@ -621,7 +608,7 @@ fn replay_original(code: u32) {
             mi: MOUSEINPUT { dwFlags: flag, mouseData: data, ..Default::default() }
         } })
     };
-    unsafe { SendInput(events.len() as u32, events.as_ptr(), size_of::<INPUT>() as i32); }
+    let _ = macros::send_shortcut(&events);
 }
 
 fn button_name(code: u32) -> String {
@@ -762,16 +749,41 @@ pub fn select_game_slot(root: HWND, slot: Option<usize>) -> Result<()> {
         return Ok(());
     }
     let bindings = BindingProfiles::read()?;
-    INPUT_STATE.with(|state| {
-        let mut state = state.borrow_mut();
+    apply_game_bindings(bindings, slot, || start_input(root))
+}
+
+fn apply_game_bindings(
+    bindings: BindingProfiles,
+    slot: Option<usize>,
+    listen: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let selected = bindings.slots.get(slot.unwrap_or(bindings.active)).ok_or("Unknown mouse profile")?;
+    if !selected.is_empty() {
+        listen()?;
+    }
+    INPUT_STATE.with_borrow_mut(|state| {
         state.game_profile = slot;
         state.pressed.clear();
     });
     bindings.activate();
-    if INPUT_STATE.with(|state| !state.borrow().bindings.is_empty()) {
-        start_input(root)?;
-    }
     Ok(())
+}
+
+#[test]
+fn changing_game_bindings_requires_input_before_switching_profiles() {
+    let parse = || BindingProfiles::parse("active\t0\n0\t4\tprevious\n1\t4\tnext").unwrap();
+    apply_game_bindings(parse(), None, || Ok(())).unwrap();
+    assert!(apply_game_bindings(parse(), Some(1), || Err("Input unavailable".into())).is_err());
+    assert!(apply_game_bindings(parse(), Some(APP_PROFILES), || unreachable!()).is_err());
+    INPUT_STATE.with_borrow(|s| {
+        assert_eq!(s.game_profile, None);
+        assert!(matches!(s.bindings.get(&4), Some(Action::Previous)));
+    });
+    apply_game_bindings(parse(), Some(1), || Ok(())).unwrap();
+    INPUT_STATE.with_borrow(|s| assert!(matches!(s.bindings.get(&4), Some(Action::Next))));
+    apply_game_bindings(parse(), Some(2), || unreachable!()).unwrap();
+    INPUT_STATE.with_borrow(|s| assert!(s.bindings.is_empty()));
+    INPUT_STATE.with_borrow_mut(|s| *s = InputState::default());
 }
 
 fn shift_profile(forward: bool) -> Result<()> {

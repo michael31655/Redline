@@ -181,6 +181,31 @@ fn failure_stops_the_frame_without_retry_or_fallback() {
 }
 
 #[test]
+fn partial_completion_only_acknowledges_selected_slots_before_each_failure() {
+    for mask in 1u8..=15 {
+        for index in 0..4 {
+            let bit = 1 << index;
+            if mask & bit == 0 {
+                continue;
+            }
+            let mut devices = fixture();
+            devices[index].as_mut().unwrap().timeout = true;
+            assert_eq!(
+                apply(&encode(mask, &COLORS).unwrap(), &mut devices),
+                Err(Failure {
+                    reason: Error::Timeout,
+                    completed: mask & (bit - 1),
+                })
+            );
+            for (slot, device) in devices.iter().flatten().enumerate() {
+                assert_eq!(device.staged > 0, slot <= index && mask & (1 << slot) != 0);
+                assert_eq!(device.commits > 0, slot < index && mask & (1 << slot) != 0);
+            }
+        }
+    }
+}
+
+#[test]
 fn reference_effect_and_pixel_order() {
     assert_eq!(crc8(b"123456789"), 0xf4);
     let rgb = core::array::from_fn::<_, 18, _>(|i| (i + 1) as u8);

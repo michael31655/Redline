@@ -124,6 +124,24 @@ mod tests {
     }
 
     #[test]
+    fn usb_and_out_of_range_reset_backoff_without_taking_the_mute_button() {
+        use super::super::device::Status;
+        use LinkAction::*;
+        let now = Instant::now();
+        let wireless = Status { connected: true, wireless: true, ..Default::default() };
+        let mut plan = MicPlan::new(true, [4, 5, 6]);
+        for status in [Status { wireless: false, ..wireless }, Status { connected: false, ..wireless }] {
+            for _ in 0..4 { plan.failed(now); }
+            assert!(plan.blocked());
+            assert_eq!(plan.on_read(status, false, false, now), Wait);
+            assert!(!plan.blocked());
+            assert_eq!(plan.on_read(wireless, true, false, now), ReadStatus);
+            assert_eq!(plan.on_read(wireless, false, true, now), Wait);
+            assert_eq!(plan.on_read(wireless, false, false, now), Start);
+        }
+    }
+
+    #[test]
     fn tray_reconnect_survives_disabled_notifications_but_not_opt_out_or_suspend() {
         let now = Instant::now();
         let mut plan = MicPlan::new(true, [1, 2, 3]);

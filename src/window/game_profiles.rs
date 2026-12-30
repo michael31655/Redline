@@ -38,6 +38,32 @@ struct Runtime {
     applied: Option<Rule>,
     desktop_dpi: Option<[u16; 2]>,
     recovery: Option<bool>,
+    retries: u8,
+}
+
+impl Runtime {
+    fn select(&mut self, foreground: &str) -> bool {
+        let desired = self.rules.get(foreground).copied();
+        if self.desired == desired {
+            return false;
+        }
+        self.desired = desired;
+        self.retries = 0;
+        true
+    }
+
+    fn retry_start(&mut self, refresh: Option<bool>) -> Option<u32> {
+        self.recovery = refresh;
+        let delay = [200, 500, 1000].get(usize::from(self.retries)).copied()?;
+        self.retries += 1;
+        Some(delay)
+    }
+
+    fn complete(&mut self, desired: Option<Rule>, result: Applied, generation: usize) -> Option<[u16; 2]> {
+        self.applied = desired;
+        self.desktop_dpi = result.baseline;
+        result.written.filter(|_| self.desired == desired && result.generation == generation)
+    }
 }
 
 thread_local! {
@@ -139,9 +165,7 @@ pub(super) fn enabled() -> bool {
 pub(super) fn changed(window: HWND, foreground: &str) {
     STATE.with(|state| {
         let mut state = state.borrow_mut();
-        let desired = state.rules.get(foreground).copied();
-        if state.desired != desired {
-            state.desired = desired;
+        if state.select(foreground) {
             unsafe {
                 SetTimer(window, TIMER, 200, None);
             }
@@ -246,11 +270,8 @@ fn apply_devices(previous: Option<Rule>, desired: Option<Rule>, desktop_dpi: Opt
 }
 
 fn record(desired: Option<Rule>, result: Applied) {
-    STATE.with_borrow_mut(|state| {
-        state.applied = desired;
-        state.desktop_dpi = result.baseline;
-    });
-    if let Some(axes) = result.written.filter(|_| result.generation == super::dpi_toast::manual_change()) {
+    let generation = super::dpi_toast::manual_change();
+    if let Some(axes) = STATE.with_borrow_mut(|state| state.complete(desired, result, generation)) {
         super::dpi_toast::record_applied(axes);
         super::panels::naga::refresh_dpi_view(None);
     }
@@ -277,8 +298,12 @@ pub(super) fn apply_pending(window: HWND) {
         });
     if let Err(error) = task {
         crate::settings::log("game-profile", &error.to_string());
+        if let Some(delay) = STATE.with_borrow_mut(|state| state.retry_start(refresh)) {
+            unsafe { SetTimer(window, TIMER, delay, None) };
+        }
         return;
     }
+    STATE.with_borrow_mut(|state| state.retries = 0);
     if crate::hardware::Device::Mouse.enabled() {
         report(super::panels::naga::select_game_slot(window, after.mouse));
     }
@@ -288,7 +313,10 @@ pub(super) fn apply_pending(window: HWND) {
 }
 
 pub(super) fn recover(window: HWND, sign_in: bool) {
-    STATE.with_borrow_mut(|state| state.recovery = Some(sign_in || state.recovery == Some(true)));
+    STATE.with_borrow_mut(|state| {
+        state.retries = 0;
+        state.recovery = Some(sign_in || state.recovery == Some(true));
+    });
     apply_pending(window);
 }
 
@@ -620,6 +648,42 @@ pub(super) fn handle(window: HWND, command: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switching_during_a_game_update_keeps_the_baseline_and_hides_stale_dpi() {
+        let mut state = Runtime {
+            rules: decode("A.exe\t1200\t\t1\nB.exe\t900\t\t2\n").unwrap(),
+            ..Runtime::default()
+        };
+        let outcome = |dpi| Applied { baseline: Some([800; 2]), written: Some([dpi; 2]), generation: 5 };
+        assert!(state.select("a.exe"));
+        let a = state.desired;
+        assert!(!state.select("a.exe"));
+        assert!(state.select("b.exe"));
+        let b = state.desired;
+        assert_eq!(state.complete(a, outcome(1200), 5), None);
+        assert_eq!(state.applied, a);
+        assert_eq!(state.desktop_dpi, Some([800; 2]));
+        assert_eq!(state.complete(b, outcome(900), 6), None);
+        assert_eq!(state.complete(b, outcome(900), 5), Some([900; 2]));
+        assert!(state.select("desktop.exe"));
+        assert_eq!(state.complete(b, outcome(900), 5), None);
+        assert_eq!(state.desired, None);
+        assert_ne!(state.applied, state.desired);
+    }
+
+    #[test]
+    fn worker_start_failures_preserve_recovery_and_stop_retrying() {
+        let mut state = Runtime::default();
+        for expected in [Some(200), Some(500), Some(1000), None, None] {
+            assert_eq!(state.retry_start(Some(true)), expected);
+            assert_eq!(state.recovery.take(), Some(true));
+        }
+        state.rules.insert("next.exe".into(), Rule::default());
+        assert!(state.select("next.exe"));
+        assert_eq!(state.retry_start(None), Some(200));
+        assert_eq!(state.recovery, None);
+    }
 
     #[test]
     fn mouse_only_switch_does_not_change_the_dpi_baseline() {

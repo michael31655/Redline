@@ -183,11 +183,13 @@ the page discards the proposal.
 - A pending headset save cannot confirm a later edit. Voice prompts and
   battery gauge choices initialize with the editor. The wireless test's
   latest mute reading takes precedence over a stale worker response.
-- Windows Sonic toggle: `WINDOWS_SONIC` = 594 (~787); state handling ~1011–1026 (AUD-001).
-  The button label carries the state ("Turn on/off Windows Sonic"); the adjacent status label
-  stays empty for Off/Sonic (2026-12-14 user request) and only describes edge states (other
-  format active, Windows Settings build, no device). AUDIO left card `[247, 187, 343, 301]`
-  covers the Spatial section (was 245 — button stuck out 6px below the box).
+- Windows Sonic uses an action button and a separate state line. Keep both in
+  sync in `update_spatial` for Off, Sonic, another format, Windows Settings
+  and missing audio. The last state disables the action.
+- Voice prompts use Windows speech for wireless connection and low battery
+  transitions. They do not alter firmware. Receiver status only verifies
+  identity and the link. A positive link requires a verified receiver.
+  Pairing writes remain unavailable.
 - In beta, playback EQ can cover one active Virtuoso SE receiver and one
   USB output together. The receiver comes first, independent of plug order
   or charging. Setup and explicit save target render devices only for EQ.

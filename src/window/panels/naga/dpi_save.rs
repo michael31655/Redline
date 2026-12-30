@@ -316,6 +316,32 @@ mod tests {
     }
 
     #[test]
+    fn deferred_dpi_skips_every_disabled_slot_and_never_visits_hidden_profiles() {
+        for count in 1..=5 {
+            for mask in 1..(1usize << count) {
+                let mut draft = DpiProfiles::defaults(800, false);
+                draft.count = count;
+                let mut visible = Vec::new();
+                for (index, slot) in draft.slots.iter_mut().take(count).enumerate() {
+                    if mask & (1 << index) == 0 {
+                        *slot = None;
+                    } else {
+                        *slot = Some(800 + index as u16 * 100);
+                        visible.push(index);
+                    }
+                }
+                for (pos, &active) in visible.iter().enumerate() {
+                    draft.active = active;
+                    for delta in -12..=12 {
+                        let index = (pos as i32 + delta).rem_euclid(visible.len() as i32) as usize;
+                        assert_eq!(shifted(draft, delta).active, visible[index]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn queued_shifts_wrap_skip_empty_and_cancel() {
         let mut draft = DpiProfiles::defaults(800, false);
         draft.slots[1] = None;

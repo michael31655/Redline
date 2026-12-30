@@ -10,6 +10,8 @@
 
 - **4. UI consistency** Updated feedback, repeat control and spatial audio status. Added offline layout coverage. [Evidence](../audits/16-offline-hardening.md)
 
+- **5. Game profiles, inputs and reconnects** Hardened macro cleanup, game transitions, mouse remaps and headset status handling. Simulated partial RAM acknowledgements. [Evidence](../audits/16-offline-hardening.md)
+
 - **Cooling and inventory cleanup.** Retired the host editor, duplicate
   history, scan mailbox and proof-of-concept file write. Commander owns
   the sole page. Shared plan validation protects startup and saves.

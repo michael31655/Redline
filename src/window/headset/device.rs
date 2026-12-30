@@ -102,11 +102,12 @@ fn decode_receiver([receiver, wired, link]: [u8; 3]) -> Result<ReceiverStatus> {
             _ => Err("Invalid headset identity status.".into()),
         }
     };
-    Ok(ReceiverStatus {
-        receiver: endpoint(receiver)?,
-        wired_headset: endpoint(wired)?,
-        wireless_link: flag(link)?,
-    })
+    let receiver = endpoint(receiver)?;
+    let wireless_link = flag(link)?;
+    if wireless_link && receiver != PairingEndpoint::Verified {
+        return Err("Wireless link reported without a verified receiver.".into());
+    }
+    Ok(ReceiverStatus { receiver, wired_headset: endpoint(wired)?, wireless_link })
 }
 
 fn decode_status(bytes: [u8; 11]) -> Result<(Status, ReceiverStatus)> {
@@ -263,6 +264,16 @@ impl Drop for WirelessSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receiver_link_requires_verified_identity_even_with_a_wired_headset() {
+        for receiver in 0..4 {
+            for wired in 0..4 {
+                assert!(!decode_receiver([receiver, wired, 0]).unwrap().wireless_link);
+                assert_eq!(decode_receiver([receiver, wired, 1]).is_ok(), receiver == 3);
+            }
+        }
+    }
 
     #[test]
     fn validates_status_and_preserves_missing_properties() {

@@ -23,3 +23,11 @@ Optimized build, 313 tests, all 17 selection cases and strict lint passed. These
 ## 4. UI consistency
 
 Editing a saved value clears stale Saved! feedback across device and macro editors. The macro repeat label fits its control. Audio separates the Windows Sonic action from its state. Checked 15 host layouts at 267 window sizes and five synthetic spatial audio states. Optimized build, 314 tests, 17 module selection cases and strict lint passed. Geometry checks do not certify physical screen rendering, contrast or live audio.
+
+## 5. Game profiles, inputs and reconnects
+
+Rapid foreground changes retain the desktop baseline and suppress stale DPI feedback. Worker launch failures retain the recovery request and get at most three scheduled retries. A failed mouse input registration leaves the prior bindings intact. Synthetic cases exercise every enabled-slot mask at one to five profiles, shortcut truncation, release order and failed cleanup. Repeats stop on trigger release between input batches or on a failed release. Windows can still refuse input. Test real buttons and focus changes separately.
+
+Receiver identity and wireless-link flags are checked together. USB and lost-link simulations reset retry backoff without taking ownership of mute. Voice prompts currently use Windows speech for connection and falling to 15% or lower while discharging. The local protocol implements endpoint checks, with no verified receiver-pairing write or firmware prompt switch. Require a verified device-specific procedure and recovery plan before adding writes. The RAM core now covers interrupted commits at every selected slot for every mask. The project still lacks an exclusive Windows resource for each RGB endpoint and a signed adapter. Follow `drivers/redline-rgb/README.md`. Keep RAM preset-only, never use generic SMBus access.
+
+Optimized build, 324 tests, all 17 isolated module selections and strict lint passed. No real keystrokes, receiver pairing, audio playback or RAM writes were needed.
