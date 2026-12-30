@@ -19,3 +19,7 @@ Current and legacy macro, game rule, mouse binding and cooling plan reads share 
 Macro drafts and repeat playback now share immutable compiled steps and advance a cursor. A weak-reference test verifies release after the last draft drops. Cooling uses fixed-size stack packets for drawing and telemetry, skips redundant op 17 calls, borrows the current controller and only clones changed or refreshed status. The 250 ms UI timer is still needed for scan completion. The existing profile worker test blocks a simulated save and checks input responsiveness, serialization and exit cleanup. The Cooling-only fixture creates and destroys the actual page 12 times and checks for leftover child IDs before the resize pass.
 
 Optimized build, 313 tests, all 17 selection cases and strict lint passed. These tests cover ownership and behavior. Measure tray memory, GDI counts, CPU, navigation and slow physical saves separately.
+
+## 4. UI consistency
+
+Editing a saved value clears stale Saved! feedback across device and macro editors. The macro repeat label fits its control. Audio separates the Windows Sonic action from its state. Checked 15 host layouts at 267 window sizes and five synthetic spatial audio states. Optimized build, 314 tests, 17 module selection cases and strict lint passed. Geometry checks do not certify physical screen rendering, contrast or live audio.

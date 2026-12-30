@@ -588,6 +588,12 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
             naga::slide_dpi(window, l as HWND);
             0
         }
+        WM_COMMAND if super::active_page() == MACROS && l != 0
+            && unsafe { GetDlgCtrlID(window) } == MACROS as i32
+            && macros::draft_edit(w & 0xffff, w >> 16) => {
+            super::edited(unsafe { GetAncestor(window, GA_ROOT) });
+            0
+        }
         WM_COMMAND if w == SAVE_KEY_SETTINGS => {
             save_keyboard(window);
             0
@@ -612,7 +618,13 @@ unsafe extern "system" fn panel_proc(window: HWND, message: u32, w: WPARAM, l: L
                 if matches!(w & 0xffff, naga::DPI_COUNT | naga::DPI_ACTIVE) && super::active_page() == MOUSE {
                     super::clear_saved(unsafe { GetAncestor(window, GA_ROOT) });
                 }
-                let result = panel.handle(w & 0xffff);
+                let id = w & 0xffff;
+                if (super::active_page() == KEYBOARD && matches!(id, FILL | LOCAL_LOAD | PAINT_SELECTION))
+                    || (super::active_page() == MACROS && macros::changes_sequence(id))
+                {
+                    super::edited(unsafe { GetAncestor(window, GA_ROOT) });
+                }
+                let result = panel.handle(id);
                 let saved = result.is_ok() && w & 0xffff != naga::SAVE_DPI_SETTINGS;
                 let detail = result.unwrap_or_else(|error| error.to_string());
                 if !detail.is_empty() && !panel.status.is_null() {
@@ -1323,7 +1335,10 @@ mod resize_tests {
 
     #[test]
     fn every_page_fits_in_tall_wide_and_compact_windows() {
-        for (client_width, client_height) in [(704, 510), (1008, 550), (1204, 772), (1904, 510), (704, 900)] {
+        let sweep = (704..=1904).step_by(37).flat_map(|w| {
+            [510, 575, 641, 718, 737, 800, 900, 1120].map(|h| (w, h))
+        });
+        for (client_width, client_height) in sweep.chain([(1008, 550), (1204, 772), (1904, 510)]) {
             let viewport = client_width - sidebar_width(client_width);
             for page in [KEYBOARD, MOUSE, MACROS, super::super::LIGHTING, super::super::MOUSEPAD,
                 super::super::MOUSE_LIGHTING, super::super::COOLING,

@@ -1,5 +1,14 @@
 # 01_UI_DESIGN_SYSTEM.md
 
+**Save feedback and control copy.** Keep the shared footer visible for two
+seconds after success. Clear it on a new edit and discard completion from
+an older revision. Focus alone must never count as an edit. Apply this
+rule to accepted picker changes and keep preview separate. In Macros use
+**Hold to repeat** beside the game field. In Audio show **Windows Sonic**
+as the heading, a short action on the button and the detected state below.
+The five display states are tested with supplied values. Keep the 140 by
+46 logical color button and existing OLED palette across modules.
+
 **Cooling ownership.** Draw fan cards, presets, field labels and history
 in `hardware/commander/src/ui.rs` only. Keep the shared Save footer,
 scale transform and resize snapshot in the host. With a missing module

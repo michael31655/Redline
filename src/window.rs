@@ -170,6 +170,14 @@ fn clear_saved(window: HWND) {
     }
 }
 
+fn edited(window: HWND) {
+    if SAVED_UNTIL.get().is_some() {
+        clear_saved(window);
+    } else {
+        SAVE_REVISION.set(save_revision().wrapping_add(1));
+    }
+}
+
 fn confirm_saved(window: HWND, page: usize) {
     if active_page() != page {
         return;
@@ -642,6 +650,9 @@ unsafe extern "system" fn dashboard_proc(window: HWND, message: u32, w: WPARAM, 
             && (0x1029..=0x1030).contains(&(w & 0xffff))
             && matches!((w >> 16) as u32, EN_CHANGE | EN_SETFOCUS | EN_KILLFOCUS) =>
         {
+            if w >> 16 == EN_CHANGE as usize {
+                edited(unsafe { GetAncestor(window, GA_ROOT) });
+            }
             unsafe { InvalidateRect(window, null(), 0) };
             0
         }
@@ -706,11 +717,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         w
     };
     if headset::is_page(active_page()) && headset::edit_notification(message, w, l) {
-        if SAVED_UNTIL.get().is_some() {
-            clear_saved(window);
-        } else {
-            SAVE_REVISION.set(save_revision().wrapping_add(1));
-        }
+        edited(window);
     }
     match message {
         WM_GETICON if (48..=960).contains(&l) && matches!(w as u32, ICON_BIG | ICON_SMALL | ICON_SMALL2) => unsafe {
@@ -783,6 +790,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             id == cooling::SAVE || bridge.owns_command(id as u16)
         }))) => {
             let id = (w & 0xffff) as u16;
+            if (0x1020..=0x1027).contains(&id) { edited(window); }
             CONTROLS.with(|stored| {
                 if let Some(controls) = stored.borrow().as_ref() {
                     if let Some(bridge) = controls.commander() {
@@ -1139,6 +1147,9 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                     preview: Box::new(move |color| preview_tile(index, color, counts)),
                     finish: Box::new(move |choice| {
                         unsafe { InvalidateRect(swatch, null(), 0) };
+                        if choice.is_some() && choice != original {
+                            edited(window);
+                        }
                         if let Some(color) = choice.or(original) {
                             preview_tile(index, color, counts);
                         }

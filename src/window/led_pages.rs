@@ -635,13 +635,16 @@ impl Controls {
                         finish: Box::new(move |color| {
                             let mut editor = chosen.borrow_mut();
                             editor.preview = None;
+                            let mut changed = false;
                             if let Some(color) = color {
                                 let frame = editor.overlay(color);
-                                editor.dirty |= editor.colors != frame;
+                                changed = editor.colors != frame;
+                                editor.dirty |= changed;
                                 editor.colors = frame;
                             }
                             let _ = cooling::set_pump_frame(editor.colors.clone());
                             drop(editor);
+                            if changed { super::edited(root); }
                             unsafe {
                                 RedrawWindow(
                                     dashboard,

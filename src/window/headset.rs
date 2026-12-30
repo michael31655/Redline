@@ -1132,11 +1132,11 @@ impl Controls {
             volumes[index] = label(&mut add, AUDIO, "—", [x + 244, 280, 50, 24]);
             mute[index] = add(AUDIO, "BUTTON", "Mute", check, [x, 327, 179, 27], mute_id);
         }
-        heading(&mut add, AUDIO, "Spatial sound", [269, 371, 280, 26]);
+        heading(&mut add, AUDIO, "Windows Sonic", [269, 371, 280, 26]);
         let spatial_action = add(
             AUDIO,
             "BUTTON",
-            "Turn on Windows Sonic",
+            "Enable Sonic",
             WS_TABSTOP,
             [269, 406, 224, 32],
             WINDOWS_SONIC,
@@ -1144,7 +1144,7 @@ impl Controls {
         let spatial_status = label(
             &mut add,
             AUDIO,
-            "Connect the headset playback device",
+            "Connect headset audio",
             [269, 447, 310, 25],
         );
         enabled(spatial_action, false);
@@ -1459,11 +1459,11 @@ impl Controls {
             return;
         }
         let (action, status) = match state {
-            Some(State::Off) => ("Turn on Windows Sonic", ""),
-            Some(State::Sonic) => ("Turn off Windows Sonic", ""),
-            Some(State::Other) => ("Use Windows Sonic", "Another spatial format is active"),
-            Some(State::WindowsSettings) => ("Windows sound settings", "Change the spatial format in Windows"),
-            None => ("Turn on Windows Sonic", "Connect the headset playback device"),
+            Some(State::Off) => ("Enable Sonic", "Spatial audio is off"),
+            Some(State::Sonic) => ("Disable Sonic", "Windows Sonic is on"),
+            Some(State::Other) => ("Switch to Sonic", "Another spatial format is active"),
+            Some(State::WindowsSettings) => ("Sound settings", "Manage spatial audio in Windows"),
+            None => ("Enable Sonic", "Connect headset audio"),
         };
         enabled(self.spatial_action, state.is_some());
         set_text(self.spatial_action, action);
@@ -2033,6 +2033,21 @@ fn headset_controls_fit_at_the_minimum_window_size() {
                 controls.update_mic();
                 assert_eq!(text(controls.mic_status), "Redline mic control off");
                 controls.feedback("");
+            }
+            if tab == AUDIO {
+                use audio::spatial::State;
+                for (state, label) in [
+                    (Some(State::Off), "Enable Sonic"),
+                    (Some(State::Other), "Switch to Sonic"),
+                    (Some(State::WindowsSettings), "Sound settings"),
+                    (None, "Enable Sonic"),
+                    (Some(State::Sonic), "Disable Sonic"),
+                ] {
+                    controls.update_spatial(state);
+                    assert_eq!(text(controls.spatial_action), label);
+                    assert!(!text(controls.spatial_status).is_empty());
+                    assert_eq!(GetWindowLongW(controls.spatial_action, GWL_STYLE) as u32 & WS_DISABLED == 0, state.is_some());
+                }
             }
             for (index, button) in controls.logo.into_iter().enumerate() {
                 assert_eq!(GetWindowLongW(button, GWL_STYLE) as u32 & WS_VISIBLE != 0, tab == [DEVICE, LIGHTING][index]);

@@ -46,6 +46,15 @@ pub(super) const STEP_KIND: usize = 440;
 const RECORD: usize = 441;
 const STOP: usize = 442;
 const FIRST_HOTKEY: i32 = 600;
+const REPEAT: usize = 443;
+
+pub(super) fn draft_edit(id: usize, code: usize) -> bool {
+    (id == 0 && code == EN_CHANGE as usize) || (id == REPEAT && code == BN_CLICKED as usize)
+}
+
+pub(super) fn changes_sequence(id: usize) -> bool {
+    matches!(id, PICK | NEW | DELETE | ADD_KEY | APPLY_STEP | MOVE_UP | MOVE_DOWN | REMOVE_STEP | RECORD)
+}
 const STOP_HOTKEY: Hotkey = Hotkey { modifiers: MOD_CONTROL | MOD_SHIFT, key: VK_F12 };
 const FILE: &str = "macro-sequences.txt";
 
@@ -918,13 +927,13 @@ impl MacroPage {
         let shortcut = edit(window, "", [452, 158, 189, 24]);
         caption(
             window,
-            "Game executable (optional)",
+            "Game .exe (optional)",
             [261, 195, 224, 22],
             appearance::LABEL_CARD_MUTED,
         );
-        let game = edit(window, "", [267, 224, 237, 24]);
-        let repeat = control(window, "BUTTON", "While held",
-            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [515, 218, 129, 32], 0);
+        let game = edit(window, "", [267, 224, 204, 24]);
+        let repeat = control(window, "BUTTON", "Hold to repeat",
+            WS_TABSTOP | BS_AUTOCHECKBOX as u32, [487, 219, 160, 34], REPEAT);
         caption(
             window,
             "Sequence",
@@ -1117,7 +1126,7 @@ impl MacroPage {
         let result = if id == SAVE {
             use super::super::profile_backup::{save_section, Section};
             self.save_draft().and_then(|()| save_section(Section::Macros)).map(|()| {
-                set_text(self.status, "Macro saved and active.");
+                set_text(self.status, "Macro settings saved.");
             })
         } else {
             self.edit(id)
@@ -1239,7 +1248,7 @@ impl MacroPage {
 
 fn configure_repeat(entry: &mut Definition, repeat: bool) -> Result<()> {
     if repeat && entry.hotkey.is_some_and(|key| key.modifiers != 0) {
-        return Err("While held uses a single key or a mouse button.".into());
+        return Err("Hold to repeat needs a single key or a mouse button.".into());
     }
     entry.repeat = repeat;
     Ok(())
@@ -1260,7 +1269,7 @@ pub fn paint(dc: HDC) {
         [40, 157, 201, 319],
         [261, 153, 178, 34],
         [447, 153, 199, 34],
-        [261, 219, 247, 34],
+        [261, 219, 216, 34],
         [261, 289, 385, 144],
         [399, 447, 160, 34],
     ] {
@@ -1386,6 +1395,18 @@ fn event(key: u16, scan: u16, flags: u32) -> INPUT {
 mod tests {
     use super::{escape, parse_hotkey, sequence, unescape, Step};
     use std::time::Duration;
+
+    #[test]
+    fn macro_draft_changes_clear_feedback_without_consuming_actions() {
+        use super::*;
+        assert!(draft_edit(0, EN_CHANGE as usize));
+        assert!(draft_edit(REPEAT, BN_CLICKED as usize));
+        assert!(!draft_edit(0, EN_SETFOCUS as usize));
+        assert!(!draft_edit(SAVE, BN_CLICKED as usize));
+        assert!(changes_sequence(ADD_KEY));
+        assert!(!changes_sequence(PICK_STEP));
+        assert!(!changes_sequence(SAVE));
+    }
 
     #[test]
     fn focused_dpi_editor_owns_digits_and_edit_keys_only_until_blur() {

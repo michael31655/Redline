@@ -70,7 +70,7 @@ for hardware validation.
 - **Macros** combine keyboard and mouse actions, typed text, and delays in
   milliseconds. Assign a shortcut or use **Run saved macro** in Hot Keys.
   **Record** captures key and button changes plus delays in the first other
-  window you use. Press Esc or **Stop** to finish. **While held** uses a
+  window you use. Press Esc or **Stop** to finish. **Hold to repeat** uses a
   single keyboard key or an assigned mouse button. Ctrl+Shift+F12 stops
   playback when Windows lets Redline register the shortcut.
 - **Settings → Game Profiles** can select a running program from a list.
@@ -124,6 +124,8 @@ Logo color applies only during this test mode.
   saved EQ matches the effect configuration. **Reapply EQ** means the
   settings differ. **EQ not linked** means the output lacks the effect.
   **EQ off** indicates bypass. Check actual playback separately.
+- **Windows Sonic** shows its current state below the button. **Sound settings**
+  opens the Windows controls when switching directly is unavailable.
 - **Lighting** controls logo brightness. Custom logo color is unavailable
   with the firmware-owned mute button. **Receiver pairing** reports the
   detected link and receiver state. The **check-receiver** diagnostic reads

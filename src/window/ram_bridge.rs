@@ -242,7 +242,10 @@ impl Bridge {
                     crate::settings::log("ram", &format!("Could not commit the RAM color selection. {error}"));
                     return;
                 }
-                if frame != original { dirty.set(true); }
+                if frame != original {
+                    dirty.set(true);
+                    super::edited(root);
+                }
                 unsafe {
                     RedrawWindow(
                         dashboard,
