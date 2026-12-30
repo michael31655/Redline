@@ -3,12 +3,13 @@ use crate::Result;
 
 fn restore_if_needed(
     profile: Profile,
-    matches: impl FnOnce(Profile) -> Result<bool>,
+    inspect: impl FnOnce(Profile) -> Result<(u64, Option<bool>)>,
     connected: impl FnOnce() -> Result<bool>,
-    publish: impl FnOnce(Profile) -> Result<()>,
+    publish: impl FnOnce(Profile, u64) -> Result<()>,
 ) -> Result<()> {
-    if !matches(profile)? && connected()? {
-        publish(profile)?;
+    let (revision, matches) = inspect(profile)?;
+    if matches != Some(true) && connected()? {
+        publish(profile, revision)?;
     }
     Ok(())
 }
@@ -34,7 +35,7 @@ pub(in crate::window::headset) fn restore_native() -> Result<()> {
     )?;
     restore_if_needed(
         profile,
-        health::native_profile,
+        health::native_state,
         || {
             for id in super::Outputs::connected()?.ids() {
                 if linked(Effect::Playback, id)? {
@@ -43,7 +44,12 @@ pub(in crate::window::headset) fn restore_native() -> Result<()> {
             }
             Ok(false)
         },
-        publish_native,
+        |saved, revision| {
+            if Profile::existing(&path)? != Some(saved) {
+                return Err("Saved EQ changed during restore. Kept the newer settings.".into());
+            }
+            publish_native(saved, Some(revision))
+        },
     )
 }
 
@@ -61,33 +67,41 @@ mod tests {
             let mut sent = None;
             restore_if_needed(
                 profile,
-                |_| Ok(false),
+                |_| Ok((2, Some(false))),
                 || Ok(true),
-                |p| {
+                |p, revision| {
+                    assert_eq!(revision, 2);
                     sent = Some(p);
                     Ok(())
                 },
             )
             .unwrap();
             assert_eq!(sent, Some(profile));
-            restore_if_needed(profile, |_| Ok(true), || panic!(), |_| panic!()).unwrap();
-            restore_if_needed(profile, |_| Ok(false), || Ok(false), |_| panic!()).unwrap();
+            let mut repair = None;
+            restore_if_needed(profile, |_| Ok((3, None)), || Ok(true), |p, revision| {
+                repair = Some((p, revision));
+                Ok(())
+            }).unwrap();
+            assert_eq!(repair, Some((profile, 3)));
+            restore_if_needed(profile, |_| Ok((3, None)), || Ok(false), |_, _| panic!()).unwrap();
+            restore_if_needed(profile, |_| Ok((2, Some(true))), || panic!(), |_, _| panic!()).unwrap();
+            restore_if_needed(profile, |_| Ok((2, Some(false))), || Ok(false), |_, _| panic!()).unwrap();
             assert!(
-                restore_if_needed(profile, |_| Err("read".into()), || panic!(), |_| panic!())
+                restore_if_needed(profile, |_| Err("read".into()), || panic!(), |_, _| panic!())
                     .is_err()
             );
             assert!(restore_if_needed(
                 profile,
-                |_| Ok(false),
+                |_| Ok((2, Some(false))),
                 || Err("output".into()),
-                |_| panic!()
+                |_, _| panic!()
             )
             .is_err());
             assert!(restore_if_needed(
                 profile,
-                |_| Ok(false),
+                |_| Ok((2, Some(false))),
                 || Ok(true),
-                |_| Err("write".into())
+                |_, _| Err("write".into())
             )
             .is_err());
         }

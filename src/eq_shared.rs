@@ -454,9 +454,13 @@ impl SharedParametric {
 
     #[allow(dead_code)]
     pub fn publish_playback(bits: u64, setting: Option<Parametric>) -> io::Result<()> {
+        Self::publish_checked(bits, setting, None)
+    }
+
+    pub fn publish_checked(bits: u64, setting: Option<Parametric>, expected: Option<u64>) -> io::Result<()> {
         let file = Mapping::<22>::file(Self::FILE, true)?;
         let graphic = Mapping::<1>::file(Effect::Playback.state_file(), true)?;
-        Self::publish_pair(&graphic, &file, bits, setting)
+        Self::publish_pair(&graphic, &file, bits, setting, expected)
     }
 
     fn publish_pair(
@@ -464,6 +468,7 @@ impl SharedParametric {
         file: &fs::File,
         bits: u64,
         setting: Option<Parametric>,
+        expected: Option<u64>,
     ) -> io::Result<()> {
         if unsafe { LockFile(file.as_raw_handle(), 0, 0, Mapping::<22>::BYTES as u32, 0) } == 0 {
             return Err(io::Error::last_os_error());
@@ -471,7 +476,11 @@ impl SharedParametric {
         let mapping: Mapping<22> = Mapping::map(file, true)?;
         let curve: Mapping<1> = Mapping::map(graphic, true)?;
         let (version, data) = mapping.words().split_first().unwrap();
-        let writing = version.load(Ordering::SeqCst) | 1;
+        let current = version.load(Ordering::SeqCst);
+        if expected.is_some_and(|revision| revision != current) {
+            return Err(io::Error::other("Playback changed during restore. Kept the newer settings."));
+        }
+        let writing = current | 1;
         version.store(writing, Ordering::SeqCst);
         curve.words()[0].store(bits, Ordering::SeqCst);
         for (word, value) in data.iter().zip(setting.map_or([0; 21], Parametric::encode)) {
@@ -480,6 +489,11 @@ impl SharedParametric {
         version.store(writing.wrapping_add(1), Ordering::SeqCst);
         let flushed = curve.flush();
         flushed.and(mapping.flush())
+    }
+
+    #[allow(dead_code)]
+    pub fn revision(&self) -> u64 {
+        self.0.words()[0].load(Ordering::SeqCst)
     }
 
     #[allow(dead_code)]
@@ -507,25 +521,24 @@ impl SharedParametric {
 }
 
 #[cfg(test)]
-#[test]
-fn mapped_playback_never_combines_two_revisions() {
+fn playback_fixture(case: &str) -> (fs::File, fs::File) {
     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
     let temporary = |suffix: &str, bytes: usize| {
-        let path = std::env::current_exe()
-            .unwrap()
-            .with_file_name(format!("eq-fixture-{}-{suffix}", std::process::id()));
-        let file = OpenOptions::new()
-            .create_new(true)
-            .read(true)
-            .write(true)
-            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
-            .open(path)
-            .unwrap();
+        let path = std::env::current_exe().unwrap().with_file_name(
+            format!("eq-fixture-{}-{case}-{suffix}", std::process::id())
+        );
+        let file = OpenOptions::new().read(true).write(true).create_new(true)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE).open(path).unwrap();
         file.set_len(bytes as u64).unwrap();
         file
     };
-    let graphic = temporary("bands", Mapping::<1>::BYTES);
-    let bank = temporary("filters", Mapping::<22>::BYTES);
+    (temporary("bands", Mapping::<1>::BYTES), temporary("filters", Mapping::<22>::BYTES))
+}
+
+#[cfg(test)]
+#[test]
+fn mapped_playback_never_combines_two_revisions() {
+    let (graphic, bank) = playback_fixture("paired");
     let receiver = SharedCurve(Mapping::map(&graphic, false).unwrap());
     let filters = SharedParametric(Mapping::map(&bank, false).unwrap());
     let preset =
@@ -533,7 +546,7 @@ fn mapped_playback_never_combines_two_revisions() {
             .unwrap();
     let mut seen = 1;
     assert_eq!(filters.read_change(&receiver, &mut seen), Some((0, None)));
-    SharedParametric::publish_pair(&graphic, &bank, 17, Some(preset)).unwrap();
+    SharedParametric::publish_pair(&graphic, &bank, 17, Some(preset), None).unwrap();
     assert_eq!(
         filters.read_change(&receiver, &mut seen),
         Some((17, Some(preset)))
@@ -544,4 +557,39 @@ fn mapped_playback_never_combines_two_revisions() {
     Mapping::<1>::map(&graphic, true).unwrap().words()[0].store(99, Ordering::SeqCst);
     assert_eq!(filters.read_change(&receiver, &mut seen), None);
     assert_eq!(seen, 2);
+}
+
+#[cfg(test)]
+#[test]
+fn interrupted_playback_restore_requires_the_same_revision_and_an_idle_writer() {
+    for (case, revision, expected, busy) in [
+        ("orphan", 3, 3, false),
+        ("stale", 4, 4, false),
+        ("newer", 4, 3, false),
+        ("active", 3, 3, true),
+        ("wrap", u64::MAX, u64::MAX, false),
+    ] {
+        let (graphic, bank) = playback_fixture(case);
+        let receiver = SharedCurve(Mapping::map(&graphic, false).unwrap());
+        let filters = SharedParametric(Mapping::map(&bank, false).unwrap());
+        let writing = Mapping::<22>::map(&bank, true).unwrap();
+        writing.words()[0].store(revision, Ordering::SeqCst);
+        writing.words()[1].store(987, Ordering::SeqCst);
+        if busy {
+            assert_ne!(unsafe { LockFile(bank.as_raw_handle(), 0, 0, Mapping::<22>::BYTES as u32, 0) }, 0);
+        }
+        let result = SharedParametric::publish_pair(&graphic, &bank, 99, None, Some(expected));
+        if revision == expected && !busy {
+            result.unwrap();
+            let mut seen = 1;
+            assert_eq!(filters.read_change(&receiver, &mut seen), Some((99, None)));
+            assert_eq!(seen, (revision | 1).wrapping_add(1));
+            assert_eq!(writing.words()[1].load(Ordering::SeqCst), 0);
+        } else {
+            assert!(result.is_err());
+            assert_eq!(filters.revision(), revision);
+            assert_eq!(receiver.read(), 0);
+            assert_eq!(writing.words()[1].load(Ordering::SeqCst), 987);
+        }
+    }
 }

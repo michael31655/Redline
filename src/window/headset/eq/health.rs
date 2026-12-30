@@ -99,13 +99,24 @@ fn matches_native(
     }
 }
 
-pub(super) fn native_profile(profile: Profile) -> Result<bool> {
+pub(super) fn native_state(profile: Profile) -> Result<(u64, Option<bool>)> {
     let graphic = SharedCurve::reader(Effect::Playback)?;
+    let filters = SharedParametric::reader()?;
+    let observed = filters.revision();
+    if observed & 1 != 0 {
+        return Ok((observed, None));
+    }
     let mut version = 1;
-    let (bits, parametric) = SharedParametric::reader()?
-        .read_change(&graphic, &mut version)
+    let (bits, parametric) = filters.read_change(&graphic, &mut version)
         .ok_or("Playback settings are changing.")?;
-    Ok(matches_native(profile, Curve::unpack(bits), parametric))
+    if version != observed {
+        return Err("Playback settings are changing.".into());
+    }
+    Ok((version, Some(matches_native(profile, Curve::unpack(bits), parametric))))
+}
+
+pub(super) fn native_profile(profile: Profile) -> Result<bool> {
+    native_state(profile)?.1.ok_or_else(|| "Playback settings are changing.".into())
 }
 
 fn missing_engine<'a>(labels: impl Iterator<Item = &'a str>) -> Report {

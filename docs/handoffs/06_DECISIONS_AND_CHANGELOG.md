@@ -1,5 +1,10 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**18. Native audio.** While streaming, ignore incomplete writes. During
+restore, only recover the observed playback revision while holding the
+writer lock. Preserve newer updates. The linked endpoint and preset
+checks still apply. No audio configuration or device changes during tests.
+
 **17. RAM frame checks.** Require all 24 colors and a valid selection.
 Check the echoed preview against the intended overlay before queueing it.
 Report both transfer and port restoration errors. No new device commands.

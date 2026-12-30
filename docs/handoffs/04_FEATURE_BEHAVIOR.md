@@ -215,6 +215,12 @@ the page discards the proposal.
   reload and device changes when the matching engine is already linked to
   an active output. Skip missing presets and unchanged state. Read the bands
   and parametric filters together. Ignore incomplete updates during streaming.
+  Native restore may repair an interrupted revision only for a linked
+  playback output. Re-read the saved profile, require an exclusive
+  writer lock and compare the observed revision before publishing.
+  A busy writer, changed revision or missing file prevents the restore.
+  Active microphone gain silences nonfinite samples. Unity bypass stays
+  transparent. Neither path controls the mute button.
   Never start an installer, change Windows enhancements or request elevation
   from automatic restore. Private and external engines retain their own
   configuration and require an explicit save for a new preset.

@@ -245,7 +245,7 @@ pub fn apply(profile: Profile, owner: HWND) -> Result<&'static str> {
     } else {
         Outputs::default()
     };
-    publish_native(profile).map_err(|error| format!("Preset saved. {error}"))?;
+    publish_native(profile, None).map_err(|error| format!("Preset saved. {error}"))?;
     Ok(outputs.saved_message())
 }
 
@@ -253,11 +253,11 @@ fn native_registered() -> Result<bool> {
     Ok(Key::open(&com_key(Effect::Playback), KEY_QUERY_VALUE)?.is_some())
 }
 
-fn publish_native(profile: Profile) -> Result<()> {
-    SharedParametric::publish_playback(profile.signal(), profile.parametric.map(|mut parametric| {
+fn publish_native(profile: Profile, expected: Option<u64>) -> Result<()> {
+    SharedParametric::publish_checked(profile.signal(), profile.parametric.map(|mut parametric| {
         parametric.enabled = profile.enabled;
         parametric
-    }))?;
+    }), expected)?;
     if !health::native_profile(profile)? {
         return Err("Playback settings did not match after writing. Check Redline Setup.".into());
     }
@@ -286,7 +286,7 @@ pub fn parse_boost(text: &str) -> Result<u8> {
 }
 
 pub fn read_boost() -> Result<u8> {
-    match fs::read_to_string(crate::profile_path()?.with_file_name(BOOST_FILE)) {
+    match crate::settings::read_setting(crate::profile_path()?.with_file_name(BOOST_FILE)) {
         Ok(value) => parse_boost(&value),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
         Err(error) => Err(error.into()),

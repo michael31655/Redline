@@ -327,6 +327,27 @@ mod tests {
     }
 
     #[test]
+    fn switching_eq_in_short_buffers_returns_to_clean_stereo_bypass() {
+        let eq = Curve { enabled: true, bands: [6; 10] };
+        for rate in [44_100, 48_000, 96_000] {
+            let mut dsp = Processor::new(rate as f64, 2, Curve::default()).unwrap();
+            dsp.set_curve(eq);
+            for i in 0..rate / 1000 {
+                if i > 0 { dsp.set_curve(Curve::default()); }
+                let mut frames = [0.0; 128];
+                for frame in frames.as_chunks_mut::<2>().0 { frame[0] = 0.25; }
+                dsp.process(&mut frames);
+                assert!(frames.as_chunks::<2>().0.iter().all(|frame| frame[0].is_finite() && frame[1] == 0.0));
+            }
+            assert!(dsp.is_bypassed());
+            let mut stereo = [0.1, -0.2, -0.3, 0.4];
+            let original = stereo;
+            dsp.process(&mut stereo);
+            assert_eq!(stereo, original);
+        }
+    }
+
+    #[test]
     fn bypass_and_shared_curve_round_trip() {
         let curve = Curve {
             enabled: true,
@@ -410,7 +431,11 @@ impl MicGain {
                 }
             }
             for sample in frame {
-                *sample = (*sample * self.current).clamp(-1.0, 1.0);
+                *sample = if sample.is_finite() {
+                    (*sample * self.current).clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                };
             }
         }
     }
@@ -425,6 +450,10 @@ fn microphone_gain_preserves_silence_and_limits_peaks() {
     assert_eq!(data[0], 0.0);
     assert!((data[1] - 0.499).abs() < 0.002);
     assert_eq!(data[2..], [1.0, -1.0]);
+    let mut malformed = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.25];
+    gain.process(&mut malformed, 2, None);
+    assert_eq!(malformed[..3], [0.0; 3]);
+    assert_eq!(malformed[3], data[1]);
     let mut quiet = [0.0; 960];
     gain.process(&mut quiet, 1, Some(0));
     assert!(quiet.iter().all(|sample| *sample == 0.0));

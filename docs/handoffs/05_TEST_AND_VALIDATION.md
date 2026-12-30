@@ -15,6 +15,12 @@
 
 ## Wireless EQ first
 
+Offline coverage includes disposable mapped files for a stale revision,
+an interrupted update, an active writer, a newer publication and sequence
+wrap. Stereo buffers at 44.1, 48 and 96 kHz exercise transitions back to
+bypass. This is newer source than the staged wireless EQ beta. Validate
+the updated engine separately before promoting it.
+
 **Top priority next session.** The owner requested installation and testing
 and then deferred both during a call. Confirm readiness before any live step.
 The read-only baseline saw wireless playback and microphone endpoints, an
