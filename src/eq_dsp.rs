@@ -208,12 +208,21 @@ pub fn response<const N: usize>(profile: Playback, rate: f64, hz: [f64; N]) -> [
     })
 }
 
+fn bounded_output(value: f32) -> f32 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    let excess = value.abs() - 0.98;
+    if excess <= 0.0 { value } else { (1.0 - 0.0004 / (0.02 + excess)).copysign(value) }
+}
+
 pub struct Processor {
     current: Bank,
     previous: Option<Bank>,
     rate: f64,
     channels: usize,
     profile: Playback,
+    pending: Option<Playback>,
     fade_remaining: usize,
     fade_frames: usize,
 }
@@ -230,6 +239,7 @@ impl Processor {
             rate,
             channels,
             profile,
+            pending: None,
             fade_remaining: 0,
             fade_frames: (rate / 100.0) as usize,
         })
@@ -237,7 +247,11 @@ impl Processor {
 
     pub fn set_curve(&mut self, profile: impl Into<Playback>) {
         let profile = profile.into();
-        if self.profile == profile || self.fade_remaining != 0 {
+        if self.fade_remaining != 0 {
+            self.pending = (profile != self.profile).then_some(profile);
+            return;
+        }
+        if self.profile == profile {
             return;
         }
         self.previous = Some(std::mem::replace(
@@ -249,6 +263,10 @@ impl Processor {
     }
 
     pub fn reset(&mut self) {
+        if let Some(latest) = self.pending.take() {
+            self.current = Bank::new(self.rate, latest);
+            self.profile = latest;
+        }
         self.current.history = [[History::default(); MAX_FILTERS]; MAX_CHANNELS];
         self.previous = None;
         self.fade_remaining = 0;
@@ -268,16 +286,19 @@ impl Processor {
                 for (channel, sample) in frame.iter_mut().enumerate() {
                     let dry = if sample.is_finite() { *sample } else { 0.0 };
                     let before = previous.sample(channel, dry);
-                    *sample = before + (self.current.sample(channel, dry) - before) * mix;
+                    *sample = bounded_output(before + (self.current.sample(channel, dry) - before) * mix);
                 }
                 self.fade_remaining -= 1;
                 if self.fade_remaining == 0 {
-                    self.previous = None
+                    self.previous = None;
+                    if let Some(next) = self.pending.take() {
+                        self.set_curve(next);
+                    }
                 }
             } else if self.current.active() {
                 for (channel, sample) in frame.iter_mut().enumerate() {
                     let dry = if sample.is_finite() { *sample } else { 0.0 };
-                    *sample = self.current.sample(channel, dry);
+                    *sample = bounded_output(self.current.sample(channel, dry));
                 }
             }
         }
@@ -344,6 +365,53 @@ mod tests {
             let original = stereo;
             dsp.process(&mut stereo);
             assert_eq!(stereo, original);
+        }
+    }
+
+    #[test]
+    fn extreme_playback_and_rapid_edits_keep_last_request_and_channel_isolation() {
+        let bypass = Curve::default();
+        for rate in [8_000, 44_100, 48_000, 96_000, 192_000, 384_000] {
+            let mut dsp = Processor::new(rate as f64, 2, bypass).unwrap();
+            for i in 0..128 {
+                let mut profile = Parametric { enabled: true, preamp: 24.0, ..Default::default() };
+                profile.filters.fill(Some(Filter { hz: 1000.0, db: 24.0, q: 0.05, shape: Shape::Peak }));
+                if i % 2 == 0 { dsp.set_curve(Playback::Parametric(profile)); }
+                else { dsp.set_curve(Curve { enabled: true, bands: [-12; 10] }); }
+                let mut input = [0.0; 128];
+                for (n, frame) in input.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    frame[0] = [1.0, -1.0, f32::NAN, f32::INFINITY, 0.5][n % 5];
+                }
+                dsp.process(&mut input);
+                assert!(input.as_chunks::<2>().0.iter().all(|f| f[0].abs() <= 1.0 && f[1] == 0.0));
+            }
+            dsp.set_curve(bypass);
+            dsp.process(&mut vec![0.0; rate / 20]);
+            assert!(dsp.is_bypassed());
+            let mut dry = [1.2, -0.99, 0.75, -0.123];
+            let original = dry;
+            dsp.process(&mut dry);
+            assert_eq!(dry, original);
+        }
+    }
+
+    #[test]
+    fn low_level_sine_stays_linear_and_overload_is_monotonic() {
+        let profile = Parametric { enabled: true, preamp: 6.0, ..Default::default() };
+        let mut dsp = Processor::new(48_000.0, 1, Playback::Parametric(profile)).unwrap();
+        let mut wave = std::array::from_fn::<_, 4800, _>(|i| (i as f32 * std::f32::consts::TAU / 48.).sin() * 0.1);
+        let input = wave;
+        dsp.process(&mut wave);
+        let error = wave.iter().zip(input).map(|(out, dry)| (out - dry * 10f32.powf(0.3)).abs()).fold(0f32, f32::max);
+        assert!(error < 1e-6);
+        let mut last = 0.0;
+        for i in 0..=2000 {
+            let x = i as f32 / 1000.0;
+            let y = bounded_output(x);
+            if x <= 0.98 { assert_eq!(x, y); }
+            assert!(y >= last && y <= 1.0);
+            assert_eq!(bounded_output(-x), -y);
+            last = y;
         }
     }
 

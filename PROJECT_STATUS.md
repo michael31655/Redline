@@ -102,6 +102,8 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 - **2. Stress testing** 10,000 headset reconnect cycles, 10,000 simulated game and manual DPI changes and 2,048 interrupted in-memory batches passed. These exercise logic without USB or live input.
 
+- **3. Native audio engine** Six DSP checks and the stream recreation test passed. Playback keeps the newest edit during a fade and gently limits peaks above 98% of digital full scale. Wireless listening and mute remain pending.
+
 ## 6. Next steps
 
 - [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.

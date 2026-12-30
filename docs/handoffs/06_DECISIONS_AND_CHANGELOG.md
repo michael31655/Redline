@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**33. Native audio engine.** Six DSP checks and the stream recreation test passed. Playback keeps the newest edit during a fade and gently limits peaks above 98% of digital full scale. Wireless listening and mute remain pending.
+
 **32. Stress testing.** 10,000 headset reconnect cycles, 10,000 simulated game and manual DPI changes and 2,048 interrupted in-memory batches passed. These exercise logic without USB or live input.
 
 **31. Headset compatibility.** New saves retain four readable fields and a separate local logo permission with its own reviewed preset. Legacy restore preserves newer slots. 25 profile and 50 headset checks passed.

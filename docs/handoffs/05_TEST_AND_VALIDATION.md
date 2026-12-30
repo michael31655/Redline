@@ -773,3 +773,7 @@ Copy `hardware/read-catalog.ps1` alongside `hardware/catalog.txt` in disposable 
 ## Eight-module installer checkpoint
 
 See [current hashes and coverage](../audits/16-offline-hardening.md#9-static-headset-and-catalog-verification). All validation copies used a fresh `target/validation/astra/package-*` root containing the packaging scripts, both catalog files, installer sources, icon, notices, manifest and a nested Astra release populated only from the isolated build. Never point a development validation run at the real daily release. Check both metadata paths and enforce `-RequireRamStartup` for the full build. Preserve the existing owner testing plan and held builds.
+
+### Offline EQ limits
+
+Tested 128 consecutive edits at each of 8, 44.1, 48, 96, 192 and 384 kHz with stacked high gain, invalid samples and a silent right channel. Verified final bypass, low-level linearity and monotonic overload behavior. The soft knee affects processed peaks and transitions only. Sustained overload can still distort. Use sensible preamp levels. No headset audio, installed APO, Sonic or private C++ playback test was performed.
