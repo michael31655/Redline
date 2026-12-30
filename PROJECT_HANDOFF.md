@@ -12,6 +12,8 @@ the physical button and connection handoff separately before promotion.
 
 **Headset layout.** The hidden four-tab resize regression passed with strict lint. Retain 860 by 540 in manual review as well as minimum, wide and tall sizes. See UI design system.
 
+**Settings integrity.** Check `headset-preferences.txt` on a failed headset save. Back up the folder before restoring a known good profile. Missing or bad module DLLs require a matching package. Do not substitute libraries or change driver permissions.
+
 **Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#8-astra-release-verification)
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and

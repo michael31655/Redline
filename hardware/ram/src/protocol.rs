@@ -119,15 +119,25 @@ fn open_driver_handle() -> io::Result<Handle> {
 }
 
 fn open_driver() -> Result<Handle> {
-    open_driver_handle().map_err(|error| {
-        if error.kind() == io::ErrorKind::PermissionDenied {
-            "Windows denied Redline access to the installed PawnIO driver.".into()
-        } else if error.kind() == io::ErrorKind::NotFound {
-            "Windows could not open PawnIO. An installed signed driver is required.".into()
-        } else {
-            format!("Unable to open the signed PawnIO driver ({error}).").into()
-        }
-    })
+    open_driver_handle().map_err(driver_error)
+}
+
+fn driver_error(error: io::Error) -> Box<dyn std::error::Error> {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied =>
+            "PawnIO access denied. Check RAM startup in Settings and sign in again.".into(),
+        io::ErrorKind::NotFound =>
+            "PawnIO unavailable. Use Redline Setup with RAM startup enabled.".into(),
+        _ => format!("Could not open PawnIO. Check the driver installation. {error}").into(),
+    }
+}
+
+#[test]
+fn driver_errors_distinguish_missing_from_access_denied() {
+    let message = |code| driver_error(io::Error::from_raw_os_error(code)).to_string();
+    assert!(message(5).contains("access denied"));
+    assert!(message(2).contains("Setup"));
+    assert!(message(32).contains("32"));
 }
 
 fn io_status(error: &(dyn std::error::Error + 'static)) -> Option<i32> {
@@ -333,7 +343,7 @@ impl Bus {
         match self.read(address, 0x44)? {
             4 => Ok(()),
             1 => Err("The RGB controller entered firmware-update mode.".into()),
-            _ => Err("The normal RGB controller stopped responding.".into()),
+            _ => Err("RAM lighting stopped responding. Close other RGB tools before retrying.".into()),
         }
     }
 

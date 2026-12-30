@@ -75,7 +75,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Security review and hardening | ✅ Offline pass complete |
 | Performance optimization | ✅ Offline pass complete |
 | UI consistency improvements | ✅ Offline pass complete |
-| Profile validation and rollback | ✅ Recovery checks passed. Load and transfer errors name damaged presets |
+| Profile validation and rollback | ✅ Recovery checks passed. Load and transfer errors name damaged presets. Headset saves protect unreadable preferences |
 | Hardware communication safeguards | ✅ Implemented. Validate device behavior separately |
 | Crash recovery | 🟡 Further live testing |
 | Responsive resizing | 🟡 51 layout scales checked. Desktop inspection pending |

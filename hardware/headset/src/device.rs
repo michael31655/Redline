@@ -271,7 +271,7 @@ impl Device {
                 return Ok(value);
             }
         }
-        Err("The headset did not respond. Check its power and wireless connection.".into())
+        Err("No headset response. Check power, the USB cable or the wireless receiver.".into())
     }
 }
 

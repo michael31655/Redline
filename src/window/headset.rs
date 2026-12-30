@@ -627,19 +627,52 @@ impl Preferences {
     }
 }
 
-fn with_logo_color(stored: Option<&str>, color: crate::Color, logo_control: bool) -> Result<String> {
-    let mut prefs = parse_preferences(stored.unwrap_or("1"))?;
-    prefs.logo = color;
-    prefs.logo_control = logo_control;
-    Ok(prefs.encode())
+fn preferences_at(path: &std::path::Path) -> Result<Preferences> {
+    match crate::settings::read_setting(path) {
+        Ok(data) => parse_preferences(&data)
+            .map_err(|_| format!("Invalid {PREFS}. Restore a saved profile before saving.").into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => parse_preferences("1"),
+        Err(e) => Err(format!("Cannot read {PREFS}. Check file access and retry. {e}").into()),
+    }
+}
+
+fn saved_preferences() -> Result<Preferences> {
+    preferences_at(&crate::profile_path()?.with_file_name(PREFS))
 }
 
 fn preferences() -> Preferences {
-    crate::profile_path()
-        .ok()
-        .and_then(|path| std::fs::read_to_string(path.with_file_name(PREFS)).ok())
-        .and_then(|value| parse_preferences(&value).ok())
-        .unwrap_or(Preferences { gauge: true, prompts: false, logo: DEFAULT_LOGO, hide_led: false, logo_control: false })
+    saved_preferences().unwrap_or_else(|error| {
+        crate::settings::log("headset-preferences", &error.to_string());
+        Preferences { gauge: true, prompts: false, logo: DEFAULT_LOGO, hide_led: false, logo_control: false }
+    })
+}
+
+fn page_preferences(mut stored: Preferences, color: crate::Color, device: Option<(bool, bool, bool)>, logos: bool) -> Preferences {
+    stored.logo = color;
+    if let Some((gauge, prompts, hide_led)) = device {
+        stored.gauge = gauge;
+        stored.prompts = prompts;
+        stored.hide_led = hide_led;
+    } else {
+        stored.logo_control = logos;
+    }
+    stored
+}
+
+#[test]
+fn unreadable_preferences_are_never_treated_as_missing_on_save() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/validation/astra")
+        .join(format!("prefs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(PREFS);
+    assert!(!preferences_at(&path).unwrap().hide_led);
+    for bad in [b"1 1 #FFFFFF bad".as_slice(), &[255], &vec![b' '; crate::settings::MAX_PROFILE_BYTES + 1]] {
+        std::fs::write(&path, bad).unwrap();
+        assert!(preferences_at(&path).err().unwrap().to_string().contains(PREFS));
+        assert_eq!(std::fs::read(&path).unwrap(), bad);
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }
 
 pub fn initialize(root: HWND) {
@@ -710,12 +743,12 @@ fn saved_led_opt_in_is_explicit_and_lighting_preserves_it() {
         let mut prefs = parse_preferences(stored).unwrap();
         assert_eq!(prefs.hide_led, stored == "0 0 #123456 1");
         assert_eq!(parse_preferences(&prefs.encode()).unwrap(), prefs);
-        let saved = with_logo_color(Some(stored), [10, 30, 50], false).unwrap();
+        let saved = page_preferences(parse_preferences(stored).unwrap(), [10, 30, 50], None, false).encode();
         prefs.logo = [10, 30, 50];
         assert_eq!(parse_preferences(&saved).unwrap(), prefs);
     }
     for invalid in ["corrupt", "1 0 #123456 2", "1 1 #223344 1 2"] {
-        assert!(with_logo_color(Some(invalid), [0; 3], false).is_err());
+        assert!(parse_preferences(invalid).is_err());
         assert!(!wants_mic_light(Some(invalid.as_bytes())));
     }
 }
@@ -730,6 +763,9 @@ fn logo_control_and_hidden_led_are_independent_local_choices() {
         assert_eq!(wants_mic_light(Some(prefs.as_bytes())), hide || logo);
         assert_eq!(imported_preferences("1 0 #FFFFFF 1 1", Some(prefs.as_bytes())).unwrap(), prefs);
         assert_eq!(imported_preferences(prefs, None).unwrap(), "1 0 #FFFFFF");
+        let device = page_preferences(p, [0; 3], Some((false, true, false)), false);
+        assert_eq!(device.logo_control, logo);
+        assert!(!device.hide_led && device.prompts && !device.gauge);
     }
 }
 
@@ -1845,29 +1881,18 @@ impl Controls {
                 if (brightness.is_some() || sleep.is_some()) && TASK.with_borrow(Option::is_some) {
                     return Err("Redline is still reading the headset. Try again in a moment.".into());
                 }
+                let stored = saved_preferences()?;
+                let color = crate::parse_color(&text(self.logo_field))?;
+                let plan = MIC_PLAN.get();
+                let device = (id == SAVE_DEVICE).then(|| (checked(self.gauge), checked(self.prompts), plan.hide_led));
+                let prefs = page_preferences(stored, color, device, plan.logo_control);
+                crate::devices::put_file(PREFS, &prefs.encode())?;
+                super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
                 if id == SAVE_DEVICE {
-                    let gauge = checked(self.gauge);
-                    let prompts = checked(self.prompts);
-                    let logo = crate::parse_color(&text(self.logo_field))?;
-                    let prefs = Preferences { gauge, prompts, logo, hide_led: MIC_PLAN.get().hide_led,
-                        logo_control: preferences().logo_control };
-                    crate::devices::put_file(PREFS, &prefs.encode())?;
-                    super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
-                    GAUGE_ENABLED.set(gauge);
-                    PROMPTS_ENABLED.set(prompts);
+                    GAUGE_ENABLED.set(prefs.gauge);
+                    PROMPTS_ENABLED.set(prefs.prompts);
                     update_timer(root);
                     update_gauge(root);
-                } else {
-                    let path = crate::profile_path()?.with_file_name(PREFS);
-                    let stored = match std::fs::read_to_string(path) {
-                        Ok(data) => Some(data),
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                        Err(e) => return Err(e.into()),
-                    };
-                    let color = crate::parse_color(&text(self.logo_field))?;
-                    let encoded = with_logo_color(stored.as_deref(), color, MIC_PLAN.get().logo_control)?;
-                    crate::devices::put_file(PREFS, &encoded)?;
-                    super::profile_backup::save_section(super::profile_backup::Section::Headset)?;
                 }
                 if brightness.is_none() && sleep.is_none() {
                     self.feedback("Headset settings saved.");

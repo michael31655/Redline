@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**27. Actionable failures.** Headset Device and Lighting use a bounded settings read and a common save path. A missing file gets defaults. Invalid data disables automatic control and blocks saving over that file. The other page retains its own saved opt-in. Module failures distinguish missing files, dependencies and wrong architecture. RAM errors separate access denied from driver unavailable. Headset timeouts mention USB and wireless.
+
 **26. Headset resize coverage.** The hidden headset fixture now checks all four tabs at eight successive window sizes including the return to minimum. Rebalanced the EQ button row after detecting Voice clarity clipping at 860 by 540. Both logo controls have the same Choose color caption as their rendered swatch.
 
 **25. Headset tray and hotplug.** Cache only the last successfully posted wireless battery sample and icon size. Rebuild on charge, level, scale or Explorer restart. Release the icon handle immediately. Device events during a worker set one rescan flag. Drain its stale link data and request fresh state once if still needed. Preserve explicit save errors and suspend handling.

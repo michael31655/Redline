@@ -274,15 +274,22 @@ mod loader {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
         let path = folder.join(file);
-        let dir = std::fs::symlink_metadata(folder)?;
+        let inspect = |path: &std::path::Path| std::fs::symlink_metadata(path).map_err(|error| {
+            match error.kind() {
+                std::io::ErrorKind::NotFound => format!("Missing {file}. Restore the matching Hardware folder or repair Redline."),
+                std::io::ErrorKind::PermissionDenied => format!("Cannot read {file}. Check access to the Hardware folder."),
+                _ => format!("Cannot inspect {file}. {error}"),
+            }
+        });
+        let dir = inspect(folder)?;
         if !dir.is_dir() || dir.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
             return Err("Hardware must be a local directory without redirection.".into());
         }
-        let binary = std::fs::symlink_metadata(&path)?;
+        let binary = inspect(&path)?;
         if !binary.is_file() || binary.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
             || binary.len() == 0
         {
-            return Err(format!("Invalid hardware module file: {file}").into());
+            return Err(format!("Invalid {file}. Restore it from the same Redline build.").into());
         }
         Ok(path)
     }
@@ -299,8 +306,10 @@ mod loader {
         std::fs::write(&file, b"fixture").unwrap();
         assert_eq!(checked_path(&folder, "fixture.dll").unwrap(), file);
         std::fs::remove_file(file).unwrap();
-        assert!(checked_path(&folder, "fixture.dll").is_err());
-        std::fs::remove_dir(folder).unwrap();
+        let error = checked_path(&folder, "fixture.dll").unwrap_err().to_string();
+        assert!(error.contains("Missing fixture.dll") && error.contains("repair"));
+        std::fs::remove_dir(&folder).unwrap();
+        assert_eq!(checked_path(&folder, "fixture.dll").unwrap_err().to_string(), error);
     }
 
     impl Library {
@@ -314,7 +323,13 @@ mod loader {
                 LOAD_LIBRARY_SEARCH_SYSTEM32,
             ) };
             if library.is_null() {
-                return Err(format!("{file} could not be loaded. {}", std::io::Error::last_os_error()).into());
+                let error = std::io::Error::last_os_error();
+                let advice = match error.raw_os_error() {
+                    Some(193) => "Restore the matching 64-bit module.",
+                    Some(126) => "Repair the installation to restore missing dependencies.",
+                    _ => "Check the Hardware folder and retry.",
+                };
+                return Err(format!("{file} could not load. {advice} {error}").into());
             }
             let library = Self(library);
             type Role = unsafe extern "C" fn() -> u64;
@@ -322,7 +337,7 @@ mod loader {
                 .map_err(|_| format!("{file} needs a matching Redline release."))?;
             let identify = unsafe { std::mem::transmute::<Entry, Role>(role) };
             if unsafe { identify() }.to_le_bytes() != *expected {
-                return Err(format!("{file} belongs to a different device.").into());
+                return Err(format!("{file} belongs to a different device. Repair Redline.").into());
             }
             Ok(library)
         }

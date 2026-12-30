@@ -757,3 +757,7 @@ colors, brightness, preview cancellation and sound separately.
 ### Headset tray and reconnect regression
 
 31 module, 49 host headset and one import test passed plus strict workspace lint. 10,000 repeated sample checks required no icon refresh after the initial success. 128 notifications during a synthetic pending read set one rescan flag. The old reading was discarded and no new worker ran after opting out. These are operation counts, not measurements of resident memory or real reconnect latency.
+
+### Failure messages and damaged preferences
+
+107 selected tests and strict lint passed. Includes headset device and lighting merge rules, invalid UTF-8, oversized and malformed settings, missing folders and DLLs, and simulated PawnIO errors. Hardware tests remain deferred. Check the new recovery messages in the installed UI before promotion.
