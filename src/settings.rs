@@ -120,6 +120,8 @@ pub fn directory() -> Result<&'static Path> {
         Some(path) => path.to_path_buf(),
         None => choose_location(documents().map(|path| path.join("Redline")))?,
     };
+    #[cfg(windows)]
+    crate::window::recover_profiles(&path)?;
     initialize_defaults(&path)?;
     #[cfg(windows)]
     if let Err(error) = crate::window::ensure_presets(&path) {
@@ -229,14 +231,19 @@ fn automation_files_obey_the_backup_limit() {
 }
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
-    write_settings(path, data, true)
+    write_settings(path, data, true, false)
 }
 
 pub(crate) fn create_settings(path: &Path, data: &[u8]) -> Result<()> {
-    write_settings(path, data, false)
+    write_settings(path, data, false, true)
 }
 
-fn write_settings(path: &Path, data: &[u8], replace: bool) -> Result<()> {
+#[cfg(windows)]
+pub(crate) fn create_exclusive(path: &Path, data: &[u8]) -> Result<()> {
+    write_settings(path, data, false, false)
+}
+
+fn write_settings(path: &Path, data: &[u8], replace: bool, allow_existing: bool) -> Result<()> {
     let folder = path.parent().ok_or("Settings directory unavailable")?;
     fs::create_dir_all(folder)
         .map_err(|error| path_error("open settings folder", folder, error))?;
@@ -261,7 +268,7 @@ fn write_settings(path: &Path, data: &[u8], replace: bool) -> Result<()> {
             };
             match installed {
                 Ok(()) => return Ok(()),
-                Err(error) if !replace && error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+                Err(error) if allow_existing && error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
                 Err(error) if attempt < 3 && matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
                     attempt += 1;
                     std::thread::sleep(std::time::Duration::from_millis(35 * attempt));

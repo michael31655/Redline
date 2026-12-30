@@ -27,6 +27,8 @@ const MAGIC: &[u8] = b"RGBTOOL\x09";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = crate::settings::MAX_PROFILE_BYTES;
 
+mod journal;
+pub(crate) use journal::recover_profiles;
 pub(crate) mod transfer;
 
 type Snapshot = Vec<Option<Vec<u8>>>;
@@ -56,7 +58,7 @@ fn encode(snapshot: &Snapshot) -> Vec<u8> {
     bytes
 }
 
-fn append_entries(bytes: &mut Vec<u8>, snapshot: &Snapshot) {
+fn append_entries(bytes: &mut Vec<u8>, snapshot: &[Option<Vec<u8>>]) {
     for item in snapshot {
         match item {
             Some(item) => {
@@ -95,7 +97,11 @@ fn decode(bytes: &[u8]) -> Result<Snapshot> {
     Ok(snapshot)
 }
 
-fn read_entries(mut bytes: &[u8], entries: usize) -> Result<Snapshot> {
+fn read_entries(bytes: &[u8], entries: usize) -> Result<Snapshot> {
+    read_bounded_entries(bytes, entries, MAX_FILE)
+}
+
+fn read_bounded_entries(mut bytes: &[u8], entries: usize, limit: usize) -> Result<Snapshot> {
     let mut result = Vec::with_capacity(entries);
     for _ in 0..entries {
         let size = u32::from_le_bytes(bytes.get(..4).ok_or("Incomplete backup")?.try_into()?);
@@ -104,7 +110,7 @@ fn read_entries(mut bytes: &[u8], entries: usize) -> Result<Snapshot> {
             result.push(None);
         } else {
             let length = size as usize;
-            if length > MAX_FILE {
+            if length > limit {
                 return Err("Backup entry is too large".into());
             }
             let data = bytes.get(..length).ok_or("Incomplete backup entry")?;
@@ -130,7 +136,9 @@ fn replace(path: &Path, data: Option<&[u8]>) -> Result<()> {
 }
 
 fn update_files(dir: &Path, names: &[&str], before: &Snapshot, after: &Snapshot) -> Result<()> {
-    update_batch(names, before, after, |name, data| replace(&dir.join(name), data))
+    journal::commit(dir, names, before, after, || {
+        update_batch(names, before, after, |name, data| replace(&dir.join(name), data))
+    })
 }
 
 fn update_batch(
@@ -455,9 +463,11 @@ impl Preset {
     }
 }
 
+const MAX_PRESET: usize = 6 * (MAX_FILE + 4) + PRESET_MAGIC.len() + 1;
+
 fn read_preset(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
-    let limit = 6 * (MAX_FILE + 4) + PRESET_MAGIC.len() + 1;
+    let limit = MAX_PRESET;
     let mut bytes = Vec::new();
     fs::File::open(path)?
         .take(limit as u64 + 1)
@@ -509,6 +519,7 @@ fn capture_sections(dir: &Path, sections: &[Section]) -> Result<Snapshot> {
 }
 
 fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
+    journal::check_idle(dir)?;
     let current = capture_sections(dir, sections)?;
     let folder = dir.join(PRESET_FOLDER);
     let names: Vec<_> = sections.iter().map(|s| s.filename()).collect();
@@ -550,6 +561,7 @@ pub fn save_section(section: Section) -> Result<()> {
 }
 
 fn restore(dir: &Path, before: &Snapshot, after: &Snapshot) -> Result<()> {
+    journal::check_idle(dir)?;
     if before.iter().zip(after).all(|(previous, next)| previous == next) {
         return Ok(());
     }
@@ -631,6 +643,7 @@ fn automation_changes(before: &Snapshot, after: &Snapshot) -> Result<String> {
 }
 
 fn prepare_load(dir: &Path) -> Result<Restore> {
+    journal::check_idle(dir)?;
     let before = capture(dir)?;
     let mut presets = Vec::new();
     for section in SECTIONS {
@@ -994,7 +1007,7 @@ mod tests {
         shared[0] = Some(crate::encode_lighting([red; 7], [30; 3]).into_bytes());
         let preset = export(System, &shared).unwrap();
         let mut legacy = preset.clone();
-        append_entries(&mut legacy, &vec![Some(b"#0000FF".to_vec())]);
+        append_entries(&mut legacy, &[Some(b"#0000FF".to_vec())]);
         for data in [&preset, &legacy] {
             let parsed = Preset::parse(data).unwrap();
             assert_eq!(parsed.fields.len(), 5);

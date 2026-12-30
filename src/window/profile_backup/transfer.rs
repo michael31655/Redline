@@ -16,6 +16,7 @@ fn validate(snapshot: &Snapshot) -> Result<()> {
 }
 
 pub fn collect(dir: &Path) -> Result<Vec<u8>> {
+    journal::check_idle(dir)?;
     let current = capture(dir)?;
     validate(&current)?;
     let mut saved = current.clone();

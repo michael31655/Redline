@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**24. Interrupted batch recovery.** Multi-file profile restore and preset publication now write `.redline-pending` before replacement. Recovery runs before default seeding. A fully installed set stays, a partial set returns to the previous generation, and conflicting edits or corrupt records stop recovery. Single-file actions keep atomic replacement. The checksum detects accidental damage only.
+
 **23. Static headset lighting.** Development adds two shared-color earcup previews and
 explicit logo control. Only a confirmed USB to radio return with no pending
 button input takes the clean exit. Unexpected link loss and failed handback

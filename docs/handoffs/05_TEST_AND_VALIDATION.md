@@ -749,3 +749,7 @@ and visible, dark when hidden and red on mute. Try switching back to radio
 while USB remains plugged in. Check Windows mute on both inputs. A clean
 transition must preserve mute, with no automatic unmute. Verify the real
 colors, brightness, preview cancellation and sound separately.
+
+### Interrupted profile saves
+
+`window::profile_backup` passed 24/24 plus strict workspace lint. Synthetic interruptions before, between and after three changes covered settings and presets, including creation, replacement, removal, recovery retry, conflicts, truncated and busy records, incomplete rollback and transfer refusal. This tests process interruption on a filesystem retaining the record. It does not guarantee storage durability during power loss or group independent editor writes into one transaction.

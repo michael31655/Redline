@@ -31,6 +31,7 @@ and brightness setting. Existing per-key and per-LED controls stay in scope.
 | Individual device lighting profiles | ✅ Implemented |
 | Live color wheel previews | 🟡 RAM hardware verification outstanding |
 | Automatic profile creation | ✅ [All 17 preset repairs checked offline](docs/audits/12-preset-creation.md#partial-repairs) |
+| Interrupted multi-file save or restore | Passed offline recovery, corruption and conflict checks. Real power loss untested |
 | Individual preset import and export | ✅ Implemented |
 | Automatic game detection | ✅ Implemented |
 | Macro creation and playback | ✅ Focus and cancellation checks passed offline |

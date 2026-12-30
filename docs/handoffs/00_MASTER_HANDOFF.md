@@ -6,6 +6,8 @@
 logo control are newer than the held beta. Verify both lighting choices,
 the physical button and connection handoff separately before promotion.
 
+**Interrupted saves.** If startup reports `.redline-pending`, close other instances, back up the whole profile directory including Presets and retry. Never discard an unresolved record or transfer a mixed snapshot. See decision 24. Only the development source has this recovery path.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated
