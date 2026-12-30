@@ -28,6 +28,7 @@ const MAGIC: &[u8] = b"RGBTOOL\x0a";
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = crate::settings::MAX_PROFILE_BYTES;
 
+mod history;
 mod journal;
 pub(crate) use journal::recover_profiles;
 pub(crate) mod transfer;
@@ -404,7 +405,7 @@ impl Preset {
         }
         let preset = read_preset(&path)
             .and_then(|bytes| Self::parse(&bytes))
-            .map_err(|error| format!("Cannot read {name}. {error}"))?;
+            .map_err(|error| format!("Cannot read {name}. Try Import Preset from Backups. {error}"))?;
         if preset.section != section {
             return Err(format!("{name} contains a different preset category").into());
         }
@@ -542,6 +543,13 @@ fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
             None
         });
         next.push(Some(export(*section, &current)?));
+    }
+    for (index, section) in sections.iter().copied().enumerate() {
+        if previous[index] != next[index] {
+            if let Some(bytes) = &previous[index] {
+                history::remember(dir, section, bytes)?;
+            }
+        }
     }
     update_files(&folder, &names, &previous, &next)?;
     Ok(folder)
@@ -860,6 +868,8 @@ mod tests {
         }
         save_sections(&dir, &[System]).unwrap();
         assert_ne!(snapshot()[0], previous[0]);
+        fs::remove_file(dir.join("Backups/1-System lighting.redpreset")).unwrap();
+        fs::remove_dir(dir.join("Backups")).unwrap();
         for section in SECTIONS {
             fs::remove_file(folder.join(section.filename())).unwrap();
         }

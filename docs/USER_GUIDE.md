@@ -176,3 +176,7 @@ The daily and beta builds ignore the separate logo permission. If using an earli
   coolant. The safety floor reaches full duty by 45 °C. Invalid readings,
   sustained stalls, or lost communication can end the software session
   and cause Redline to attempt a return to firmware.
+
+### Recover a previous version
+
+Redline keeps up to three prior valid versions per changed preset in `Backups` beside `Presets`. Choose Settings, Import Preset, then browse to Backups. The 1- file is newest. Review the changes and save the restored page. The local logo permission is excluded. Macro backups may contain private text. Do not share the folder.

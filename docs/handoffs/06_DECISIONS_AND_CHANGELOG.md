@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**34. Automatic backup rotation.** Before replacing a changed preset the previous validated copy is retained in Backups. Three slots per category. Explicit Import Preset review. Local logo grant excluded. 27 profile tests and strict lint passed.
+
 **33. Native audio engine.** Six DSP checks and the stream recreation test passed. Playback keeps the newest edit during a fade and gently limits peaks above 98% of digital full scale. Wireless listening and mute remain pending.
 
 **32. Stress testing.** 10,000 headset reconnect cycles, 10,000 simulated game and manual DPI changes and 2,048 interrupted in-memory batches passed. These exercise logic without USB or live input.
