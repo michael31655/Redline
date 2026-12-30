@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**30. Current installer validation.** Source `6862bf2` passed optimized offline build, 381 workspace tests, 297 separate isolation cases and strict lint. Rebuilt the eight-DLL regular package three ways. Full Setup passed 23 source checks and 96 RAM scenarios. Empty and partial caches each passed 19 source checks. These are disposable validation copies. Preserve the daily build, current beta and archived wireless EQ candidate.
+
 **29. Lighting recovery simulation.** The production lighting loop accepts a synthetic sender for testing. Exercised every combination of enabled board, keyboard, mouse and pad with each simulated late device followed by a replay, plus header-only profiles and empty selections. Bounded profile, keyboard mode and brightness reads. No extra background timer.
 
 **28. Catalog-driven Astra packaging.** The application and packaging now share `hardware/catalog.txt`. The Astra staging script, ZIP and MSI resolve the same backend stems. Keep `verify-astra.ps1` independent. The 16-bit internal selection mask leaves room beyond eight. A new installer choice still needs layout, routing, registration and test changes.

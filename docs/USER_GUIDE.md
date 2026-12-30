@@ -81,21 +81,28 @@ for hardware validation.
 
 ## Headset (Virtuoso SE)
 
-On the astra test branch, **Device → Hide active mic LED** is optional
-for wireless use. Clicking the switch opts in for the current session
-without a popup. Redline takes over the physical button while enabled.
-The older daily build forced mute on entry. In the beta, switching the
-light setting on should preserve the current Windows mute state. Press the
-headset button once to toggle mute. Red should indicate mute and dark should
-indicate active. Check both directions with a local recording before
-relying on it. A loss of control can trigger a protective mute. Uncheck to
-return the button to firmware. This choice resets on exit. Recheck Windows
-mute after switching back. If Redline closes unexpectedly, reopen the
-same beta with the headset on. Redline can return a matching interrupted
-session to firmware during the same Windows boot. The switch stays off.
-If another controller is running, close it first. If recovery cannot verify
-the session, turn the headset off and on and recheck mute before a call.
-Logo color applies only during this test mode.
+Choose **Device** and enable **Hide active mic LED** to turn off the
+green light while speaking. Select **Save and apply** to remember it
+when Redline starts or the headset reconnects. The approved daily build
+supports this over wireless. The held beta also supports USB.
+
+When Redline handles the button, pressing it should still toggle mute.
+Red means muted. Check actual speech and silence outside a call before
+relying on the light. Loss of control can trigger a protective mute.
+After an unexpected exit, reopen the matching build with the headset on.
+If recovery cannot confirm the previous session, power the headset off
+and on, then verify the Windows microphone state.
+
+**New in development** — On **Lighting**, both earcup logos share one
+static color and brightness. **Choose color** previews the selection.
+Cancel restores the previous color. Brightness updates the preview
+and is sent to the connected headset on **Save and apply**.
+With **Control logos and mute button** enabled, Redline keeps logo
+control even if the green mic light is left visible. Either checkbox
+requests software control of the physical button. To return to firmware,
+turn both off and save on each corresponding page. With both off, custom
+logo color is a preset only. Test this new option with a separate profile.
+Older builds cannot read a profile saved with logo control enabled.
 
 - **Device** reports connection mode, battery and charging state, and
   polling rate where available. It exposes logo brightness and a **Sleep
@@ -126,8 +133,7 @@ Logo color applies only during this test mode.
   **EQ off** indicates bypass. Check actual playback separately.
 - **Windows Sonic** shows its current state below the button. **Sound settings**
   opens the Windows controls when switching directly is unavailable.
-- **Lighting** controls logo brightness. Custom logo color is unavailable
-  with the firmware-owned mute button. **Receiver pairing** reports the
+- **Receiver pairing** reports the
   detected link and receiver state. The **check-receiver** diagnostic reads
   those identities without pairing or changing firmware.
 

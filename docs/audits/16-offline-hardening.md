@@ -81,3 +81,17 @@ Windows Installer file metadata is a build consistency check. Signing,
 private audio packaging, live installation, listening, physical controls,
 cold boot and actual process memory still need separate verification.
 No deployment, installer execution or promotion occurred.
+
+## 9. Static headset and catalog verification
+
+Astra source `6862bf2` passed an optimized offline Windows GNU workspace build, strict lint, 381 normal tests with 11 ignored, and a separate run of `hardware::isolation::astra_selection` with 297 cases. The normal suite includes synthetic reconnect, recovery, tray and hidden layout tests. See [validation notes](../handoffs/05_TEST_AND_VALIDATION.md#static-earcup-development-checks).
+
+Regular setup variants were built under `target/validation/astra` from isolated copies with the new catalog reader. Each one contains the current eight modules. The host ran only the file export for embedded audio. WiX 6.0.2 built the packages using cached tools. Each verifier run checked all source files, audio metadata, eight choices, 30 registration rows and 11 ZIP entries. Each passed with the explicit Cargo audio component and again using embedded audio. Full Setup passed all 96 simulated startup scenarios. Empty cache and missing driver installer both selected preset-only RAM.
+
+| Validation folder | MSI matches | Setup SHA-256 | ZIP SHA-256 |
+|---|---|---|---|
+| `package-full-f7e26b6c` | 23/23 | `CEC6AF42F77F1BB7E0114F6F8818F91B2D170DD96043FF77C3BE7572B7B2F3FE` | `F2A0FD7EFB31F65015E3E53CDC78DE349E1D21E2520F1154073616758D38AD4B` |
+| `package-empty-be42bff4` | 19/19 | `37630E2A2F842A22414DC6C8A0C54D1DF38BFEAA4CFEF68B00129AEE2C7FA799` | `3E675F5B14BF1C7E90AA7047D566A28AAC9B025E17185E4C95944A691AA72553` |
+| `package-partial-b20ba3b5` | 19/19 | `DBF0EFA03D1F6A12DBCBE0C66FF772B439E89EBCBAD33384E98B526BACF2EADA` | `A5519308A2242A08E6283D2A5524966E03D3A2956CA889918A9F98458136F3B8` |
+
+Host SHA-256 `1261F0505EF5F21A4C74623FB4CA4ADC9145B6FE365BD7695817F4D644AB7AF4`. Hashes identify local copies only. No installation, elevated enrollment, hardware, private audio engine, signing or live playback tests were performed. The daily release, held beta and separate archived wireless EQ package remain unchanged.

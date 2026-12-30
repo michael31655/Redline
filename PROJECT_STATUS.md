@@ -94,7 +94,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Standalone module example | ✅ 2 tests passed, outside the release workspace |
 | Strict code linting | ✅ Passed |
 
-The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates). Hardware acceptance is tracked separately.
+The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/16-offline-hardening.md#9-static-headset-and-catalog-verification). Hardware acceptance is tracked separately.
 
 ## 6. Next steps
 
@@ -106,7 +106,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 - [ ] **6. Cooling** — Verify cold power-on, 35% restoration, fixed RPM, custom curves and recovery.
 - [ ] **7. Installer lifecycle** — Check fresh install, upgrades, repairs, disabling RAM startup and removal. Preserve shared drivers and profiles.
 - [ ] **8. Performance profiling** — Measure RAM, CPU and startup time with the editor open and closed to tray.
-- [ ] **9. Headset extras** — Complete pairing and earcup lighting.
+- [ ] **9. Headset extras** — Verify the shared static logo color, brightness, Cancel and both mute states. Receiver pairing remains open.
 - [ ] **10. Release candidate** — Run final regressions and merge Astra into main only at an approved milestone.
 
 ## 7. Current builds
@@ -116,7 +116,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
 | Beta `ca5085a` (implementation `93165cd`) | 🟡 [Wired mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) staged in `target/astra/beta`. Owner reports it works. Promotion on hold until joint testing is complete and the owner approves |
 | Preserved EQ build `d2d6b3f` | Seven-DLL backup and [matching Setup](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first) retained separately |
-| Latest implementation | ✅ Wired mic LED source passed offline build, tests, isolation and lint. [Installer evidence](docs/audits/16-offline-hardening.md#8-astra-release-verification) predates this change. No installation or promotion |
+| Latest implementation | ✅ Source `6862bf2` includes both static logos, wired mic LED, save recovery and catalog changes. [Installer evidence](docs/audits/16-offline-hardening.md#9-static-headset-and-catalog-verification) covers all three regular variants. No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The wired mic beta has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.

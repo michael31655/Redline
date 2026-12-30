@@ -18,7 +18,9 @@ the physical button and connection handoff separately before promotion.
 
 **Lighting replay.** The dispatch loop passed late-device simulation. Test the actual Windows arrival event separately with saved and game-specific colors. The offline test explicitly invokes the second pass.
 
-**Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#8-astra-release-verification)
+**Installer evidence.** The regular installer and ZIP for `6862bf2` passed file checks. No Setup, device tests or deployment ran. Development verification is separate from the held seven-DLL EQ package. Continue with owner-approved wireless playback and mute testing first.
+
+**Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#9-static-headset-and-catalog-verification)
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and
 [decisions](docs/handoffs/06_DECISIONS_AND_CHANGELOG.md).

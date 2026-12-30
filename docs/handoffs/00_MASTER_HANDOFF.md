@@ -18,12 +18,14 @@ the physical button and connection handoff separately before promotion.
 
 **Lighting replay.** The dispatch loop passed late-device simulation. Test the actual Windows arrival event separately with saved and game-specific colors. The offline test explicitly invokes the second pass.
 
+**Installer evidence.** The regular installer and ZIP for `6862bf2` passed file checks. No Setup, device tests or deployment ran. Development verification is separate from the held seven-DLL EQ package. Continue with owner-approved wireless playback and mute testing first.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated
 core](../audits/16-offline-hardening.md#7-ram-driver-isolation) separate.
 
-**Offline development checks.** [Latest release evidence](../audits/16-offline-hardening.md#8-astra-release-verification)
+**Offline development checks.** [Latest release evidence](../audits/16-offline-hardening.md#9-static-headset-and-catalog-verification)
 covers cooling confirmation, RAM failures, EQ restore, macro cancellation
 and embedded audio verification. Eight hardware DLLs passed 297 isolated
 configurations. Check [the latest totals](../../PROJECT_STATUS.md#5-automated-testing)

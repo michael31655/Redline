@@ -6,6 +6,8 @@ The [OLED editor pass](../audits/15-astra.md#editor-pass) is implemented and
 offline-tested. Owner review is still required. Compare actual input-to-display
 latency and tray memory before treating either target as validated.
 
+**Installer checkpoint.** [Current regular packages](../audits/16-offline-hardening.md#9-static-headset-and-catalog-verification) passed offline validation with the wired and static logo changes. Use a separate development profile for logo control. Keep the held builds unchanged.
+
 **Source checkpoint.** [Module cleanup](../modular/PROGRESS.md#modular-cleanup)
 passed offline. Validate a clean install, feature removal and startup before
 closing the hardware milestones. Preserve the staged EQ candidate.

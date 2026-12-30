@@ -769,3 +769,7 @@ Copy `hardware/read-catalog.ps1` alongside `hardware/catalog.txt` in disposable 
 ### Late lighting devices
 
 `lighting_survives_late_devices_and_replays_only_enabled_zones` supplies one failure at a time to the shared production dispatcher across all 16 selection masks. The simulated second pass succeeds. Header 3 alone routes to Aura when installed. Empty selections cause no callbacks. The sender is fake and no real reconnect is triggered. Check Windows arrival timing and actual light output later.
+
+## Eight-module installer checkpoint
+
+See [current hashes and coverage](../audits/16-offline-hardening.md#9-static-headset-and-catalog-verification). All validation copies used a fresh `target/validation/astra/package-*` root containing the packaging scripts, both catalog files, installer sources, icon, notices, manifest and a nested Astra release populated only from the isolated build. Never point a development validation run at the real daily release. Check both metadata paths and enforce `-RequireRamStartup` for the full build. Preserve the existing owner testing plan and held builds.
