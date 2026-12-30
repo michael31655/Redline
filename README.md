@@ -24,11 +24,12 @@ ZIP just needs its `Hardware` folder kept next to `Redline.exe`.
   lighting, Cooling), choose a color, **Save and apply**. Colors persist
   across launches. Standard RAM mode uses **Save preset** and previews on screen.
   The experimental [administrator sign-in option](docs/audits/19-admin-ram-startup.md)
-  needs an installed signed PawnIO driver. On supported installations,
-  check **Enable RAM startup** during Setup to use the installation
-  approval and copy trusted settings once. Sign out and back in. You can
-  opt in later through Settings with a separate approval. Prompt count
-  and physical output still need live verification.
+  is available on supported AMD systems. Check **Enable RAM startup** in
+  full Setup to install the signed PawnIO driver if missing, copy trusted
+  settings once and use the installation approval. Existing driver
+  registrations are preserved. Restart if requested, otherwise sign out
+  and back in. Later opt-in through Settings requires an installed driver
+  and separate approval. Prompt count and physical output need live testing.
 - **Settings** covers launch at startup, close to tray, and **Game Profiles**
   (link a game to a lighting color, DPI, or mouse button profile).
 - Settings and profiles live in **Documents > Redline** (falls back to Local
@@ -50,7 +51,7 @@ uses real profiles and hardware. Setup installs to the usual system path.
   `.\build.cmd` (MSVC) → fixed path `target\release\Redline.exe`, which keeps
   sign-in startup entries valid. Close the running editor before rebuilding.
 - `.\package-installer.ps1` → `target\setup\Redline-Setup.exe` (needs WiX
-  6.0.2 with the Bal extension); `.\package-portable-test.ps1` →
+  6.0.2 with Bal, plus Util for the [full RAM bundle](docs/audits/19-admin-ram-startup.md#packaging)). `.\package-portable-test.ps1` →
   `target\portable-test\Redline-portable-test.zip`, see
   [PORTABLE-TEST.md](PORTABLE-TEST.md).
 - CLI: `list`, `list-modules`, `apply <color>`, `enable-startup` /

@@ -197,7 +197,7 @@ try {
 $packages = $manifest.SelectNodes("//*[local-name()='Chain']/*[substring(local-name(),string-length(local-name())-6)='Package']")
 $embedded = $manifest.SelectSingleNode("//*[local-name()='Payload' and @FilePath='Redline.msi']")
 $ramOptIn = $manifest.SelectSingleNode("//*[local-name()='Variable' and @Id='EnableRamStartup']")
-$expectedPackages = if ($ramStartup) { 2 } else { 1 }
+$expectedPackages = if ($ramStartup) { 3 } else { 1 }
 if ($packages.Count -ne $expectedPackages -or $packages[0].LocalName -ne 'MsiPackage' -or
     $packages[0].Id -ne 'RedlineApp' -or $embedded.Packaging -ne 'embedded' -or
     $embedded.Hash -ne (Get-FileHash -LiteralPath $msi -Algorithm SHA512).Hash) {
@@ -206,25 +206,55 @@ if ($packages.Count -ne $expectedPackages -or $packages[0].LocalName -ne 'MsiPac
 if (!$pinnedEq) {
     [xml]$theme = Get-Content -Raw -LiteralPath "$build/hardware/theme.xml"
     $check = $theme.SelectNodes("//*[local-name()='Page' and @Name='Install']/*[local-name()='Checkbox' and @Name='EnableRamStartup']")
+    $searches = $manifest.SelectNodes("//*[local-name()='RegistrySearch']")
+    $driverPayload = $manifest.SelectNodes("//*[local-name()='Payload' and @Id='PawnIO']")
     if ($ramStartup) {
-        if ($check.Count -ne 1 -or $check[0].EnableCondition -cne 'Module_ram = 1' -or
+        $vendor = 'ProcessorVendor = "AuthenticAMD"'
+        $available = "$vendor AND (PawnIoService OR NOT (PawnIoRegistered64 OR PawnIoRegistered32))"
+        $selected = 'Module_ram = 1 AND EnableRamStartup = 1'
+        $present = 'PawnIoService OR PawnIoRegistered64 OR PawnIoRegistered32'
+        $keys = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO'
+        Assert-Contents 'RAM prerequisite detection' @(
+            'ProcessorVendor|HKLM|HARDWARE\DESCRIPTION\System\CentralProcessor\0|VendorIdentifier|yes|value',
+            'PawnIoService|HKLM|SYSTEM\CurrentControlSet\Services\PawnIO||yes|exists',
+            "PawnIoRegistered64|HKLM|$keys||yes|exists",
+            "PawnIoRegistered32|HKLM|$keys|||exists"
+        ) ($searches | ForEach-Object {
+            ($_.Variable,$_.Root,$_.Key,$_.Value,$_.Win64,$_.Type) -join '|'
+        })
+        $driver = $packages[1]
+        $driverRefs = $driver.SelectNodes("*[local-name()='PayloadRef']")
+        $reboot = $driver.SelectNodes("*[local-name()='ExitCode']")
+        $pinnedDriver = '9415A97341DFC69D34C4F7F5081E70782BA712D8EA7D0C2EA2B44A0E90B1567CD53E400B3D29562B723D3763E0FF00116E97E2072D3FEFC3A1821413AA937AFD'
+        if ($driver.LocalName -cne 'ExePackage' -or $driver.Id -cne 'PawnIO' -or
+            $driver.PerMachine -cne 'yes' -or $driver.Vital -cne 'yes' -or $driver.Permanent -cne 'yes' -or
+            $driver.InstallArguments -cne '-install -silent' -or $driver.DetectCondition -cne $present -or
+            $driver.InstallCondition -cne "$selected AND $vendor AND NOT ($present)" -or
+            $driver.Repairable -cne 'no' -or $driverRefs.Count -ne 1 -or $driverRefs[0].Id -cne 'PawnIO' -or
+            $driverPayload.Count -ne 1 -or $driverPayload[0].FilePath -cne 'PawnIO_setup.exe' -or
+            $driverPayload[0].Packaging -cne 'embedded' -or $driverPayload[0].Container -cne 'WixAttachedContainer' -or
+            $driverPayload[0].Hash -cne $pinnedDriver -or $reboot.Count -ne 1 -or
+            $reboot[0].Code -cne '3010' -or $reboot[0].Type -cne '3') {
+            throw 'Unexpected PawnIO setup payload, install policy or restart handling.'
+        }
+        if ($check.Count -ne 1 -or $check[0].EnableCondition -cne "Module_ram = 1 AND $available" -or
             $ramOptIn.Type -cne 'numeric' -or $ramOptIn.Value -cne '0' -or $ramOptIn.Persisted -cne 'no') {
             throw 'RAM startup must be an explicit, fresh choice requiring the RAM module.'
         }
-        $ramStep = $packages[1]
+        $ramStep = $packages[2]
         $ramRefs = $ramStep.SelectNodes("*[local-name()='PayloadRef']")
         $ramPayload = $manifest.SelectSingleNode("//*[local-name()='Payload' and @Id='RedlineRamStartup']")
         if ($ramStep.LocalName -cne 'ExePackage' -or $ramStep.Id -cne 'RedlineRamStartup' -or
             $ramStep.PerMachine -cne 'yes' -or $ramStep.Vital -cne 'yes' -or $ramStep.Permanent -cne 'yes' -or
             $ramStep.InstallArguments -cne '--installer-ram-startup' -or $ramStep.DetectCondition -cne '0' -or
-            $ramStep.InstallCondition -cne 'Module_ram = 1 AND EnableRamStartup = 1' -or
+            $ramStep.InstallCondition -cne "$selected AND $available" -or
             $ramStep.Repairable -cne 'no' -or $ramRefs.Count -ne 1 -or $ramRefs[0].Id -cne $ramPayload.Id -or
             $ramPayload.FilePath -cne 'RedlineRamSetup.exe' -or $ramPayload.Packaging -cne 'embedded' -or
             $ramPayload.Container -cne 'WixAttachedContainer' -or
             $ramPayload.Hash -ne (Get-FileHash -LiteralPath "$base/release/Redline.exe" -Algorithm SHA512).Hash) {
             throw 'Unexpected administrator startup package, selection gate or executable.'
         }
-    } elseif ($ramOptIn -or $check.Count) {
+    } elseif ($ramOptIn -or $check.Count -or $driverPayload.Count -or $searches.Count) {
         throw 'The preset-only installer must not offer RAM startup.'
     }
 }

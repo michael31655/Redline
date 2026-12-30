@@ -1,5 +1,11 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**11. Missing driver.** The full installer embeds verified PawnIO 2.2.0.
+Only RAM plus explicit RAM startup on AMD can install it, and only if
+service and both uninstall records are absent. Preserve existing shared
+drivers. Settings alone still requires an installed driver. See the
+[offline evidence and live checklist](../audits/19-admin-ram-startup.md).
+
 **10. Installer opt-in.** Full Setup can use its existing approval for
 **Enable RAM startup**. Default off, gated by RAM selection, no saved
 consent on repair. Keep the Settings route for later opt-in. The offline

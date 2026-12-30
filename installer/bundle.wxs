@@ -1,4 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
   <Bundle Id="Redline.Windows" Name="Redline" Manufacturer="Redline" Version="$(RedlineVersion)"
           IconSourceFile="$(RedlineIcon)" Compressed="yes">
@@ -10,14 +11,33 @@
     </BootstrapperApplication>
     <?include $(DeviceVariables) ?>
 
+    <?ifdef RamStartupExe ?>
+      <util:RegistrySearch Variable="ProcessorVendor" Root="HKLM" Bitness="always64"
+                           Key="HARDWARE\DESCRIPTION\System\CentralProcessor\0"
+                           Value="VendorIdentifier" Result="value" />
+      <util:RegistrySearch Variable="PawnIoService" Root="HKLM" Bitness="always64"
+                           Key="SYSTEM\CurrentControlSet\Services\PawnIO" Result="exists" />
+      <util:RegistrySearch Variable="PawnIoRegistered64" Root="HKLM" Bitness="always64"
+                           Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO" Result="exists" />
+      <util:RegistrySearch Variable="PawnIoRegistered32" Root="HKLM" Bitness="always32"
+                           Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO" Result="exists" />
+    <?endif?>
+
     <Chain>
       <MsiPackage Id="RedlineApp" SourceFile="$(RedlineMsi)">
         <?include $(DeviceProperties) ?>
       </MsiPackage>
       <?ifdef RamStartupExe ?>
+        <ExePackage Id="PawnIO" SourceFile="$(PawnIoSetup)" Name="PawnIO_setup.exe"
+                    DisplayName="PawnIO driver for RAM lighting" PerMachine="yes" Permanent="yes" Vital="yes"
+                    DetectCondition="PawnIoService OR PawnIoRegistered64 OR PawnIoRegistered32"
+                    InstallCondition="Module_ram = 1 AND EnableRamStartup = 1 AND ProcessorVendor = &quot;AuthenticAMD&quot; AND NOT (PawnIoService OR PawnIoRegistered64 OR PawnIoRegistered32)"
+                    InstallArguments="-install -silent">
+          <ExitCode Value="3010" Behavior="scheduleReboot" />
+        </ExePackage>
         <ExePackage Id="RedlineRamStartup" SourceFile="$(RamStartupExe)" Name="RedlineRamSetup.exe"
                     DisplayName="Enable Redline RAM startup" PerMachine="yes" Permanent="yes" Vital="yes"
-                    DetectCondition="0" InstallCondition="Module_ram = 1 AND EnableRamStartup = 1"
+                    DetectCondition="0" InstallCondition="Module_ram = 1 AND EnableRamStartup = 1 AND ProcessorVendor = &quot;AuthenticAMD&quot; AND (PawnIoService OR NOT (PawnIoRegistered64 OR PawnIoRegistered32))"
                     InstallArguments="--installer-ram-startup" />
       <?endif?>
     </Chain>

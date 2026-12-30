@@ -137,13 +137,14 @@ Logo color applies only during this test mode.
   All 24 LEDs start selected. Click or drag to narrow the selection, or choose a DIMM. Ctrl adds to a
   selection. You can save colors for empty slots. The wheel and brightness
   preview colors on screen. **Save preset** saves all four slots locally.
-  With a signed PawnIO driver already installed, full Setup also offers
-  **Enable RAM startup**. Selecting it runs Redline as administrator
-  at sign-in. Use only trusted settings and macros. Setup copies them once.
-  Sign out and back in, then use the tray icon. If you skipped this option,
-  you can enable it in Settings with separate Windows approval. Use
-  **Disable RAM startup** before uninstalling. The experimental mode
-  and physical output still need live testing.
+  On supported AMD systems, full Setup offers **Enable RAM startup**.
+  This installs the signed PawnIO driver if missing and runs Redline as
+  administrator at sign-in. Setup copies your trusted settings and macros
+  once. Restart if prompted, otherwise sign out and back in. Use Redline
+  from the tray. If PawnIO is only partially installed, repair it first.
+  Later opt-in through Settings requires PawnIO and a separate approval.
+  Use **Disable RAM startup** before uninstalling. The shared driver stays
+  installed. This flow still needs live testing.
   See the [RAM validation notes](modular/RAM_MODULE_REPORT.md).
 - **Pump Lighting** initially selects every LED. All channels in the detected
   layout are visible. Use quick groups or drag to select a subset. It routes RGB

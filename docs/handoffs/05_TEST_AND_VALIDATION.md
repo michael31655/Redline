@@ -7,6 +7,10 @@
   one settings transfer and one tray process after sign-in. Test unchecked,
   deselected RAM and repair paths separately. Follow the linked checklist
   for account mismatch, existing tasks, failed setup and removal.
+- [ ] In a disposable AMD test environment, compare absent PawnIO, an
+  existing shared driver and uninstall-only records. Check install only
+  when missing, no change to existing drivers, handling of requested
+  reboots and no driver removal on uninstall. No live permission yet.
 
 
 ## Wireless EQ first

@@ -145,7 +145,9 @@ The RAM editor runs from `RedlineRam.dll` in the same process. Four editable DIM
 inventory and local presets remain. The new v3 DLL adds op 31 for the installed
 administrator session. It uses a protected profile and a pinned component.
 Full Setup includes the signed module, matching source, notice and setup
-script only for RAM. Neither Setup nor ZIP installs a kernel driver.
+script only for RAM. The bundle can install signed PawnIO 2.2.0 if RAM
+startup is selected on AMD and no driver registration exists. Preserve
+existing drivers on upgrade and uninstall. The ZIP contains no driver.
 Full Setup offers an unchecked **Enable RAM startup** option that reuses
 installation approval and transfers trusted settings and presets once.
 Settings remains available for later enrollment. No copying by hand. See the administrator RAM

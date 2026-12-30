@@ -8,28 +8,29 @@ This supersedes the previous blanket block on shared-bus code. It does
 not authorize installation or a hardware test. Keep the daily EXE, beta,
 vendor software, driver registration, permissions and startup untouched.
 
-Standard startup and the ZIP remain local RAM editors. No package installs
-a driver. Only the full installer offers an opt-in sign-in task. The separate RGB-only
+Standard startup and the ZIP remain local RAM editors. Full Setup can
+install a missing driver when opting into the sign-in task. The separate RGB-only
 driver core remains a simulation. PawnIO can access a shared bus.
 Redline's checks narrow what Redline requests. They cannot enforce
 exclusive access or prevent another tool from interfering.
 
 ## First setup, only after test approval
 
-1. Use a reviewed x64 installed build with RAM selected and the signed
-   PawnIO driver already present. Keep the driver registration, ACL and
-   other vendor software unchanged. A standard user without a linked
-   administrator account cannot use this mode.
+1. Use a reviewed x64 full installer on a supported AMD system. If PawnIO
+   is absent, Setup can install the signed driver. Keep existing driver
+   registrations, permissions and vendor software unchanged. A standard
+   user without a linked administrator account cannot use this mode.
 2. Save your changes in ordinary Redline and exit other copies. In full
    Setup, select RAM and check **Enable RAM startup**. Only opt in with
    trusted settings and macros. Approve installation with the signed-in
    administrator account. Setup uses that approval for registration.
    The exact prompt count still needs confirmation on Windows.
-3. On success, sign out and back in. Use the Redline tray icon to edit
+3. Restart if requested. Otherwise sign out and back in. Use the Redline tray icon to edit
    the protected settings. Subsequent sign-ins should need no prompt.
    Ordinary launches still use the ordinary profile. If you skipped the
    checkbox, **Settings > Enable RAM startup** is available later on an
-   eligible installation and requests its own Windows approval.
+   eligible installation with PawnIO already installed and requests its
+   own Windows approval.
 4. Before uninstalling, use **Disable RAM startup** in that session.
    Exit after confirmation. The task and marker are removed. Profiles and
    the existing driver remain. Ordinary launch at startup stays off until
@@ -42,8 +43,9 @@ exclusive access or prevent another tool from interfering.
   repair should enroll the user. Leaving it off does not disable an
   existing registration. The MSI alone cannot enable it.
 - The [WiX per-machine step](https://docs.firegiant.com/wix/schema/wxs/exepackage/)
-  follows the MSI only when both choices are set. It uses the same
-  Redline binary in the bundle cache. The fixed installer action compares
+  for startup follows the MSI and optional driver only when both choices
+  are set. It uses the same Redline binary in the bundle cache.
+  The fixed installer action compares
   the installed executable byte for byte, holds a read lock, and starts
   only the installed provisioning mode. Neither installer mode calls
   runas. A failing step reports a setup failure. Do not use a failed
@@ -96,13 +98,32 @@ exclusive access or prevent another tool from interfering.
 
 ## Packaging
 
-With the verified 42,404-byte `SmbusPIIX4.bin` and matching 0.2.12
-source ZIP in `target/portable-driver-cache`, the installer adds four
-RAM-only components. These are the setup script, signed module, source
-archive and [notice](../../PAWNIO-NOTICE.md). Missing assets produce a
-preset-only installer with a warning. Unexpected digests stop packaging.
-Use `verify-astra.ps1 -RequireRamStartup` for the full candidate.
-The portable ZIP remains unchanged. Neither package installs a driver.
+Full packaging requires WiX Bal and Util 6.0.2. Supply the Util extension
+path via -UtilExtension when using local tools. Stage the verified
+42,404-byte SmbusPIIX4.bin, PawnIO.Modules-0.2.12-source.zip and the official
+[PawnIO_setup.exe 2.2.0](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0)
+in target/portable-driver-cache. No build-time or install-time download.
+Packaging checks all three SHA-256 pins and requires a valid namazso.eu
+installer signature. A missing asset gives a preset-only package with a
+warning. Use -RequireRamStartup on verify-astra.ps1 to reject that fallback
+for a full release. The RAM MSI feature contains the startup script,
+signed module, source and [notice](../../PAWNIO-NOTICE.md). The driver
+installer is a separate embedded bundle step. The ZIP carries none of them.
+
+The chain installs the MSI first. RAM plus explicit Enable RAM startup and
+an AuthenticAMD vendor result are required for either remaining step.
+The [registry checks](https://docs.firegiant.com/wix/schema/util/registrysearch/)
+use HKLM, without device access. The driver step runs only when the
+PawnIO service key and both 32-bit and 64-bit PawnIO uninstall keys are
+absent. Any existing service, including a vendor installation, is left
+alone. Uninstall records without the service disable startup enrollment.
+These checks indicate registration, not driver health or compatible RAM.
+
+The driver command uses -install -silent. Never use unrestricted mode.
+A 3010 result requests a restart. An install error stops enrollment.
+The startup step checks for the service again. Neither uninstall nor
+rollback removes the shared driver. A later task failure can leave it
+installed. Registration alone never proves physical output.
 
 ## Security and scope
 
@@ -177,13 +198,27 @@ Run workspace tests, the isolated module matrix and packaged file checks
 in disposable validation directories. Never call valid op 31 or the real
 inventory operation in an offline test.
 
+A subsequent installer-only pass checked the exact signed driver payload,
+registry searches, condition strings, silent arguments, reboot handling
+and package order. A separate simulation evaluated the generated checkbox
+and both package conditions for 96 combinations of vendor, module,
+consent, service and uninstall records. These were synthetic inputs,
+not Windows installation or Task Scheduler results. Full packaging and
+both fallback cases (no assets or only the installer missing) passed.
+A bad driver file failed packaging and an altered command failed manifest
+verification. The isolated full candidate had Setup SHA-256
+`33641FAA03563050A19368E976785A0A132C607AE30E1610D83D75D569932B65`.
+No candidate was installed or promoted.
+
 - [ ] In a disposable Windows session with approval, verify the unchecked
   path, deselect RAM after checking, silent defaults, repair and the
   preset-only package. None should create a task. Test checked Setup with
   an existing profile and on a fresh account. Count one installer approval,
   no second prompt or ordinary launch, then one tray instance at sign-in.
   Verify preserved protected edits on reinstall and disable before removal.
-  Test failure with no driver and another account. Check for leftover
+  Test a clean driver install, a requested reboot, installation failure,
+  alternate account, existing shared driver and uninstall-only records.
+  Confirm no driver replacement, removal or duplicate prompts. Check for leftover
   task, marker, ordinary startup entry and protected profile after failure.
 - [ ] Verify the installed Settings action with an ordinary profile and
   the fallback location. Test UAC refusal, blocked scripts, no driver,

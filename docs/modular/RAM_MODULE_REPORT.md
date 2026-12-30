@@ -6,7 +6,7 @@ results through op 17. Neither operation polls the device. The chip comes from
 the selected LEDs or the active preview. Shared control 1302 was removed.
 The original implementation report below describes the retired hardware path.
 
-**Current v3.** See the [administrator RAM handoff](../audits/19-admin-ram-startup.md). Full Setup offers an unchecked Enable RAM startup option. The installed Settings action offers the same one-time transfer later. Standard and portable runs
+**Current v3.** See the [administrator RAM handoff](../audits/19-admin-ram-startup.md). Full Setup offers an unchecked Enable RAM startup option and can install signed PawnIO if absent on AMD. Existing registrations are preserved. The installed Settings action offers the same one-time transfer later. Standard and portable runs
 keep on-screen editing and Save preset. Only the installed administrator
 sign-in path enables op 31. The host validates `ram_ui03` and version 3
 before use. It queues previews and sign-in restore in one process. Physical

@@ -14,7 +14,8 @@ Do not launch the editor or install the package until testing is approved.
 [RAM driver core](../../drivers/redline-rgb/README.md) passed 13 offline simulations,
 including loss of ownership during writes. The core is separate from the app.
 The owner approved an optional [administrator startup path](../audits/19-admin-ram-startup.md)
-using the existing signed PawnIO driver. No deployment or physical test
+using signed PawnIO. Full Setup may install it when absent and explicitly
+selected via Enable RAM startup. No deployment or physical test
 is authorized. Standard and portable sessions still edit presets only.
 
 [Current Astra results and pending checks](../audits/15-astra.md#isolated-build)

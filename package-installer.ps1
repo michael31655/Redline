@@ -2,7 +2,8 @@ param(
     [string] $WixPath = 'wix',
     [string] $BootstrapperExtension = 'WixToolset.Bal.wixext',
     [switch] $Astra,
-    [switch] $PrivateAudio
+    [switch] $PrivateAudio,
+    [string] $UtilExtension = 'WixToolset.Util.wixext'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,7 +43,16 @@ $ramAssets = @()
 $cache = Join-Path $PSScriptRoot 'target/portable-driver-cache'
 $image = Join-Path $cache 'SmbusPIIX4.bin'
 $source = Join-Path $cache 'PawnIO.Modules-0.2.12-source.zip'
-if ((Test-Path -LiteralPath $image) -and (Test-Path -LiteralPath $source)) {
+$driverSetup = Join-Path $cache 'PawnIO_setup.exe'
+if ((Test-Path -LiteralPath $image -PathType Leaf) -and (Test-Path -LiteralPath $source -PathType Leaf) -and
+    (Test-Path -LiteralPath $driverSetup -PathType Leaf)) {
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $driverSetup).Hash -ne '1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032') {
+        throw 'Unexpected PawnIO installer. Packaging stopped.'
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $driverSetup
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -cne 'namazso.eu') {
+        throw 'Windows could not verify the official PawnIO installer signature.'
+    }
     if ((Get-FileHash -LiteralPath $image).Hash -ne '91F9B4B1C39E3D399CE48477A89D8F6BD3E58A2241064A4DAEC3A1513DFF56E5' -or
         (Get-FileHash -LiteralPath $source).Hash -ne '7EF5858098C1FF117319037401662182C3CC16D17CAC900EDE5370ED62FB64C6') {
         throw 'Unexpected RAM module or source archive. Packaging stopped.'
@@ -50,7 +60,7 @@ if ((Test-Path -LiteralPath $image) -and (Test-Path -LiteralPath $source)) {
     $ramAssets = @('-d', "RamSetupScript=$PSScriptRoot/admin-startup.ps1", '-d', "RamImage=$image",
         '-d', "RamSource=$source", '-d', "RamNotice=$PSScriptRoot/PAWNIO-NOTICE.md")
 } else {
-    Write-Warning 'No verified RAM module and matching source. Building with local RAM presets only.'
+    Write-Warning 'Missing RAM module, matching source or PawnIO setup. Building with local RAM presets only.'
 }
 $seenDevices = @{}
 foreach ($entry in (Get-Content -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'hardware/catalog.txt'))) {
@@ -105,11 +115,17 @@ if ($PrivateAudio) {
 }
 $ramBundle = @()
 if ($ramAssets.Count) {
-    $ramBundle = @('-d', "RamStartupExe=$release")
+    $ramAvailable = 'ProcessorVendor = "AuthenticAMD" AND (PawnIoService OR NOT (PawnIoRegistered64 OR PawnIoRegistered32))'
+    $ramCondition = "Module_ram = 1 AND EnableRamStartup = 1 AND $ramAvailable"
+    $ramBundle = @('-ext', $UtilExtension, '-d', "RamStartupExe=$release", '-d', "PawnIoSetup=$driverSetup")
+    $ramUi = [Security.SecurityElement]::Escape($ramAvailable)
     $variables += '<Variable Name="EnableRamStartup" Type="numeric" Value="0" />'
     $ramY = if ($PrivateAudio) { 369 } else { 298 }
-    $checkboxes += '<Checkbox Name="EnableRamStartup" EnableCondition="Module_ram = 1" X="18" Y="' + $ramY + '" Width="447" Height="24" TabStop="yes" FontId="0">Enable RAM startup (run Redline as administrator at sign-in)</Checkbox>'
-    $checkboxes += '<Label X="18" Y="' + ($ramY + 26) + '" Width="447" Height="44" FontId="0">Requires PawnIO already installed. Copies trusted settings once, including macros and mic control. Starts at your next sign-in.</Label>'
+    $checkboxes += '<Checkbox Name="EnableRamStartup" EnableCondition="Module_ram = 1 AND ' + $ramUi + '" X="18" Y="' + $ramY + '" Width="447" Height="24" TabStop="yes" FontId="0">Enable RAM startup (run Redline as administrator at sign-in)</Checkbox>'
+    $note = 'Installs the signed PawnIO driver if missing. Copies trusted settings once, including macros and mic control.'
+    $labels = '<Label X="18" Y="' + ($ramY + 26) + '" Width="447" Height="48" FontId="0" VisibleCondition="'
+    $checkboxes += $labels + $ramUi + '">' + $note + '</Label>'
+    $checkboxes += $labels + 'NOT (' + $ramUi + ')">RAM startup requires a supported AMD system. If PawnIO is partially installed, repair it first.</Label>'
 }
 $includeNamespace = 'http://wixtoolset.org/schemas/v4/wxs'
 $securePath = Join-Path $moduleFolder 'secure.wxi'
@@ -131,6 +147,7 @@ if ($ramAssets.Count) {
     $theme = $theme -replace 'Height="(?:375|425)"', "Height=`"$height`""
     $theme = $theme.Replace('<Button Name="LaunchButton"', '<Label X="18" Y="111" Width="447" Height="48" FontId="0" VisibleCondition="Module_ram = 1 AND EnableRamStartup = 1">RAM startup enabled. Sign out and back in to use Redline with your protected settings.</Label><Button Name="LaunchButton" VisibleCondition="NOT (Module_ram = 1 AND EnableRamStartup = 1)"')
     $theme = $theme.Replace('<Hypertext Name="FailureLogFileLink"', '<Label X="18" Y="256" Width="447" Height="70" FontId="0" VisibleCondition="Module_ram = 1 AND EnableRamStartup = 1">Check PawnIO, your administrator account and any existing Redline startup entry. You can also install without RAM startup and enable it later in Settings.</Label><Hypertext Name="FailureLogFileLink"')
+    $theme = $theme.Replace('Module_ram = 1 AND EnableRamStartup = 1', [Security.SecurityElement]::Escape($ramCondition))
 }
 if ([regex]::Matches($theme, [regex]::Escape($deviceMarker)).Count -ne 1) {
     throw 'Setup theme requires exactly one device list marker.'
