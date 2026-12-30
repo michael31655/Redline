@@ -1,5 +1,7 @@
 # 00_MASTER_HANDOFF.md
 
+**Status and priorities.** Use [PROJECT_STATUS.md](../../PROJECT_STATUS.md) for the current checklist. Update it in the same milestone as these handoffs. When asked for project status, present the list directly in chat and distinguish offline checks from owner-tested builds.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated

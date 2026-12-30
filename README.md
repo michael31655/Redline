@@ -1,5 +1,7 @@
 # Redline
 
+[Project status and next steps](PROJECT_STATUS.md)
+
 Native Windows lighting and peripheral editor written in Rust — motherboard
 RGB, keyboard, mouse, mousepad, headset, and fan control in one window.
 

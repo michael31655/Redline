@@ -1,5 +1,7 @@
 # Redline project handoff
 
+**Project status requests.** Read [the living checklist](PROJECT_STATUS.md) and report it directly in chat. Update it with each milestone, including test evidence and any changes to the daily, beta or development builds.
+
 **Current source.** All six offline milestones passed their automated checks. See the [offline hardening log](docs/audits/16-offline-hardening.md) for changes after the modular split. The deployed build and staged wireless EQ beta remain separate.
 
 **First task next session — wireless EQ and physical mute.** The owner
@@ -41,15 +43,7 @@ Daily and wireless EQ beta are unchanged. Keep the staged headset test first.
 
 ## Current work order
 
-1. Install the headset audio engine, verify audible wireless EQ and test physical mute and unmute. Check USB fallback separately if available.
-2. Verify DPI typing, saving and physical switching in beta.
-   See [desktop checks](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression).
-3. Check UI consistency, resizing, Mobo Lighting, color buttons and mouse maps.
-4. Verify the eight-module split on an installed candidate, including omission, reconnect and startup replay. See [module status](docs/modular/PROGRESS.md#replacement-status).
-5. Validate the optional [administrator RAM path](docs/audits/19-admin-ram-startup.md) separately. Keep the RGB-only core isolated.
-6. Verify cooling recovery, startup and profile persistence.
-7. Finish installer tests and resource profiling.
-8. Add headset earcup RGB controls.
+Follow [the prioritized checklist](PROJECT_STATUS.md#6-next-steps). Keep the order and progress there so this handoff and future status reports agree. The checklist does not grant approval for live work.
 
 **Daily build.** The owner now uses target/astra/release. Verify Redline has
 exited before replacing it. Work on astra and reserve main merges for major

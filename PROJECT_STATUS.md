@@ -1,0 +1,119 @@
+# Redline project status
+
+**8 of 8 hardware modules are separate.** The latest Astra development build has passed offline checks. The biggest remaining step is verifying the modules together on Windows. Wireless EQ and the physical mute button come first when the owner is ready.
+
+The initial estimate of 85–90% covered development only. Track release readiness by the checks below.
+
+✅ Implemented or passed at the level stated · 🟡 Needs verification or more work · 🔴 Outstanding · ⏸️ Deferred
+
+## 1. Hardware modules
+
+| Module | Separate | Remaining checks |
+|---|---|---|
+| Motherboard | ✅ | ARGB headers 1 and 2, dark boot reliability and startup colors |
+| Commander | ✅ | Cold boot, reconnect, fan modes and safe return to firmware |
+| AIO pump | ✅ | Individual LED mapping and startup replay over the Commander connection |
+| RAM | ✅ | Driver setup, live color changes and saved colors on all four DIMMs |
+| Keyboard | ✅ | Physical key mapping and onboard memory support |
+| Mouse | ✅ | DPI editing, remapping, lighting and profile recovery |
+| Mousepad | ✅ | Lighting, reconnect and startup |
+| Headset | ✅ | Wireless EQ, microphone boost, reconnect and receiver pairing |
+
+All eight passed offline isolation checks. Redline still provides shared controls, storage and Windows integration for the modules. See [replacement limits by device](docs/modular/PROGRESS.md#replacement-status).
+
+## 2. Core functionality
+
+| Feature | Status |
+|---|---|
+| Individual device lighting profiles | ✅ Implemented |
+| Live color wheel previews | 🟡 RAM hardware verification outstanding |
+| Automatic profile creation | ✅ Implemented |
+| Individual preset import and export | ✅ Implemented |
+| Automatic game detection | ✅ Implemented |
+| Macro creation and playback | ✅ Implemented |
+| Mouse button remapping | 🟡 Final hardware verification |
+| DPI switching and notifications | ✅ Previously worked on hardware |
+| Exact DPI text entry | 🟡 Retest typing, slider position and saving |
+| Fan control and live monitoring | ✅ Fixed percentage and firmware return tested on hardware |
+| Automatic 35% cooling profile | ✅ Windows Restart passed. Cold power-on still pending |
+| Headset battery tray indicator | ✅ Implemented |
+| Hide active microphone LED | ✅ Saved preference tested and approved on daily build |
+| Physical microphone mute button | ✅ Working on daily build. Retest after EQ installation |
+| Wireless headset EQ | 🟡 Audio engine installation and listening test pending |
+| AutoEQ presets | ✅ Implemented |
+| Microphone boost | 🟡 Real recording and mute checks pending |
+| Headset receiver pairing | 🔴 Identity checks exist. Pairing and recovery remain incomplete |
+| Headset earcup RGB lighting | ⏸️ Low priority after higher-priority tests |
+| Windows Sonic | 🟡 Compatibility check pending |
+
+## 3. Installer and startup
+
+| Feature | Status |
+|---|---|
+| Select individual hardware modules | ✅ Package selections verified offline |
+| Automatically install missing PawnIO | ✅ Offline checks passed for opt-in on supported AMD systems |
+| Preserve existing PawnIO installations | ✅ Simulated detection passed. Partial installations block enrollment |
+| Enable RAM startup checkbox | ✅ Off by default in full Setup |
+| Automatic administrator startup | ✅ Simulated task checks passed |
+| Automatic transfer of existing settings | ✅ Current settings and saved presets tested separately offline |
+| One Windows approval during installation | 🟡 Count actual prompts during a clean install |
+| Single resident Redline process | 🟡 Confirm after sign-in with RAM enabled |
+| Automatic audio engine installation | 🟡 Verify on Windows |
+| Upgrade, repair and uninstall | 🟡 Acceptance tests pending |
+
+See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md). Standard and portable sessions remain local RAM editors. The dedicated RGB driver is an offline simulation.
+
+## 4. Quality and optimization
+
+| Area | Status |
+|---|---|
+| Security review and hardening | ✅ Offline pass complete |
+| Performance optimization | ✅ Offline pass complete |
+| UI consistency improvements | ✅ Offline pass complete |
+| Profile validation and rollback | ✅ Automated recovery checks passed |
+| Hardware communication safeguards | ✅ Implemented. Validate device behavior separately |
+| Crash recovery | 🟡 Further live testing |
+| Responsive resizing | 🟡 Final visual inspection |
+| Background RAM and CPU measurements | 🔴 Outstanding |
+| Documentation and handoffs | ✅ Linked to this checklist |
+
+## 5. Automated testing
+
+| Last recorded check | Result |
+|---|---|
+| Rust workspace | ✅ 346 passed, 10 ignored |
+| Hardware module isolation | ✅ 17 cases passed |
+| Simulated installer choices and registrations | ✅ 96 combinations passed |
+| Installer variants | ✅ Full package and two preset-only fallback cases passed |
+| Negative packaging checks | ✅ Rejected unexpected driver arguments and an invalid installer file |
+| Strict code linting | ✅ Passed |
+
+The Rust checks preceded the installer-only change. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates). Hardware acceptance is tracked separately.
+
+## 6. Next steps
+
+- [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available.
+- [ ] **2. RAM lighting** — Test the [opt-in installer](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates), prompt count, sign-in, four DIMMs, live colors, brightness, Cancel and Save and apply.
+- [ ] **3. Mouse** — [Retest DPI typing](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression), saving, button switching, active highlight and remaps.
+- [ ] **4. UI inspection** — Resize every page. Check motherboard alignment, color buttons and mouse maps.
+- [ ] **5. Modular acceptance** — Verify that omitting each module leaves other devices functional. Test reconnect and startup replay.
+- [ ] **6. Cooling** — Verify cold power-on, 35% restoration, fixed RPM, custom curves and recovery.
+- [ ] **7. Installer lifecycle** — Check fresh install, upgrades, repairs, disabling RAM startup and removal. Preserve shared drivers and profiles.
+- [ ] **8. Performance profiling** — Measure RAM, CPU and startup time with the editor open and closed to tray.
+- [ ] **9. Headset extras** — Complete pairing and earcup lighting.
+- [ ] **10. Release candidate** — Run final regressions and merge Astra into main only at an approved milestone.
+
+## 7. Current builds
+
+| Build | Status |
+|---|---|
+| Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
+| Beta `d2d6b3f` | 🟡 Staged for wireless EQ testing in `target/astra/beta` |
+| Latest implementation `d58d7eb` | ✅ Verified offline. No installation or promotion |
+| [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
+
+Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The newer source has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.
+
+## Keeping this list current
+
+Use this file for project status requests. Present the current list directly in chat. At each milestone, update the affected rows, next steps, build references and test evidence alongside the technical handoffs. Keep completed checkboxes checked. Reopen a check if a regression appears. Record the last implementation commit separately from documentation-only changes. Verify the branch and working tree before claiming synchronization. Never carry an older build’s hardware approval over to a newer build.
