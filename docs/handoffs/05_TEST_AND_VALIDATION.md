@@ -174,9 +174,25 @@ rearming. Also drain pre-suspend replies without applying their state.
 
 ## USB mic LED
 
-Development source only. The approved daily build and the staged EQ beta
-still handle this setting over wireless only. Wait for explicit live approval
-outside a call. Keep Redline exited during the observation step.
+**Passed on an isolated test of `93165cd` with the receiver attached.**
+In firmware mode the owner saw green, red, green. Passive monitoring of all
+five wired HID collections showed only recurring status traffic. Software
+control produced `03 00 02 01` on press and `03 00 02 00` on release on
+FF42:2. The final run started muted. Two presses 3.13 seconds apart changed
+the Windows USB mute flag from true to false and back to true. The owner
+confirmed red, dark, red. The test verified return to firmware, no pending
+session receipt and a muted Windows USB input. No audio was recorded.
+
+The first timed attempt captured one press of two reported. The isolated
+test muted the input again after seven seconds without a second detected
+press. That timer belongs only to the test harness. Investigate any separate
+unexpected muting in ordinary use. The successful run exercised the worker
+and module. Automatic profile replay, cable transitions, actual speech
+and silence, and interrupted wired recovery remain unverified.
+
+The daily build and staged EQ beta still handle this setting over wireless
+only. For further tests, wait for explicit approval outside a call. Keep
+Redline exited while using a separate fixture.
 
 1. Leave the receiver attached. Use a data cable and switch to USB. Only
    run the ignored `device::session::tests::inspect_usb_button` test in
@@ -184,8 +200,8 @@ outside a call. Keep Redline exited during the observation step.
    and listens for 15 seconds without sending control reports or recording
    audio. Press the physical button twice when prompted. Check actual mute
    afterward. The expected report is `03 00 02 01` then `03 00 02 00` twice.
-   Firmware may not emit these events outside software mode. Missing events
-   are inconclusive. Investigate before using this during calls.
+   This pattern was seen only during software control. A passive check
+   in firmware mode cannot establish button handling by the app.
 2. With a matching development host and headset DLL, check that a disabled
    USB microphone leaves firmware in control. Do not change Windows defaults.
    With the USB mic available, start muted and verify no automatic unmute.

@@ -345,7 +345,7 @@ the page discards the proposal.
   connection, opt-in and idle reader at takeover. Pin the matching wireless
   or USB capture interface until handback. A missing or duplicate capture
   endpoint blocks takeover. Never substitute the default or the other link.
-  The [USB mic LED check](05_TEST_AND_VALIDATION.md#usb-mic-led) is still pending.
+  The [USB mic LED check](05_TEST_AND_VALIDATION.md#usb-mic-led) passed in isolation.
   Save only the tab's submitted settings and reconcile a newer
   physical mute or editor change after worker completion.
 - In `mic_light.rs` a physical press may already have changed Windows mute.

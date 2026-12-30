@@ -4,7 +4,7 @@
 in USB mode. Apply the existing local choice to the active link. Keep
 wireless first, pin Windows capture and HID to the same route and use
 separate recovery receipts. The USB report pattern and physical behavior
-are [pending live confirmation](05_TEST_AND_VALIDATION.md#usb-mic-led).
+[passed an isolated live check](05_TEST_AND_VALIDATION.md#usb-mic-led).
 
 **20. Regular installer verification.** Check the embedded audio component
 even when the caller omits the optional standalone DLL. Check the generated

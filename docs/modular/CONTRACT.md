@@ -579,7 +579,8 @@ sound stay with the host and audio components. No receiver pairing writes.
   FF42:1 and button events use FF42:2. Require report 3 input in the USB
   descriptor before takeover. Reject ambiguous input. The direct USB
   target is 8, wireless headset target 9. Match replies to the low bit of
-  the target. USB button bytes remain a [hardware test](../handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led).
+  the target. Wired software control reports `03 00 02 01` on press and
+  `03 00 02 00` on release. See the [live check](../handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led).
   Ops 31–36 require the session token. Preserve the endpoint mute state across
   op 31 takeover and op 32 light initialization. Discard stale presses before
   op 31 only. Op 33 polls presses and battery, 34 updates LEDs,

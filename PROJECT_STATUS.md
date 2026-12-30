@@ -37,8 +37,8 @@ All eight passed offline isolation checks. A [standalone template](docs/modular/
 | Fan control and live monitoring | ✅ Fixed percentage and firmware return tested on hardware |
 | Automatic 35% cooling profile | ✅ Windows Restart passed. Cold power-on still pending |
 | Headset battery tray indicator | ✅ Implemented |
-| Hide active microphone LED | ✅ Wireless approved on daily build. 🟡 [Wired support](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) tested offline only |
-| Physical microphone mute button | ✅ Working on daily build. Retest after EQ installation |
+| Hide active microphone LED | ✅ Wireless approved on daily build. [USB button and LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) passed in an isolated live test |
+| Physical microphone mute button | ✅ Wireless on daily build and USB in isolated test. Verify speech and silence after EQ installation |
 | Wireless headset EQ | 🟡 Audio engine installation and listening test pending |
 | AutoEQ presets | ✅ Implemented |
 | Microphone boost | 🟡 Real recording and mute checks pending |
@@ -93,7 +93,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 ## 6. Next steps
 
-- [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Test the [USB mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.
+- [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.
 - [ ] **2. RAM lighting** — Test the [opt-in installer](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates), prompt count, sign-in, four DIMMs, live colors, brightness, Cancel and Save and apply.
 - [ ] **3. Mouse** — [Retest DPI typing](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression), saving, button switching, active highlight and remaps.
 - [ ] **4. UI inspection** — Resize every page. Check motherboard alignment, color buttons and mouse maps.
