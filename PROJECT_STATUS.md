@@ -106,6 +106,8 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 - **4. Automatic backup rotation** Before replacing a changed preset the previous validated copy is retained in Backups. Three slots per category. Explicit Import Preset review. Local logo grant excluded. 27 profile tests and strict lint passed.
 
+- **5. Page responsiveness** Headset tab changes skip unchanged controls and avoid per-widget visibility reads. Three hidden debug runs of 21 transitions each across three sizes passed, median per run 0.448 to 0.470 ms versus 0.465 to 0.476 before. Small difference, no claim about live devices. Headset layout and lint passed.
+
 ## 6. Next steps
 
 - [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.

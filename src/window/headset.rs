@@ -1100,6 +1100,7 @@ fn battery_icon_uses_charge_colors_and_redline_corners() {
 
 pub struct Controls {
     window: HWND,
+    shown_page: Cell<Option<usize>>,
     children: Vec<(HWND, usize)>,
     status: HWND,
     connection: HWND,
@@ -1434,6 +1435,7 @@ impl Controls {
         let controls = Self {
             mic, mic_status, logo, logo_field, logo_mode, logo_control,
             window,
+            shown_page: Cell::new(None),
             children,
             status,
             connection,
@@ -1474,10 +1476,15 @@ impl Controls {
 
     pub fn show(&self, root: HWND, page: usize) {
         let shown = is_page(page);
-        for &(widget, tab) in &self.children {
-            let visible = shown && (tab == 0 || tab == page);
-            if (unsafe { GetWindowLongW(widget, GWL_STYLE) as u32 } & WS_VISIBLE != 0) != visible {
-                unsafe { ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE }) };
+        let current = shown.then_some(page);
+        let prior = self.shown_page.replace(current);
+        if prior != current {
+            for &(widget, tab) in &self.children {
+                let on = |p| tab == 0 || tab == p;
+                let visible = current.is_some_and(on);
+                if prior.is_some_and(on) != visible {
+                    unsafe { ShowWindow(widget, if visible { SW_SHOWNA } else { SW_HIDE }) };
+                }
             }
         }
         if page == EQ && !MIC_PLAN.get().suspended {
