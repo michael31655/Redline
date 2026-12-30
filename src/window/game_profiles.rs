@@ -673,6 +673,23 @@ mod tests {
     }
 
     #[test]
+    fn stress_fast_switches_ignore_old_dpi_completions() {
+        let mut state = Runtime::default();
+        for i in 0..10_000 {
+            let dpi = 100 + (i % 15_901) as u16;
+            let rule = Some(Rule { dpi: Some(dpi), ..Default::default() });
+            state.desired = rule;
+            let result = || Applied { baseline: Some([800; 2]), written: Some([dpi; 2]), generation: i };
+            assert_eq!(state.complete(rule, result(), i + 1), None);
+            state.desired = None;
+            assert_eq!(state.complete(rule, result(), i), None);
+            state.desired = rule;
+            assert_eq!(state.complete(rule, result(), i), Some([dpi; 2]));
+            assert_eq!(state.desktop_dpi, Some([800; 2]));
+        }
+    }
+
+    #[test]
     fn worker_start_failures_preserve_recovery_and_stop_retrying() {
         let mut state = Runtime::default();
         for expected in [Some(200), Some(500), Some(1000), None, None] {

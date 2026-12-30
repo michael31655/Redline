@@ -139,6 +139,32 @@ mod tests {
     }
 
     #[test]
+    fn stress_reconnects_never_restart_after_opt_out_or_during_suspend() {
+        use super::super::device::Status;
+        use LinkAction::*;
+        let mut plan = MicPlan::new(false, [1, 2, 3]);
+        let mut now = Instant::now();
+        for i in 0..10_000 {
+            let status = Status { connected: true, wireless: i % 2 == 0, ..Default::default() };
+            plan.hide_led = i % 3 == 0;
+            plan.logo_control = i % 5 == 0;
+            let wanted = i % 3 == 0 || i % 5 == 0;
+            assert_eq!(plan.on_read(Status::default(), false, false, now), Wait);
+            assert_eq!(plan.on_read(status, true, false, now), if wanted { ReadStatus } else { Wait });
+            assert_eq!(plan.on_read(status, false, true, now), Wait);
+            plan.suspended = true;
+            assert_eq!(plan.timer(true, true, false), None);
+            assert_eq!(plan.on_read(status, false, false, now), Wait);
+            plan.suspended = false;
+            assert_eq!(plan.on_read(status, false, false, now), if wanted { Start } else { Wait });
+            for _ in 0..4 { plan.failed(now); }
+            now += Duration::from_secs(60);
+            assert_eq!(plan.on_read(status, false, false, now), Wait);
+            assert!(plan.blocked());
+        }
+    }
+
+    #[test]
     fn only_a_fresh_transport_or_disconnect_rearms_a_paused_link() {
         use super::super::device::Status;
         use LinkAction::*;

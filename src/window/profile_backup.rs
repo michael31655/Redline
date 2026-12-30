@@ -1003,6 +1003,29 @@ mod tests {
     }
 
     #[test]
+    fn stress_batch_errors_restore_each_partial_update() {
+        let before = (0..FILES.len()).map(|i| Some(vec![i as u8])).collect::<Snapshot>();
+        for seed in 0..2048usize {
+            let mut state = before.clone();
+            let changed = seed % FILES.len();
+            let mut after = before.clone();
+            for (i, value) in after.iter_mut().enumerate() {
+                if i == changed || (i + seed).is_multiple_of(3) {
+                    *value = if i % 2 == 0 { None } else { Some(vec![255]) };
+                }
+            }
+            let failed = update_batch(FILES, &before, &after, |name, data| {
+                let index = FILES.iter().position(|&n| n == name).unwrap();
+                if index == changed { return Err("Injected write failure".into()); }
+                state[index] = data.map(<[u8]>::to_vec);
+                Ok(())
+            });
+            assert!(failed.is_err());
+            assert_eq!(state, before);
+        }
+    }
+
+    #[test]
     fn current_profile_round_trips_all_settings() {
         let mut entries = vec![None; FILES.len()];
         entries[0] = Some(b"#FF0000".to_vec());

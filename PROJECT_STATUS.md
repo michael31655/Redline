@@ -100,6 +100,8 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 - **1. Headset compatibility** New saves retain four readable fields and a separate local logo permission with its own reviewed preset. Legacy restore preserves newer slots. 25 profile and 50 headset checks passed.
 
+- **2. Stress testing** 10,000 headset reconnect cycles, 10,000 simulated game and manual DPI changes and 2,048 interrupted in-memory batches passed. These exercise logic without USB or live input.
+
 ## 6. Next steps
 
 - [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.
