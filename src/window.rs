@@ -2259,6 +2259,36 @@ fn missing_and_partial_boards_expose_only_supported_swatch_controls() {
 }
 
 #[test]
+#[ignore = "Process-wide Windows counters require a dedicated test invocation"]
+fn editor_resource_plateau() {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetGuiResources, GR_GDIOBJECTS, GR_USEROBJECTS,
+    };
+    let count = || unsafe {
+        windows_sys::Win32::Graphics::Gdi::GdiFlush();
+        [GR_GDIOBJECTS, GR_USEROBJECTS].map(|kind| GetGuiResources(GetCurrentProcess(), kind))
+    };
+    let cycle = || {
+        warm_navigation_preserves_drafts_and_releases_stage();
+        panels::scale::assert_released();
+    };
+    for _ in 0..3 {
+        cycle();
+    }
+    let baseline = count();
+    let mut peak = baseline;
+    for _ in 0..64 {
+        cycle();
+        let current = count();
+        for i in 0..2 {
+            peak[i] = peak[i].max(current[i]);
+            assert!(current[i] <= baseline[i] + 2, "resource growth {baseline:?} -> {current:?}");
+        }
+    }
+    eprintln!("GDI and USER after close, baseline {baseline:?}, peak {peak:?}, end {:?}", count());
+}
+
+#[test]
 fn warm_navigation_preserves_drafts_and_releases_stage() {
     use windows_sys::Win32::Graphics::Gdi::*;
     unsafe {

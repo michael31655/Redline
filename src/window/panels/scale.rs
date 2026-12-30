@@ -116,6 +116,12 @@ pub fn forget(window: HWND) {
     PAGES.with(|pages| pages.borrow_mut().remove(&window));
 }
 
+#[cfg(test)]
+pub(in crate::window) fn assert_released() {
+    PAGES.with_borrow(|pages| assert!(pages.is_empty()));
+    FONTS.with_borrow(|fonts| assert!(fonts.is_empty()));
+}
+
 pub fn release_fonts() -> usize {
     FONTS.with(|fonts| {
         let mut deleted = 0;

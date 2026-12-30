@@ -777,3 +777,5 @@ See [current hashes and coverage](../audits/16-offline-hardening.md#9-static-hea
 ### Offline EQ limits
 
 Tested 128 consecutive edits at each of 8, 44.1, 48, 96, 192 and 384 kHz with stacked high gain, invalid samples and a silent right channel. Verified final bypass, low-level linearity and monotonic overload behavior. The soft knee affects processed peaks and transitions only. Sustained overload can still distort. Use sensible preamp levels. No headset audio, installed APO, Sonic or private C++ playback test was performed.
+
+Run `cargo test --offline --locked -p redline --bin redline -- --ignored --exact window::editor_resource_plateau --test-threads=1 --nocapture` only in the isolated validation fixture. Do not run all ignored tests.
