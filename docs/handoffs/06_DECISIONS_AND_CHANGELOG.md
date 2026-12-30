@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**25. Headset tray and hotplug.** Cache only the last successfully posted wireless battery sample and icon size. Rebuild on charge, level, scale or Explorer restart. Release the icon handle immediately. Device events during a worker set one rescan flag. Drain its stale link data and request fresh state once if still needed. Preserve explicit save errors and suspend handling.
+
 **24. Interrupted batch recovery.** Multi-file profile restore and preset publication now write `.redline-pending` before replacement. Recovery runs before default seeding. A fully installed set stays, a partial set returns to the previous generation, and conflicting edits or corrupt records stop recovery. Single-file actions keep atomic replacement. The checksum detects accidental damage only.
 
 **23. Static headset lighting.** Development adds two shared-color earcup previews and

@@ -874,7 +874,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         message if background::taskbar_created(message) => {
             background::recover_icon(window, true);
             if page_installed(headset::DEVICE) {
-                headset::update_gauge(window);
+                headset::restore_gauge(window);
             }
             0
         }

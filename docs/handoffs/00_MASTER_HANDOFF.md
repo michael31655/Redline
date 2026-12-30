@@ -8,6 +8,8 @@ the physical button and connection handoff separately before promotion.
 
 **Interrupted saves.** If startup reports `.redline-pending`, close other instances, back up the whole profile directory including Presets and retry. Never discard an unresolved record or transfer a mixed snapshot. See decision 24. Only the development source has this recovery path.
 
+**Tray and reconnect.** Static battery readings skip bitmap creation and shell updates. Repeated device notifications during a headset operation schedule a single follow-up. Test Explorer restart, disconnect during save and USB to radio in the next approved hardware session.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated

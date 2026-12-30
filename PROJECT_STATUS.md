@@ -17,7 +17,7 @@ The initial estimate of 85–90% covered development only. Track release readine
 | Keyboard | ✅ | Physical key mapping and onboard memory support |
 | Mouse | ✅ | DPI editing, remapping, lighting and profile recovery |
 | Mousepad | ✅ | Lighting, reconnect and startup |
-| Headset | ✅ | Wireless EQ, microphone boost, reconnect and receiver pairing |
+| Headset | ✅ | Reconnect bursts tested offline. Live EQ, boost, switching, tray recovery and receiver pairing pending |
 
 All eight passed offline isolation checks. A [standalone template](docs/modular/MODULE_GUIDE.md#offline-module-template) is available for future hardware. Redline still provides shared controls, storage and Windows integration for the modules. See [replacement limits by device](docs/modular/PROGRESS.md#replacement-status).
 

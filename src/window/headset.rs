@@ -239,6 +239,7 @@ impl Reply {
 struct HeadsetTask {
     receive: Receiver<(Reply, Option<(usize, u64)>)>,
     interrupted: bool,
+    rescan: bool,
 }
 
 thread_local! {
@@ -247,7 +248,7 @@ thread_local! {
     static MIC_PLAN: Cell<MicPlan> = const { Cell::new(MicPlan::new(false, DEFAULT_LOGO)) };
     static GAUGE_ENABLED: Cell<bool> = const { Cell::new(false) };
     static PROMPTS_ENABLED: Cell<bool> = const { Cell::new(false) };
-    static ICON: Cell<bool> = const { Cell::new(false) };
+    static ICON: Cell<Option<(device::Battery, usize)>> = const { Cell::new(None) };
     static FILLED_WINDOW: Cell<HWND> = const { Cell::new(null_mut()) };
     static CONTROLS_EQ_PRESET: Cell<Option<usize>> = const { Cell::new(None) };
     static EQ_PREVIEW: Cell<Option<eq::Profile>> = const { Cell::new(None) };
@@ -384,7 +385,7 @@ fn request(root: HWND, action: Request) -> Result<()> {
                     unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
                 }
             })?;
-        *pending = Some(HeadsetTask { receive, interrupted: false });
+        *pending = Some(HeadsetTask { receive, interrupted: false, rescan: false });
         Ok(())
     })
 }
@@ -422,6 +423,18 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     });
     if let Some((page, _)) = save_page.filter(|_| !stale && !matches!(reply, Reply::Error(_))) {
         super::confirm_saved(root, page);
+    }
+    if task.rescan {
+        if let Reply::Error(error) = &reply {
+            if save_page.is_some() {
+                crate::settings::log("headset-save", error);
+                if let Some(view) = controls.filter(|_| !stale) { view.feedback(error); }
+            }
+        }
+        if matches!(reply, Reply::State(_) | Reply::Battery(..) | Reply::Error(_)) {
+            refresh_link(root);
+            return;
+        }
     }
     let link = reply.link();
     let battery_only = matches!(reply, Reply::Battery(..));
@@ -486,6 +499,7 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
         reconcile_link(root, controls, status, battery_only);
     }
     update_gauge(root);
+    if task.rescan { refresh_link(root); }
 }
 
 #[test]
@@ -513,7 +527,7 @@ fn unreadable_link_cannot_rearm_paused_mic_control() {
 #[test]
 fn suspend_drains_old_headset_read_without_reusing_it_on_resume() {
     let (send, receive) = mpsc::channel();
-    TASK.replace(Some(HeadsetTask { receive, interrupted: false }));
+    TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
     suspend();
     complete(null_mut(), None);
     assert!(TASK.with_borrow(|t| t.as_ref().unwrap().interrupted));
@@ -527,9 +541,23 @@ fn suspend_drains_old_headset_read_without_reusing_it_on_resume() {
 }
 
 #[test]
+fn reconnect_bursts_coalesce_and_pre_switch_battery_is_discarded() {
+    let (send, receive) = mpsc::channel();
+    TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
+    for _ in 0..128 { refresh_link(null_mut()); }
+    complete(null_mut(), None);
+    assert!(TASK.with_borrow(|t| t.as_ref().unwrap().rescan));
+    let old = device::Battery { wireless: true, charging: true, percent: 40 };
+    assert!(send.send((Reply::Battery(Some(old), false, None), None)).is_ok());
+    complete(null_mut(), None);
+    assert!(TASK.with_borrow(Option::is_none));
+    assert!(BATTERY.get().is_none());
+}
+
+#[test]
 fn stale_headset_notification_preserves_the_next_pending_read() {
     let (send, receive) = mpsc::channel();
-    TASK.replace(Some(HeadsetTask { receive, interrupted: false }));
+    TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
     complete(std::ptr::null_mut(), None);
     assert!(TASK.with_borrow(Option::is_some));
     assert!(send.send((Reply::Error(String::new()), None)).is_ok());
@@ -825,6 +853,17 @@ pub fn close_editor(root: HWND) {
 pub fn refresh_if_active(root: HWND) {
     if MIC_PLAN.get().suspended { return; }
     eq_check::restore(root);
+    refresh_link(root);
+}
+
+fn refresh_link(root: HWND) {
+    if TASK.with_borrow_mut(|pending| {
+        if let Some(task) = pending {
+            task.rescan = true;
+            return true;
+        }
+        false
+    }) { return; }
     let action = if device_page(super::active_page()) || MIC_PLAN.get().blocked() {
         Request::Read
     } else if GAUGE_ENABLED.get() || PROMPTS_ENABLED.get() || MIC_PLAN.get().wanted() {
@@ -853,7 +892,7 @@ fn update_timer(root: HWND) {
 }
 
 fn remove_gauge(root: HWND) {
-    if ICON.replace(false) {
+    if ICON.take().is_some() {
         let data = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: root,
@@ -864,7 +903,16 @@ fn remove_gauge(root: HWND) {
     }
 }
 
-pub(super) fn update_gauge(root: HWND) {
+pub(super) fn restore_gauge(root: HWND) {
+    ICON.set(None);
+    update_gauge(root);
+}
+
+fn needs_icon(battery: device::Battery, size: usize) -> bool {
+    ICON.get() != Some((battery, size))
+}
+
+fn update_gauge(root: HWND) {
     let Some(battery) = BATTERY
         .get()
         .filter(|sample| sample.wireless && GAUGE_ENABLED.get())
@@ -872,6 +920,8 @@ pub(super) fn update_gauge(root: HWND) {
         remove_gauge(root);
         return;
     };
+    let size = super::system_icon_size(SM_CXSMICON).clamp(16, 80) as usize;
+    if !needs_icon(battery, size) { return; }
     let label = format!("{} \u{b7} {}", model().map_or("Headset", |m| &m.short), battery.label());
     let mut data = NOTIFYICONDATAW {
         cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -884,13 +934,15 @@ pub(super) fn update_gauge(root: HWND) {
     let label = wide(&label);
     let n = label.len().min(data.szTip.len() - 1);
     data.szTip[..n].copy_from_slice(&label[..n]);
-    let icon = battery_icon(battery);
+    let icon = create_battery_icon(battery, size);
     data.hIcon = icon;
     unsafe {
         if !icon.is_null() {
-            if !ICON.get() || Shell_NotifyIconW(NIM_MODIFY, &data) == 0 {
+            if ICON.get().is_some() && Shell_NotifyIconW(NIM_MODIFY, &data) != 0 {
+                ICON.set(Some((battery, size)));
+            } else {
                 let added = Shell_NotifyIconW(NIM_ADD, &data) != 0;
-                ICON.set(added);
+                ICON.set(added.then_some((battery, size)));
                 if added {
                     data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
                     Shell_NotifyIconW(NIM_SETVERSION, &data);
@@ -901,9 +953,21 @@ pub(super) fn update_gauge(root: HWND) {
     }
 }
 
-fn battery_icon(level: device::Battery) -> HICON {
-    let size = super::system_icon_size(SM_CXSMICON).clamp(16, 80) as usize;
-    create_battery_icon(level, size)
+#[test]
+fn stable_tray_samples_skip_rendering_until_charge_size_or_shell_changes() {
+    let mut sample = device::Battery { wireless: true, percent: 76, charging: false };
+    assert!(needs_icon(sample, 16));
+    ICON.set(Some((sample, 16)));
+    assert_eq!((0..10_000).filter(|_| needs_icon(sample, 16)).count(), 0);
+    assert!(needs_icon(sample, 24));
+    sample.charging = true;
+    assert!(needs_icon(sample, 16));
+    sample.charging = false;
+    sample.percent -= 1;
+    assert!(needs_icon(sample, 16));
+    ICON.set(None);
+    sample.percent += 1;
+    assert!(needs_icon(sample, 16));
 }
 
 fn create_battery_icon(level: device::Battery, size: usize) -> HICON {
@@ -1523,8 +1587,8 @@ impl Controls {
         };
         if text(self.mic_status) != label {
             set_text(self.mic_status, label);
+            unsafe { InvalidateRect(self.mic_status, null(), 1) };
         }
-        unsafe { InvalidateRect(self.mic_status, null(), 1) };
         if muted.is_some() && text(self.status) == "Starting mic control…" {
             self.feedback("Mic control active.");
         }
@@ -1967,15 +2031,17 @@ fn slider_value(slider: HWND) -> u32 {
 }
 
 fn set_slider(slider: HWND, label: HWND, value: Option<u32>) {
-    enabled(slider, value.is_some());
-    unsafe {
-        SendMessageW(slider, TBM_SETPOS, 1, value.unwrap_or(0) as LPARAM);
-        InvalidateRect(slider, null(), 0);
+    let available = unsafe { GetWindowLongW(slider, GWL_STYLE) } as u32 & WS_DISABLED == 0;
+    if available != value.is_some() {
+        enabled(slider, value.is_some());
     }
-    set_text(
-        label,
-        &value.map_or_else(|| "—".into(), |amount| format!("{amount}%")),
-    );
+    if slider_value(slider) != value.unwrap_or(0) {
+        unsafe { SendMessageW(slider, TBM_SETPOS, 1, value.unwrap_or(0) as LPARAM) };
+    }
+    let display = value.map_or_else(|| "\u{2014}".into(), |amount| format!("{amount}%"));
+    if text(label) != display {
+        set_text(label, &display);
+    }
 }
 
 #[test]
@@ -2095,7 +2161,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
             controls.show(root, tab);
             if tab == DEVICE {
                 let (_send, receive) = mpsc::channel();
-                TASK.replace(Some(HeadsetTask { receive, interrupted: false }));
+                TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
                 controls.command(root, MIC_LIGHT);
                 assert!(checked(controls.mic));
                 assert!(!mic_light::active());
@@ -2130,7 +2196,7 @@ fn headset_controls_fit_at_the_minimum_window_size() {
             }
             if tab == LIGHTING {
                 let (_send, receive) = mpsc::channel();
-                TASK.replace(Some(HeadsetTask { receive, interrupted: false }));
+                TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
                 controls.command(root, LOGO_CONTROL);
                 assert!(checked(controls.logo_control) && !checked(controls.mic));
                 assert!(MIC_PLAN.get().wanted());

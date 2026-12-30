@@ -753,3 +753,7 @@ colors, brightness, preview cancellation and sound separately.
 ### Interrupted profile saves
 
 `window::profile_backup` passed 24/24 plus strict workspace lint. Synthetic interruptions before, between and after three changes covered settings and presets, including creation, replacement, removal, recovery retry, conflicts, truncated and busy records, incomplete rollback and transfer refusal. This tests process interruption on a filesystem retaining the record. It does not guarantee storage durability during power loss or group independent editor writes into one transaction.
+
+### Headset tray and reconnect regression
+
+31 module, 49 host headset and one import test passed plus strict workspace lint. 10,000 repeated sample checks required no icon refresh after the initial success. 128 notifications during a synthetic pending read set one rescan flag. The old reading was discarded and no new worker ran after opting out. These are operation counts, not measurements of resident memory or real reconnect latency.
