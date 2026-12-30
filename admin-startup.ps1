@@ -99,6 +99,30 @@ function Test-RedlineReusableTask($Task, [string]$Sid, [string]$Folder) {
         !$definition.Settings.StopIfGoingOnBatteries)
 }
 
+function Get-RedlineStartupEntry($Run, [string]$Folder) {
+    $names = $Run.GetValueNames()
+    if ('RgbTool' -in $names) { throw 'A legacy startup entry exists. No changes made.' }
+    if ('Redline' -notin $names) { return }
+    $expected = '"' + [IO.Path]::Combine($Folder,'Redline.exe') + '" --startup'
+    if ($Run.GetValueKind('Redline') -ne [Microsoft.Win32.RegistryValueKind]::String -or
+        ![string]::Equals($Run.GetValue('Redline'),$expected,[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'A different startup entry exists. No changes made.'
+    }
+    return $expected
+}
+
+function Complete-RedlineStartup($Run, [string]$Folder) {
+    if ($null -ne $Run -and $null -ne (Get-RedlineStartupEntry $Run $Folder)) {
+        $Run.DeleteValue('Redline')
+    }
+}
+
+function Remove-RedlineDuplicateStartup([string]$Folder) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run',$true)
+    try { Complete-RedlineStartup $key $Folder }
+    finally { if ($key) { $key.Dispose() } }
+}
+
 function Test-RedlineOffline {
     function New-RedlineCollection {
         $collection = [pscustomobject]@{ Count = 0; Entry = $null }
@@ -160,13 +184,43 @@ function Test-RedlineOffline {
     $refused = $false
     try { $null = New-RedlineTaskDefinition $mock 'S-1-5-18' $folder } catch { $refused = $true }
     if (!$refused) { throw 'System task accepted.' }
+    $run = [pscustomobject]@{
+        Values = @{ OtherApp='unchanged'; Redline='"C:\Program Files\Redline\Redline.exe" --startup' }
+        Kind = [Microsoft.Win32.RegistryValueKind]::String
+    }
+    $run | Add-Member ScriptMethod GetValueNames { return @($this.Values.Keys) }
+    $run | Add-Member ScriptMethod GetValueKind { param($Key) return $this.Kind }
+    $run | Add-Member ScriptMethod GetValue { param($Key) return $this.Values[$Key] }
+    $run | Add-Member ScriptMethod DeleteValue { param($Key) $this.Values.Remove($Key) }
+    $matching = Get-RedlineStartupEntry $run $folder
+    if (!$matching) { throw 'Missing expected ordinary entry.' }
+    Complete-RedlineStartup $run $folder
+    Complete-RedlineStartup $run $folder
+    Complete-RedlineStartup $null $folder
+    if ($run.Values.Count -ne 1 -or $run.Values.OtherApp -cne 'unchanged') { throw 'Startup cleanup failed.' }
+    foreach ($conflict in 'location','arguments','legacy','kind') {
+        $run.Values.Redline = $matching
+        $run.Values.Remove('RgbTool')
+        switch ($conflict) {
+            location { $run.Values.Redline = '"C:\Temp\Redline.exe" --startup' }
+            arguments { $run.Values.Redline += ' extra' }
+            legacy { $run.Values.RgbTool = 'legacy' }
+            kind { $run.Kind = [Microsoft.Win32.RegistryValueKind]::ExpandString }
+        }
+        $before = $run.Values.Redline
+        $refused = $false
+        try { Complete-RedlineStartup $run $folder } catch { $refused = $true }
+        if (!$refused -or $run.Values.Redline -cne $before -or $run.Values.OtherApp -cne 'unchanged') {
+            throw "Changed a conflicting startup entry ($conflict)."
+        }
+    }
     $cache = Join-Path $PSScriptRoot 'target\portable-driver-cache\SmbusPIIX4.bin'
     if (Test-Path -LiteralPath $cache) {
         $bytes = Read-RedlineModule $cache
         if ($bytes.Length -ne 42404) { throw 'Unexpected module size.' }
         Write-Output 'Verified cached module hash without loading it.'
     }
-    Write-Output 'Passed simulated scheduled startup and rejection checks.'
+    Write-Output 'Passed simulated scheduled startup, interrupted handoff, duplicate cleanup and rejection checks.'
 }
 
 if ($Action -eq 'VerifyOffline') {
@@ -195,13 +249,14 @@ if ($Action -eq 'Disable') {
     if ($existing.Count -ne 1 -or !(Test-RedlineTask $existing[0].Definition $sid $root)) {
         throw 'No matching Redline task. No changes made.'
     }
-    if (!$PSCmdlet.ShouldProcess($name,'Remove Redline administrator startup')) { return }
-    $tasks.DeleteTask($name,0)
-    if (Test-Path -LiteralPath $marker) {
+    $hasMarker = Test-Path -LiteralPath $marker
+    if ($hasMarker) {
         foreach ($dir in $programs,$root,$profiles,$user) { Assert-RedlineAccess $dir $true }
         Assert-RedlineAccess $marker $false
-        Remove-Item -LiteralPath $marker
     }
+    if (!$PSCmdlet.ShouldProcess($name,'Remove Redline administrator startup')) { return }
+    $tasks.DeleteTask($name,0)
+    if ($hasMarker) { Remove-Item -LiteralPath $marker }
     return
 }
 if ($existing.Count -and ($existing.Count -ne 1 -or !(Test-RedlineTask $existing[0].Definition $sid $root))) {
@@ -211,11 +266,7 @@ $previous = $null
 $run = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run')
 if ($run) {
     try {
-        $previous = $run.GetValue('Redline')
-        $expected = '"' + (Join-Path $root 'Redline.exe') + '" --startup'
-        if ('RgbTool' -in $run.GetValueNames() -or ($null -ne $previous -and $previous -ne $expected)) {
-            throw 'A different startup entry exists. No changes made.'
-        }
+        $previous = Get-RedlineStartupEntry $run $root
     } finally { $run.Dispose() }
 }
 Assert-RedlineAccess $programs $true
@@ -239,9 +290,12 @@ if (!(Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\PawnIO')) 
 $image = if (Test-Path -LiteralPath $target) { Read-RedlineModule $target }
 else { Read-RedlineModule (Join-Path $PSScriptRoot 'target\portable-driver-cache\SmbusPIIX4.bin') }
 if ($existing.Count) {
-    if (!(Test-RedlineReusableTask $existing[0] $sid $root) -or $null -ne $previous) { throw 'Conflicting Redline startup configuration.' }
+    if (!(Test-RedlineReusableTask $existing[0] $sid $root)) { throw 'Conflicting Redline startup configuration.' }
     Assert-RedlineAccess $marker $false
     Assert-RedlineTree (Join-Path $user 'Redline')
+    if ($null -ne $previous -and $PSCmdlet.ShouldProcess($name,'Finish interrupted switch to administrator startup')) {
+        Remove-RedlineDuplicateStartup $root
+    }
     return
 }
 $definition = New-RedlineTaskDefinition $service $sid $root
@@ -276,11 +330,7 @@ try {
 }
 if ($null -ne $previous) {
     try {
-        $run = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run',$true)
-        try {
-            if ($run.GetValue('Redline') -ne $previous) { throw 'Startup changed during setup.' }
-            $run.DeleteValue('Redline')
-        } finally { $run.Dispose() }
+        Remove-RedlineDuplicateStartup $root
     } catch {
         $tasks.DeleteTask($name,0)
         Remove-Item -LiteralPath $marker

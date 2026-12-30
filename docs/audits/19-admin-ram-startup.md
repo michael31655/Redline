@@ -174,6 +174,25 @@ after upgrades. The script checks permissions, not Redline code signatures.
 
 ## Offline verification and remaining gates
 
+**Installer recovery update.** The full-package verifier now checks all
+96 cases on every invocation using the compiled manifest and generated
+theme. The evaluation simulates the known condition subset after exact
+string checks. It does not execute the Windows installer. The success and
+failure labels must follow enrollment and the ordinary launch button
+must have the inverse visibility. Verify prompt count and UI on Windows.
+
+For an interrupted switch, another explicit enable attempt can finish
+removing an ordinary Redline entry only after validating the existing
+task, protected marker and profile tree. The entry must still be the
+installed executable with its exact startup switch and a plain string.
+Recheck before removal. Reject different paths, extra arguments, legacy
+entries and expandable registry strings. Disable validates the protected
+marker before deleting the matching task. Always disable before uninstall.
+The simulated registry and task checks leave real Windows settings alone.
+Installer recovery build `hardening-a9729cf1` passed the 346-test suite,
+17 module fixtures, lint and package checks. Its Setup SHA-256 is
+`E64233FB5EBC6C19E767F5763F21857C9D7A61D6F171A1704AC863C99E46DBD5`.
+
 Astra offline results included 346 passing tests, 10 ignored tests, a
 separate successful 17-case DLL matrix, clean lint and a checked release.
 The simulated task accepted the expected definition and rejected changed

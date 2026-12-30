@@ -28,6 +28,59 @@ function Assert-Contents($Label, $Expected, $Found) {
     $difference = Compare-Object -CaseSensitive -ReferenceObject @($Expected) -DifferenceObject @($Found)
     if ($difference) { throw "$Label mismatch: $($difference | Out-String)" }
 }
+function Assert-RamStartupCases($Checkbox, $Driver, $Startup, $Theme) {
+    $eligibility = $Checkbox.EnableCondition
+    $success = $Theme.SelectNodes("//*[local-name()='Page' and @Name='Success']/*[local-name()='Label' and @VisibleCondition]")
+    $failure = $Theme.SelectNodes("//*[local-name()='Page' and @Name='Failure']/*[local-name()='Label' and @VisibleCondition]")
+    $launch = $Theme.SelectNodes("//*[local-name()='Button' and @Name='LaunchButton']")
+    if ($success.Count -ne 1 -or $failure.Count -ne 1 -or $launch.Count -ne 1 -or
+        $success[0].VisibleCondition -cne $Startup.InstallCondition -or
+        $failure[0].VisibleCondition -cne $Startup.InstallCondition -or
+        $launch[0].VisibleCondition -cne "NOT ($($Startup.InstallCondition))") {
+        throw 'RAM startup messages and normal launch must match enrollment.'
+    }
+    $cases = [System.Data.DataTable]::new()
+    try {
+        $cases.CaseSensitive = $true
+        $null = $cases.Columns.Add('Module_ram', [int])
+        $null = $cases.Columns.Add('EnableRamStartup', [int])
+        $null = $cases.Columns.Add('ProcessorVendor', [string])
+        foreach ($key in 'PawnIoService','PawnIoRegistered64','PawnIoRegistered32') {
+            $null = $cases.Columns.Add($key, [bool])
+        }
+        $rules = [ordered]@{
+            Offered = $eligibility
+            Present = $Driver.DetectCondition
+            InstallDriver = $Driver.InstallCondition
+            Enroll = $Startup.InstallCondition
+        }
+        foreach ($key in $rules.Keys) {
+            $null = $cases.Columns.Add($key, [bool], $rules[$key].Replace('"',"'"))
+        }
+        foreach ($cpu in 'AuthenticAMD','GenuineIntel','') {
+            foreach ($bits in 0..31) {
+                $ram = $bits -band 1
+                $consent = ($bits -shr 1) -band 1
+                $service = [bool]($bits -band 4)
+                $uninstall64 = [bool]($bits -band 8)
+                $uninstall32 = [bool]($bits -band 16)
+                $row = $cases.Rows.Add($ram, $consent, $cpu, $service, $uninstall64, $uninstall32)
+                $clean = ($bits -band 28) -eq 0
+                $offered = $ram -eq 1 -and $cpu -ceq 'AuthenticAMD' -and ($clean -or $service)
+                $enroll = $offered -and $consent -eq 1
+                if ($row.Offered -ne $offered -or $row.Present -ne (!$clean) -or
+                    $row.InstallDriver -ne ($enroll -and $clean) -or $row.Enroll -ne $enroll) {
+                    throw "Unexpected setup behavior for CPU '$cpu', RAM $ram, consent $consent, service $service, 64-bit record $uninstall64, 32-bit record $uninstall32."
+                }
+            }
+        }
+        if ($cases.Rows.Count -ne 96) { throw 'RAM setup coverage is incomplete.' }
+        'Passed 96 simulated RAM startup and shared-driver scenarios.'
+    } finally {
+        $cases.Dispose()
+    }
+}
+
 $pinnedEq = $ExpectedSetupHash -eq '5331C2FE35943C1EDEE9AFC4928C2D18D860FAB338A767DAE1A745A49D92BDD8'
 $modules = 'Aio','Aura','Commander','Firefly','Keyboard','Headset','Naga'
 if ($pinnedEq) {
@@ -254,6 +307,7 @@ if (!$pinnedEq) {
             $ramPayload.Hash -ne (Get-FileHash -LiteralPath "$base/release/Redline.exe" -Algorithm SHA512).Hash) {
             throw 'Unexpected administrator startup package, selection gate or executable.'
         }
+        Assert-RamStartupCases $check[0] $driver $ramStep $theme
     } elseif ($ramOptIn -or $check.Count -or $driverPayload.Count -or $searches.Count) {
         throw 'The preset-only installer must not offer RAM startup.'
     }

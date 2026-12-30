@@ -83,12 +83,12 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 |---|---|
 | Rust workspace | ✅ 346 passed, 10 ignored |
 | Hardware module isolation | ✅ 17 cases passed |
-| Simulated installer choices and registrations | ✅ 96 combinations passed |
+| Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full package and two preset-only fallback cases passed |
 | Negative packaging checks | ✅ Rejected unexpected driver arguments and an invalid installer file |
 | Strict code linting | ✅ Passed |
 
-The Rust checks preceded the installer-only change. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates). Hardware acceptance is tracked separately.
+The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates). Hardware acceptance is tracked separately.
 
 ## 6. Next steps
 
@@ -109,7 +109,7 @@ The Rust checks preceded the installer-only change. See [offline hardening](docs
 |---|---|
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
 | Beta `d2d6b3f` | 🟡 Staged for wireless EQ testing in `target/astra/beta` |
-| Latest implementation `d58d7eb` | ✅ Verified offline. No installation or promotion |
+| Latest implementation | ✅ Installer recovery and automated setup cases verified offline. No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The newer source has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.

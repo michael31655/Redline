@@ -66,6 +66,14 @@ or button test ran. Keep the daily build and startup entries unchanged.
 
 ### Offline installer verification
 
+For new full packages use `verify-astra.ps1 -PackageRoot <isolated root> -RequireRamStartup`.
+The verifier checks the exact conditions first, then evaluates the generated
+choices with 96 rows in a local data table. Check the success and failure
+messages and normal launch visibility against actual enrollment.
+Run `.\admin-startup.ps1 -Action VerifyOffline` for interrupted switch and
+conflicting startup entry cases. Both checks use synthetic inputs.
+Do not use the full-package switch on the older wireless EQ build.
+
 Run from the repository root. This only inspects existing files. Check the
 package and beta hashes against the release record before any live test.
 

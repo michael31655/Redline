@@ -1,5 +1,11 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**12. Installer recovery.** Full package inspection now includes 96
+simulated enrollment decisions. Explicit retries can complete an interrupted
+switch from ordinary startup after ownership checks. Shared drivers and
+unrelated startup entries stay outside cleanup. See the
+[installer verification record](../audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates).
+
 **11. Missing driver.** The full installer embeds verified PawnIO 2.2.0.
 Only RAM plus explicit RAM startup on AMD can install it, and only if
 service and both uninstall records are absent. Preserve existing shared
