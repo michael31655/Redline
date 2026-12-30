@@ -273,18 +273,10 @@ fn startup(_: bool) -> Result<()> {
 fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, String> {
     let brightness = lighting_brightness();
     let scaled = profile.map(|color| color.map(|color| dim_color(color, brightness)));
-    let mut messages = Vec::new();
-    let mut failed = false;
     use hardware::Device;
-    for (index, device) in Device::LIGHTING.into_iter().enumerate() {
-        if !device.enabled() {
-            continue;
-        }
+    dispatch_lighting(profile, Device::enabled, |device, index| {
         let color = profile[index];
-        if color.is_none() && (index != 0 || profile[4..].iter().all(Option::is_none)) {
-            continue;
-        }
-        let result = match device {
+        match device {
             #[cfg(windows)]
             Device::Aura => aura::open().and_then(|board| board.apply(scaled, counts)),
             #[cfg(not(windows))]
@@ -299,7 +291,25 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
             }
             Device::Keyboard => devices::write_keys(&[color.expect("selected keyboard has a color"); devices::KEY_COUNT]),
             _ => Err("Unknown lighting device".into()),
-        };
+        }
+    })
+}
+
+fn dispatch_lighting(
+    profile: Profile,
+    enabled: impl Fn(hardware::Device) -> bool,
+    mut send: impl FnMut(hardware::Device, usize) -> Result<()>,
+) -> std::result::Result<String, String> {
+    let mut messages = Vec::new();
+    let mut failed = false;
+    for (index, device) in hardware::Device::LIGHTING.into_iter().enumerate() {
+        if !enabled(device) {
+            continue;
+        }
+        if profile[index].is_none() && (index != 0 || profile[4..].iter().all(Option::is_none)) {
+            continue;
+        }
+        let result = send(device, index);
         let name = device.catalog_name();
         match result {
             Ok(()) => messages.push(format!("{name}: sent")),
@@ -315,6 +325,41 @@ fn apply(profile: Profile, counts: [u8; 3]) -> std::result::Result<String, Strin
     } else {
         Ok(summary)
     }
+}
+
+#[test]
+fn lighting_survives_late_devices_and_replays_only_enabled_zones() {
+    use hardware::Device;
+    let order = Device::LIGHTING;
+    for mask in 0u8..16 {
+        for late in order {
+            let enabled = |device: Device| {
+                let index = order.iter().position(|&d| d == device).unwrap();
+                mask & (1 << index) != 0
+            };
+            for connected in [false, true] {
+                let mut calls = Vec::new();
+                let result = dispatch_lighting([Some([20; 3]); 7], enabled, |device, index| {
+                    assert_eq!(device, order[index]);
+                    calls.push(device);
+                    if device == late && !connected { Err("offline".into()) } else { Ok(()) }
+                });
+                assert_eq!(calls, order.into_iter().filter(|&d| enabled(d)).collect::<Vec<_>>());
+                assert_eq!(result.is_err(), enabled(late) && !connected);
+                if let Err(message) = result {
+                    assert!(message.contains(late.catalog_name()));
+                    assert_eq!(message.lines().count(), calls.len());
+                }
+            }
+        }
+    }
+    let mut profile = [None; 7];
+    dispatch_lighting(profile, |_| true, |_, _| panic!()).unwrap();
+    profile[6] = Some([1, 2, 3]);
+    let mut calls = Vec::new();
+    dispatch_lighting(profile, |_| true, |device, _| { calls.push(device); Ok(()) }).unwrap();
+    assert_eq!(calls, [Device::Aura]);
+    dispatch_lighting(profile, |d| d != Device::Aura, |_, _| panic!()).unwrap();
 }
 
 static RAZER_REPORT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -336,7 +381,7 @@ fn parse_brightness(text: &str) -> Result<u8> {
 
 fn lighting_brightness() -> u8 {
     profile_path().ok()
-        .and_then(|path| std::fs::read_to_string(path.with_file_name(BRIGHTNESS_FILE)).ok())
+        .and_then(|path| settings::read_setting(path.with_file_name(BRIGHTNESS_FILE)).ok())
         .and_then(|text| parse_brightness(&text).ok())
         .unwrap_or(100)
 }
@@ -365,7 +410,7 @@ fn encode_lighting(profile: Profile, counts: [u8; 3]) -> String {
 }
 
 fn load_profile() -> Result<(Profile, [u8; 3])> {
-    let text = std::fs::read_to_string(profile_path()?)?;
+    let text = settings::read_setting(profile_path()?)?;
     decode_lighting(&text)
 }
 
@@ -399,7 +444,7 @@ fn apply_saved_lighting(profile: Profile, counts: [u8; 3]) -> std::result::Resul
 }
 
 fn apply_saved_settings(mut profile: Profile, counts: [u8; 3], apply_dpi: bool) -> std::result::Result<String, String> {
-    let keyboard_mode = profile_path().ok().and_then(|path| std::fs::read_to_string(path.with_file_name("keyboard-mode.txt")).ok());
+    let keyboard_mode = profile_path().ok().and_then(|path| settings::read_setting(path.with_file_name("keyboard-mode.txt")).ok());
     let keyboard = if !hardware::Device::Keyboard.enabled() || keyboard_mode.as_deref() == Some("solid") {
         Ok(None)
     } else {

@@ -765,3 +765,7 @@ colors, brightness, preview cancellation and sound separately.
 ### Packaging catalog
 
 Copy `hardware/read-catalog.ps1` alongside `hardware/catalog.txt` in disposable packaging roots. The parser accepted eight production records and rejected seven synthetic errors including duplicates, invalid stems, blank labels and missing columns. PowerShell parsed all four scripts. Keep the independent MSI and ZIP expectations in `verify-astra.ps1`. Use `catalog_matches_runtime_crates_and_packaging` to check host order, labels, Cargo membership, DLL names, legacy copy list and WiX sources.
+
+### Late lighting devices
+
+`lighting_survives_late_devices_and_replays_only_enabled_zones` supplies one failure at a time to the shared production dispatcher across all 16 selection masks. The simulated second pass succeeds. Header 3 alone routes to Aura when installed. Empty selections cause no callbacks. The sender is fake and no real reconnect is triggered. Check Windows arrival timing and actual light output later.

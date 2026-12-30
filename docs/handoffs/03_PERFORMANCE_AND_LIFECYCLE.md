@@ -226,3 +226,7 @@ Older GUI and tray figures should be remeasured before comparing the current bui
   write. A retained parametric curve takes precedence over the graphic EQ.
   The biquad shelf Q sets its center slope. Invalid boost settings bypass
   the boost.
+
+### Headset and lighting work
+
+The editor releases the 160 by 160 earcup mask and pixel buffer when it closes. This drops 153,600 bytes of pixel and mask storage, excluding allocator and object overhead. The two logos reuse one image. The tray retains the last successful battery sample and icon size. It destroys temporary icon handles immediately. Unchanged readings do not regenerate the icon. Clear the cache after Explorer restarts. Multiple device changes during a headset query schedule one fresh read if control is still needed. The new lighting simulation adds no polling thread. Measure real CPU and working set on an approved build later.

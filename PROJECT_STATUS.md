@@ -16,7 +16,7 @@ The initial estimate of 85–90% covered development only. Track release readine
 | RAM | ✅ | Driver setup, live color changes and saved colors on all four DIMMs |
 | Keyboard | ✅ | Physical key mapping and onboard memory support |
 | Mouse | ✅ | DPI editing, remapping, lighting and profile recovery |
-| Mousepad | ✅ | Lighting, reconnect and startup |
+| Mousepad | ✅ | Lighting, reconnect and startup on hardware. Synthetic replay passed |
 | Headset | ✅ | Reconnect bursts tested offline. Live EQ, boost, switching, tray recovery and receiver pairing pending |
 
 All eight passed offline isolation checks. A [standalone template](docs/modular/MODULE_GUIDE.md#offline-module-template) is available for future hardware. Redline still provides shared controls, storage and Windows integration for the modules. See [replacement limits by device](docs/modular/PROGRESS.md#replacement-status).
@@ -86,7 +86,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 
 | Last recorded check | Result |
 |---|---|
-| Rust workspace | ✅ 380 passed, 11 ignored in normal run |
+| Rust workspace | ✅ 381 passed, 11 ignored in normal run |
 | Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full 23/23 and both fallback 19/19 MSI source checks passed, including audio |

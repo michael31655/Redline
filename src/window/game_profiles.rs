@@ -3,7 +3,7 @@ use crate::{devices, format_color, load_profile, parse_color, profile_path, Colo
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    io,
 };
 use windows_sys::Win32::{
     System::{RemoteDesktop::ProcessIdToSessionId, Threading::GetCurrentProcessId},
@@ -181,7 +181,7 @@ fn report(result: Result<()>) {
 
 fn apply_lighting(color: Color) -> Result<()> {
     let (mut profile, counts) = load_profile()?;
-    let key_override = fs::read_to_string(profile_path()?.with_file_name("keyboard-mode.txt"))
+    let key_override = crate::settings::read_setting(profile_path()?.with_file_name("keyboard-mode.txt"))
         .is_ok_and(|mode| mode == "keys")
         && devices::load_keys(0).is_ok();
     if key_override {

@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**29. Lighting recovery simulation.** The production lighting loop accepts a synthetic sender for testing. Exercised every combination of enabled board, keyboard, mouse and pad with each simulated late device followed by a replay, plus header-only profiles and empty selections. Bounded profile, keyboard mode and brightness reads. No extra background timer.
+
 **28. Catalog-driven Astra packaging.** The application and packaging now share `hardware/catalog.txt`. The Astra staging script, ZIP and MSI resolve the same backend stems. Keep `verify-astra.ps1` independent. The 16-bit internal selection mask leaves room beyond eight. A new installer choice still needs layout, routing, registration and test changes.
 
 **27. Actionable failures.** Headset Device and Lighting use a bounded settings read and a common save path. A missing file gets defaults. Invalid data disables automatic control and blocks saving over that file. The other page retains its own saved opt-in. Module failures distinguish missing files, dependencies and wrong architecture. RAM errors separate access denied from driver unavailable. Headset timeouts mention USB and wireless.

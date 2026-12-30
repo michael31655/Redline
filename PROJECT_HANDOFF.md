@@ -16,6 +16,8 @@ the physical button and connection handoff separately before promotion.
 
 **Module packaging.** Stage `hardware/read-catalog.ps1` with `hardware/catalog.txt`. The eight-module workspace passed 380 tests, strict lint and 297 separate isolation cases. See the module guide before adding a ninth choice.
 
+**Lighting replay.** The dispatch loop passed late-device simulation. Test the actual Windows arrival event separately with saved and game-specific colors. The offline test explicitly invokes the second pass.
+
 **Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#8-astra-release-verification)
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and

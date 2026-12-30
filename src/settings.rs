@@ -206,7 +206,6 @@ fn path_error(task: &str, path: &Path, source: io::Error) -> io::Error {
 
 pub(crate) const MAX_PROFILE_BYTES: usize = 2 * 1024 * 1024;
 
-#[cfg(windows)]
 pub(crate) fn read_setting(path: impl AsRef<Path>) -> io::Result<String> {
     use std::io::Read;
     let mut text = String::new();
