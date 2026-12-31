@@ -14,11 +14,11 @@ the physical button and connection handoff separately before promotion.
 
 **Settings integrity.** Check `headset-preferences.txt` on a failed headset save. Back up the folder before restoring a known good profile. Missing or bad module DLLs require a matching package. Do not substitute libraries or change driver permissions.
 
-**Module packaging.** Stage `hardware/read-catalog.ps1` with `hardware/catalog.txt`. The eight-module workspace passed 380 tests, strict lint and 297 separate isolation cases. See the module guide before adding a ninth choice.
+**Module packaging.** Stage `hardware/read-catalog.ps1` with `hardware/catalog.txt`. The eight-module workspace passed 394 normal tests, strict lint, 297 isolated module cases and the separate editor lifetime check. See the module guide before adding a ninth choice.
 
 **Lighting replay.** The dispatch loop passed late-device simulation. Test the actual Windows arrival event separately with saved and game-specific colors. The offline test explicitly invokes the second pass.
 
-**Installer evidence.** The regular installer and ZIP for `6862bf2` passed file checks. No Setup, device tests or deployment ran. Development verification is separate from the held seven-DLL EQ package. Continue with owner-approved wireless playback and mute testing first.
+**Installer evidence.** The regular installer and ZIP for `4b08c62` passed file checks. No Setup, device tests or deployment ran. Development verification is separate from the held seven-DLL EQ package. Continue with owner-approved wireless playback and mute testing first.
 
 **Offline milestones.** See decisions 31 onward and the current checklist under Offline readiness. Keep owner builds and hardware isolated. Only verified source belongs on astra.
 
@@ -29,7 +29,7 @@ Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated
 core](../audits/16-offline-hardening.md#7-ram-driver-isolation) separate.
 
-**Offline development checks.** [Latest release evidence](../audits/16-offline-hardening.md#9-static-headset-and-catalog-verification)
+**Offline development checks.** [Latest release evidence](../audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial)
 covers cooling confirmation, RAM failures, EQ restore, macro cancellation
 and embedded audio verification. Eight hardware DLLs passed 297 isolated
 configurations. Check [the latest totals](../../PROJECT_STATUS.md#5-automated-testing)

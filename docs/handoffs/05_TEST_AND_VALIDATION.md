@@ -774,7 +774,7 @@ Copy `hardware/read-catalog.ps1` alongside `hardware/catalog.txt` in disposable 
 
 ## Eight-module installer checkpoint
 
-See [current hashes and coverage](../audits/16-offline-hardening.md#9-static-headset-and-catalog-verification). All validation copies used a fresh `target/validation/astra/package-*` root containing the packaging scripts, both catalog files, installer sources, icon, notices, manifest and a nested Astra release populated only from the isolated build. Never point a development validation run at the real daily release. Check both metadata paths and enforce `-RequireRamStartup` for the full build. Preserve the existing owner testing plan and held builds.
+See [current hashes and coverage](../audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial). All validation copies used a fresh `target/validation/astra/package-*` root containing the packaging scripts, both catalog files, installer sources, icon, notices, manifest and a nested Astra release populated only from the isolated build. Never point a development validation run at the real daily release. Check both metadata paths and enforce `-RequireRamStartup` for the full build. Preserve the existing owner testing plan and held builds.
 
 ### Offline EQ limits
 

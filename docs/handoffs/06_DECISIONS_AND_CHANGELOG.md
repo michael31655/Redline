@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**42. Offline release evidence.** Source `4b08c62` passed 394 normal tests, both isolated gates, strict lint, all three disposable package variants and 96 full-package startup simulations. See [local hashes](../audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial). No deployment, installation, hardware tests, Windows changes or owner build changes.
+
 **41. Motherboard static color trial.** Supersedes the automatic Off policy in development. New commands stage exact logo and header 3 colors, enable a temporary shutdown handoff or perform a separate explicit commit. The firmware, controller, layout and preview must match. No live change was attempted. See 05_TEST_AND_VALIDATION.md for the staged plan and conditions to stop.
 
 **40. Profile decoder cleanup.** Replaced ten header branches with a bounded version table and a compile-time check for new fields. Truncation, extra data and unsupported versions are rejected. All 29 profile tests and strict lint passed.

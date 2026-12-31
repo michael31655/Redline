@@ -95,3 +95,17 @@ Regular setup variants were built under `target/validation/astra` from isolated 
 | `package-partial-b20ba3b5` | 19/19 | `DBF0EFA03D1F6A12DBCBE0C66FF772B439E89EBCBAD33384E98B526BACF2EADA` | `A5519308A2242A08E6283D2A5524966E03D3A2956CA889918A9F98458136F3B8` |
 
 Host SHA-256 `1261F0505EF5F21A4C74623FB4CA4ADC9145B6FE365BD7695817F4D644AB7AF4`. Hashes identify local copies only. No installation, elevated enrollment, hardware, private audio engine, signing or live playback tests were performed. The daily release, held beta and separate archived wireless EQ package remain unchanged.
+
+## 10. Offline readiness and boot trial
+
+Implementation `4b08c62` follows the ordered checkpoints in [project status](../../PROJECT_STATUS.md#offline-readiness). The release gate built the GNU workspace offline and passed 394 normal tests with 12 ignored. Two of those ran separately and passed, including all 297 module scenarios and the repeated editor lifetime check. Strict target lint passed. Graphics and window counts stayed at four and two after 64 measured closes. These counters do not measure resident bytes or live device latency.
+
+On the full regular package, all 96 simulated startup scenarios passed. All three packages passed both explicit audio and embedded audio checks. Each covered 30 registry rows, eight choices, 11 ZIP entries, version ranges, five feature states and four failure positions. The test examined MSI metadata without installing anything. Real rollback, hardware response and power cycles remain unknown. Setup and the daily, beta and archived audio releases were left alone.
+
+| Validation folder | MSI matches | Setup SHA-256 | ZIP SHA-256 |
+|---|---|---|---|
+| `package-full-b54ad71f` | 23/23 | `00FC3D800BD34D33BE2B05227290907FFE534949E9E9C0554FA20234DC90A503` | `5AF53C8A6F4F38F184E54A6DAB788FEA97BC8FC7B6DFDA19DD877771F3A35244` |
+| `package-empty-c764f8d8` | 19/19 | `7778492165F23107A8AAA7A916D45A46F43F6991569678BA9286466C8E13D398` | `C345CED1B904DD5EED8274E36D065196845A6ED62077FCF0520FAB8451AEF5DB` |
+| `package-partial-aef5ce63` | 19/19 | `5E587AA4E5FD5BBAFD8AF37D8A6B56CCAF33FEF615F40DE3346E56171D985C87` | `8E73749E5225F073690EA107D1124FE2B2A5F4DCAF609D49116377FB7FF17ADA` |
+
+Host SHA-256 `AE39E2D1F83165272D9F7CC9C35CCA89DC5512A4753E75B29CF072C15504037B`. These hashes identify disposable validation copies only. The hardware-free board tests covered normal-bank effect and color reports, controller and profile mismatch, interrupted saves, no repeated commit during handoff and disabled paths. The [live procedure](../handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial) starts with a temporary preview. No boot command ran.

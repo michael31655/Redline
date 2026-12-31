@@ -14,17 +14,17 @@ the physical button and connection handoff separately before promotion.
 
 **Settings integrity.** Check `headset-preferences.txt` on a failed headset save. Back up the folder before restoring a known good profile. Missing or bad module DLLs require a matching package. Do not substitute libraries or change driver permissions.
 
-**Module packaging.** Stage `hardware/read-catalog.ps1` with `hardware/catalog.txt`. The eight-module workspace passed 380 tests, strict lint and 297 separate isolation cases. See the module guide before adding a ninth choice.
+**Module packaging.** Stage `hardware/read-catalog.ps1` with `hardware/catalog.txt`. The eight-module workspace passed 394 normal tests, strict lint, 297 isolated module cases and the separate editor lifetime check. See the module guide before adding a ninth choice.
 
 **Lighting replay.** The dispatch loop passed late-device simulation. Test the actual Windows arrival event separately with saved and game-specific colors. The offline test explicitly invokes the second pass.
 
-**Installer evidence.** The regular installer and ZIP for `6862bf2` passed file checks. No Setup, device tests or deployment ran. Development verification is separate from the held seven-DLL EQ package. Continue with owner-approved wireless playback and mute testing first.
+**Installer evidence.** The regular installer and ZIP for `4b08c62` passed file checks. No Setup, device tests or deployment ran. Development verification is separate from the held seven-DLL EQ package. Continue with owner-approved wireless playback and mute testing first.
 
 **Offline milestones.** See decisions 31 onward and the current checklist under Offline readiness. Keep owner builds and hardware isolated. Only verified source belongs on astra.
 
 **Boot colors.** All ten offline steps are recorded in PROJECT_STATUS.md. Development retires automatic Off writes. See the static motherboard boot trial in 05_TEST_AND_VALIDATION.md. No preview, memory commit or power test has run. Keep wireless EQ first for live work.
 
-**Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#9-static-headset-and-catalog-verification)
+**Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial)
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and
 [decisions](docs/handoffs/06_DECISIONS_AND_CHANGELOG.md).

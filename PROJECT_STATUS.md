@@ -32,6 +32,7 @@ and brightness setting. Existing per-key and per-LED controls stay in scope.
 | Live color wheel previews | 🟡 RAM hardware verification outstanding |
 | Automatic profile creation | ✅ [18 preset categories including the separate logo choice](docs/audits/12-preset-creation.md#partial-repairs) |
 | Interrupted multi-file save or restore | Passed offline recovery, corruption and conflict checks. Real power loss untested |
+| Rotating preset history and local diagnostics | Three previous valid presets per changed category except the local logo permission. Settings > Export report shows module and preset health. |
 | Individual preset import and export | ✅ Implemented |
 | Automatic game detection | ✅ Implemented |
 | Macro creation and playback | ✅ Focus and cancellation checks passed offline |
@@ -86,7 +87,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 
 | Last recorded check | Result |
 |---|---|
-| Rust workspace | ✅ 381 passed, 11 ignored in normal run |
+| Rust workspace | ✅ 394 passed, 12 ignored in normal run, two passed separately |
 | Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full 23/23 and both fallback 19/19 MSI source checks passed, including audio |
@@ -94,7 +95,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Standalone module example | ✅ 2 tests passed, outside the release workspace |
 | Strict code linting | ✅ Passed |
 
-The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/16-offline-hardening.md#9-static-headset-and-catalog-verification). Hardware acceptance is tracked separately.
+The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial). Hardware acceptance is tracked separately.
 
 ## Offline readiness
 
@@ -141,7 +142,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 | Daily Astra `7c11489` | ✅ Owner-approved working version in `target/astra/release` |
 | Beta `ca5085a` (implementation `93165cd`) | 🟡 [Wired mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) staged in `target/astra/beta`. Owner reports it works. Promotion on hold until joint testing is complete and the owner approves |
 | Preserved EQ build `d2d6b3f` | Seven-DLL backup and [matching Setup](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first) retained separately |
-| Latest implementation | ✅ Source `6862bf2` includes both static logos, wired mic LED, save recovery and catalog changes. [Installer evidence](docs/audits/16-offline-hardening.md#9-static-headset-and-catalog-verification) covers all three regular variants. No installation or promotion |
+| Latest implementation | ✅ Source `4b08c62` includes all ten offline steps and the opt-in static boot experiment. [Installer evidence](docs/audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial) covers all three regular variants. No installation or promotion |
 | [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The wired mic beta has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.
