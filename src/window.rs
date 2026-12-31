@@ -735,7 +735,6 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
                 panels::naga::initialize(window);
             }
             background::watch_devices(window);
-            hardware::aura::initialize();
             ram_bridge::restore(window);
             cooling::request_startup(window);
             if page_installed(headset::DEVICE) {
@@ -1246,6 +1245,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
         }
         WM_ENDSESSION if w != 0 => {
             stop_hardware_sessions();
+            hardware::aura::boot::end_session(l);
             0
         }
         WM_DESTROY => {

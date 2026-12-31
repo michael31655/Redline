@@ -66,6 +66,12 @@ fn dispatch(operation: u32, input: &[u8], output: &mut [u8]) -> Result<usize> {
             Ok(8)
         }
         (8, [], data) => editor::describe(data),
+        (op @ (10 | 11), request, []) if request.len() == 14 => {
+            let expected = u64::from_le_bytes(request[..8].try_into()?);
+            let colors = [request[8..11].try_into()?, request[11..].try_into()?];
+            protocol::static_boot(expected, colors, op == 11)?;
+            Ok(0)
+        }
         (9, [], data) if data.len() == 4 => {
             let topology = protocol::aura_topology(&protocol::identify()?.0)?;
             data.copy_from_slice(&editor::status(&topology));

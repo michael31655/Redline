@@ -82,6 +82,7 @@ The DLL declares its zones. The host constructs the shared Win32 controls.
 Keep the EXE and DLL together. An older DLL without op 8 leaves Mobo Lighting
 unavailable for editing. No fallback guesses which zones exist.
 
+- **Ops 10 and 11** take exactly 14 bytes and return zero bytes. First eight are the op 7 path identity, then three RGB bytes each for logo and header 3. Only `AULA3-AR32-0309`, two onboard LEDs and three headers qualify. Both operations require live approval. Op 10 sends temporary normal-bank static effects and colors. Op 11 adds one settings commit and is reserved for the explicit preview-confirmed experiment. Neither sends a shutdown-bank command. Op 6 remains for ABI compatibility and is no longer called on editor startup. See the [test procedure](../handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial).
 - **Op 8** takes empty input and returns a bounded, hardware-free description.
   The host offers 512 bytes and reads exactly the returned length. First two
   bytes are version 1 and zone count (1–4). Each string starts with its byte

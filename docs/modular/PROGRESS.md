@@ -53,7 +53,7 @@ It decides which zones are offered, their names and which status to report.
 The shared editor lays out those zones and merges only their profile slots.
 The inventory command and controller checks share one USB identity in the
 board crate. The EXE still compiles the inventory label and ID, handles
-profile storage, owns the shared picker and records dark-boot setup. Keep
+profile storage, owns the shared picker and records the optional static boot trial. Keep
 the DLL and EXE paired. Setup selection and the seven-slot format are unchanged.
 
 An isolated release passed 282 offline workspace tests, the separate 16-case
@@ -65,7 +65,7 @@ No live motherboard or firmware operations were requested.
 
 Next physical checks still include headers 1 and 2, preview and saved replay,
 and real installer omission. The automatic build still showed rainbow before
-Windows on power-on and Restart. No change to that policy was attempted.
+Windows on power-on and Restart. The [new offline trial](../handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial) replaces the automatic Off policy in development only.
 Wireless EQ remains the first live test when the owner is ready.
 
 ## Headset module

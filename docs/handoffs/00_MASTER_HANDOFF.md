@@ -22,6 +22,8 @@ the physical button and connection handoff separately before promotion.
 
 **Offline milestones.** See decisions 31 onward and the current checklist under Offline readiness. Keep owner builds and hardware isolated. Only verified source belongs on astra.
 
+**Boot colors.** All ten offline steps are recorded in PROJECT_STATUS.md. Development retires automatic Off writes. See the static motherboard boot trial in 05_TEST_AND_VALIDATION.md. No preview, memory commit or power test has run. Keep wireless EQ first for live work.
+
 **Current RAM decision.** Read the [administrator RAM handoff](../audits/19-admin-ram-startup.md) first.
 Only the installed task may enable the shared-bus transport. No live test,
 registration, installation or promotion has occurred. Keep the [dedicated

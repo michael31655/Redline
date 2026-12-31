@@ -10,7 +10,7 @@ The initial estimate of 85–90% covered development only. Track release readine
 
 | Module | Separate | Remaining checks |
 |---|---|---|
-| Motherboard | ✅ | ARGB headers 1 and 2, dark boot reliability and startup colors |
+| Motherboard | ✅ | ARGB headers 1 and 2, [static boot trial](docs/handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial) pending |
 | Commander | ✅ | Cold boot, reconnect, fan modes and safe return to firmware |
 | AIO pump | ✅ | Individual LED mapping and startup replay over the Commander connection |
 | RAM | ✅ | Driver setup, live color changes and saved colors on all four DIMMs |
@@ -118,6 +118,8 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 - **10. Profile decoder cleanup** Replaced ten header branches with a bounded version table and a compile-time check for new fields. Truncation, extra data and unsupported versions are rejected. All 29 profile tests and strict lint passed.
 
+**Additional boot experiment.** Temporary static logo and header 3 packets and a separate preview-confirmed save passed offline checks. No live test yet. New builds leave controller memory alone at launch.
+
 ## 6. Next steps
 
 - [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.
@@ -129,6 +131,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 - [ ] **7. Installer lifecycle** — Check fresh install, upgrades, repairs, disabling RAM startup and removal. Preserve shared drivers and profiles.
 - [ ] **8. Performance profiling** — Measure RAM, CPU and startup time with the editor open and closed to tray.
 - [ ] **9. Headset extras** — Verify the shared static logo color, brightness, Cancel and both mute states. Receiver pairing remains open.
+- [ ] **Motherboard boot** — Run the [static trial](docs/handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial) before release. Observe Restart and cold power-on separately.
 - [ ] **10. Release candidate** — Run final regressions and merge Astra into main only at an approved milestone.
 
 ## 7. Current builds

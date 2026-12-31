@@ -194,7 +194,7 @@ For Commander, preserve the following behavior across replacements.
 ## Motherboard module
 
 The existing `aura` installer choice includes `RedlineAura.dll`. The DLL owns
-USB identity, topology, runtime RGB packets, one-time dark-boot configuration,
+USB identity, topology, runtime RGB packets, static boot and legacy Off packets,
 editor zones, device wording and per-zone status interpretation.
 The host wrapper serializes requests. Mobo Lighting uses the host's controls,
 shared picker, and profile storage.
@@ -231,13 +231,11 @@ verified logo path uses effect channel 0 and direct channel 4. Header 3 uses
 effect channel 3 and direct channel 2. Keep this controller-specific mapping
 separate from the older AR32 order. Normal-bank Off kept the logo and header 3
 dark during shutdown and boot in the isolated test. The automatic build stayed dark when off, but rainbow returned before Windows. The sign-in path restored
-both. With Aura On in BIOS, Redline configures this policy automatically for
-the supported firmware and layout. The checked controller identity is recorded
-in `.aura-dark-boot-v1` after the lighting-settings commit. Its record lives
-outside profile export and restore. The app reapplies the running colors after
-first-time setup. Subsequent previews, saves, and launches use volatile RGB
-commands. A controller memory reset can require clearing the setup record so
-Redline configures the policy again. [Validation log](PROGRESS.md#validation-log)
+both. Development source no longer issues an automatic Off commit. Keep
+`.aura-dark-boot-v1` intact for older builds. Only explicitly approved trials
+use ops 10 and 11. The saved local handoff is a fixed color snapshot, never
+imported. Use [the test procedure](../handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial).
+[Validation log](PROGRESS.md#validation-log)
 
 ## RAM module
 

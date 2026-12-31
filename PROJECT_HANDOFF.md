@@ -22,6 +22,8 @@ the physical button and connection handoff separately before promotion.
 
 **Offline milestones.** See decisions 31 onward and the current checklist under Offline readiness. Keep owner builds and hardware isolated. Only verified source belongs on astra.
 
+**Boot colors.** All ten offline steps are recorded in PROJECT_STATUS.md. Development retires automatic Off writes. See the static motherboard boot trial in 05_TEST_AND_VALIDATION.md. No preview, memory commit or power test has run. Keep wireless EQ first for live work.
+
 **Current source.** The latest [offline release checks](docs/audits/16-offline-hardening.md#9-static-headset-and-catalog-verification)
 cover cooling, RAM, native audio, macros and the regular installer.
 See the [current totals](PROJECT_STATUS.md#5-automated-testing) and
@@ -139,7 +141,7 @@ Never change shared driver permissions, add a service or prompt at runtime.
 Work on astra only. Keep the working release and hardware untouched until
 the owner requests testing. [Current fixes and checks](docs/audits/15-astra.md)
 
-**Motherboard.** Mobo Lighting edits the logo and ARGB headers while Windows is running. The user chose dark shutdown and dark boot for the motherboard module. The physically tested normal-bank Off commit kept the logo and header 3 dark through shutdown and boot, and Redline restored both at sign-in. The combined test still left the shutdown logo dark. Redline applies the default automatically once per matching controller. There is no dark-boot setting in the app. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
+**Motherboard.** Runtime logo and header 3 independence was verified on earlier builds. The automatic Off release still showed rainbow at POST. Current development has a separate opt-in [static boot test](docs/handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial). No automatic controller save, no live result yet. [Motherboard module guide](docs/modular/MODULE_GUIDE.md#motherboard-module)
 
 **Cooling.** Windows Restart passed with the saved six-fan **35%** plan. Redline logged the first Commander acknowledgement about three seconds after launch, the saved plan matched the baseline, and the user confirmed prompt application. A separate full shutdown and power-on, individual pump LED mapping, and Commander firmware writes are deferred.
 
@@ -210,7 +212,7 @@ The Commander DLL owns the current controller session. The AIO RGB editor is ind
 - [ ] Complete the official interface and profile checks below, including page alignment, responsive resizing, icon rendering, Close to Tray, sign-in, and shareable presets. Review the UI with the user before starting live tests.
 - [ ] Test native mouse and mousepad lighting ownership, mouse DPI and remap recovery, and game-scoped macros. Finish any new keyboard onboard-memory writes only after a known-device backup, readback, and recovery path exists.
 - [ ] Finish live RAM slot mapping and LED tests. Deferred Cooling work includes Fixed RPM, custom curves, additional recovery scenarios, and detailed pump LED mapping and shared-stream behavior.
-- [x] Remove the separate motherboard shutdown profile. Keep runtime preview and save independent from the one-time dark-boot configuration.
+- [x] Remove the separate motherboard shutdown profile. Keep runtime preview and save independent from the new optional static boot trial.
 ## Latest portable validation
 
 - **Historical RAM comparison.** GitHub main was fast-forwarded to 677cca1. Binho's
@@ -332,7 +334,7 @@ Use this checklist when the release candidate is ready for live testing. **Solo*
 - [x] **Together.** Confirm both zones start rainbow before Windows using BIOS Setup. The BIOS setting that turns Aura off kept both zones dark even while Redline was running, so the user restored Aura On.
 - [x] **Together.** Confirm the normal-bank Off test. The logo and header 3 stayed dark when off and during power-on. Redline restored both when it launched in Windows. An explicit shutdown logo color in the same commit still left the LEDs off at shutdown. The user chose dark shutdown instead of further shutdown-color tests.
 - [x] **Together.** Check the automatic dark-boot release. The board stayed dark while off and cycled rainbow on both power-on and Restart.
-- [ ] **Deferred.** Once visible runtime colors are saved, verify whether the temporary Off handoff keeps boot dark without another memory commit. The user's clean reset removed the previous test colors. Check physical headers 1 and 2 if devices are connected there.
+- [ ] **Together, after approval.** Check temporary logo and header 3 static colors on Restart and cold power-on. Follow the trial protocol. Record off-state separately. Leave memory untouched unless specifically authorized. Headers 1 and 2 still need physical confirmation.
 
 ## Hardware modules and installer
 

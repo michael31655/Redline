@@ -85,8 +85,7 @@ Current Astra behavior is described below. Prior observations and layout coordin
   4–6 for headers). Hidden colors and LED counts survive a page save. A missing
   or incompatible description disables the board editor and its Save button.
   The page edits runtime colors. The former firmware-logo save action was
-  removed. Redline attempts dark-boot setup on verified
-  firmware. [Observed behavior](../modular/MODULE_GUIDE.md#motherboard-module).
+  removed. Login replay is volatile. The [boot color trial](05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial) is separate from normal preview and save. [Observed behavior](../modular/MODULE_GUIDE.md#motherboard-module).
 - A responding controller alone cannot make the logo **Ready**. Require onboard
   LEDs. Show **Unavailable** for unsupported outputs. Use **Connected** only on
   positive Gen 2 detection. Ambiguous occupancy shows **Unknown**. Physical

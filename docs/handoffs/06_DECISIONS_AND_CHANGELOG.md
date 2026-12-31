@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**41. Motherboard static color trial.** Supersedes the automatic Off policy in development. New commands stage exact logo and header 3 colors, enable a temporary shutdown handoff or perform a separate explicit commit. The firmware, controller, layout and preview must match. No live change was attempted. See 05_TEST_AND_VALIDATION.md for the staged plan and conditions to stop.
+
 **40. Profile decoder cleanup.** Replaced ten header branches with a bounded version table and a compile-time check for new fields. Truncation, extra data and unsupported versions are rejected. All 29 profile tests and strict lint passed.
 
 **39. Automated pre-beta checks.** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. 389 passed, 12 ignored in the normal run. The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.

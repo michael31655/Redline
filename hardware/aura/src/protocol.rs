@@ -40,7 +40,7 @@ fn inspect_firmware(device: &HidDevice, identity: u64) -> Result<([u8; 10], bool
     let mut data = [0; 10];
     data[..8].copy_from_slice(&identity.to_le_bytes());
     data[8..].copy_from_slice(&[channel, topology.onboard]);
-    Ok((data, channels.shutdown_header3))
+    Ok((data, channels.verified_logo_and_header3))
 }
 
 fn inspect_shutdown(device: &HidDevice, identity: u64) -> Result<[u8; 11]> {
@@ -86,6 +86,40 @@ pub(crate) fn save_firmware(expected: [u8; 10], color: Color) -> Result<()> {
         write(&device, &report)?;
     }
     Ok(())
+}
+
+pub(crate) fn static_boot(expected: u64, colors: [Color; 2], commit: bool) -> Result<()> {
+    let _lock = lock_aura_reports()?;
+    let (device, identity) = identify()?;
+    if expected != identity {
+        return Err("The Aura controller changed. Repeat the preview.".into());
+    }
+    let topology = aura_topology_unlocked(&device)?;
+    let firmware = aura_version(&device)?;
+    let reports = static_boot_packets(&firmware, &topology, colors, commit)?;
+    reports.iter().try_for_each(|report| write(&device, report))
+}
+
+fn static_boot_packets(
+    firmware: &[u8],
+    topology: &AuraTopology,
+    [logo, strip]: [Color; 2],
+    commit: bool,
+) -> Result<Vec<[u8; 65]>> {
+    let channels = topology.channels(firmware)?;
+    if !channels.verified_logo_and_header3 || (logo == [0; 3] && strip == [0; 3]) {
+        return Err("Expected a supported Aura layout and visible boot colors.".into());
+    }
+    let mut reports = vec![
+        effect_packet(channels.logo_effect, false, 1),
+        effect_color_packet(0, topology.onboard, false, logo),
+        effect_packet(channels.first_header_effect + 2, false, 1),
+        effect_color_packet(topology.onboard + 2, 1, false, strip),
+    ];
+    if commit {
+        reports.push(commit_packet());
+    }
+    Ok(reports)
 }
 
 pub(crate) fn configure_dark_boot(expected_identity: Option<u64>) -> Result<()> {
@@ -160,7 +194,7 @@ struct ChannelMap {
     logo_effect: u8,
     first_header_effect: u8,
     firmware_logo: bool,
-    shutdown_header3: bool,
+    verified_logo_and_header3: bool,
 }
 
 impl AuraTopology {
@@ -176,7 +210,7 @@ impl AuraTopology {
             logo_effect: if logo_first { 0 } else { self.headers },
             first_header_effect: u8::from(logo_first && self.onboard != 0),
             firmware_logo: ar32 && self.headers != 0,
-            shutdown_header3: confirmed_logo_first,
+            verified_logo_and_header3: confirmed_logo_first,
         })
     }
 
@@ -413,9 +447,9 @@ mod tests {
 
         let other_topology = AuraTopology { onboard: 4, ..topology };
         assert_eq!(other_topology.channels(firmware).unwrap().logo_effect, 3);
-        assert!(!other_topology.channels(firmware).unwrap().shutdown_header3);
-        assert!(!topology.channels(b"AULA3-AR32-0308").unwrap().shutdown_header3);
-        assert!(topology.channels(firmware).unwrap().shutdown_header3);
+        assert!(!other_topology.channels(firmware).unwrap().verified_logo_and_header3);
+        assert!(!topology.channels(b"AULA3-AR32-0308").unwrap().verified_logo_and_header3);
+        assert!(topology.channels(firmware).unwrap().verified_logo_and_header3);
     }
 
     #[test]
@@ -435,6 +469,28 @@ mod tests {
         token[10] = 1;
         assert!(shutdown_packets(token, [None, Some([1; 3])]).is_err());
         assert!(shutdown_packets(token, [None; 2]).is_err());
+    }
+
+    #[test]
+    fn boot_trial_preserves_shutdown_and_never_touches_unselected_headers() {
+        let board = AuraTopology { headers: 3, onboard: 2, connected: [false; 3] };
+        let colors = [[9, 80, 30], [40, 12, 250]];
+        let preview = static_boot_packets(b"AULA3-AR32-0309", &board, colors, false).unwrap();
+        assert_eq!(preview.len(), 4);
+        assert_eq!(&preview[0][..6], &[0xec, 0x35, 0, 0, 0, 1]);
+        assert_eq!(&preview[1][..11], &[0xec, 0x36, 0, 3, 0, 9, 80, 30, 9, 80, 30]);
+        assert_eq!(&preview[2][..6], &[0xec, 0x35, 3, 0, 0, 1]);
+        assert_eq!(&preview[3][..5], &[0xec, 0x36, 0, 16, 0]);
+        assert_eq!(&preview[3][5..17], &[0; 12]);
+        assert_eq!(&preview[3][17..20], &colors[1]);
+        let saved = static_boot_packets(b"AULA3-AR32-0309", &board, colors, true).unwrap();
+        assert_eq!(saved.len(), 5);
+        assert_eq!(&saved[..4], &preview);
+        assert_eq!(&saved[4][..3], &[0xec, 0x3f, 0x55]);
+        assert!(static_boot_packets(b"AULA3-AR32-0207", &board, colors, true).is_err());
+        assert!(static_boot_packets(b"AULA3-AR32-0309", &board, [[0; 3]; 2], true).is_err());
+        let other = AuraTopology { onboard: 1, ..board };
+        assert!(static_boot_packets(b"AULA3-AR32-0309", &other, colors, true).is_err());
     }
 
     #[test]

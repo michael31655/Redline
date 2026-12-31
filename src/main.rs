@@ -80,6 +80,18 @@ fn run() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("list-modules") if args.len() == 1 => hardware::print_inventory(),
         #[cfg(windows)]
+        Some("preview-aura-boot") if args.len() == 1 => {
+            return aura::boot::configure(aura::boot::Action::Preview);
+        }
+        #[cfg(windows)]
+        Some("enable-aura-handoff") if args.len() == 2 && args[1] == "--confirmed-preview" => {
+            return aura::boot::configure(aura::boot::Action::Enable);
+        }
+        #[cfg(windows)]
+        Some("save-aura-boot") if args.len() == 2 && args[1] == "--confirmed-preview" => {
+            return aura::boot::configure(aura::boot::Action::Commit);
+        }
+        #[cfg(windows)]
         Some("--install-headset-eq") if args.len() <= 2 => {
             return window::install_headset_eq(args.get(1).map(String::as_str));
         }
@@ -222,6 +234,9 @@ fn print_help() {
     println!("redline check-storage");
     #[cfg(windows)]
     {
+        println!("redline preview-aura-boot");
+        println!("redline enable-aura-handoff --confirmed-preview");
+        println!("redline save-aura-boot --confirmed-preview (writes controller memory)");
         println!("redline check-receiver");
         println!("redline check-headset-eq");
         println!("redline check-headset-audio");

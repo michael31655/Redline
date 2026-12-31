@@ -159,10 +159,10 @@ The daily and beta builds ignore the separate logo permission. If using an earli
 - **Mobo Lighting** controls the Aura logo and ARGB headers. **Connected**
   means Aura reported an attachment. **Unknown** can also appear on a
   header with a strip attached. Each selected header uses the saved LED
-  count, up to 120. Redline attempts dark-boot setup on verified firmware
-  and applies the saved runtime colors in Windows. On tested hardware the
-  automatic build kept the lights off during shutdown, but rainbow lighting
-  could return before Windows on startup or Restart.
+  count, up to 120. The development build applies saved colors in Windows.
+  It no longer automatically writes Off to the motherboard. Startup lighting
+  before Windows depends on the board. A separate [static color trial](handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial)
+  is pending. Normal Save and apply never saves effects to controller memory.
 - **Cooling** monitors a supported USB controller while the page is open.
   Graphs show up to a minute of sensor history, with a dash for unavailable
   readings. **Save and apply** starts or updates a compatible software plan.
