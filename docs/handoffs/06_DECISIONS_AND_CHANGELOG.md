@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**39. Automated pre-beta checks.** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. 389 passed, 12 ignored in the normal run. The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.
+
 **38. Local diagnostic export.** Settings > Export report writes only fixed labels, version, eight module selections and 18 preset health states. 28 profile tests including private marker exclusion, navigation, two tray tests and strict lint passed.
 
 **37. Installer failure and upgrade policy.** Verified read-only MSI upgrade ranges and downgrade rejection, five headset feature states including repair, and four failure positions before commit. All three package variants passed both audio checks. These are metadata simulations. Real rollback, external audio state and permanent driver or task effects remain live gates.

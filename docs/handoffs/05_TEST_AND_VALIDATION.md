@@ -109,6 +109,8 @@ which features a live installation actually selected or how Windows sounds.
 
 ## Modular cleanup checks
 
+Run `.\verify-offline.ps1` from the checkout to verify source without publishing. It requires cached GNU Rust dependencies and runs both isolated tests below, with process environment restored afterward. Future `build-astra.ps1` beta staging runs this first and copies the checked release artifacts. Daily promotion still copies only the approved beta. Lint, package verification and owner acceptance remain separate.
+
 Use the [latest test totals](../../PROJECT_STATUS.md#5-automated-testing).
 Run only `hardware::isolation::astra_selection` separately with
 `--ignored --exact`, `REDLINE_TEST_SPLIT=1` and eight fresh DLLs staged

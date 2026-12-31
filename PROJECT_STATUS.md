@@ -114,6 +114,8 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 - **8. Local diagnostic export** Settings > Export report writes only fixed labels, version, eight module selections and 18 preset health states. 28 profile tests including private marker exclusion, navigation, two tray tests and strict lint passed.
 
+- **9. Automated pre-beta checks** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. 389 passed, 12 ignored in the normal run. The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.
+
 ## 6. Next steps
 
 - [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.
