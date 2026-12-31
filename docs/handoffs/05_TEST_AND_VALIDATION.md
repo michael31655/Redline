@@ -134,6 +134,10 @@ with warnings denied. Do not run all ignored tests.
   return. The normal `list` command accesses hardware. Skip it offline.
   Keep wireless playback and physical mute first when live work resumes.
 
+### Editor resource check
+
+The offline gate runs `window::editor_resource_plateau` by exact name. For a focused rerun use `cargo test --offline --locked -p redline --bin redline -- --ignored --exact window::editor_resource_plateau --test-threads=1 --nocapture` only inside the isolated validation fixture. Never run all ignored tests. Windows object counts after close do not measure process RAM.
+
 ## Mouse preview checks
 
 Check Mouse → Lighting, then Hot Keys → Top controls with and without the
@@ -416,6 +420,8 @@ below. Never call Firefly HID operation 0 for this check. It opens hardware.
 
 ## Offline validation
 
+**Preferred entry.** Run `.\verify-offline.ps1` from the repo root with cached Windows GNU dependencies. It runs the workspace plus the two [isolated tests](#modular-cleanup-checks). It does not stage a release. The manual workspace recipe below is a subset. Never pass a broad ignored-test flag.
+
 Use the [offline hardening log](../audits/16-offline-hardening.md) for current test totals and known
 limitations. Run these commands from the Astra repository root in a dedicated
 PowerShell session. The redirected fixture folder keeps tests away from personal
@@ -510,6 +516,8 @@ session before checking that beta. Never substitute external files.
   the workspace suite. Never infer hardware support from passing fixtures.
 
 ## Offline RAM driver isolation
+
+Keep this distinct from the installed administrator startup option and its tests.
 
 With the [isolated toolchain](#offline-validation), run
 
@@ -780,7 +788,7 @@ See [current hashes and coverage](../audits/16-offline-hardening.md#10-offline-r
 
 Tested 128 consecutive edits at each of 8, 44.1, 48, 96, 192 and 384 kHz with stacked high gain, invalid samples and a silent right channel. Verified final bypass, low-level linearity and monotonic overload behavior. The soft knee affects processed peaks and transitions only. Sustained overload can still distort. Use sensible preamp levels. No headset audio, installed APO, Sonic or private C++ playback test was performed.
 
-Run `cargo test --offline --locked -p redline --bin redline -- --ignored --exact window::editor_resource_plateau --test-threads=1 --nocapture` only in the isolated validation fixture. Do not run all ignored tests.
+See [the isolated resource test](#editor-resource-check).
 
 ## Static motherboard boot trial
 

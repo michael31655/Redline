@@ -1,6 +1,6 @@
 # Audit 14 — Security, UI, and performance
 
-This review covers the current Windows Rust source, including the
+Source links are pinned to the audited Windows Rust baseline at `28476f4`, including the
 single-process RAM changes. The findings below describe code paths and
 verification limits. This is the merged baseline. Track fixes and outstanding checks in [Astra](15-astra.md).
 
@@ -17,8 +17,8 @@ verification limits. This is the merged baseline. Track fixes and outstanding ch
    and the parent's access rules. It did not exercise a deployed effect or
    demonstrate code execution. Scope the state to the intended user and
    audio engine, enforce ownership and permissions, and test two local
-   accounts. [Shared state](../../src/eq_shared.rs#L91) ·
-   [Audio engine reader](../../src/eq_apo.rs#L512) ·
+   accounts. [Shared state](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/eq_shared.rs#L91) ·
+   [Audio engine reader](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/eq_apo.rs#L512) ·
    [Windows file security](https://learn.microsoft.com/en-us/windows/win32/fileio/file-security-and-access-rights)
 2. **Validate legacy profiles before restoring active settings.** The
    legacy path checks size before a separate read, decodes the outer
@@ -27,9 +27,9 @@ verification limits. This is the merged baseline. Track fixes and outstanding ch
    check and read can also defeat the intended read bound. Use a bounded
    read on the open handle and validate all present entries before
    committing a restore. Cover legacy startup seeding and Load Profile
-   with isolated fixtures. [Legacy reader](../../src/window/profile_backup.rs#L149) ·
-   [Setting validation](../../src/window/profile_backup.rs#L276) ·
-   [Restore](../../src/window/profile_backup.rs#L477)
+   with isolated fixtures. [Legacy reader](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/profile_backup.rs#L149) ·
+   [Setting validation](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/profile_backup.rs#L276) ·
+   [Restore](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/profile_backup.rs#L477)
 3. **Tighten the native audio elevation entry point.** Native headset
    binding can request administrator approval for the current
    executable, which may be a portable copy. Use a verified installed
@@ -37,24 +37,24 @@ verification limits. This is the merged baseline. Track fixes and outstanding ch
    approval for the machine change. The separate hardware DLL loader
    restricts dependency search to defined locations and trusts the
    binaries beside the portable app. The review found no demonstrated
-   elevation exploit. [Audio binding](../../src/window/headset/eq.rs#L274) ·
-   [Module loading](../../src/hardware.rs#L165) ·
+   elevation exploit. [Audio binding](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/headset/eq.rs#L274) ·
+   [Module loading](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/hardware.rs#L165) ·
    [Windows DLL loading](https://learn.microsoft.com/en-us/windows/win32/api/libloaderapi/nf-libloaderapi-loadlibraryexw)
 4. **Review when imported automation activates.** Importing a preset can
    reload saved macro and hotkey registrations. A binding can later emit
    input when triggered. Show changes to automation before activation,
    including the new triggers, and test preset imports without executing
-   an imported macro. [Import](../../src/window/background.rs#L472) ·
-   [Reload](../../src/window.rs#L1171) ·
-   [Registration](../../src/window/panels/macros.rs#L374)
+   an imported macro. [Import](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/background.rs#L472) ·
+   [Reload](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window.rs#L1171) ·
+   [Registration](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/panels/macros.rs#L374)
 
 The optional private EQ installer explicitly lets the user enable the
 machine-wide DisableProtectedAudioDG setting. Treat this as an installer
 security decision and verify consent, pre-existing policy, upgrade and
 removal separately. The single-process RAM changes retain the signed module
-pin and normal Windows driver permission check. [Private EQ installer](../../installer/private-audio.wxi#L55) ·
+pin and normal Windows driver permission check. [Private EQ installer](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/installer/private-audio.wxi#L55) ·
 [Microsoft APO guidance](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/implementing-audio-processing-objects) ·
-[RAM driver check](../../hardware/ram/src/protocol.rs#L99)
+[RAM driver check](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/hardware/ram/src/protocol.rs#L99)
 
 ## UI
 
@@ -63,25 +63,25 @@ pin and normal Windows driver permission check. [Private EQ installer](../../ins
    RAM and Pump draft edits are written by their page-level Save and
    apply. Write those drafts locally as part of Save Profile, keeping
    hardware application a page-level action. Check both export and
-   import with a changed draft. [Global save](../../src/window.rs#L1148) ·
-   [RAM save](../../src/window/ram_bridge.rs#L214) ·
-   [Pump save](../../src/window/led_pages.rs#L677)
+   import with a changed draft. [Global save](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window.rs#L1148) ·
+   [RAM save](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/ram_bridge.rs#L214) ·
+   [Pump save](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/led_pages.rs#L677)
 2. **A missing or incompatible RAM DLL can leave a blank editor and an
    active Save button.** Feature selection allows the page to open.
    When bridge creation fails, painting and saving have no RAM bridge.
    Surface the load failure in the page and disable its Save action
    until the module is usable. Check the missing-DLL and omitted-feature
-   cases separately. [Page creation](../../src/window.rs#L1501) ·
-   [Save routing](../../src/window.rs#L716) ·
-   [Bridge construction](../../src/window/ram_bridge.rs#L55)
+   cases separately. [Page creation](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window.rs#L1501) ·
+   [Save routing](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window.rs#L716) ·
+   [Bridge construction](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/ram_bridge.rs#L55)
 3. **Opening the RAM picker during Apply can suppress hardware preview
    for the lifetime of that picker.** The picker captures the absence
    of a preview sender while Apply is busy. Apply completion does not
    reconnect that picker. Preserve operation ordering while allowing
    preview to resume or show why it is temporarily unavailable.
    Physical verification requires a working standard-session driver
-   path. [Open picker](../../src/window/ram_bridge.rs#L259) ·
-   [Apply completion](../../src/window/ram_bridge.rs#L372)
+   path. [Open picker](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/ram_bridge.rs#L259) ·
+   [Apply completion](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/ram_bridge.rs#L372)
 4. **Add keyboard and accessible controls where custom painting hides
    them.** The tray popup handles Escape, and Open and Exit activate
    through the mouse. The RAM LED buttons have empty captions and use
@@ -90,10 +90,10 @@ pin and normal Windows driver permission check. [Private EQ installer](../../ins
    Verify Windows keyboard and screen reader behavior. The existing
    resize bounds test omits RAM, Pump and Game Profiles. Extend coverage
    to actual controls and interaction at representative sizes.
-   [Tray commands](../../src/window/background.rs#L353) ·
-   [RAM LED creation](../../hardware/ram/src/ui.rs#L638) ·
-   [RAM focus paint](../../hardware/ram/src/ui.rs#L954) ·
-   [Resize tests](../../src/window/panels.rs#L568)
+   [Tray commands](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/background.rs#L353) ·
+   [RAM LED creation](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/hardware/ram/src/ui.rs#L638) ·
+   [RAM focus paint](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/hardware/ram/src/ui.rs#L954) ·
+   [Resize tests](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/panels.rs#L568)
 
 ## Performance
 
@@ -105,24 +105,24 @@ pin and normal Windows driver permission check. [Private EQ installer](../../ins
    synchronously. Capture the draft on the UI thread, serialize the
    storage and hardware work on workers, and publish results back to
    the UI. Preserve the latest profile when focus changes rapidly.
-   [Profile switching](../../src/window/game_profiles.rs#L173) ·
-   [Lighting save](../../src/window.rs#L1612) ·
-   [Preview queue](../../src/window/color_picker.rs#L47) ·
-   [Profile commands](../../src/window/background.rs#L437)
+   [Profile switching](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/game_profiles.rs#L173) ·
+   [Lighting save](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window.rs#L1612) ·
+   [Preview queue](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/color_picker.rs#L47) ·
+   [Profile commands](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/background.rs#L437)
 2. **Keep cooling ownership operations responsive.** Starting a plan may
    wait for a pending sensor snapshot. Returning to firmware and quitting
    can wait for the active controller worker to finish. Perform the wait
    off the UI thread while retaining explicit stop, firmware confirmation,
    and start ordering. Check slow and disconnected controllers before
-   changing that ordering. [Start session](../../src/window/cooling.rs#L135) ·
-   [Snapshot join](../../src/window/cooling/sensors.rs#L249) ·
-   [Controller stop](../../hardware/commander/src/session.rs#L131)
+   changing that ordering. [Start session](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/cooling.rs#L135) ·
+   [Snapshot join](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/cooling/sensors.rs#L249) ·
+   [Controller stop](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/hardware/commander/src/session.rs#L131)
 3. **Avoid redundant HID enumeration.** The main lighting apply creates
    a HID context before filtering requested routes. Several Windows
    modules enumerate separately. Initialize the main HID context only
    for routes that need it. This is a source observation and still needs
-   measurement with representative devices. [Host apply](../../src/main.rs#L231) ·
-   [Aura backend](../../hardware/aura/src/protocol.rs#L9)
+   measurement with representative devices. [Host apply](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/main.rs#L231) ·
+   [Aura backend](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/hardware/aura/src/protocol.rs#L9)
 4. **Bound RAM preview work.** The worker coalesces when it drains an
    unbounded channel. Successful writes to all four DIMMs include at least
    one second of configured settling sleeps before bus and enumeration
@@ -130,9 +130,9 @@ pin and normal Windows driver permission check. [Private EQ installer](../../ins
    a measured response time. Keep one pending preview frame, preserve
    Cancel and final Apply ordering, and measure on supported hardware
    before changing identity, CRC or settling checks.
-   [Preview worker](../../src/window/led_pages/ram_hardware/preview.rs#L21) ·
-   [Frame checks](../../hardware/ram/src/protocol.rs#L298) ·
-   [Bus apply](../../hardware/ram/src/protocol.rs#L403)
+   [Preview worker](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/src/window/led_pages/ram_hardware/preview.rs#L21) ·
+   [Frame checks](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/hardware/ram/src/protocol.rs#L298) ·
+   [Bus apply](https://github.com/michael31655/Redline/blob/28476f48ae46f3b5b2626dad5f118fb74360e2e2/hardware/ram/src/protocol.rs#L403)
 
 ## Verification
 

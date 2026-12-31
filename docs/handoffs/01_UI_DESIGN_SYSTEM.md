@@ -160,6 +160,8 @@ field frames. Keep the selected LED outline distinct from its keyboard focus rin
 
 ## 4. Buttons (DS-002 / DS-005)
 
+**Settings report.** Export report is a secondary Settings action. Keep feedback beside it. An export must not confirm a pending import, submit a device edit, or include any private payload.
+
 The current UI review tracks keyboard focus on selected RAM LEDs, accessible
 names for LED controls, missing-module feedback, and a keyboard path through
 the tray menu. Use the [UI review](../audits/14-security-ui-performance-review.md#ui)

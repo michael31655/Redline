@@ -70,11 +70,11 @@ layout followed by a capability byte (bit 0 logo, bit 1 header 3). Op 5 takes
 that 11-byte token, a one-byte selected-zone mask, and logo and header RGB
 triples. It revalidates the token and writes the selected shutdown-bank
 reports before a single commit. Operations 2–5 remain for older hosts.
-The current host uses 0 (CLI), 1, 6, 7, 8, 9 and 33. Op 7 takes empty input and returns the
-8-byte controller identity. The host records each completed setup in its settings folder, outside the shareable preset data and calls op 6 automatically for a controller that is new to
-Redline. Op 6 takes that identity as input and no output, and verifies identity,
-firmware, and topology before one lighting-settings commit. The original
-empty-input op 6 is retained for compatibility.
+The development host uses 0 (CLI), 1, 7 through 11 and 33. Op 7 returns
+the eight-byte path identity. Op 6 is legacy Off setup only. Older builds
+may send it automatically. Current startup and Save and apply never do.
+The handoff at shutdown is opt-in and temporary. Only the separately
+confirmed op 11 command commits the static trial.
 
 ### Motherboard editor
 

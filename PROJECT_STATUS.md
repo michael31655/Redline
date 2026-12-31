@@ -149,4 +149,6 @@ Keep each executable with its matching DLLs. The daily and EQ builds have seven 
 
 ## Keeping this list current
 
+Use the [module index](docs/modules/README.md) for ownership. Update the affected handoff for a changed boundary or next verification. Check navigation and named tests with the [documentation checks](docs/README.md). Documentation changes alone do not advance a hardware status or change the last implementation build.
+
 Use this file for project status requests. Present the current list directly in chat. At each milestone, update the affected rows, next steps, build references and test evidence alongside the technical handoffs. Keep completed checkboxes checked. Reopen a check if a regression appears. Record the last implementation commit separately from documentation-only changes. Verify the branch and working tree before claiming synchronization. Never carry an older build’s hardware approval over to a newer build.

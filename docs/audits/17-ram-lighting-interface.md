@@ -18,7 +18,7 @@ control. Lack of a recorded endpoint is also insufficient to rule one out.
 | Archived `ram-rgb-identity` diagnostic source and saved `readout.txt` under local validation | A targeted static-color test recorded the expected controller identity and protocol 4 before and after. It read the IDs from a controller information block over SMBus. | Those IDs do not establish USB enumeration. The identity path includes selector writes and the test also checks nearby DIMMs. Do not run this as a discovery tool. |
 | Retired `hardware/ram/src/protocol.rs` at `1465594` and cached PIIX4 module source | The old transport selected a port on the motherboard SMBus controller and addressed individual RGB controllers. | Port restoration, a lock and device checks do not give Windows-enforced per-device isolation. Never reinstate this fallback. |
 | Saved `aura-route` inventory and `src/main.rs` at `fcbae93` | The list command filtered HID devices against known vendor and product pairs. The allowlist omitted RAM. | The saved list cannot rule out a lighting device. Do not run `list` for offline review. It also queries hardware. |
-| [Prior LampArray finding](../modular/RAM_MODULE_REPORT.md#restoring-physical-output) | The earlier review did not identify a compatible Windows lighting interface. | No comprehensive lighting enumeration or dedicated OS peripheral resource assignment was found in the project records reviewed. |
+| [Prior LampArray finding](../modular/RAM_MODULE_REPORT.md#earlier-plan-for-a-dedicated-endpoint) | The earlier review did not identify a compatible Windows lighting interface. | No comprehensive lighting enumeration or dedicated OS peripheral resource assignment was found in the project records reviewed. |
 
 ## What would change the decision
 

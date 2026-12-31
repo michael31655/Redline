@@ -10,40 +10,21 @@ the file. Recover with a valid preset. Existing 12-value plans use 40 percent
 and 1000 RPM as the defaults for the two omitted fields. New saves use all
 14 values. One key represents a model and enumeration suffix. It contains no serial number.
 
-Playback and capture use the same [headset identification rules](../modular/CONTRACT.md#offline-headset-operations).
-Conflicting USB identities disqualify the endpoint. A generic receiver name
-alone cannot enable EQ or mic takeover. Firmware owns mute by default.
-Keep local opt-in, crash recovery and the physical button checks. The
-gentle AutoEq choice scales the parametric preamp and gains to 65 percent.
-
-The Device and Lighting tabs share one headset logo draft and two brightness controls.
-A Lighting save keeps the on-disk battery and voice choices. Live logo color
-requires an opted-in software session on the active link. Editing or saving a
-color alone never transfers mic ownership. Standard RAM mode saves presets only. The [administrator RAM handoff](../audits/19-admin-ram-startup.md) covers the separate sign-in profile, volatile preview, Cancel and saved-color restore.
-Mouse lighting pages display the draft even if the hardware is offline.
-
-The saved mic LED preference covers wireless and USB in development. The Device switch
-is the consent action. It can queue or cancel a request during a status read.
-Match the SE receiver by USB identity even with the Slipstream display name.
-Do not treat a generic receiver name by itself as a match. Firmware owns the
-button by default. During software ownership the DLL reads the button
-separately on FF42:2. Commands and their replies remain on FF42:1.
-The headset module probes wireless before USB, opens the lighting buffer directly,
-and on open rejection 0x03 releases RGB handle zero and retries once.
-Other failures abort. If Redline was killed, the next launch can return
-its interrupted session to firmware. It cannot enable the switch by itself.
-Recheck mute after recovery.
-The worker preserves the existing Windows mute, uses only the matching
-capture endpoint and can resume the owner's saved Device opt-in
-after a verified reconnect. Saving or importing EQ never grants that opt-in. Follow
-[the acceptance checklist](../audits/15-astra.md#wireless-microphone).
-Use the [Astra audit](../audits/15-astra.md) for current verification and deferred tests.
-
 > **Note (audit 11, 2026-12-16):** line-number citations in this document reflect the code as of its writing and have drifted since; trust symbol names over line numbers.
 
 Current Astra behavior is described below. Prior observations and layout coordinates are historical baselines. Recheck them before marking desktop acceptance complete.
 
 ## Profiles and automation
+
+- Store 18 preset categories. The 23-entry v10 backup separates local logo
+  control from the four-field headset preferences. Never import a grant of
+  mic control or logo ownership. Reject incompatible or partial files.
+- History rotates up to three validated prior versions per changed category,
+  excluding the logo control grant. See [recovery](../USER_GUIDE.md#recover-a-previous-version).
+  The interrupted transaction journal has a different purpose. Never discard
+  unresolved state. See [the recovery protocol](05_TEST_AND_VALIDATION.md#interrupted-profile-saves).
+- [Export report](../USER_GUIDE.md#local-diagnostics) uses fixed labels and
+  health states. Keep raw data, error messages, paths and profile values out.
 
 - A full save checks runtime settings before writing editor drafts and
   checks them again before replacing presets. Repeating an unchanged restore
@@ -101,6 +82,8 @@ the page discards the proposal.
 
 ## RAM Lighting (Astra)
 
+Standard RAM mode saves presets only. The [administrator RAM handoff](../audits/19-admin-ram-startup.md) covers the separate sign-in profile, volatile preview, Cancel and saved-color restore.
+
 - The optional `RedlineRam.dll` owns four six-LED cards, drag selection,
   slot groups, the color preview and the SMBIOS inventory.
 - Plain drag replaces the LED selection. Hold Ctrl when starting a drag to
@@ -130,6 +113,8 @@ the page discards the proposal.
   (MAC-001).
 
 ## Mouse (`src/window/panels/naga.rs`)
+
+Mouse lighting pages display the draft even if the hardware is offline.
 
 - **Current source.** The mouse DLL supplies the DPI range, stage defaults,
   supported source IDs, default DPI pair, reserved key capacity and packet
@@ -183,6 +168,36 @@ the page discards the proposal.
 - Bindings persist to `naga-buttons.txt`; raw input (mouse usage 2 / keyboard usage 6) is
   routed only to the Naga remap path (`is_naga`, VID_1532&PID_0067), never to the keyboard
   page (DEC-003).
+
+## Headset session and consent
+
+Playback and capture use the same [headset identification rules](../modular/CONTRACT.md#offline-headset-operations).
+Conflicting USB identities disqualify the endpoint. A generic receiver name
+alone cannot enable EQ or mic takeover. Firmware owns mute by default.
+Keep local opt-in, crash recovery and the physical button checks. The
+gentle AutoEq choice scales the parametric preamp and gains to 65 percent.
+
+The Device and Lighting tabs share one headset logo draft and two brightness controls.
+A Lighting save keeps the on-disk battery and voice choices. Live logo color
+requires an opted-in software session on the active link. Editing or saving a
+color alone never transfers mic ownership.
+
+The saved mic LED preference covers wireless and USB in development. The Device switch
+is the consent action. It can queue or cancel a request during a status read.
+Match the SE receiver by USB identity even with the Slipstream display name.
+Do not treat a generic receiver name by itself as a match. Firmware owns the
+button by default. During software ownership the DLL reads the button
+separately on FF42:2. Commands and their replies remain on FF42:1.
+The headset module probes wireless before USB, opens the lighting buffer directly,
+and on open rejection 0x03 releases RGB handle zero and retries once.
+Other failures abort. If Redline was killed, the next launch can return
+its interrupted session to firmware. It cannot enable the switch by itself.
+Recheck mute after recovery.
+The worker preserves the existing Windows mute, uses only the matching
+capture endpoint and can resume the owner's saved Device opt-in
+after a verified reconnect. Saving or importing EQ never grants that opt-in. Follow
+[the acceptance checklist](../audits/15-astra.md#wireless-microphone).
+Use the [Astra audit](../audits/15-astra.md) for current verification and deferred tests.
 
 ## Headset / audio (`src/window/headset.rs`, `headset/{audio,spatial,eq}`)
 

@@ -18,7 +18,7 @@ The user reports USB-only EQ. The new routing is implemented and has passed
 offline checks. Keep the physical mute default and optional LED preference
 independent of EQ. Follow the [remaining work order](../../PROJECT_HANDOFF.md#current-work-order).
 Then retest [DPI entry](05_TEST_AND_VALIDATION.md#dpi-typing-regression),
-Mobo resizing, all side plates and picker consistency. Use the beta only.
+Mobo resizing, all side plates and picker consistency. Use a matching owner-approved candidate only. Never overwrite a held beta.
 After higher-priority acceptance work, verify both headset earcup logos
 with the existing shared color picker and brightness control.
 

@@ -1,6 +1,6 @@
 # Redline
 
-[Project status and next steps](PROJECT_STATUS.md)
+[Project status and next steps](PROJECT_STATUS.md) | [Coding agents](AGENTS.md) | [Module handoffs](docs/modules/README.md)
 
 Native Windows lighting and peripheral editor written in Rust — motherboard
 RGB, keyboard, mouse, mousepad, headset, and fan control in one window.
@@ -59,14 +59,13 @@ uses real profiles and hardware. Setup installs to the usual system path.
 - CLI: `list`, `list-modules`, `apply <color>`, `enable-startup` /
   `disable-startup`, `check-storage`, `check-receiver`, `check-headset-audio`,
   `check-ram-driver`.
-- Release checks: [official test checklist](PROJECT_HANDOFF.md#official-test-checklist).
+- [Offline source checks](docs/README.md) and [official test checklist](ACCEPTANCE.md).
 
 ## Credits
 
 Fonts [Oxanium](https://github.com/sevmeyer/oxanium) /
 [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (OFL, in
-`assets`). RAM editing uses the optional `RedlineRam.dll`. Setup and the portable ZIP
-include no RAM driver. Headset protocol:
+`assets`). RAM editing uses the optional `RedlineRam.dll`. The full Setup can include the opt-in PawnIO installer. The portable ZIP and fallback Setup do not install it. Headset protocol:
 [HeadsetControl PR #570](https://github.com/Sapd/HeadsetControl/pull/570).
 EQ presets: [AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT, in
 `assets`). Optional EQ engine: [Equalizer APO](https://equalizerapo.com/).
