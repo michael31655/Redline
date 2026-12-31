@@ -7,24 +7,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const LEGACY_MAGIC: &[u8] = b"RGBTOOL\x01";
-const LEGACY_FILE_COUNT: usize = 11;
-const LEGACY_V2_MAGIC: &[u8] = b"RGBTOOL\x02";
-const LEGACY_V2_FILE_COUNT: usize = 13;
-const LEGACY_V3_MAGIC: &[u8] = b"RGBTOOL\x03";
-const LEGACY_V3_FILE_COUNT: usize = 14;
-const LEGACY_V4_MAGIC: &[u8] = b"RGBTOOL\x04";
-const LEGACY_V4_FILE_COUNT: usize = 17;
-const LEGACY_V5_MAGIC: &[u8] = b"RGBTOOL\x05";
-const LEGACY_V5_FILE_COUNT: usize = 18;
-const LEGACY_V6_MAGIC: &[u8] = b"RGBTOOL\x06";
-const LEGACY_V6_FILE_COUNT: usize = 19;
-const LEGACY_V7_MAGIC: &[u8] = b"RGBTOOL\x07";
-const LEGACY_V7_FILE_COUNT: usize = 22;
-const LEGACY_V8_MAGIC: &[u8] = b"RGBTOOL\x08";
-const LEGACY_V8_FILE_COUNT: usize = 23;
-const LEGACY_V9_MAGIC: &[u8] = b"RGBTOOL\x09";
 const MAGIC: &[u8] = b"RGBTOOL\x0a";
+const ENTRY_COUNTS: [usize; 10] = [11, 13, 14, 17, 18, 19, 22, 23, 22, 23];
+const _: () = assert!(ENTRY_COUNTS[MAGIC[7] as usize - 1] == FILES.len());
 const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = crate::settings::MAX_PROFILE_BYTES;
 
@@ -74,32 +59,14 @@ fn append_entries(bytes: &mut Vec<u8>, snapshot: &[Option<Vec<u8>>]) {
 }
 
 fn decode(bytes: &[u8]) -> Result<Snapshot> {
-    let old_shutdown = bytes.starts_with(LEGACY_V8_MAGIC);
-    let (bytes, entries) = if let Some(rest) = bytes.strip_prefix(MAGIC) {
-        (rest, FILES.len())
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V9_MAGIC) {
-        (rest, 22)
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_MAGIC) {
-        (rest, LEGACY_FILE_COUNT)
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V2_MAGIC) {
-        (rest, LEGACY_V2_FILE_COUNT)
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V3_MAGIC) {
-        (rest, LEGACY_V3_FILE_COUNT)
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V4_MAGIC) {
-        (rest, LEGACY_V4_FILE_COUNT)
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V5_MAGIC) {
-        (rest, LEGACY_V5_FILE_COUNT)
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V6_MAGIC) {
-        (rest, LEGACY_V6_FILE_COUNT)
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V7_MAGIC) {
-        (rest, LEGACY_V7_FILE_COUNT)
-    } else if let Some(rest) = bytes.strip_prefix(LEGACY_V8_MAGIC) {
-        (rest, LEGACY_V8_FILE_COUNT)
-    } else {
-        return Err("Unrecognized Redline profile".into());
-    };
-    let mut snapshot = read_entries(bytes, entries)?;
-    if old_shutdown { snapshot.truncate(22); }
+    let (&version, payload) = bytes.strip_prefix(&MAGIC[..7])
+        .and_then(|rest| rest.split_first())
+        .ok_or("Unrecognized Redline profile")?;
+    let entries = version.checked_sub(1)
+        .and_then(|index| ENTRY_COUNTS.get(usize::from(index)))
+        .ok_or("Unrecognized Redline profile")?;
+    let mut snapshot = read_entries(payload, *entries)?;
+    if version == 8 { snapshot.truncate(22); }
     Ok(snapshot)
 }
 
@@ -193,7 +160,7 @@ fn legacy(dir: &Path) -> Result<Snapshot> {
         .into());
     }
     use std::io::Read;
-    let limit = LEGACY_V8_FILE_COUNT * (MAX_FILE + 4) + MAGIC.len();
+    let limit = ENTRY_COUNTS.iter().max().unwrap() * (MAX_FILE + 4) + MAGIC.len();
     let mut bytes = Vec::new();
     fs::File::open(path)?.take(limit as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > limit {
@@ -992,12 +959,12 @@ mod tests {
         assert!(load.review_text("Load?").unwrap().contains("mute button"));
         load.commit(&dir).unwrap();
         assert_eq!(data, capture(&dir).unwrap());
-        let mut v9 = LEGACY_V9_MAGIC.to_vec();
+        let mut v9 = b"RGBTOOL\x09".to_vec();
         append_entries(&mut v9, &data[..22]);
         assert_eq!(decode(&v9).unwrap(), data[..22]);
         let mut old = data[..22].to_vec();
         old[17] = Some(b"1 0 #112233".to_vec());
-        let mut v9 = LEGACY_V9_MAGIC.to_vec();
+        let mut v9 = b"RGBTOOL\x09".to_vec();
         append_entries(&mut v9, &old);
         fs::write(dir.join(SAVED), v9).unwrap();
         for section in [Headset, HeadsetLogo] {
@@ -1037,6 +1004,23 @@ mod tests {
     }
 
     #[test]
+    fn each_backup_layout_requires_its_exact_entry_count() {
+        for (index, count) in [11, 13, 14, 17, 18, 19, 22, 23, 22, 23].into_iter().enumerate() {
+            let mut data = b"RGBTOOL".to_vec();
+            data.push(index as u8 + 1);
+            append_entries(&mut data, &vec![None; count - 1]);
+            assert!(decode(&data).is_err());
+            data.extend(u32::MAX.to_le_bytes());
+            assert_eq!(decode(&data).unwrap().len(), if index == 7 { 22 } else { count });
+            data.extend(u32::MAX.to_le_bytes());
+            assert!(decode(&data).is_err());
+        }
+        for header in [b"RGBTOOL\x00", b"RGBTOOL\x0b", b"RGBTOOL\xff", b"BADTOOL\x01"] {
+            assert!(decode(header).is_err());
+        }
+    }
+
+    #[test]
     fn current_profile_round_trips_all_settings() {
         let mut entries = vec![None; FILES.len()];
         entries[0] = Some(b"#FF0000".to_vec());
@@ -1046,11 +1030,11 @@ mod tests {
 
     #[test]
     fn legacy_profile_leaves_newer_settings_out_of_restore() {
-        let mut legacy = LEGACY_MAGIC.to_vec();
-        for _ in 0..LEGACY_FILE_COUNT {
+        let mut legacy = b"RGBTOOL\x01".to_vec();
+        for _ in 0..11 {
             legacy.extend(u32::MAX.to_le_bytes());
         }
-        assert_eq!(decode(&legacy).unwrap().len(), LEGACY_FILE_COUNT);
+        assert_eq!(decode(&legacy).unwrap().len(), 11);
         legacy.push(0);
         assert!(decode(&legacy).is_err());
     }
@@ -1128,7 +1112,7 @@ mod tests {
         let mut entries = vec![None; 22];
         entries[0] = Some(b"#FF0000".to_vec());
         entries[21] = Some(b"pump colors".to_vec());
-        let mut legacy = LEGACY_V8_MAGIC.to_vec();
+        let mut legacy = b"RGBTOOL\x08".to_vec();
         let mut with_shutdown = entries.clone();
         with_shutdown.push(Some(b"#0000FF".to_vec()));
         append_entries(&mut legacy, &with_shutdown);
