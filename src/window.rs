@@ -1000,7 +1000,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
             0
         }
         WM_COMMAND if active_page() == background::SETTINGS_ID && w >> 16 == BN_CLICKED as usize
-            && matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::RAM_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET | background::APPLY_REVIEW | background::CANCEL_REVIEW) => {
+            && matches!(w & 0xffff, background::CLOSE_TO_TRAY | background::LAUNCH_AT_STARTUP | background::RAM_STARTUP | background::SAVE_PROFILE | background::LOAD_PROFILE | background::IMPORT_PRESET | background::EXPORT_REPORT | background::APPLY_REVIEW | background::CANCEL_REVIEW) => {
             if let Some(message) = background::settings_command(window, w & 0xffff) {
                 CONTROLS.with(|stored| {
                     if let Some(controls) = stored.borrow().as_ref() {
@@ -1497,8 +1497,11 @@ impl Controls {
             groups.push((button, Group::Settings));
             tooltips.push((button, tip));
         }
+        let report = control(window, "BUTTON", "Export report", WS_TABSTOP, [779, 397, 156, 38], background::EXPORT_REPORT);
+        groups.push((report, Group::Settings));
+        tooltips.push((report, windows_sys::core::w!("Save a local report of enabled modules and preset health. No settings, paths or logs are included.")));
         let settings_feedback = control(window, "STATIC", "", 0,
-            [269, 397, 664, 54], appearance::LABEL_CARD_MUTED);
+            [269, 397, 496, 54], appearance::LABEL_CARD_MUTED);
         groups.push((settings_feedback, Group::Settings));
         groups.push((control(window, "BUTTON", "Settings", WS_TABSTOP,
             [247, 112, 114, 32], game_profiles::BACK), Group::GameProfiles));

@@ -180,3 +180,7 @@ The daily and beta builds ignore the separate logo permission. If using an earli
 ### Recover a previous version
 
 Redline keeps up to three prior valid versions per changed preset in `Backups` beside `Presets`. Choose Settings, Import Preset, then browse to Backups. The 1- file is newest. Review the changes and save the restored page. The local logo permission is excluded. Macro backups may contain private text. Do not share the folder.
+
+### Local diagnostics
+
+Choose Settings > Export report to replace `Redline-report.txt` in the active settings folder. The result shows module selections and checks saved presets, without scanning devices. Nothing is uploaded. Review the file before sharing. It reveals which modules you selected. Leave the rest of the folder private.

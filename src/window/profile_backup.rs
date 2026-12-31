@@ -29,6 +29,7 @@ const SAVED: &str = "Saved Profile.redline";
 const MAX_FILE: usize = crate::settings::MAX_PROFILE_BYTES;
 
 mod history;
+pub(super) mod report;
 mod journal;
 pub(crate) use journal::recover_profiles;
 pub(crate) mod transfer;

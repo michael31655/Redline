@@ -112,6 +112,8 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 - **7. Installer failure and upgrade policy** Verified read-only MSI upgrade ranges and downgrade rejection, five headset feature states including repair, and four failure positions before commit. All three package variants passed both audio checks. These are metadata simulations. Real rollback, external audio state and permanent driver or task effects remain live gates.
 
+- **8. Local diagnostic export** Settings > Export report writes only fixed labels, version, eight module selections and 18 preset health states. 28 profile tests including private marker exclusion, navigation, two tray tests and strict lint passed.
+
 ## 6. Next steps
 
 - [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.

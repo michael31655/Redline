@@ -26,6 +26,7 @@ pub const LOAD_PROFILE: usize = 190;
 pub const IMPORT_PRESET: usize = 192;
 pub const LAUNCH_AT_STARTUP: usize = 191;
 pub const RAM_STARTUP: usize = 193;
+pub const EXPORT_REPORT: usize = 194;
 const FILE: &str = "background-mode.txt";
 const OPEN: usize = 1;
 const QUIT: usize = 3;
@@ -638,6 +639,12 @@ pub fn settings_command(window: HWND, selected: usize) -> Option<String> {
             })?;
             Ok("Saving profile…".into())
         }),
+        EXPORT_REPORT => super::work::editor(window, super::profile_backup::report::export, |_, result| {
+            match result {
+                Ok(path) => profile_status(&format!("Report saved.\n{}", path.display())),
+                Err(error) => profile_error(&error),
+            }
+        }).map(|()| "Checking saved presets...".into()),
         LOAD_PROFILE => review_profile(window, None),
         IMPORT_PRESET => match super::profile_backup::choose_import(window) {
             Ok(Some(path)) => review_profile(window, Some(path)),
