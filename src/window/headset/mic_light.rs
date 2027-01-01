@@ -1,5 +1,7 @@
 use super::super::audio::PinnedMic;
-use super::{Status, MicSession};
+#[path = "mic_hold.rs"]
+mod mic_hold;
+use super::{op, Status, MicSession};
 use crate::Result;
 use std::sync::mpsc;
 use std::{
@@ -232,6 +234,7 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>, wireles
         return session.restore();
     }
     let before = mic.muted()?;
+    let settled = std::cell::Cell::new(true);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<()> {
         session.take()?;
         if before && !mic.muted()? {
@@ -269,11 +272,17 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>, wireles
                 break;
             }
             if presses != 0 || first || check.elapsed() >= Duration::from_millis(250) {
+                settled.set(presses == 0);
                 let mut muted = mic.muted()?;
-                if let Some(target) = button_target(last, muted, presses) {
+                let target = first_target(first && mic_hold::claim(wireless), last, muted, presses);
+                if let Some(target) = target {
                     mic.set(target)?;
                     muted = target;
+                    if first && !target && presses == 0 {
+                        crate::settings::log("mic-light", "Headset control returned. Cleared Redline's protective mute.");
+                    }
                 }
+                settled.set(true);
                 last = muted;
                 let display = LIVE
                     .lock()
@@ -294,23 +303,53 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>, wireles
     }))
     .unwrap_or_else(|_| Err("Microphone worker stopped unexpectedly.".into()));
     let muted = mic.muted().unwrap_or(true);
-    finish_session(muted, result, || mic.set(true), || session.restore(), |cause| {
+    let known = settled.get() && !result.as_ref().is_err_and(|e| e.to_string().contains(op::MUTE_UNCERTAIN));
+    let (result, held) = finish_session(muted, known, result, |mute| mic.set(mute), || session.restore(), |cause| {
         crate::settings::log("mic-light", cause);
-    })
+    });
+    if held && mic_hold::begin(wireless) {
+        return Err("Headset control lost. Mic muted until the headset reconnects.".into());
+    }
+    result
+}
+
+fn first_target(held: bool, previous: bool, observed: bool, presses: u8) -> Option<bool> {
+    match (held, presses) {
+        (true, 0) => (previous && observed).then_some(false),
+        (true, _) => (!observed).then_some(true),
+        _ => button_target(previous, observed, presses),
+    }
+}
+
+#[test]
+fn only_an_untouched_protective_mute_clears_on_reconnect() {
+    assert_eq!(first_target(true, true, true, 0), Some(false));
+    assert_eq!(first_target(false, true, true, 0), None);
+    for observed in [false, true] {
+        for presses in 1..=2 {
+            assert_ne!(first_target(true, true, observed, presses), Some(false));
+        }
+        assert_eq!(first_target(true, false, observed, 0), None);
+        assert_eq!(first_target(false, true, observed, 1), button_target(true, observed, 1));
+    }
 }
 
 fn finish_session(
     muted: bool,
+    known: bool,
     result: Result<()>,
-    mut ensure_muted: impl FnMut() -> Result<()>,
+    mut set_mute: impl FnMut(bool) -> Result<()>,
     restore: impl FnOnce() -> Result<()>,
     mut note: impl FnMut(&str),
-) -> Result<()> {
+) -> (Result<()>, bool) {
     if result.is_err() {
-        let _ = ensure_muted();
+        let _ = set_mute(true);
     }
     let restored = restore();
-    let mute = if muted || result.is_err() || restored.is_err() { ensure_muted() } else { Ok(()) };
+    let failed = result.is_err() || restored.is_err();
+    let mute = if muted || failed { set_mute(true) } else { Ok(()) };
+    let protective = failed && known && !muted && mute.is_ok();
+    let held = protective && (restored.is_err() || set_mute(false).is_err());
     if mute.is_err() || restored.is_err() {
         for (step, outcome) in [("Session", &result), ("Firmware return", &restored), ("Windows mute", &mute)] {
             if let Err(error) = outcome {
@@ -318,9 +357,14 @@ fn finish_session(
             }
         }
     }
-    mute.map_err(|_| "Microphone mute unconfirmed. Check Windows input and power-cycle the headset.")?;
-    restored.map_err(|_| "Firmware return unconfirmed. Power-cycle the headset and check mute.")?;
-    result
+    let outcome = if mute.is_err() {
+        Err("Microphone mute unconfirmed. Check Windows input and power-cycle the headset.".into())
+    } else if restored.is_err() {
+        Err("Firmware return unconfirmed. Power-cycle the headset and check mute.".into())
+    } else {
+        result
+    };
+    (outcome, held)
 }
 
 #[test]
@@ -328,12 +372,15 @@ fn clean_switch_preserves_mute_and_failures_still_request_mute() {
     for muted in [false, true] {
         for failed in [false, true] {
             for lost in [false, true] {
-                let mut writes = 0;
+              for known in [false, true] {
+                let mut state = muted;
+                let mut protected = false;
                 let mut restores = 0;
                 let mut causes = Vec::new();
                 let work = if failed { Err("lost link".into()) } else { Ok(()) };
-                let result = finish_session(muted, work, || {
-                    writes += 1;
+                let (result, held) = finish_session(muted, known, work, |mute| {
+                    state = mute;
+                    protected |= mute;
                     Ok(())
                 }, || {
                     restores += 1;
@@ -347,7 +394,10 @@ fn clean_switch_preserves_mute_and_failures_still_request_mute() {
                 assert_eq!(causes, expected);
                 assert_eq!(restores, 1);
                 assert_eq!(result.is_err(), failed || lost);
-                assert_eq!(writes, usize::from(failed) + usize::from(muted || failed || lost));
+                assert_eq!(protected, muted || failed || lost);
+                assert_eq!(held, !muted && known && lost);
+                assert_eq!(state, muted || lost || failed && !known);
+              }
             }
         }
     }

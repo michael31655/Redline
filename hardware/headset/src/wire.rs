@@ -12,6 +12,7 @@ pub const TAKE: u32 = 31;
 pub const INITIALIZE: u32 = 32;
 pub const POLL: u32 = 33;
 pub const RADIO_RETURNED: [u8; 4] = [0, 255, 0, 1];
+pub const MUTE_UNCERTAIN: &str = "The last mute press is uncertain.";
 pub const LIGHT: u32 = 34;
 pub const DARK: u8 = 0;
 pub const MUTED: u8 = 1;

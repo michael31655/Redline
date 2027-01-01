@@ -388,7 +388,7 @@ impl Button {
             }
             self.report(&report[..count])?;
         }
-        Err("Too many queued headset events to determine microphone state.".into())
+        Err(format!("Too many queued headset events. {}", crate::wire::MUTE_UNCERTAIN).into())
     }
 
     fn report(&mut self, bytes: &[u8]) -> Result<()> {
@@ -397,7 +397,7 @@ impl Button {
                 return Ok(());
             }
             if *source != self.source || *state > 1 {
-                return Err("Unexpected microphone button report. Check mute.".into());
+                return Err(format!("Unexpected microphone button report. {}", crate::wire::MUTE_UNCERTAIN).into());
             }
             if *state == 1 && !self.held {
                 self.pending = self.pending.saturating_add(1);

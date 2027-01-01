@@ -265,6 +265,14 @@ fn recover_interrupted(wireless: bool) -> Result<bool> {
     Ok(changed)
 }
 
+fn twice<T>(mut read: impl FnMut() -> Result<T>) -> Result<T> {
+    read().or_else(|_| read())
+}
+
+fn health_check_due(presses: u8, elapsed: Duration) -> bool {
+    presses == 0 && elapsed >= Duration::from_secs(5)
+}
+
 struct Session {
     receiver: u64,
     lease: Option<recovery::Lease>,
@@ -340,19 +348,19 @@ impl Session {
                 let presses = self.button.drain(*wait == 1, |buf, ms| {
                     Ok(self.events.read_timeout(buf, ms)?)
                 })?;
-                if self.refresh.elapsed() >= Duration::from_secs(5) {
-                    if !d.wireless() && presses == 0 && !self.button.held
+                if health_check_due(presses, self.refresh.elapsed()) {
+                    if !d.wireless() && !self.button.held
                         && probe(&HidApi::new()?, WIRELESS_RECEIVER, true).1
                     {
                         reply.copy_from_slice(&op::RADIO_RETURNED);
                         return Ok(());
                     }
-                    if d.get_headset(MODE)? != 2 {
+                    if twice(|| d.get_headset(MODE))? != 2 {
                         return Err("Headset changed modes.".into());
                     }
-                    self.battery.percent = battery_percent(d.get_headset(BATTERY)?)
+                    self.battery.percent = battery_percent(twice(|| d.get_headset(BATTERY))?)
                         .ok_or("Invalid headset battery reading.")?;
-                    self.battery.charging = d.get_headset(CHARGE)? == 1;
+                    self.battery.charging = twice(|| d.get_headset(CHARGE))? == 1;
                     self.refresh = Instant::now();
                 }
                 reply[0] = presses;
@@ -530,12 +538,29 @@ mod tests {
     }
 
     #[test]
+    fn one_lost_reply_is_retried_and_presses_are_never_dropped_by_a_health_check() {
+        for lost in 0..3 {
+            let mut calls = 0;
+            let result = twice(|| {
+                calls += 1;
+                if calls > lost { Ok(2) } else { Err("No headset response.".into()) }
+            });
+            assert_eq!(result.is_ok(), lost < 2);
+            assert_eq!(calls, (lost + 1).min(2));
+        }
+        assert!(health_check_due(0, Duration::from_secs(5)));
+        assert!(!health_check_due(0, Duration::from_secs(4)));
+        assert!(!health_check_due(1, Duration::from_secs(60)));
+    }
+
+    #[test]
     fn input_failure_or_flood_stops_the_session() {
         let mut button = Button::new(true);
         assert!(button
             .drain(true, |_, _| Err("disconnected".into()))
             .is_err());
-        assert!(button.drain(true, |_, _| Ok(4)).is_err());
+        let flood = button.drain(true, |_, _| Ok(4)).unwrap_err();
+        assert!(flood.to_string().contains(op::MUTE_UNCERTAIN));
     }
 
     #[test]
