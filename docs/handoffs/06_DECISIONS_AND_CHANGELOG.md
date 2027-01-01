@@ -1,6 +1,8 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
-**45. Review fixes.** With owner approval on 2027-01-01: a locked backup slot no longer blocks a preset save, a failed mic handback logs its real causes without a second request on the closed session, a headset save message survives a device change, and a damaged logo preset points to Headset Lighting. Fixture tests cover the first, third and fourth and the cause reporting. No live test. The save recovery file lock is still open.
+**46. Locked recovery file.** Approved on 2027-01-01. Saves stay in the OneDrive Documents folder. The record is created exclusively and held through the save, so another program cannot open it in between. Saves first recover a leftover record. Startup waits about 2.5 seconds for a lock, then loads settings and refuses settings writes until recovery finishes. Mixed old and new files can load in that state. Damaged or conflicting records still stop recovery, and are now logged. An empty record means a finished save that could not be deleted. Fixture tests only.
+
+**45. Review fixes.** With owner approval on 2027-01-01: a locked backup slot no longer blocks a preset save, a failed mic handback logs its real causes without a second request on the closed session, a headset save message survives a device change, and a damaged logo preset points to Headset Lighting. Fixture tests cover the first, third and fourth and the cause reporting. No live test. Entry 46 covers the save recovery file lock.
 
 **44. Maintained copy.** On 2027-01-01 the owner moved ongoing work to `E:\Local AI Projects\Redline Opus`, maintained by Claude Opus. The folder name only identifies the maintainer. App name, settings folder, startup entry and installer identity stay unchanged. The original folder is read-only and this copy has no Git remote. The offline gate passed at `bba8735` with 394 normal tests, 12 ignored and both isolated gates. See [status](../../PROJECT_STATUS.md#5-automated-testing).
 

@@ -52,7 +52,7 @@ were missing and RAM settings exceeded the limit, neither was published.
 The next attempt succeeded after fixing the source data. Load Profile and
 setup transfer now name a damaged preset and leave its bytes unchanged.
 The [recovery journal](../../src/window/profile_backup/journal.rs) now restores an
-interrupted batch at the next launch. Real power loss is untested.
+interrupted batch at the next launch or save. Real power loss is untested.
 
 ### Compatibility update
 

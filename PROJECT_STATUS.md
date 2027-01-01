@@ -89,7 +89,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 
 | Last recorded check | Result |
 |---|---|
-| Rust workspace | ✅ 397 passed, 12 ignored in normal run, two passed separately |
+| Rust workspace | ✅ 400 passed, 12 ignored in normal run, two passed separately |
 | Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full 23/23 and both fallback 19/19 MSI source checks passed, including audio |
@@ -97,7 +97,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Standalone module example | ✅ 2 tests passed, outside the release workspace |
 | Strict code linting | ✅ Passed |
 
-On 2027-01-01 `verify-offline.ps1` passed in this copy at `bba8735` with 394 tests and again at `acc2b19` with 397, after three regression tests were added. Both runs ignored 12, passed two separately and covered 297 isolation cases. Linting was attempted at `acc2b19` but could not run because Clippy is not installed for the GNU toolchain. Linting, installer, packaging and standalone example results above date from `4b08c62`.
+On 2027-01-01 `verify-offline.ps1` passed in this copy at `bba8735` with 394 tests and at `acc2b19` with 397 and at `8098a82` with 400, as six regression tests were added. Each run ignored 12, passed two separately and covered 297 isolation cases. Linting was attempted at `acc2b19` but could not run because Clippy is not installed for the GNU toolchain. Linting, installer, packaging and standalone example results above date from `4b08c62`.
 
 The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial). Hardware acceptance is tracked separately.
 
@@ -145,7 +145,7 @@ Use the [pending tests and reviews](TESTING.md#queue) for case IDs and evidence 
 
 Found on 2027-01-01 by reviewing `ca5085a..bba8735`. Fixes are checked offline only.
 
-- [ ] **Save recovery file lock** — Not fixed. If another program is reading the new recovery record as it is created, that save fails and later saves are refused until restart. A lock that is still held at startup stops settings from loading. Reproduced with isolated fixtures. Frequency in real use is unknown. The owner keeps settings in OneDrive, so the fix must tolerate short locks there.
+- [x] **Save recovery file lock** — The recovery file is now held from creation, so a reader cannot interrupt a save. A leftover record is recovered on the next save without a restart. If it is still locked about 2.5 seconds into startup, settings load, saving pauses until the lock clears, and the log says so. Settings stay in the OneDrive Documents folder.
 - [x] **Locked backup slot** — The preset now saves and the backup problem is logged.
 - [x] **Hidden mic restore error** — The original causes are now logged and the closed session is not asked twice. This is diagnosis only. Why the headset refuses handback is still unknown.
 - [x] **Lost headset save message** — The message now survives a device change during the save.
@@ -153,7 +153,7 @@ Found on 2027-01-01 by reviewing `ca5085a..bba8735`. Fixes are checked offline o
 
 ## 7. Current builds
 
-The daily, beta and EQ builds below are in the original `E:\Local AI Projects\Redline` folder, which is read-only. This copy has its own `target/release`, built from `acc2b19` on 2027-01-01. It has not been opened or accepted on hardware. All copies share the same settings and startup entry, so do not run two together.
+The daily, beta and EQ builds below are in the original `E:\Local AI Projects\Redline` folder, which is read-only. This copy has its own `target/release`, built from `8098a82` on 2027-01-01. It has not been opened or accepted on hardware. All copies share the same settings and startup entry, so do not run two together.
 
 | Build | Status |
 |---|---|
