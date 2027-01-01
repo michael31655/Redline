@@ -89,7 +89,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 
 | Last recorded check | Result |
 |---|---|
-| Rust workspace | ✅ 394 passed, 12 ignored in normal run, two passed separately |
+| Rust workspace | ✅ 397 passed, 12 ignored in normal run, two passed separately |
 | Hardware module isolation | ✅ 297 cases passed, including all 256 module combinations |
 | Simulated installer choices and registrations | ✅ 96 combinations now run automatically for each full package |
 | Installer variants | ✅ Full 23/23 and both fallback 19/19 MSI source checks passed, including audio |
@@ -97,7 +97,7 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Standalone module example | ✅ 2 tests passed, outside the release workspace |
 | Strict code linting | ✅ Passed |
 
-On 2027-01-01 `verify-offline.ps1` was repeated in this copy at `bba8735`. The Rust workspace and module isolation results above were reproduced: 394 passed, 12 ignored, two passed separately, 297 isolation cases. Linting, installer, packaging and standalone example checks were not repeated. Their results date from `4b08c62`.
+On 2027-01-01 `verify-offline.ps1` passed in this copy at `bba8735` with 394 tests and again at `acc2b19` with 397, after three regression tests were added. Both runs ignored 12, passed two separately and covered 297 isolation cases. Linting was attempted at `acc2b19` but could not run because Clippy is not installed for the GNU toolchain. Linting, installer, packaging and standalone example results above date from `4b08c62`.
 
 The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial). Hardware acceptance is tracked separately.
 
@@ -119,7 +119,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 - **8. Local diagnostic export** Settings > Export report writes only fixed labels, version, eight module selections and 18 preset health states. 28 profile tests including private marker exclusion, navigation, two tray tests and strict lint passed.
 
-- **9. Automated pre-beta checks** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. At this step 389 passed, 12 ignored in the normal run. Later steps raised the total to the [current 394](#5-automated-testing). The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.
+- **9. Automated pre-beta checks** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. At this step 389 passed, 12 ignored in the normal run. Later steps raised the [total](#5-automated-testing). The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.
 
 - **10. Profile decoder cleanup** Replaced ten header branches with a bounded version table and a compile-time check for new fields. Truncation, extra data and unsupported versions are rejected. All 29 profile tests and strict lint passed.
 
@@ -141,19 +141,19 @@ Use the [pending tests and reviews](TESTING.md#queue) for case IDs and evidence 
 - [ ] **Motherboard boot** — Run the [static trial](docs/handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial) before release. Observe Restart and cold power-on separately.
 - [ ] **10. Release candidate** — Run final regressions and merge Astra into main only at an approved milestone.
 
-### Review findings awaiting an owner decision
+### Review findings
 
-Found on 2027-01-01 by reviewing `ca5085a..bba8735`. No fix has been applied.
+Found on 2027-01-01 by reviewing `ca5085a..bba8735`. Fixes are checked offline only.
 
-- [ ] **Save recovery file lock** — If another program is reading the new recovery record as it is created, that save fails and later saves are refused until restart. A lock that is still held at startup stops settings from loading. Reproduced with isolated fixtures. Frequency in real use is unknown.
-- [ ] **Locked backup slot** — A locked file in `Backups` stops the preset itself from being saved. Reproduced with isolated fixtures.
-- [ ] **Hidden mic restore error** — A failed firmware return is attempted twice and the original error is replaced by a generic message. Found in source, consistent with the local log. Also present in the beta.
-- [ ] **Lost headset save message** — A device change during a headset save can discard the success or boost message. Source review only.
-- [ ] **Damaged logo preset advice** — The error suggests importing a backup, which this category does not have. Source review only.
+- [ ] **Save recovery file lock** — Not fixed. If another program is reading the new recovery record as it is created, that save fails and later saves are refused until restart. A lock that is still held at startup stops settings from loading. Reproduced with isolated fixtures. Frequency in real use is unknown. The owner keeps settings in OneDrive, so the fix must tolerate short locks there.
+- [x] **Locked backup slot** — The preset now saves and the backup problem is logged.
+- [x] **Hidden mic restore error** — The original causes are now logged and the closed session is not asked twice. This is diagnosis only. Why the headset refuses handback is still unknown.
+- [x] **Lost headset save message** — The message now survives a device change during the save.
+- [x] **Damaged logo preset advice** — The error now points to Headset Lighting.
 
 ## 7. Current builds
 
-The daily, beta and EQ builds below are in the original `E:\Local AI Projects\Redline` folder, which is read-only. This copy has its own `target/release`, built from `bba8735` on 2027-01-01. It has not been accepted on hardware. All copies share the same settings and startup entry, so do not run two together.
+The daily, beta and EQ builds below are in the original `E:\Local AI Projects\Redline` folder, which is read-only. This copy has its own `target/release`, built from `acc2b19` on 2027-01-01. It has not been opened or accepted on hardware. All copies share the same settings and startup entry, so do not run two together.
 
 | Build | Status |
 |---|---|

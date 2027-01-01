@@ -180,7 +180,7 @@ The daily and beta builds ignore the separate logo permission. If using an earli
 
 ### Recover a previous version
 
-Redline keeps up to three prior valid versions per changed preset in `Backups` beside `Presets`. Choose Settings, Import Preset, then browse to Backups. The 1- file is newest. Review the changes and save the restored page. The local logo permission is excluded. Macro backups may contain private text. Do not share the folder.
+Redline keeps up to three prior valid versions per changed preset in `Backups` beside `Presets`. Choose Settings, Import Preset, then browse to Backups. The 1- file is newest. If a backup copy is locked, the preset is still saved and the problem is noted in the local log. Review the changes and save the restored page. The local logo permission is excluded. Macro backups may contain private text. Do not share the folder.
 
 ### Local diagnostics
 

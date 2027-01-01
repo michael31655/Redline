@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**45. Review fixes.** With owner approval on 2027-01-01: a locked backup slot no longer blocks a preset save, a failed mic handback logs its real causes without a second request on the closed session, a headset save message survives a device change, and a damaged logo preset points to Headset Lighting. Fixture tests cover the first, third and fourth and the cause reporting. No live test. The save recovery file lock is still open.
+
 **44. Maintained copy.** On 2027-01-01 the owner moved ongoing work to `E:\Local AI Projects\Redline Opus`, maintained by Claude Opus. The folder name only identifies the maintainer. App name, settings folder, startup entry and installer identity stay unchanged. The original folder is read-only and this copy has no Git remote. The offline gate passed at `bba8735` with 394 normal tests, 12 ignored and both isolated gates. See [status](../../PROJECT_STATUS.md#5-automated-testing).
 
 **43. Agent handoffs.** Route by [catalog key](../modules/README.md). Read one handoff, follow its source map only for the relevant behavior and use named fixture checks. [Documentation maintenance](../README.md) explains scope and retrieval. Prior work orders remain in [history](../archive/README.md). This change grants no hardware or publication approval.

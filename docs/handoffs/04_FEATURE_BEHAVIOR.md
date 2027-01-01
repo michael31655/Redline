@@ -20,7 +20,8 @@ Current Astra behavior is described below. Prior observations and layout coordin
   control from the four-field headset preferences. Never import a grant of
   mic control or logo ownership. Reject incompatible or partial files.
 - History rotates up to three validated prior versions per changed category,
-  excluding the logo control grant. See [recovery](../USER_GUIDE.md#recover-a-previous-version).
+  excluding the logo control grant. A backup copy that cannot be updated is
+  logged and never blocks the preset save. See [recovery](../USER_GUIDE.md#recover-a-previous-version).
   The interrupted transaction journal has a different purpose. Never discard
   unresolved state. See [the recovery protocol](05_TEST_AND_VALIDATION.md#interrupted-profile-saves).
 - [Export report](../USER_GUIDE.md#local-diagnostics) uses fixed labels and
