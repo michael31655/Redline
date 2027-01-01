@@ -240,6 +240,34 @@ struct HeadsetTask {
     receive: Receiver<(Reply, Option<(usize, u64)>)>,
     interrupted: bool,
     rescan: bool,
+    saved: Option<SavedNote>,
+}
+
+impl HeadsetTask {
+    fn new(receive: Receiver<(Reply, Option<(usize, u64)>)>) -> Self {
+        Self { receive, interrupted: false, rescan: false, saved: None }
+    }
+}
+
+struct SavedNote {
+    text: String,
+    page: usize,
+    revision: u64,
+}
+
+impl SavedNote {
+    fn keep(earlier: Option<Self>, reply: &Reply, save: Option<(usize, u64)>, stale: bool) -> Option<Self> {
+        match (reply, save) {
+            (Reply::State(state), Some((page, revision))) if !stale && !state.note.is_empty() =>
+                Some(Self { text: state.note.clone(), page, revision }),
+            (_, Some(_)) => None,
+            _ => earlier,
+        }
+    }
+
+    fn current(&self, page: usize, revision: u64) -> bool {
+        (self.page, self.revision) == (page, revision)
+    }
 }
 
 thread_local! {
@@ -385,7 +413,7 @@ fn request(root: HWND, action: Request) -> Result<()> {
                     unsafe { PostMessageW(owner as HWND, READY, 0, 0) };
                 }
             })?;
-        *pending = Some(HeadsetTask { receive, interrupted: false, rescan: false });
+        *pending = Some(HeadsetTask::new(receive));
         Ok(())
     })
 }
@@ -424,6 +452,8 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
     if let Some((page, _)) = save_page.filter(|_| !stale && !matches!(reply, Reply::Error(_))) {
         super::confirm_saved(root, page);
     }
+    let saved = SavedNote::keep(task.saved, &reply, save_page, stale)
+        .filter(|note| note.current(super::active_page(), super::save_revision()));
     if task.rescan {
         if let Reply::Error(error) = &reply {
             if save_page.is_some() {
@@ -432,7 +462,11 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
             }
         }
         if matches!(reply, Reply::State(_) | Reply::Battery(..) | Reply::Error(_)) {
+            if let (Some(note), Some(view)) = (&saved, controls) { view.feedback(&note.text); }
             refresh_link(root);
+            TASK.with_borrow_mut(|next| {
+                if let Some(next) = next { next.saved = saved; }
+            });
             return;
         }
     }
@@ -443,6 +477,7 @@ pub fn complete(root: HWND, controls: Option<&Controls>) {
             if stale {
                 state.note = stale_feedback(save_page.map(|(page, _)| page), super::active_page()).into();
             }
+            if let Some(note) = saved.filter(|_| state.note.is_empty()) { state.note = note.text; }
             reconcile_mic(&mut state.levels[1], mic_light::muted());
             update_battery(state.device.battery);
             if let Some(controls) = controls {
@@ -527,7 +562,7 @@ fn unreadable_link_cannot_rearm_paused_mic_control() {
 #[test]
 fn suspend_drains_old_headset_read_without_reusing_it_on_resume() {
     let (send, receive) = mpsc::channel();
-    TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
+    TASK.replace(Some(HeadsetTask::new(receive)));
     suspend();
     complete(null_mut(), None);
     assert!(TASK.with_borrow(|t| t.as_ref().unwrap().interrupted));
@@ -543,7 +578,7 @@ fn suspend_drains_old_headset_read_without_reusing_it_on_resume() {
 #[test]
 fn reconnect_bursts_coalesce_and_pre_switch_battery_is_discarded() {
     let (send, receive) = mpsc::channel();
-    TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
+    TASK.replace(Some(HeadsetTask::new(receive)));
     for _ in 0..128 { refresh_link(null_mut()); }
     complete(null_mut(), None);
     assert!(TASK.with_borrow(|t| t.as_ref().unwrap().rescan));
@@ -555,9 +590,23 @@ fn reconnect_bursts_coalesce_and_pre_switch_battery_is_discarded() {
 }
 
 #[test]
+fn saved_message_survives_a_device_change_until_the_page_or_draft_changes() {
+    let state = |note: &str| Reply::State(Report { note: note.into(), ..Default::default() });
+    let save = Some((DEVICE, 7));
+    let kept = SavedNote::keep(None, &state("Saved."), save, false);
+    let kept = SavedNote::keep(kept, &state(""), None, false);
+    let kept = SavedNote::keep(kept, &Reply::Error("Timeout".into()), None, false).unwrap();
+    assert_eq!(kept.text, "Saved.");
+    assert!(kept.current(DEVICE, 7));
+    assert!(!kept.current(AUDIO, 7) && !kept.current(DEVICE, 8));
+    assert!(SavedNote::keep(None, &state("Saved."), save, true).is_none());
+    assert!(SavedNote::keep(Some(kept), &Reply::Error("Busy".into()), save, false).is_none());
+}
+
+#[test]
 fn stale_headset_notification_preserves_the_next_pending_read() {
     let (send, receive) = mpsc::channel();
-    TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
+    TASK.replace(Some(HeadsetTask::new(receive)));
     complete(std::ptr::null_mut(), None);
     assert!(TASK.with_borrow(Option::is_some));
     assert!(send.send((Reply::Error(String::new()), None)).is_ok());
@@ -2195,7 +2244,7 @@ fn headset_controls_stay_aligned_across_resizes() {
             controls.show(root, tab);
             if tab == DEVICE {
                 let (_send, receive) = mpsc::channel();
-                TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
+                TASK.replace(Some(HeadsetTask::new(receive)));
                 controls.command(root, MIC_LIGHT);
                 assert!(checked(controls.mic));
                 assert!(!mic_light::active());
@@ -2230,7 +2279,7 @@ fn headset_controls_stay_aligned_across_resizes() {
             }
             if tab == LIGHTING {
                 let (_send, receive) = mpsc::channel();
-                TASK.replace(Some(HeadsetTask { receive, interrupted: false, rescan: false }));
+                TASK.replace(Some(HeadsetTask::new(receive)));
                 controls.command(root, LOGO_CONTROL);
                 assert!(checked(controls.logo_control) && !checked(controls.mic));
                 assert!(MIC_PLAN.get().wanted());

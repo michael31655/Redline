@@ -294,7 +294,9 @@ fn run(owner: usize, stop: &AtomicBool, updates: mpsc::Receiver<Update>, wireles
     }))
     .unwrap_or_else(|_| Err("Microphone worker stopped unexpectedly.".into()));
     let muted = mic.muted().unwrap_or(true);
-    finish_session(muted, result, || mic.set(true), || session.restore())
+    finish_session(muted, result, || mic.set(true), || session.restore(), |cause| {
+        crate::settings::log("mic-light", cause);
+    })
 }
 
 fn finish_session(
@@ -302,16 +304,21 @@ fn finish_session(
     result: Result<()>,
     mut ensure_muted: impl FnMut() -> Result<()>,
     restore: impl FnOnce() -> Result<()>,
+    mut note: impl FnMut(&str),
 ) -> Result<()> {
     if result.is_err() {
         let _ = ensure_muted();
     }
     let restored = restore();
-    if (muted || result.is_err() || restored.is_err()) && ensure_muted().is_err() {
-        return Err(
-            "Microphone mute unconfirmed. Check Windows input and power-cycle the headset.".into(),
-        );
+    let mute = if muted || result.is_err() || restored.is_err() { ensure_muted() } else { Ok(()) };
+    if mute.is_err() || restored.is_err() {
+        for (step, outcome) in [("Session", &result), ("Firmware return", &restored), ("Windows mute", &mute)] {
+            if let Err(error) = outcome {
+                note(&format!("{step} failed. {error}"));
+            }
+        }
     }
+    mute.map_err(|_| "Microphone mute unconfirmed. Check Windows input and power-cycle the headset.")?;
     restored.map_err(|_| "Firmware return unconfirmed. Power-cycle the headset and check mute.")?;
     result
 }
@@ -323,6 +330,7 @@ fn clean_switch_preserves_mute_and_failures_still_request_mute() {
             for lost in [false, true] {
                 let mut writes = 0;
                 let mut restores = 0;
+                let mut causes = Vec::new();
                 let work = if failed { Err("lost link".into()) } else { Ok(()) };
                 let result = finish_session(muted, work, || {
                     writes += 1;
@@ -330,7 +338,13 @@ fn clean_switch_preserves_mute_and_failures_still_request_mute() {
                 }, || {
                     restores += 1;
                     if lost { Err("handback".into()) } else { Ok(()) }
-                });
+                }, |cause| causes.push(cause.to_owned()));
+                let mut expected = Vec::new();
+                if lost {
+                    if failed { expected.push("Session failed. lost link"); }
+                    expected.push("Firmware return failed. handback");
+                }
+                assert_eq!(causes, expected);
                 assert_eq!(restores, 1);
                 assert_eq!(result.is_err(), failed || lost);
                 assert_eq!(writes, usize::from(failed) + usize::from(muted || failed || lost));

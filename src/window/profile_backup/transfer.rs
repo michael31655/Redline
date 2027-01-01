@@ -233,6 +233,20 @@ mod tests {
     }
 
     #[test]
+    fn damaged_logo_preset_points_to_the_page_that_replaces_it() {
+        let base = Fixture::new();
+        let source = base.0.join("source");
+        ensure_presets(&source).unwrap();
+        let path = source.join(PRESET_FOLDER).join(HeadsetLogo.filename());
+        fs::write(&path, b"broken").unwrap();
+        let error = prepare_load(&source).err().unwrap().to_string();
+        assert!(error.contains(HeadsetLogo.filename()) && error.contains("Headset Lighting"), "{error}");
+        assert!(!error.contains("Backups"), "{error}");
+        save_headset_at(&source, "1 0 #FFFFFF", true).unwrap();
+        assert!(prepare_load(&source).is_ok());
+    }
+
+    #[test]
     fn rejects_broken_input_before_creating_protected_settings() {
         let base = Fixture::new();
         let source = base.0.join("source");

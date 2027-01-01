@@ -81,3 +81,32 @@ fn history_keeps_three_valid_changes_and_recovers_with_normal_review() {
     fs::remove_dir(dir.join(PRESET_FOLDER)).unwrap();
     fs::remove_dir(dir).unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn a_locked_history_slot_never_blocks_the_preset_save() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/validation/astra")
+        .join(format!("history-locked-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(FILES[14]);
+    for value in ["10", "20"] {
+        fs::write(&file, value).unwrap();
+        save_sections(&dir, &[Brightness]).unwrap();
+    }
+    let slot = dir.join("Backups").join(format!("1-{}", Brightness.filename()));
+    let before = fs::read(&slot).unwrap();
+    let saved = || Preset::saved(&dir, Brightness).unwrap().unwrap().fields;
+    let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&slot).unwrap();
+    fs::write(&file, "30").unwrap();
+    save_sections(&dir, &[Brightness]).unwrap();
+    assert_eq!(saved(), [Some(b"30".to_vec())]);
+    drop(lock);
+    assert_eq!(fs::read(&slot).unwrap(), before);
+    fs::write(&file, "40").unwrap();
+    save_sections(&dir, &[Brightness]).unwrap();
+    assert_eq!(saved(), [Some(b"40".to_vec())]);
+    assert_ne!(fs::read(&slot).unwrap(), before);
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -285,8 +285,8 @@ impl MicSession {
     }
 
     fn restore(&mut self) -> Result<()> {
-        self.backend.request::<0>(op::RESTORE, &self.token)?;
         self.closed = true;
+        self.backend.request::<0>(op::RESTORE, &self.token)?;
         Ok(())
     }
 }

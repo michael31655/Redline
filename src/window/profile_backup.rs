@@ -373,7 +373,14 @@ impl Preset {
         }
         let preset = read_preset(&path)
             .and_then(|bytes| Self::parse(&bytes))
-            .map_err(|error| format!("Cannot read {name}. Try Import Preset from Backups. {error}"))?;
+            .map_err(|error| {
+                let advice = if section == HeadsetLogo {
+                    "Open Headset Lighting, choose logo control, then Save and apply to replace it."
+                } else {
+                    "Try Import Preset from Backups."
+                };
+                format!("Cannot read {name}. {advice} {error}")
+            })?;
         if preset.section != section {
             return Err(format!("{name} contains a different preset category").into());
         }
@@ -515,7 +522,12 @@ fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
     for (index, section) in sections.iter().copied().enumerate() {
         if previous[index] != next[index] {
             if let Some(bytes) = &previous[index] {
-                history::remember(dir, section, bytes)?;
+                if let Err(error) = history::remember(dir, section, bytes) {
+                    crate::settings::log(
+                        "preset-history",
+                        &format!("{} was saved without a new backup copy. {error}", section.filename()),
+                    );
+                }
             }
         }
     }
