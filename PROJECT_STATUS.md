@@ -123,6 +123,8 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 ## 6. Next steps
 
+Use the [pending tests and reviews](TESTING.md#queue) for case IDs and evidence requirements. Record completion in [acceptance](ACCEPTANCE.md).
+
 - [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.
 - [ ] **2. RAM lighting** — Test the [opt-in installer](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates), prompt count, sign-in, four DIMMs, live colors, brightness, Cancel and Save and apply.
 - [ ] **3. Mouse** — [Retest DPI typing](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression), saving, button switching, active highlight and remaps.

@@ -16,7 +16,8 @@ for hardware validation.
 - **Close to Tray** hides the window and releases the editor controls while
   Redline keeps monitoring devices and handling shortcuts and macros. Use
   the tray menu to reopen or exit. Closing the window exits when Close to
-  Tray is off or the tray icon cannot be registered.
+  Tray is off. If Windows cannot add the tray icon when closing, Redline
+  keeps the editor open and shows an error. Retry or turn off Close to Tray to exit.
 - **Save Profile** updates every shareable preset. **Load Profile** loads
   the categories it finds in the Presets folder. **Import Preset** reads
   one .redpreset category. Review changes in Settings, then choose
