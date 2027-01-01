@@ -1,5 +1,7 @@
 # 06_DECISIONS_AND_CHANGELOG.md
 
+**44. Maintained copy.** On 2027-01-01 the owner moved ongoing work to `E:\Local AI Projects\Redline Opus`, maintained by Claude Opus. The folder name only identifies the maintainer. App name, settings folder, startup entry and installer identity stay unchanged. The original folder is read-only and this copy has no Git remote. The offline gate passed at `bba8735` with 394 normal tests, 12 ignored and both isolated gates. See [status](../../PROJECT_STATUS.md#5-automated-testing).
+
 **43. Agent handoffs.** Route by [catalog key](../modules/README.md). Read one handoff, follow its source map only for the relevant behavior and use named fixture checks. [Documentation maintenance](../README.md) explains scope and retrieval. Prior work orders remain in [history](../archive/README.md). This change grants no hardware or publication approval.
 
 **42. Offline release evidence.** Source `4b08c62` passed 394 normal tests, both isolated gates, strict lint, all three disposable package variants and 96 full-package startup simulations. See [local hashes](../audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial). No deployment, installation, hardware tests, Windows changes or owner build changes.
@@ -8,7 +10,7 @@
 
 **40. Profile decoder cleanup.** Replaced ten header branches with a bounded version table and a compile-time check for new fields. Truncation, extra data and unsupported versions are rejected. All 29 profile tests and strict lint passed.
 
-**39. Automated pre-beta checks.** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. 389 passed, 12 ignored in the normal run. The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.
+**39. Automated pre-beta checks.** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. At this step 389 passed, 12 ignored in the normal run. Entry 42 records the later total of 394. The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.
 
 **38. Local diagnostic export.** Settings > Export report writes only fixed labels, version, eight module selections and 18 preset health states. 28 profile tests including private marker exclusion, navigation, two tray tests and strict lint passed.
 

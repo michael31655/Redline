@@ -6,7 +6,7 @@
 
 ## Agent entry
 
-1. Read [AGENTS.md](AGENTS.md). Confirm checkout, branch, origin, HEAD and local changes. Do not switch branches, reset, pull or publish during inspection. If the checkout is missing, ask for the relevant files. Never infer test results from this guide.
+1. Read [AGENTS.md](AGENTS.md). Confirm checkout, branch, HEAD and local changes. This copy has no Git remote by design. Do not switch branches, reset, pull or publish during inspection. If the checkout is missing, ask for the relevant files. Never infer test results from this guide.
 2. [Acceptance](ACCEPTANCE.md) owns completion. [Status](PROJECT_STATUS.md#6-next-steps) owns priority and build identities. This file owns case IDs, dependencies and expected results. Its labels are a baseline. Check newer evidence against the specific build and owner instructions before acting.
 3. Read Safety, Builds, one case and the linked protocol. For one device read `docs/modules/<key>/HANDOFF.md`. Add `TESTS.md` for reproduction and `MAP.md` for source ownership. Shared issues route through [the master handoff](docs/handoffs/00_MASTER_HANDOFF.md). Avoid reading the archive by default.
 4. Leave a [result](#results) even for an incomplete session. Explain the block and the one next decision. Do not jump to another live operation.
@@ -30,6 +30,8 @@ These lookups only read local files. Without PowerShell search for a heading suc
 - Keep recordings, identifying screenshots, device serials, account IDs, personal paths, raw reports, profile contents, macro text, pairing data, backups and logs private. Commit only sanitized evidence.
 
 ## Builds
+
+DAILY, USB, EQ7 and the packages are kept in the original `E:\Local AI Projects\Redline` folder. Their `target` paths do not exist in this copy. That folder is read-only. Every copy uses the same settings, startup entry and installer identity.
 
 | Key | Identity at baseline | Scope |
 |---|---|---|

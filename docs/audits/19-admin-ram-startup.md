@@ -65,7 +65,7 @@ exclusive access or prevent another tool from interfering.
 ## One-time transfer
 
 - The standard app captures known runtime settings from its active folder,
-  including the Local AppData fallback. It separately parses the 17 saved
+  including the Local AppData fallback. It separately parses the 18 saved
   presets so unsaved differences between current and saved values survive.
   Missing preset sections inherit current values. The legacy backup path
   is considered only if there are no section presets.
@@ -201,7 +201,7 @@ Installer recovery build `hardening-a9729cf1` passed the 346-test suite,
 17 module fixtures, lint and package checks. Its Setup SHA-256 is
 `E64233FB5EBC6C19E767F5763F21857C9D7A61D6F171A1704AC863C99E46DBD5`.
 
-The [latest regular-package verification](16-offline-hardening.md#8-astra-release-verification)
+The [latest regular-package verification](16-offline-hardening.md#10-offline-readiness-and-boot-trial)
 now compares every MSI source including audio. The following counts are
 historical and predate automatic audio verification.
 

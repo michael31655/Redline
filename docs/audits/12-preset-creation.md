@@ -39,7 +39,7 @@ The Windows workspace tests passed all four cases. The portable verification use
 On Windows, the settings directory initialization calls ensure_presets on
 first access in a process. Errors are logged under preset-defaults and
 initialization can continue. The helper seeds from the whole-profile backup
-only when all 17 expected preset files are absent. It preserves existing
+only when all 18 expected preset files are absent. It preserves existing
 categories. Missing categories can be recreated, while a corrupt existing
 file still needs a separate recovery path.
 
@@ -51,7 +51,8 @@ with an unrelated file over the limit. When both RAM and mouse lighting
 were missing and RAM settings exceeded the limit, neither was published.
 The next attempt succeeded after fixing the source data. Load Profile and
 setup transfer now name a damaged preset and leave its bytes unchanged.
-A crash between individual file writes can still interrupt a batch.
+The [recovery journal](../../src/window/profile_backup/journal.rs) now restores an
+interrupted batch at the next launch. Real power loss is untested.
 
 ### Compatibility update
 

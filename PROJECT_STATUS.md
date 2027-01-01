@@ -2,6 +2,8 @@
 
 **8 of 8 hardware modules are separate.** The latest Astra development build has passed offline checks. The biggest remaining step is verifying the modules together on Windows. Wireless EQ and the physical mute button come first when the owner is ready.
 
+This copy, `E:\Local AI Projects\Redline Opus`, is maintained by Claude Opus. It is the same Redline app, not a separate product.
+
 The initial estimate of 85–90% covered development only. Track release readiness by the checks below.
 
 ✅ Implemented or passed at the level stated · 🟡 Needs verification or more work · 🔴 Outstanding · ⏸️ Deferred
@@ -95,6 +97,8 @@ See [installer behavior and RAM test plan](docs/audits/19-admin-ram-startup.md).
 | Standalone module example | ✅ 2 tests passed, outside the release workspace |
 | Strict code linting | ✅ Passed |
 
+On 2027-01-01 `verify-offline.ps1` was repeated in this copy at `bba8735`. The Rust workspace and module isolation results above were reproduced: 394 passed, 12 ignored, two passed separately, 297 isolation cases. Linting, installer, packaging and standalone example checks were not repeated. Their results date from `4b08c62`.
+
 The startup simulation also checks interrupted switches, repeat cleanup and conflicting entries. See [offline hardening](docs/audits/16-offline-hardening.md) and [latest installer evidence](docs/audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial). Hardware acceptance is tracked separately.
 
 ## Offline readiness
@@ -115,7 +119,7 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 - **8. Local diagnostic export** Settings > Export report writes only fixed labels, version, eight module selections and 18 preset health states. 28 profile tests including private marker exclusion, navigation, two tray tests and strict lint passed.
 
-- **9. Automated pre-beta checks** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. 389 passed, 12 ignored in the normal run. The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.
+- **9. Automated pre-beta checks** verify-offline.ps1 builds in validation, checks DLL copies, runs locked workspace tests and requires both named isolated tests. At this step 389 passed, 12 ignored in the normal run. Later steps raised the total to the [current 394](#5-automated-testing). The two selected tests passed separately including 297 module scenarios. Parsed build-astra.ps1 without staging or publishing.
 
 - **10. Profile decoder cleanup** Replaced ten header branches with a bounded version table and a compile-time check for new fields. Truncation, extra data and unsupported versions are rejected. All 29 profile tests and strict lint passed.
 
@@ -137,7 +141,19 @@ Use the [pending tests and reviews](TESTING.md#queue) for case IDs and evidence 
 - [ ] **Motherboard boot** — Run the [static trial](docs/handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial) before release. Observe Restart and cold power-on separately.
 - [ ] **10. Release candidate** — Run final regressions and merge Astra into main only at an approved milestone.
 
+### Review findings awaiting an owner decision
+
+Found on 2027-01-01 by reviewing `ca5085a..bba8735`. No fix has been applied.
+
+- [ ] **Save recovery file lock** — If another program is reading the new recovery record as it is created, that save fails and later saves are refused until restart. A lock that is still held at startup stops settings from loading. Reproduced with isolated fixtures. Frequency in real use is unknown.
+- [ ] **Locked backup slot** — A locked file in `Backups` stops the preset itself from being saved. Reproduced with isolated fixtures.
+- [ ] **Hidden mic restore error** — A failed firmware return is attempted twice and the original error is replaced by a generic message. Found in source, consistent with the local log. Also present in the beta.
+- [ ] **Lost headset save message** — A device change during a headset save can discard the success or boost message. Source review only.
+- [ ] **Damaged logo preset advice** — The error suggests importing a backup, which this category does not have. Source review only.
+
 ## 7. Current builds
+
+The daily, beta and EQ builds below are in the original `E:\Local AI Projects\Redline` folder, which is read-only. This copy has its own `target/release`, built from `bba8735` on 2027-01-01. It has not been accepted on hardware. All copies share the same settings and startup entry, so do not run two together.
 
 | Build | Status |
 |---|---|
@@ -145,7 +161,7 @@ Use the [pending tests and reviews](TESTING.md#queue) for case IDs and evidence 
 | Beta `ca5085a` (implementation `93165cd`) | 🟡 [Wired mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) staged in `target/astra/beta`. Owner reports it works. Promotion on hold until joint testing is complete and the owner approves |
 | Preserved EQ build `d2d6b3f` | Seven-DLL backup and [matching Setup](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first) retained separately |
 | Latest implementation | ✅ Source `4b08c62` includes all ten offline steps and the opt-in static boot experiment. [Installer evidence](docs/audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial) covers all three regular variants. No installation or promotion |
-| [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Working branch. Check synchronization before reporting |
+| [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Branch of the original folder. This copy was cloned from it at `bba8735` and has no remote, so its commits are local only |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The wired mic beta has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.
 
@@ -153,4 +169,4 @@ Keep each executable with its matching DLLs. The daily and EQ builds have seven 
 
 Use the [module index](docs/modules/README.md) for ownership. Update the affected handoff for a changed boundary or next verification. Check navigation and named tests with the [documentation checks](docs/README.md). Documentation changes alone do not advance a hardware status or change the last implementation build.
 
-Use this file for project status requests. Present the current list directly in chat. At each milestone, update the affected rows, next steps, build references and test evidence alongside the technical handoffs. Keep completed checkboxes checked. Reopen a check if a regression appears. Record the last implementation commit separately from documentation-only changes. Verify the branch and working tree before claiming synchronization. Never carry an older build’s hardware approval over to a newer build.
+Use this file for project status requests. Present the current list directly in chat. At each milestone, update the affected rows, next steps, build references and test evidence alongside the technical handoffs. Keep completed checkboxes checked. Reopen a check if a regression appears. Record the last implementation commit separately from documentation-only changes. Verify the branch and working tree before reporting. This copy does not synchronize with GitHub. Never carry an older build’s hardware approval over to a newer build.

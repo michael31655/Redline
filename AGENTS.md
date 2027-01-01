@@ -1,6 +1,6 @@
 # Redline agent entry
 
-Windows Rust host plus eight hardware DLLs. Work on `astra` in the owner's active checkout under `E:\Local AI Projects`. Check `git status -sb`, origin `michael31655/Redline` and HEAD. Preserve unrelated edits. Merge to main only by explicit request.
+Windows Rust host plus eight hardware DLLs. This copy, `E:\Local AI Projects\Redline Opus`, is maintained by Claude Opus. It is still Redline with the same app identity. Work here on `astra`. `E:\Local AI Projects\Redline` is read-only. Check `git status -sb` and HEAD. No remote is configured by design. Preserve unrelated edits. Merge to main only by explicit request.
 
 ## Read just enough
 

@@ -12,6 +12,6 @@ Keep control independent of editor lifetime. Do not target pump or coolant as fa
 
 ## Next verification
 
-Fixed percent and firmware handback have previous hardware evidence. Confirm the saved 35% plan on cold start and Restart. Fixed RPM, custom curves and reconnect need live acceptance.
+Fixed percent and firmware handback have previous hardware evidence. The saved 35% plan passed Windows Restart. Cold power-on is still pending. Fixed RPM, custom curves and reconnect need live acceptance.
 
 [Source map and replacement task](MAP.md) / [Offline regression names and live limits](TESTS.md). Default to fixtures. Update this file when the boundary, decision or next check changes.

@@ -2,7 +2,7 @@
 
 ## Starting a session
 
-Read [AGENTS.md](AGENTS.md). Check `git rev-parse --show-toplevel`, `git remote get-url origin`, `git status -sb` and `git log -1 --oneline`. Keep the older OneDrive checkout untouched. Start from one [module](docs/modules/README.md) or one [shared task](docs/handoffs/00_MASTER_HANDOFF.md).
+Read [AGENTS.md](AGENTS.md). Check `git rev-parse --show-toplevel` (expect `E:/Local AI Projects/Redline Opus`), `git status -sb` and `git log -1 --oneline`. This copy has no Git remote by design. Keep the original `E:\Local AI Projects\Redline` and the older OneDrive checkout untouched. Start from one [module](docs/modules/README.md) or one [shared task](docs/handoffs/00_MASTER_HANDOFF.md).
 
 ## Current work order
 

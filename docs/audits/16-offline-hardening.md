@@ -109,3 +109,5 @@ On the full regular package, all 96 simulated startup scenarios passed. All thre
 | `package-partial-aef5ce63` | 19/19 | `5E587AA4E5FD5BBAFD8AF37D8A6B56CCAF33FEF615F40DE3346E56171D985C87` | `8E73749E5225F073690EA107D1124FE2B2A5F4DCAF609D49116377FB7FF17ADA` |
 
 Host SHA-256 `AE39E2D1F83165272D9F7CC9C35CCA89DC5512A4753E75B29CF072C15504037B`. These hashes identify disposable validation copies only. The hardware-free board tests covered normal-bank effect and color reports, controller and profile mismatch, interrupted saves, no repeated commit during handoff and disabled paths. The [live procedure](../handoffs/05_TEST_AND_VALIDATION.md#static-motherboard-boot-trial) starts with a temporary preview. No boot command ran.
+
+On 2027-01-01 `verify-offline.ps1` was repeated at `bba8735`, which changes only documentation after `4b08c62`. The normal run again passed 394 tests with 12 ignored, and both isolated tests passed. Lint and packages were not repeated.
