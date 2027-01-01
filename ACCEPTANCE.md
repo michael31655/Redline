@@ -78,7 +78,7 @@ Do the regular package first. No approval to change Windows policy is implied.
 - [ ] **Together.** Verify the center and rings against the physical pump. Identify which of the eight additional points are visible. Keep any unverified addresses labeled in the test notes. Verify changing pump lighting leaves pump speed alone. On a shared RGB stream, check that Redline preserves fan lighting and reports when it cannot safely apply the pump preset. [PUMP-01](TESTING.md#pump-01)
 - [ ] **Deferred.** Verify Fixed RPM and custom curve behavior with a conservative plan. Live fan channels, pump RPM, coolant, and the Fixed % response already passed. Confirm the intended fan responds and pump output remains stable. [COOL-02](TESTING.md#cool-02)
 - [x] **Together.** Verify the saved 35% plan after Windows Restart. Confirmed a new boot, the sign-in Redline process, the first acknowledged Commander write, and the unchanged plan. The user confirmed prompt application.
-- [ ] **Deferred.** Verify the same startup behavior after a separate full shutdown and power-on. **Use firmware** previously passed live. Onboard writes and sleep and wake checks are deferred. [COOL-01](TESTING.md#cool-01)
+- [ ] **Together, after approval. First in the test order.** Verify the same startup behavior after a separate full shutdown and power-on. **Use firmware** previously passed live. Onboard writes and sleep and wake checks are deferred. [COOL-01](TESTING.md#cool-01)
 
 ## Motherboard boot and shutdown lighting
 

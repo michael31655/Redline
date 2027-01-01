@@ -57,12 +57,13 @@ Use the links to retrieve individual cases. **Pending** needs direct evidence. *
 | Order | Work | Cases |
 |---|---|---|
 | Before each | Baseline and coexistence | [PRE-01](#pre-01), [PRE-02](#pre-02) |
+| First | Cold power-on | [COOL-01](#cool-01) |
 | 1 | Wireless audio, routing, presets, speech | [EQ-01](#eq-01), [EQ-02](#eq-02), [EQ-03](#eq-03), [EQ-04](#eq-04), [EQ-05](#eq-05), [EQ-06](#eq-06) |
 | 2 | Local RAM, optional enrollment, protected state, live output | [RAM-01](#ram-01), [RAM-02](#ram-02), [RAM-03](#ram-03), [RAM-04](#ram-04) |
 | 3 | DPI, button maps, pad | [DPI-01](#dpi-01), [DPI-02](#dpi-02), [DPI-03](#dpi-03), [MSE-01](#mse-01) |
 | 4 | Desktop, save behavior, profiles, tray | [UI-01](#ui-01), [UI-02](#ui-02), [DATA-01](#data-01), [DATA-02](#data-02), [TRAY-01](#tray-01) |
 | 5 | Isolation, replay, keyboard, macros, game rules, Aura | [MOD-01](#mod-01), [MOD-02](#mod-02), [KEY-01](#key-01), [AUTO-01](#auto-01), [AUTO-02](#auto-02), [AURA-01](#aura-01) |
-| 6 | Cold start, fan modes, AIO | [COOL-01](#cool-01), [COOL-02](#cool-02), [PUMP-01](#pump-01) |
+| 6 | Fan modes, AIO | [COOL-02](#cool-02), [PUMP-01](#pump-01) |
 | 7 | Setup, lifecycle, portable, private audio | [SET-01](#set-01), [SET-02](#set-02), [SET-03](#set-03), [PRIV-01](#priv-01) |
 | 8 | Startup time, memory and CPU | [PERF-01](#perf-01) |
 | 9 | Mic control, recovery, lighting, battery and receiver | [MIC-01](#mic-01), [MIC-02](#mic-02), [LOGO-01](#logo-01), [BAT-01](#bat-01), [LINK-01](#link-01) |
@@ -311,11 +312,13 @@ With permission test one enabled zone at a time using distinct colors. Observe l
 
 ### COOL-01
 
-**Saved 35% after cold power-on · Partial · Restart passed earlier, full shutdown deferred**
+**Saved 35% after cold power-on · Partial · Restart passed earlier, full shutdown pending · first in order · together**
 
-Use [Commander tests](docs/modules/cooling/TESTS.md). Require an existing compatible 35% software plan, one eligible controller, normal sign-in path, healthy telemetry and agreed firmware fallback. Never create the plan to manufacture a pass. Only with approval have the owner save work, perform a full shutdown and power back on. Distinguish Restart, hybrid startup and full shutdown. Leave Fast Startup settings unchanged.
+Use [Commander tests](docs/modules/cooling/TESTS.md). Require an existing compatible 35% software plan, one eligible controller, normal sign-in path, healthy telemetry and agreed firmware fallback. Never create the plan to manufacture a pass. Only with approval have the owner save work, perform a full shutdown and power back on. Distinguish Restart, hybrid startup and full shutdown. Leave Fast Startup settings unchanged. With Fast Startup on, a normal Shut down gives a hybrid startup. Hold Shift while choosing Shut down for a full shutdown.
 
 Log new boot, sign-in, process start, discovery, first acknowledged plan, actual fan response, pump RPM and coolant before opening Cooling or manually applying. Require matching settings, automatic application when safe and no duplicate controller session. A safety floor may override duty. Record it. Do not expect 35% before Windows. Keep Restart separate. A saved number alone cannot pass.
+
+Earlier evidence, not a pass: logs from ten boots between 2026-12-24 and 2027-01-01 on older builds show the plan acknowledged each time. Seven were hybrid startups. The other three were not confirmed as full shutdowns, and actual fan response was not recorded. Windows launched Redline 32 to 36 seconds after sign-in. Fans and lights were logged about 2 to 3 seconds later.
 
 ### COOL-02
 

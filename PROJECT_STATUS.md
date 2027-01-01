@@ -43,7 +43,7 @@ and brightness setting. Existing per-key and per-LED controls stay in scope.
 | Headset resizing | 32 hidden tab and size checks passed. Desktop scaling review pending |
 | Exact DPI text entry | 🟡 Focus and slider tests passed offline. Retest desktop typing and saving |
 | Fan control and live monitoring | ✅ Fixed percentage and firmware return tested on hardware |
-| Automatic 35% cooling profile | ✅ Windows Restart passed. Cold power-on still pending |
+| Automatic 35% cooling profile | ✅ Windows Restart passed. Cold power-on still pending and now first in the test order |
 | Headset battery tray indicator | ✅ Implemented |
 | Hide active microphone LED | ✅ Wireless approved on daily build. [USB button and LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) passed in an isolated live test |
 | Physical microphone mute button | ✅ Wireless on daily build and USB in isolated test. Verify speech and silence after EQ installation |
@@ -129,12 +129,13 @@ The startup simulation also checks interrupted switches, repeat cleanup and conf
 
 Use the [pending tests and reviews](TESTING.md#queue) for case IDs and evidence requirements. Record completion in [acceptance](ACCEPTANCE.md).
 
+- [ ] **First. Cold power-on** — Once the owner has tried the new build and updated the startup entry, check the saved lighting and 35% fan plan after a full shutdown. Needs nothing from items 1 to 5. Repeat it if the way Redline starts changes. [COOL-01](TESTING.md#cool-01)
 - [ ] **1. Wireless EQ** — When approved and outside a call, follow the [headset test](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first). Verify audible changes, physical mute and unmute, then USB fallback if available. Check [USB mic LED reconnect and saved settings](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) separately on a matching development build.
 - [ ] **2. RAM lighting** — Test the [opt-in installer](docs/audits/19-admin-ram-startup.md#offline-verification-and-remaining-gates), prompt count, sign-in, four DIMMs, live colors, brightness, Cancel and Save and apply.
 - [ ] **3. Mouse** — [Retest DPI typing](docs/handoffs/05_TEST_AND_VALIDATION.md#dpi-typing-regression), saving, button switching, active highlight and remaps.
 - [ ] **4. UI inspection** — Resize every page. Check motherboard alignment, color buttons and mouse maps.
 - [ ] **5. Modular acceptance** — Verify that omitting each module leaves other devices functional. Test reconnect and startup replay.
-- [ ] **6. Cooling** — Verify cold power-on, 35% restoration, fixed RPM, custom curves and recovery.
+- [ ] **6. Cooling** — Verify fixed RPM, custom curves, recovery and pump lighting. Cold power-on is listed first.
 - [ ] **7. Installer lifecycle** — Check fresh install, upgrades, repairs, disabling RAM startup and removal. Preserve shared drivers and profiles.
 - [ ] **8. Performance profiling** — Measure RAM, CPU and startup time with the editor open and closed to tray.
 - [ ] **9. Headset extras** — Verify the shared static logo color, brightness, Cancel and both mute states. Receiver pairing remains open.
