@@ -52,7 +52,7 @@ pub(crate) use led_pages::check_ram_driver;
 pub(crate) use cooling::check_firmware as check_cooling_firmware;
 mod panels;
 mod profile_backup;
-pub(crate) use profile_backup::{ensure_presets, recover_profiles, transfer};
+pub(crate) use profile_backup::{ensure_presets, recover_profiles, transfer, RecoveryBusy};
 
 #[cfg(test)]
 #[test]

@@ -4,7 +4,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Mutex, OnceLock,
     },
     time::{SystemTime, UNIX_EPOCH},
@@ -61,6 +61,11 @@ pub const PRESET_FILES: [&str; 18] = [
 
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
 static DIRECTORY_INIT: Mutex<()> = Mutex::new(());
+#[cfg(windows)]
+static PROVISIONAL: OnceLock<PathBuf> = OnceLock::new();
+#[cfg(windows)]
+static RECOVERY_REPORTED: AtomicBool = AtomicBool::new(false);
+static WRITES_HELD: Mutex<Option<PathBuf>> = Mutex::new(None);
 static TEMP_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
 
 #[cfg(windows)]
@@ -118,18 +123,85 @@ pub fn directory() -> Result<&'static Path> {
     let protected = crate::admin::profile();
     #[cfg(not(windows))]
     let protected: Option<&Path> = None;
-    let path = match protected {
-        Some(path) => path.to_path_buf(),
-        None => choose_location(documents().map(|path| path.join("Redline")))?,
+    #[cfg(windows)]
+    let earlier = PROVISIONAL.get();
+    #[cfg(not(windows))]
+    let earlier: Option<&PathBuf> = None;
+    let path = match (earlier, protected) {
+        (Some(path), _) => path.clone(),
+        (_, Some(path)) => path.to_path_buf(),
+        _ => choose_location(documents().map(|path| path.join("Redline")))?,
     };
     #[cfg(windows)]
-    crate::window::recover_profiles(&path)?;
+    match finish_recovery(&path, if earlier.is_none() { &[50, 100, 200, 400, 800, 1000] } else { &[] }) {
+        Ok(true) if earlier.is_some() => log_at(&path, "recovery", "Finished the interrupted save. Saving is available again."),
+        Ok(true) => {}
+        Ok(false) => {
+            if earlier.is_none() {
+                log_at(&path, "recovery", "Another program is using the recovery file. Settings loaded and saving is paused until it is released.");
+            }
+            return Ok(PROVISIONAL.get_or_init(|| path));
+        }
+        Err(error) => {
+            if !RECOVERY_REPORTED.swap(true, Ordering::Relaxed) {
+                log_at(&path, "recovery", &error.to_string());
+            }
+            return Err(error);
+        }
+    }
     initialize_defaults(&path)?;
     #[cfg(windows)]
     if let Err(error) = crate::window::ensure_presets(&path) {
         log_at(&path, "preset-defaults", &error.to_string());
     }
     Ok(DIRECTORY.get_or_init(|| path))
+}
+
+fn hold_writes(folder: Option<&Path>) {
+    *WRITES_HELD.lock().unwrap_or_else(|e| e.into_inner()) = folder.map(Path::to_path_buf);
+}
+
+#[cfg(windows)]
+fn finish_recovery(path: &Path, waits: &[u64]) -> Result<bool> {
+    hold_writes(None);
+    let mut waits = waits.iter();
+    loop {
+        match crate::window::recover_profiles(path) {
+            Ok(()) => return Ok(true),
+            Err(error) if !error.is::<crate::window::RecoveryBusy>() => return Err(error),
+            Err(_) => match waits.next() {
+                Some(&ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
+                None => {
+                    hold_writes(Some(path));
+                    return Ok(false);
+                }
+            },
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_locked_recovery_file_keeps_settings_readable_and_pauses_writes() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target/validation/astra")
+        .join(format!("startup-locked-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let setting = dir.join("naga-dpi.txt");
+    atomic_write(&setting, b"800").unwrap();
+    let record = dir.join(".redline-pending");
+    fs::write(&record, b"").unwrap();
+    let reader = fs::File::open(&record).unwrap();
+    assert!(!finish_recovery(&dir, &[1, 1]).unwrap());
+    assert_eq!(read_setting(&setting).unwrap(), "800");
+    assert!(atomic_write(&setting, b"900").is_err());
+    drop(reader);
+    assert!(finish_recovery(&dir, &[]).unwrap());
+    assert!(!record.exists());
+    atomic_write(&setting, b"900").unwrap();
+    fs::write(&record, b"damaged").unwrap();
+    assert!(finish_recovery(&dir, &[]).is_err());
+    fs::remove_dir_all(dir).unwrap();
 }
 
 fn choose_location(preferred: Result<PathBuf>) -> Result<PathBuf> {
@@ -232,19 +304,61 @@ fn automation_files_obey_the_backup_limit() {
 }
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
-    write_settings(path, data, true, false)
+    write_settings(path, data, true)
 }
 
 pub(crate) fn create_settings(path: &Path, data: &[u8]) -> Result<()> {
-    write_settings(path, data, false, true)
+    write_settings(path, data, false)
 }
 
 #[cfg(windows)]
-pub(crate) fn create_exclusive(path: &Path, data: &[u8]) -> Result<()> {
-    write_settings(path, data, false, false)
+pub(crate) fn create_guarded(path: &Path, data: &[u8]) -> Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_DELETE;
+    let folder = path.parent().ok_or("Settings directory unavailable")?;
+    fs::create_dir_all(folder)
+        .map_err(|error| path_error("open settings folder", folder, error))?;
+    let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temporary = folder.join(format!("redline-{}-{sequence}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .share_mode(FILE_SHARE_DELETE)
+        .open(&temporary)
+        .map_err(|error| path_error("create a recovery file", &temporary, error))?;
+    let result = file
+        .write_all(data)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| retry_locked(|| create_from_temp(&temporary, path)));
+    if let Err(error) = result {
+        let _ = fs::remove_file(temporary);
+        return Err(path_error("install the recovery file", path, error).into());
+    }
+    Ok(file)
 }
 
-fn write_settings(path: &Path, data: &[u8], replace: bool, allow_existing: bool) -> Result<()> {
+pub(crate) fn locked(error: &io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+pub(crate) fn retry_locked<T>(mut action: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut attempt = 0;
+    loop {
+        match action() {
+            Err(error) if attempt < 3 && locked(&error) => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(35 * attempt));
+            }
+            result => return result,
+        }
+    }
+}
+
+fn write_settings(path: &Path, data: &[u8], replace: bool) -> Result<()> {
+    if WRITES_HELD.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|held| path.starts_with(held)) {
+        return Err("Another program is using Redline's recovery file. Nothing was saved. Try again in a moment.".into());
+    }
     let folder = path.parent().ok_or("Settings directory unavailable")?;
     fs::create_dir_all(folder)
         .map_err(|error| path_error("open settings folder", folder, error))?;
@@ -260,22 +374,14 @@ fn write_settings(path: &Path, data: &[u8], replace: bool, allow_existing: bool)
             .and_then(|()| file.sync_all())
             .map_err(|error| path_error("write a temporary settings file", &temporary, error))?;
         drop(file);
-        let mut attempt = 0;
-        loop {
-            let installed = if replace {
-                fs::rename(&temporary, path)
-            } else {
-                create_from_temp(&temporary, path)
-            };
-            match installed {
-                Ok(()) => return Ok(()),
-                Err(error) if allow_existing && error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
-                Err(error) if attempt < 3 && matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
-                    attempt += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(35 * attempt));
-                }
-                Err(error) => return Err(path_error("install settings file", path, error).into()),
-            }
+        let installed = retry_locked(|| if replace {
+            fs::rename(&temporary, path)
+        } else {
+            create_from_temp(&temporary, path)
+        });
+        match installed {
+            Err(error) if !replace && error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            result => result.map_err(|error| path_error("install settings file", path, error).into()),
         }
     })();
     if !replace || result.is_err() {

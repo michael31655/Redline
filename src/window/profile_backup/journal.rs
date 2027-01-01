@@ -11,6 +11,28 @@ const LIMIT: usize = 96 * 1024 * 1024;
 const INVALID: &str =
     "Invalid recovery record. Keep a copy of the settings folder before restoring a backup.";
 
+#[derive(Debug)]
+pub(crate) struct RecoveryBusy(String);
+
+impl std::fmt::Display for RecoveryBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Another program is using Redline's files. Try again in a moment. {}", self.0)
+    }
+}
+
+impl std::error::Error for RecoveryBusy {}
+
+fn busy(error: impl std::fmt::Display) -> Box<dyn std::error::Error> {
+    Box::new(RecoveryBusy(error.to_string()))
+}
+
+fn busy_if_locked(error: Box<dyn std::error::Error>) -> Box<dyn std::error::Error> {
+    match error.downcast_ref::<io::Error>() {
+        Some(cause) if crate::settings::locked(cause) => busy(error),
+        _ => error,
+    }
+}
+
 fn digest(data: &[u8]) -> Result<[u8; 32]> {
     let mut out = [0; 32];
     let status = unsafe {
@@ -80,16 +102,35 @@ pub(super) fn check_idle(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn settle(dir: &Path) -> Result<()> {
+    if check_idle(dir).is_ok() {
+        return Ok(());
+    }
+    for wait in [35, 70, 105] {
+        match recover_profiles(dir) {
+            Err(error) if error.is::<RecoveryBusy>() => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+            }
+            result => return result,
+        }
+    }
+    recover_profiles(dir)
+}
+
+fn finish(guard: &fs::File, path: &Path) -> io::Result<()> {
+    crate::settings::retry_locked(|| fs::remove_file(path))
+        .or_else(|_| guard.set_len(0).and_then(|()| guard.sync_all()))
+}
+
 fn open(path: &Path) -> Result<(fs::File, Vec<u8>)> {
     let file = fs::OpenOptions::new()
         .read(true)
+        .write(true)
         .share_mode(FILE_SHARE_DELETE)
         .open(path)
         .map_err(|e| {
-            format!(
-                "Close other Redline sessions and reopen to recover {} ({e})",
-                path.display()
-            )
+            let note = format!("Could not open {} ({e})", path.display());
+            if crate::settings::locked(&e) { busy(note) } else { note.into() }
         })?;
     let mut bytes = Vec::new();
     (&file).take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
@@ -143,16 +184,12 @@ pub(super) fn commit(
     }
     let path = dir.join(NAME);
     let record = encode_change(table, names, before, after)?;
-    crate::settings::create_exclusive(&path, &record)?;
-    let (_guard, bytes) = open(&path)?;
-    if bytes != record {
-        return Err("Pending profile recovery. Restart Redline before saving.".into());
-    }
+    let guard = crate::settings::create_guarded(&path, &record)?;
     let result = apply();
     if result.is_ok()
         || changed().all(|i| current(dir, names[i]).is_ok_and(|data| data == before[i]))
     {
-        fs::remove_file(path)?;
+        finish(&guard, &path)?;
     }
     result
 }
@@ -165,7 +202,10 @@ fn recover(dir: &Path, table: &[&str], limit: usize) -> Result<()> {
     if dir.symlink_metadata()?.is_symlink() {
         return Err(INVALID.into());
     }
-    let (_guard, bytes) = open(&path)?;
+    let (guard, bytes) = open(&path)?;
+    if bytes.is_empty() {
+        return finish(&guard, &path).map_err(busy);
+    }
     let (payload, checksum) = bytes.split_at(bytes.len().checked_sub(32).ok_or(INVALID)?);
     if checksum != digest(payload)? {
         return Err(INVALID.into());
@@ -192,7 +232,7 @@ fn recover(dir: &Path, table: &[&str], limit: usize) -> Result<()> {
         if pair[0] == pair[1] {
             continue;
         }
-        let value = current(dir, name)?;
+        let value = current(dir, name).map_err(busy_if_locked)?;
         if value == pair[0] {
             complete = false
         } else if value == pair[1] {
@@ -203,11 +243,10 @@ fn recover(dir: &Path, table: &[&str], limit: usize) -> Result<()> {
     }
     if !complete {
         for (name, value) in rollback.into_iter().rev() {
-            replace(&dir.join(name), value.as_deref())?
+            replace(&dir.join(name), value.as_deref()).map_err(busy)?
         }
     }
-    fs::remove_file(path)?;
-    Ok(())
+    finish(&guard, &path).map_err(busy)
 }
 
 pub(crate) fn recover_profiles(dir: &Path) -> Result<()> {
@@ -216,7 +255,10 @@ pub(crate) fn recover_profiles(dir: &Path) -> Result<()> {
         (dir.join(PRESET_FOLDER), &PRESET_FILES[..], MAX_PRESET),
     ] {
         recover(&folder, table, limit)
-            .map_err(|e| format!("Could not recover {}. {e}", folder.join(NAME).display()))?;
+            .map_err(|e| -> Box<dyn std::error::Error> {
+                if e.is::<RecoveryBusy>() { return e; }
+                format!("Could not recover {}. {e}", folder.join(NAME).display()).into()
+            })?;
     }
     Ok(())
 }
@@ -293,6 +335,59 @@ mod tests {
         fs::remove_file(dir.join(FILES[2])).unwrap();
         recover_profiles(&dir).unwrap();
         fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn constant_readers_never_strand_a_save() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = fixture();
+        let stop = AtomicBool::new(false);
+        let empty = vec![None; FILES.len()];
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| while !stop.load(Ordering::Relaxed) {
+                    if let Ok(mut file) = fs::File::open(dir.join(NAME)) {
+                        let _ = file.read(&mut [0; 64]);
+                    }
+                });
+            }
+            let results: Vec<_> = (0..400u32).map(|i| {
+                let mut before = empty.clone();
+                let mut after = empty.clone();
+                for slot in 0..2 {
+                    before[slot] = (i > 0).then(|| (i - 1).to_le_bytes().to_vec());
+                    after[slot] = Some(i.to_le_bytes().to_vec());
+                }
+                settle(&dir).and_then(|()| update_files(&dir, FILES, &before, &after)).map_err(|e| e.to_string())
+            }).collect();
+            stop.store(true, Ordering::Relaxed);
+            assert!(results.iter().all(|r| r.is_ok()), "{:?}", results.iter().find(|r| r.is_err()));
+        });
+        settle(&dir).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn a_leftover_record_recovers_on_the_next_save_without_a_restart() {
+        let dir = fixture();
+        let before = vec![None; FILES.len()];
+        let mut after = before.clone();
+        after[0] = Some(vec![1]);
+        after[1] = Some(vec![2]);
+        fs::write(dir.join(FILES[0]), [1]).unwrap();
+        fs::write(dir.join(NAME), encode_change(FILES, FILES, &before, &after).unwrap()).unwrap();
+        let reader = fs::File::open(dir.join(NAME)).unwrap();
+        let error = settle(&dir).unwrap_err();
+        assert!(error.is::<RecoveryBusy>(), "{error}");
+        assert_eq!(fs::read(dir.join(FILES[0])).unwrap(), [1]);
+        drop(reader);
+        settle(&dir).unwrap();
+        assert!(!dir.join(FILES[0]).exists() && !dir.join(NAME).exists());
+        update_files(&dir, FILES, &before, &after).unwrap();
+        fs::write(dir.join(NAME), b"").unwrap();
+        settle(&dir).unwrap();
+        assert_eq!(fs::read(dir.join(FILES[1])).unwrap(), [2]);
+        fs::write(dir.join(NAME), b"damaged").unwrap();
+        assert!(!settle(&dir).unwrap_err().is::<RecoveryBusy>());
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn commit_publishes_before_first_change_and_retains_failed_rollback() {

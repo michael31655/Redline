@@ -16,7 +16,7 @@ const MAX_FILE: usize = crate::settings::MAX_PROFILE_BYTES;
 mod history;
 pub(super) mod report;
 mod journal;
-pub(crate) use journal::recover_profiles;
+pub(crate) use journal::{recover_profiles, RecoveryBusy};
 pub(crate) mod transfer;
 
 type Snapshot = Vec<Option<Vec<u8>>>;
@@ -100,7 +100,7 @@ fn read_bounded_entries(mut bytes: &[u8], entries: usize, limit: usize) -> Resul
 fn replace(path: &Path, data: Option<&[u8]>) -> Result<()> {
     if let Some(data) = data {
         atomic_write(path, data)?;
-    } else if let Err(error) = fs::remove_file(path) {
+    } else if let Err(error) = crate::settings::retry_locked(|| fs::remove_file(path)) {
         if error.kind() != io::ErrorKind::NotFound {
             return Err(error.into());
         }
@@ -504,7 +504,7 @@ fn capture_sections(dir: &Path, sections: &[Section]) -> Result<Snapshot> {
 }
 
 fn save_sections(dir: &Path, sections: &[Section]) -> Result<PathBuf> {
-    journal::check_idle(dir)?;
+    journal::settle(dir)?;
     let current = capture_sections(dir, sections)?;
     let folder = dir.join(PRESET_FOLDER);
     let names: Vec<_> = sections.iter().map(|s| s.filename()).collect();
@@ -562,7 +562,7 @@ pub(super) fn save_headset(value: &str, logos: bool) -> Result<()> {
 }
 
 fn save_headset_at(dir: &Path, value: &str, logos: bool) -> Result<()> {
-    journal::check_idle(dir)?;
+    journal::settle(dir)?;
     super::headset::validate(value)?;
     let before = capture_sections(dir, &[Headset, HeadsetLogo])?;
     let mut after = before.clone();
@@ -573,7 +573,7 @@ fn save_headset_at(dir: &Path, value: &str, logos: bool) -> Result<()> {
 }
 
 fn restore(dir: &Path, before: &Snapshot, after: &Snapshot) -> Result<()> {
-    journal::check_idle(dir)?;
+    journal::settle(dir)?;
     if before.iter().zip(after).all(|(previous, next)| previous == next) {
         return Ok(());
     }
@@ -656,7 +656,7 @@ fn automation_changes(before: &Snapshot, after: &Snapshot) -> Result<String> {
 }
 
 fn prepare_load(dir: &Path) -> Result<Restore> {
-    journal::check_idle(dir)?;
+    journal::settle(dir)?;
     let before = capture(dir)?;
     let mut presets = Vec::new();
     for section in SECTIONS {
