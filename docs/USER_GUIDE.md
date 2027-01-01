@@ -90,6 +90,8 @@ supports this over wireless. The held beta also supports USB.
 When Redline handles the button, pressing it should still toggle mute.
 Red means muted. Check actual speech and silence outside a call before
 relying on the light. Loss of control can trigger a protective mute.
+Redline clears that mute when the headset reconnects. It never clears a mute
+you chose. If Redline was closed in between, press the mute button once.
 After an unexpected exit, reopen the matching build with the headset on.
 If recovery cannot confirm the previous session, power the headset off
 and on, then verify the Windows microphone state.

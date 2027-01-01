@@ -11,6 +11,8 @@ Use the [isolated gate](../../../verify-offline.ps1) from the repository root. I
 - [`playback_setup_is_wireless_first_and_independent_of_device_order`](../../../src/window/headset/audio/playback.rs)
 - [`stress_reconnects_never_restart_after_opt_out_or_during_suspend`](../../../src/window/headset/mic_plan.rs)
 - [`extreme_playback_and_rapid_edits_keep_last_request_and_channel_isolation`](../../../src/eq_dsp.rs)
+- [`a_safety_mute_is_forgotten_once_anyone_unmutes`](../../../src/window/headset/mic_hold.rs)
+- [`only_an_untouched_protective_mute_clears_on_reconnect`](../../../src/window/headset/mic_light.rs)
 - [`both_logos_share_the_draft_brightness_and_editor_lifetime`](../../../src/window/headset/earcups.rs)
 
 ## Live only after owner approval

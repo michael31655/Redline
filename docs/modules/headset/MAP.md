@@ -16,7 +16,7 @@
 
 ## Contract
 
-Identify capture and playback independently. Prefer the receiver and fall back to verified USB. Reject duplicates and generic matches. Keep four-field `headset-preferences.txt` compatible. Local `headset-logo-control.txt` is separate. Both logos share a static color and brightness. Preserve clean link transitions and conservative mute on uncertainty.
+Identify capture and playback independently. Prefer the receiver and fall back to verified USB. Reject duplicates and generic matches. Keep four-field `headset-preferences.txt` compatible. Local `headset-logo-control.txt` is separate. Both logos share a static color and brightness. Preserve clean link transitions and conservative mute on uncertainty. [Protective mute tracking](../../../src/window/headset/mic_hold.rs) may clear only a mute Redline added and nobody changed.
 
 [Operation details](../../modular/CONTRACT.md#13-headset) / [Replacement guide](../../modular/MODULE_GUIDE.md#mouse-and-headset) / [Shared safety](../../handoffs/08_MODULE_SAFETY.md)
 

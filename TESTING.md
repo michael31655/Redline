@@ -401,6 +401,8 @@ Review [USB evidence](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) and [
 
 First simulate late replies, status loss, repeated failed starts, opt-out, disconnect and reconnect storms. Verify no worker resumes after opt-out. A failed battery read cannot count as positive disconnect. After the retry limit a paused session needs genuine disconnect evidence or deliberate rearming. Check a physical press during a slow save wins over old state. Check ordinary Exit returns firmware control.
 
+With approval outside calls, check the protective mute. Start unmuted on wireless with mic control active. Turn the headset off for 30 seconds, then on. Expect Windows muted while off and active within about 15 seconds of reconnecting. Repeat after muting first and expect it to stay muted. Repeat once more and press mute right after power-on. Record the result and the `mic-light` log lines.
+
 Any live interruption needs its own approval outside calls and the [isolated recovery protocol](docs/handoffs/05_TEST_AND_VALIDATION.md#live-interrupted-session-test). Never kill the owner's process or reuse its receipt. The wireless harness proves only wireless behavior. Record child and parent outcome, receipt cleanup, Windows state and firmware button behavior. Keep wired interruption blocked until a separately reviewed matching procedure exists. If handback is uncertain stop and verify both mic endpoints with the owner before a call.
 
 ### LOGO-01
