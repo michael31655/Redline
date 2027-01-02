@@ -6,7 +6,7 @@
 
 ## Agent entry
 
-1. Read [AGENTS.md](AGENTS.md). Confirm checkout, branch, HEAD and local changes. This copy has no Git remote by design. Do not switch branches, reset, pull or publish during inspection. If the checkout is missing, ask for the relevant files. Never infer test results from this guide.
+1. Read [AGENTS.md](AGENTS.md). Confirm checkout, branch, HEAD and local changes. The branch is `opus`, tracking `origin/opus`. Do not switch branches, reset, pull or publish during inspection. If the checkout is missing, ask for the relevant files. Never infer test results from this guide.
 2. [Acceptance](ACCEPTANCE.md) owns completion. [Status](PROJECT_STATUS.md#6-next-steps) owns priority and build identities. This file owns case IDs, dependencies and expected results. Its labels are a baseline. Check newer evidence against the specific build and owner instructions before acting.
 3. Read Safety, Builds, one case and the linked protocol. For one device read `docs/modules/<key>/HANDOFF.md`. Add `TESTS.md` for reproduction and `MAP.md` for source ownership. Shared issues route through [the master handoff](docs/handoffs/00_MASTER_HANDOFF.md). Avoid reading the archive by default.
 4. Leave a [result](#results) even for an incomplete session. Explain the block and the one next decision. Do not jump to another live operation.
@@ -479,7 +479,7 @@ If rainbow returns, record when. Do not escalate to persistent writes. A control
 
 Compare each in-scope acceptance item to the exact build and case results. Re-run regressions for changes since the last reviewed candidate. Installation, control, persistence and recovery need separate evidence. Identify unsupported environments, untested hardware, deferred features and owner-accepted exclusions explicitly. Keep sleep/wake, new keyboard memory writes, Commander firmware programming, native pairing and permanent Aura changes outside normal acceptance. The dedicated RGB driver is a simulation.
 
-Hold for unresolved unsafe mute behavior, missing thermal protection, privileged path errors, wrong-target writes, profile loss, failed recovery or unexplained artifact changes. Summarize remaining issues, verified hashes and rollback plan. A passed report grants no permission to promote, publish or merge. Only promote the exact approved files after a full tray exit and separate request. Never rebuild during promotion. Keep `astra` as working branch and `main` unchanged without explicit approval.
+Hold for unresolved unsafe mute behavior, missing thermal protection, privileged path errors, wrong-target writes, profile loss, failed recovery or unexplained artifact changes. Summarize remaining issues, verified hashes and rollback plan. A passed report grants no permission to promote, publish or merge. Only promote the exact approved files after a full tray exit and separate request. Never rebuild during promotion. Keep `opus` as working branch and `main` unchanged without explicit approval.
 
 ## Results
 

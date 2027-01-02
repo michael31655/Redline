@@ -703,14 +703,14 @@ these historical entries record compilation only. Release staging needs its own 
 2. Check the behavior contract in 04. Link the decision and evidence in 06.
 3. Leave UI review, hardware operation and installation explicitly pending
    until the owner requests testing. Include failure and recovery scenarios.
-4. Keep changes on astra. Merge to main only when requested.
+4. Keep changes on opus. Merge to main only when requested.
 
 ## Historical environment notes (2026-12-14)
 
 - Shell integration for AI-agent command observation was broken by `ExecutionPolicy =
   Restricted`; fixed via `RemoteSigned` (CurrentUser). If "completion could not be observed"
   reappears, check `Get-ExecutionPolicy -List` first.
-- [Check the workspace](../../PROJECT_HANDOFF.md#starting-a-session) on `astra`. Keep the checkout outside
+- [Check the workspace](../../PROJECT_HANDOFF.md#starting-a-session) on `opus`. Keep the checkout outside
   OneDrive (sync locks corrupt `target/` deletes; MOTW triggers publisher prompts).
 
 ## Release safeguards
