@@ -163,7 +163,7 @@ The daily, beta and EQ builds below are in the original `E:\Local AI Projects\Re
 | Beta `ca5085a` (implementation `93165cd`) | 🟡 [Wired mic LED](docs/handoffs/05_TEST_AND_VALIDATION.md#usb-mic-led) staged in `target/astra/beta`. Owner reports it works. Promotion on hold until joint testing is complete and the owner approves |
 | Preserved EQ build `d2d6b3f` | Seven-DLL backup and [matching Setup](docs/handoffs/05_TEST_AND_VALIDATION.md#wireless-eq-first) retained separately |
 | Latest implementation | ✅ Source `4b08c62` includes all ten offline steps and the opt-in static boot experiment. [Installer evidence](docs/audits/16-offline-hardening.md#10-offline-readiness-and-boot-trial) covers all three regular variants. No installation or promotion |
-| [GitHub Astra](https://github.com/michael31655/Redline/tree/astra) | Branch of the original folder. This copy was cloned from it at `bba8735`, which was merged into `main` on 2027-01-01. Later work is on the `opus` branch |
+| [GitHub Opus](https://github.com/michael31655/Redline/tree/opus) | Working branch of this copy, cloned from `astra` at `bba8735`. On 2027-01-01 `astra` was merged into [main](https://github.com/michael31655/Redline/tree/main) and removed from GitHub |
 
 Keep each executable with its matching DLLs. The daily and EQ builds have seven hardware DLLs. The wired mic beta has eight. Leave the daily build, hardware, drivers and startup settings alone until the owner approves live work.
 

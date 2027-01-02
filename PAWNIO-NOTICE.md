@@ -4,7 +4,7 @@ When the verified local assets are available, the RAM feature includes
 SmbusPIIX4.bin, the matching source archive with COPYING, and this notice.
 Full Setup can install the signed driver when RAM startup is selected
 and PawnIO is missing. The shared driver stays on uninstall. The portable
-ZIP includes no PawnIO components. See [administrator sign-in](https://github.com/michael31655/Redline/blob/astra/docs/audits/19-admin-ram-startup.md).
+ZIP includes no PawnIO components. See [administrator sign-in](https://github.com/michael31655/Redline/blob/main/docs/audits/19-admin-ram-startup.md).
 
 - Full Setup embeds the unmodified PawnIO Setup 2.2.0 executable.
   The official builds include a signed kernel driver. The separate source
